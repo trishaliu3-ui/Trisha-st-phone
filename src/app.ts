@@ -41,7 +41,8 @@ import { cartAdd, cartOf, describeOrder, shopState, userOrder, userRefund, userR
 import { buildShopPrompt, type ShopMode } from './core/shop-prompt.ts';
 import { mailPartyName, mailState, userSendMail, type Mail } from './core/mail.ts';
 import { buildMailPrompt } from './core/mail-prompt.ts';
-import { buildCallPrompt, callBlocker, callState, userCallLog, type CallPromptInput } from './core/calls.ts';
+import { buildCallPrompt, callBlocker, callState, cleanSpoken, userCallLog, type CallPromptInput } from './core/calls.ts';
+import { buildDatingChatPrompt, buildProfilesPrompt, cleanProfiles, datingOf, swipe, type DatingState } from './core/dating.ts';
 import { buildGamePrompt, gameOf, newGame, userGameResult } from './core/games.ts';
 import { parseAmount, walletState } from './core/social.ts';
 
@@ -1179,6 +1180,86 @@ export class PhoneApp {
     void this.op(d => {
       d.callSeen = d.seq;
       return { ok: true, eventId: 'call', duplicate: false };
+    });
+  }
+
+  // ---------- 约会（匿名） ----------
+  datingBusy = new Set<string>();
+
+  datingSet(fn: (d: DatingState) => void): Promise<OpResult> {
+    return this.op(d => {
+      fn(datingOf(d));
+      return { ok: true, eventId: 'dating', duplicate: false };
+    });
+  }
+
+  /** 刷新附近的人：一次 6~8 个 */
+  async datingGenerate(): Promise<string | null> {
+    if (!this.state || this.datingBusy.has('gen')) return null;
+    if (!this.state.dating?.me) return '先建一个匿名资料';
+    this.datingBusy.add('gen');
+    this.emit();
+    const p = buildProfilesPrompt(this.state, host.chatView(), host.names(), host.loreExcerpt(1200));
+    const j = await this.askJson(p.system, p.user, 'live');
+    this.datingBusy.delete('gen');
+    if (typeof j === 'string') {
+      this.emit();
+      return j;
+    }
+    let n = 0;
+    await this.datingSet(d => {
+      const list = cleanProfiles(this.state!, j);
+      n = list.length;
+      d.profiles.push(...list);
+      // 只留最近的 120 个（配对过的留着）
+      const keep = new Set(d.matches.map(m => m.id));
+      d.profiles = d.profiles.filter((x, i, all) => keep.has(x.id) || i >= all.length - 120);
+    });
+    return n ? null : '这次没刷到合适的人，再试一次';
+  }
+
+  async datingSwipe(id: string, kind: 'pass' | 'like' | 'super'): Promise<boolean> {
+    let matched = false;
+    await this.datingSet(d => (matched = swipe(d, id, kind)));
+    // 先喜欢你、或者兴趣比较高的人，配对后可能先打招呼
+    const p = this.state?.dating?.profiles.find(x => x.id === id);
+    if (matched && p && (p.likedMe || p.interest > 0.55) && Math.random() < 0.6) setTimeout(() => void this.datingReply(id), 4000 + Math.random() * 6000);
+    return matched;
+  }
+
+  async datingSend(id: string, text: string): Promise<OpResult> {
+    const t = text.trim().slice(0, 500);
+    if (!t) return { ok: false, reason: '说点什么吧' };
+    const r = await this.datingSet(d => {
+      const m = d.matches.find(x => x.id === id);
+      if (m && !m.ended) {
+        m.msgs.push({ who: 'me', text: t, at: Date.now() });
+        m.read = m.msgs.length;
+      }
+    });
+    clearTimeout(this.datingTimers.get(id));
+    this.datingTimers.set(id, setTimeout(() => void this.datingReply(id), Math.max(2, this.settings.replyDelay || 6) * 1000));
+    return r;
+  }
+
+  private datingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  async datingReply(id: string): Promise<void> {
+    if (!this.state || this.datingBusy.has(id)) return;
+    const prompt = buildDatingChatPrompt(this.state, host.chatView(), id, host.names());
+    const m = this.state.dating?.matches.find(x => x.id === id);
+    if (!prompt || !m || m.ended) return;
+    this.datingBusy.add(id);
+    this.emit();
+    const j = await this.askJson(prompt.system, prompt.user, 'live');
+    this.datingBusy.delete(id);
+    if (typeof j === 'string' || !j) return this.emit();
+    const msgs = (Array.isArray(j.msgs) ? j.msgs : j.msg ? [j.msg] : []).map((x: unknown) => cleanSpoken(String(x ?? ''))).filter(Boolean).slice(0, 3);
+    await this.datingSet(d => {
+      const mm = d.matches.find(x => x.id === id);
+      if (!mm || mm.ended) return;
+      for (const t of msgs) mm.msgs.push({ who: 'them', text: t, at: Date.now() });
+      if (j.unmatch === true) mm.ended = 'them';
     });
   }
 

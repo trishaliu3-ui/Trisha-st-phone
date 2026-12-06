@@ -917,7 +917,7 @@ function convView(ref: ConvRef) {
 /** 聊天里的分享卡片 */
 export function shareCard(sh: ShareContent, onOpen: () => void): HTMLElement {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : sh.source === 'shop' ? 'bag' : sh.source === 'book' ? 'book' : sh.source === 'note' ? 'note' : sh.source === 'photo' ? 'photo' : sh.source === 'fav' ? 'star' : 'link';
+  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : sh.source === 'shop' ? 'bag' : sh.source === 'book' ? 'book' : sh.source === 'note' ? 'note' : sh.source === 'photo' ? 'photo' : sh.source === 'fav' ? 'star' : sh.source === 'music' ? 'music' : sh.source === 'mail' ? 'mail' : 'link';
   const lines = sh.items?.length ? sh.items.slice(0, 3).map(i => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     'button',

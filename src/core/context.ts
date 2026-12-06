@@ -9,6 +9,7 @@ import { describeSquare, squareRelated, squareState, type SquareState } from './
 import { describeGift, describeOrder, shopState } from './shop.ts';
 import { describeMail, mailState } from './mail.ts';
 import { callFromEvent, callState, describeCall } from './calls.ts';
+import { datingSummary } from './dating.ts';
 import { personNotes, SHARED_RULES } from './style.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
@@ -105,7 +106,7 @@ function upcomingLines(a: Archive, chat: ChatView, now: StoryTime, days: number,
     const when = u.inDays === 0 ? '今天' : u.inDays === 1 ? '明天' : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
     const it = u.item;
     const with_ = it.people?.length ? `，和 ${it.people.map(x => displayName(a, x)).join('、')}` : '';
-    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ''}` : ''}${it.place ? ` @${it.place}` : ''}${with_}${it.from === 'user' ? '（{{user}} 自己记的，别人不一定知道）' : ''}${it.note ? `（${it.note}）` : ''}`;
+    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ''}` : ''}${it.place ? ` @${it.place}` : ''}${with_}${it.from === 'user' ? '（{{user}} 自己记的，只有 {{user}} 知道，除非告诉过别人）' : ''}${it.note ? `（${it.note}）` : ''}`;
   });
 }
 
@@ -140,6 +141,7 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     out.push(
       '【手机：本轮之前新发生的互动】',
       '以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。',
+      '隐私：手机里的内容默认只有当事人知道。私聊只有双方知道，群聊只有群成员知道；{{user}} 自己的购物、账单、日历、听歌、相册、备忘录、匿名账号和约会软件只有 {{user}} 知道。除非 {{user}} 分享过、当面说过或让人看到了手机，其他人物不会知道。',
       ...fresh.map(e => `- ${describeEvent(a, e, { read: isRead(e), groupNames, sq })}`),
     );
   }
@@ -167,6 +169,7 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
   const ms = mailState(a, chat);
   for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, id => who(a, id), ms.now)}`);
   for (const g of shop.received.slice(0, 10)) if (g.stage !== 'delivered' || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, id => who(a, id), shop.now)}`);
+  history.push(...datingSummary(a, id => who(a, id)).map(l => (l.startsWith('  ') ? l : `- ${l}`)));
   if (history.length) out.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push('【手机日历：接下来 7 天】', ...soon.map(x => `- ${x}`));
@@ -236,7 +239,7 @@ ${SHARED_RULES}
 8. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
 9. 群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。
 10. 朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不能替{{user}}发圈、点赞或评论。
-11. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评，像真的读过这段一样，就内容本身说话，不要硬扯到自己和{{user}}的关系上，只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。
+11. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评，像真的读过这段一样，就内容本身说话，不要硬扯到自己和{{user}}的关系上，只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。{{user}}分享的歌（source 为 music），人物按自己的音乐口味和性格回应：只针对分享出来的歌名、歌词和“听感”描述（节奏、能量、起伏）说话；对这首歌真实的背景知道就可以聊，不知道不要编；没分享的歌词不要接着往下唱。“一起听”时两个人在同一时间听同一首歌，可以像真的在听一样，但别每首都长篇评论。
 12. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
 13. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
 14. 人物在消息里说“转给你了”只是文字，不产生到账；真正的转账要单独用 transfer.send，并在 basis 写明合理原因，金额符合人物经济状况。不要为了制造内容而发钱。
@@ -312,14 +315,14 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
       .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
       .slice(-8);
     if (!msgs.length) continue;
-    recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
+    recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道）`);
     for (const e of msgs) recentDm.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
   }
 
   const groupLines: string[] = [];
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
-    groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
+    groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
     const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
   }
@@ -367,6 +370,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
 
   const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
   const sections = [
+    `【隐私】下面每一段都写了谁知道。人物只能用 TA 自己知道的内容：A 不会知道 {{user}} 和 B 的私聊、通话、信件和礼物；{{user}} 的购物、账单、日历、听歌、约会软件、匿名账号只有 {{user}} 知道，除非 {{user}} 分享过或在剧情里说过。`,
     `【当前剧情时间】\n${describeNow(tl.now)}${soon.length ? `\n日历（接下来两周）：\n${soon.map(x => `- ${x}`).join('\n')}` : ''}`,
     `【角色与世界设定摘录】\n${input.lore || '（无）'}`,
     ...(input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】\n${input.memory}`] : []),
@@ -387,14 +391,14 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const gifts = shopState(a, chat).orders.filter(o => o.to !== 'user' && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
   const mailLines = mailState(a, chat);
   const mailRecent = mailLines.mails.filter(m => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
-  if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】\n${mailRecent.map(m => `[${m.eventId}] ${describeMail(m, id => `${displayName(a, id)}(${id})`, mailLines.now)}`).join('\n')}`);
+  if (mailRecent.length) sections.push(`【信件 / 邮件（只有收发双方知道；没送到的，收信人不知道内容）】\n${mailRecent.map(m => `[${m.eventId}] ${describeMail(m, id => `${displayName(a, id)}(${id})`, mailLines.now)}`).join('\n')}`);
   const callsRecent = callState(a, chat).calls.filter(c => !narrow || c.with === input.scopePersonId).slice(0, 5);
-  if (callsRecent.length) sections.push(`【通话记录（最近）】\n${callsRecent.map(c => `[${c.id}] ${describeCall(c, id => `${displayName(a, id)}(${id})`)}`).join('\n')}`);
+  if (callsRecent.length) sections.push(`【通话记录（最近，只有通话的两个人知道）】\n${callsRecent.map(c => `[${c.id}] ${describeCall(c, id => `${displayName(a, id)}(${id})`)}`).join('\n')}`);
   const received = shopState(a, chat).received.filter(g => !narrow || g.from === input.scopePersonId).slice(0, 4);
-  if (received.length) sections.push(`【人物给 {{user}} 买的东西】\n${received.map(g => describeGift(g, id => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join('\n')}`);
+  if (received.length) sections.push(`【人物给 {{user}} 买的东西（送的人和 {{user}} 知道）】\n${received.map(g => describeGift(g, id => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join('\n')}`);
   if (gifts.length) {
     const now = shopState(a, chat).now;
-    sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】\n${gifts.map(o => describeOrder(a, o, id => `${displayName(a, id)}(${id})`, now)).join('\n')}`);
+    sections.push(`【{{user}} 送出的礼物（只有 {{user}} 和收礼的人知道；已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】\n${gifts.map(o => describeOrder(a, o, id => `${displayName(a, id)}(${id})`, now)).join('\n')}`);
   }
   if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】\n${input.stickers.join('、')}`);
   sections.push(`【最近剧情】\n${input.recentStory.map(m => `${m.speaker}：${m.text}`).join('\n') || '（无）'}`);

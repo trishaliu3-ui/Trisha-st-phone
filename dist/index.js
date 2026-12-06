@@ -1,9 +1,9 @@
 // src/core/wechat.ts
-var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品", book: "小说片段", note: "备忘录", photo: "照片", fav: "收藏", mail: "信件", game: "小游戏" };
+var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品", book: "小说片段", note: "备忘录", photo: "照片", fav: "收藏", mail: "信件", game: "小游戏", music: "音乐", dating: "约会" };
 function cleanShare(sh) {
   if (!sh) return null;
   const title = String(sh.title ?? "").trim().slice(0, 80);
-  const desc = String(sh.desc ?? "").trim().slice(0, sh.source === "book" ? 1500 : 600);
+  const desc = String(sh.desc ?? "").trim().slice(0, sh.source === "book" ? 1500 : sh.source === "music" ? 900 : 600);
   const items = Array.isArray(sh.items) ? sh.items.slice(0, 30).map((i) => ({ name: String(i?.name ?? "").slice(0, 40), text: String(i?.text ?? "").slice(0, 300) })) : void 0;
   if (!title && !desc && !items?.length) return null;
   return {
@@ -2087,7 +2087,7 @@ function displayName(a, personId) {
 var SHARED_RULES = `共用规则（所有 App 都要遵守，优先于其他要求）：
 A. 人设一致：每个人物的言行都要符合下方资料里的人设、说话风格和{{user}}给 TA 记下的注意事项，前后一致；不同的人说话方式要明显不同，不要都套同一种性格模板。
 B. 关系分寸：情绪强度和亲密程度要和两人现在的关系相符。没有剧情依据时，不要吃醋、占有欲、命令、冷暴力、阴阳怪气，也不要突然热情、表白或撒娇。
-C. 知识边界、不剧透：人物只知道自己经历过的、{{user}}告诉过 TA 的、公开能看到的事。设定里写了但剧情还没揭晓的秘密、身份、过去，不能在手机上提前说出来或暗示；不知道{{user}}没分享的东西（备忘录、收藏、匿名小号、没寄到的信）。小说、歌曲只针对分享出来的部分回应，不剧透后面。
+C. 知识边界、不剧透：人物只知道自己经历过的、{{user}}告诉过 TA 的、公开能看到的事。设定里写了但剧情还没揭晓的秘密、身份、过去，不能在手机上提前说出来或暗示；{{user}}手机里的东西默认只有当事人知道：和别人的私聊只有那两个人知道，群聊只有群成员知道；{{user}}自己的备忘录、收藏、购物和账单、日历、听的歌、相册、匿名小号、约会软件、没寄到的信，别人都不知道。除非{{user}}分享给了 TA、在剧情里当面说过或让 TA 看到过。小说、歌曲只针对分享出来的部分回应，不剧透后面。
 D. 像真人：手机上的话通常简短自然；不写小说旁白，不写 *动作* 或（动作）描写，不要每句都加语气词和表情。
 E. 不套路：不要反复用同一句口头禅、同一种开场、同一种反应；不要为了“有内容”硬凑互动，没有合适的就少写或不写。`;
 function personNotes(p) {
@@ -2129,6 +2129,129 @@ function styleProblem(text, recent, kind = "chat") {
   if (kind !== "letter" && emoji > 3 && emoji / Math.max(1, t.length) > 0.12) return "表情太多";
   if (t.length >= 6 && recent.some((r) => similarity(r, t) >= 0.8)) return "和这个人最近说过的话几乎一样（重复）";
   return null;
+}
+
+// src/core/dating.ts
+var LOOKING = ["随便聊聊", "交朋友", "找搭子", "认真恋爱", "还没想好"];
+var PROMPT_QS = ["周末通常在做什么", "最近单曲循环的歌", "一个没什么用的技能", "理想的第一次见面", "最受不了的事", "我会因为什么心动", "最近在追的东西", "如果有一天空闲"];
+function datingOf(a) {
+  return a.dating ??= { profiles: [], matches: [], known: false };
+}
+function swipe(d, id, kind, rnd = Math.random()) {
+  const p = d.profiles.find((x) => x.id === id);
+  if (!p || p.swiped) return false;
+  p.swiped = kind;
+  if (kind === "pass") return false;
+  const match = p.likedMe || rnd < Math.min(0.95, p.interest + (kind === "super" ? 0.25 : 0));
+  if (match && !d.matches.some((m) => m.id === id)) d.matches.unshift({ id, msgs: [], read: 0, at: Date.now() });
+  return match;
+}
+function cleanProfiles(a, list, now2 = Date.now()) {
+  const d = datingOf(a);
+  const arr = Array.isArray(list) ? list : Array.isArray(list?.profiles) ? list.profiles : [];
+  const out = [];
+  const names2 = new Set(d.profiles.map((p) => p.nick));
+  const realNames = new Set(Object.values(a.people).flatMap((p) => [p.name, ...p.aliases]));
+  for (const x of arr.slice(0, 10)) {
+    const nick = String(x?.nick ?? "").trim().slice(0, 20);
+    const age = Math.round(Number(x?.age));
+    if (!nick || names2.has(nick) || !(age >= 18 && age <= 80)) continue;
+    if (realNames.has(nick)) continue;
+    const person = typeof x.person === "string" && d.known && a.people[x.person] && !a.people[x.person].status ? x.person : void 0;
+    names2.add(nick);
+    out.push({
+      id: `dt_${now2.toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+      nick,
+      gender: x.gender === "male" || x.gender === "female" ? x.gender : "other",
+      age,
+      dist: Math.max(0.3, Math.min(80, Number(x.dist) || 3)),
+      bio: String(x.bio ?? "").slice(0, 200),
+      tags: (Array.isArray(x.tags) ? x.tags : []).map(String).filter(Boolean).slice(0, 6).map((t) => t.slice(0, 10)),
+      prompts: (Array.isArray(x.prompts) ? x.prompts : []).slice(0, 3).map((p) => ({ q: String(p?.q ?? "").slice(0, 30), a: String(p?.a ?? "").slice(0, 120) })).filter((p) => p.q && p.a),
+      look: String(x.look ?? "").slice(0, 120),
+      interest: Math.max(0.05, Math.min(0.95, Number(x.interest) || 0.4)),
+      ...x.likedMe === true ? { likedMe: true } : {},
+      ...person ? { person } : {},
+      voice: String(x.voice ?? "").slice(0, 80),
+      at: now2
+    });
+  }
+  return out;
+}
+var RULES = `你在“小手机”的约会 App（类似 Tinder，匿名）里工作。只输出一个 JSON 对象，不要其他文字。
+
+${SHARED_RULES}
+
+约会 App 的规则：
+- 这是一个匿名平台：大家用网名，不写真名、学校、公司、住址。{{user}} 也是匿名的，没人知道 TA 是谁。
+- 所有人都是成年人（18 岁以上）。不写露骨内容，不写骚扰、强迫、PUA；对方可以冷淡、慢热、不回、取消配对，这些都是正常的。
+- 资料要像真人随手写的：有人写得认真，有人只写一句，有人用梗，有人很无聊；不同的人用不同的语气，不要都套“温柔 / 有趣 / 爱旅行”的模板，也不要每个人都完美。
+- 资料符合剧情的世界观、时代、城市和{{user}}的筛选。`;
+function buildProfilesPrompt(a, chat, names2, lore) {
+  const d = datingOf(a);
+  const me = d.me;
+  const seen = d.profiles.slice(-30).map((p) => `${p.nick}（${p.age}）`).join("、") || "（无）";
+  const known = d.known ? `
+【熟人也可能在用】下面这些人如果按人设、年龄和处境确实可能在用约会软件，可以让其中最多一个用匿名资料出现（写 "person":"人物ID"），网名、简介不能透露真实身份，但说话方式、爱好要符合 TA 的人设；不合适就一个都不要放（已故、失踪、明显不会用的人不要放）。
+${Object.values(a.people).filter((p) => !p.status).map((p) => `- ${p.id}｜${p.name}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}`).join("\n")}` : "";
+  const user = [
+    `【当前剧情时间】
+${describeNow(storyNow(a, chat))}`,
+    `【世界观摘录（只用来决定平台和人像不像这个世界）】
+${lore.slice(0, 800) || "（无）"}`,
+    `【{{user}} 的匿名资料】
+网名：${me.nick}｜${me.age} 岁｜想认识：${me.want === "all" ? "不限" : me.want === "male" ? "男生" : "女生"}｜想找：${me.looking}
+简介：${me.bio || "（没写）"}
+标签：${me.tags.join("、") || "（无）"}`,
+    `【已经刷到过的（不要重复）】
+${seen}${known}`,
+    `任务：生成 6~8 个附近的人的资料卡。可选的资料问题：${PROMPT_QS.join("、")}（每人挑 1~3 个回答）。
+interest 写 0.05~0.95：这个人看到{{user}}的资料后有多大可能也喜欢 TA（按两人资料合不合，大多数人在 0.2~0.6）；likedMe 写 true 表示 TA 已经先喜欢了{{user}}（最多一两个）。voice 写这个人打字聊天的样子（一句话）。look 写照片上看得到的样子（一句，客观）。
+输出格式：{"profiles":[{"nick":"","gender":"male | female | other","age":0,"dist":0,"bio":"","tags":[""],"prompts":[{"q":"","a":""}],"look":"","voice":"","interest":0,"likedMe":false}]}`
+  ].join("\n\n");
+  const sub = (s) => s.replaceAll("{{user}}", names2.user).replaceAll("{{char}}", names2.char);
+  return { system: sub(RULES), user: sub(user) };
+}
+function buildDatingChatPrompt(a, chat, matchId, names2) {
+  const d = datingOf(a);
+  const p = d.profiles.find((x) => x.id === matchId);
+  const m = d.matches.find((x) => x.id === matchId);
+  if (!p || !m || !d.me) return null;
+  const person = p.person ? a.people[p.person] : void 0;
+  const me = d.me;
+  const user = [
+    `【你】网名「${p.nick}」｜${p.age} 岁｜${p.bio}｜标签：${p.tags.join("、")}${p.prompts.length ? `
+资料问答：${p.prompts.map((x) => `${x.q}：${x.a}`).join("；")}` : ""}
+打字的样子：${p.voice || "普通"}${person ? `
+你其实是 ${person.name}：${person.summary}${person.speechStyle ? `｜说话风格：${person.speechStyle}` : ""}${personNotes(person)}
+你在约会软件上用的是匿名身份，不会主动暴露自己是谁；你不知道对面这个匿名的人是谁，也不要猜成你认识的人。` : ""}`,
+    `【现在】
+${describeNow(storyNow(a, chat))}`,
+    `【对方的匿名资料（你只知道这些）】
+网名：${me.nick}｜${me.age} 岁｜想找：${me.looking}
+简介：${me.bio || "（没写）"}
+标签：${me.tags.join("、") || "（无）"}`,
+    `【你们在 App 里的聊天】
+${m.msgs.slice(-24).map((x) => `${x.who === "me" ? "对方" : "你"}：${x.text}`).join("\n") || "（刚配对，还没说话）"}`,
+    `任务：对方刚发了消息（或者刚配对）。按你的性格、对对方的兴趣（${Math.round(p.interest * 100)}%）和此刻的时间决定怎么回：可以回一两条，可以晚点回（返回空数组），兴趣很低或者对方让你不舒服可以取消配对（unmatch 写 true，最好先说一句）。刚认识的陌生人不会马上很热情，也不会马上要联系方式或见面。
+输出格式：{"msgs":["<你发的消息>"],"unmatch":false}`
+  ].join("\n\n");
+  const sub = (s) => s.replaceAll("{{user}}", names2.user).replaceAll("{{char}}", names2.char);
+  return { system: sub(RULES), user: sub(user) };
+}
+function datingSummary(a, who3) {
+  const d = a.dating;
+  if (!d?.me) return [];
+  const live = d.matches.filter((m) => !m.ended && m.msgs.length);
+  if (!live.length) return [];
+  const lines = [`{{user}} 在用一个匿名约会 App（只有 {{user}} 自己知道），网名「${d.me.nick}」，正在和 ${live.length} 个匿名的人聊天`];
+  for (const m of live.slice(0, 4)) {
+    const p = d.profiles.find((x) => x.id === m.id);
+    if (!p) continue;
+    const last = m.msgs.at(-1);
+    lines.push(`  · 「${p.nick}」${p.age} 岁，聊了 ${m.msgs.length} 条，最后一条是${last.who === "me" ? "{{user}}" : "对方"}发的：${last.text.slice(0, 40)}${p.person ? `（这个匿名的人其实是 ${who3(p.person)}；TA 不知道对面是 {{user}}，{{user}} 也不知道是 TA）` : ""}`);
+  }
+  return lines;
 }
 
 // src/core/context.ts
@@ -2217,7 +2340,7 @@ function upcomingLines(a, chat, now2, days, real) {
     const when = u.inDays === 0 ? "今天" : u.inDays === 1 ? "明天" : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
     const it = u.item;
     const with_ = it.people?.length ? `，和 ${it.people.map((x) => displayName(a, x)).join("、")}` : "";
-    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.from === "user" ? "（{{user}} 自己记的，别人不一定知道）" : ""}${it.note ? `（${it.note}）` : ""}`;
+    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.from === "user" ? "（{{user}} 自己记的，只有 {{user}} 知道，除非告诉过别人）" : ""}${it.note ? `（${it.note}）` : ""}`;
   });
 }
 var MAX_NEW_IN_INJECTION = 40;
@@ -2237,6 +2360,7 @@ function buildInjection(a, chat, opts = {}) {
     out.push(
       "【手机：本轮之前新发生的互动】",
       "以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。",
+      "隐私：手机里的内容默认只有当事人知道。私聊只有双方知道，群聊只有群成员知道；{{user}} 自己的购物、账单、日历、听歌、相册、备忘录、匿名账号和约会软件只有 {{user}} 知道。除非 {{user}} 分享过、当面说过或让人看到了手机，其他人物不会知道。",
       ...fresh.map((e) => `- ${describeEvent(a, e, { read: isRead(e), groupNames, sq })}`)
     );
   }
@@ -2260,6 +2384,7 @@ function buildInjection(a, chat, opts = {}) {
   const ms = mailState(a, chat);
   for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, (id) => who(a, id), ms.now)}`);
   for (const g of shop.received.slice(0, 10)) if (g.stage !== "delivered" || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, (id) => who(a, id), shop.now)}`);
+  history.push(...datingSummary(a, (id) => who(a, id)).map((l) => l.startsWith("  ") ? l : `- ${l}`));
   if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push("【手机日历：接下来 7 天】", ...soon.map((x) => `- ${x}`));
@@ -2275,7 +2400,7 @@ function markCounted(a, eventIds, anchor) {
   }
   return changed;
 }
-var RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
+var RULES2 = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
 
 ${SHARED_RULES}
 
@@ -2292,7 +2417,7 @@ ${SHARED_RULES}
 8. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
 9. 群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。
 10. 朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不能替{{user}}发圈、点赞或评论。
-11. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评，像真的读过这段一样，就内容本身说话，不要硬扯到自己和{{user}}的关系上，只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。
+11. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评，像真的读过这段一样，就内容本身说话，不要硬扯到自己和{{user}}的关系上，只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。{{user}}分享的歌（source 为 music），人物按自己的音乐口味和性格回应：只针对分享出来的歌名、歌词和“听感”描述（节奏、能量、起伏）说话；对这首歌真实的背景知道就可以聊，不知道不要编；没分享的歌词不要接着往下唱。“一起听”时两个人在同一时间听同一首歌，可以像真的在听一样，但别每首都长篇评论。
 12. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
 13. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
 14. 人物在消息里说“转给你了”只是文字，不产生到账；真正的转账要单独用 transfer.send，并在 basis 写明合理原因，金额符合人物经济状况。不要为了制造内容而发钱。
@@ -2364,13 +2489,13 @@ function buildUpdatePrompt(a, chat, input) {
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
-    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
+    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道）`);
     for (const e of msgs) recentDm3.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
   }
   const groupLines = [];
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
-    groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}`);
+    groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}`);
     const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
   }
@@ -2399,6 +2524,7 @@ ${input.mailArrived.text}` : input.callMissed && input.scopePersonId ? `任务�
 TA 什么时候看到未接来电、要不要回，按 TA 此刻的状态、性格和两人的关系来：可以回个电话（call.ring，第一句要接得上“刚才没接到”），可以发条消息，也可以暂时不理。` : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
   const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
   const sections = [
+    `【隐私】下面每一段都写了谁知道。人物只能用 TA 自己知道的内容：A 不会知道 {{user}} 和 B 的私聊、通话、信件和礼物；{{user}} 的购物、账单、日历、听歌、约会软件、匿名账号只有 {{user}} 知道，除非 {{user}} 分享过或在剧情里说过。`,
     `【当前剧情时间】
 ${describeNow(tl.now)}${soon.length ? `
 日历（接下来两周）：
@@ -2429,17 +2555,17 @@ ${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在
   const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
   const mailLines = mailState(a, chat);
   const mailRecent = mailLines.mails.filter((m) => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
-  if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】
+  if (mailRecent.length) sections.push(`【信件 / 邮件（只有收发双方知道；没送到的，收信人不知道内容）】
 ${mailRecent.map((m) => `[${m.eventId}] ${describeMail(m, (id) => `${displayName(a, id)}(${id})`, mailLines.now)}`).join("\n")}`);
   const callsRecent = callState(a, chat).calls.filter((c) => !narrow || c.with === input.scopePersonId).slice(0, 5);
-  if (callsRecent.length) sections.push(`【通话记录（最近）】
+  if (callsRecent.length) sections.push(`【通话记录（最近，只有通话的两个人知道）】
 ${callsRecent.map((c) => `[${c.id}] ${describeCall(c, (id) => `${displayName(a, id)}(${id})`)}`).join("\n")}`);
   const received = shopState(a, chat).received.filter((g) => !narrow || g.from === input.scopePersonId).slice(0, 4);
-  if (received.length) sections.push(`【人物给 {{user}} 买的东西】
+  if (received.length) sections.push(`【人物给 {{user}} 买的东西（送的人和 {{user}} 知道）】
 ${received.map((g) => describeGift(g, (id) => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join("\n")}`);
   if (gifts.length) {
     const now2 = shopState(a, chat).now;
-    sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】
+    sections.push(`【{{user}} 送出的礼物（只有 {{user}} 和收礼的人知道；已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】
 ${gifts.map((o) => describeOrder(a, o, (id) => `${displayName(a, id)}(${id})`, now2)).join("\n")}`);
   }
   if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】
@@ -2451,7 +2577,7 @@ ${input.userInput ?? "（无）"}`, `【本轮正文回复】
 ${input.replyText ?? ""}`);
   sections.push(task);
   const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
-  return { system: sub(RULES), user: sub(sections.join("\n\n")) };
+  return { system: sub(RULES2), user: sub(sections.join("\n\n")) };
 }
 
 // src/core/calls.ts
@@ -3774,7 +3900,8 @@ var DEFAULT_SETTINGS = {
   visible: false,
   folded: true,
   split: false,
-  datingApp: false,
+  datingApp: true,
+  datingAsked: false,
   guideDone: false,
   guideReply: false,
   lockScreen: true,
@@ -4351,7 +4478,7 @@ function builtinGlyph(id) {
 }
 
 // src/core/square-prompt.ts
-var RULES2 = `你是“小手机”插件里「广场」App 的内容生成器。广场是一个类似 Twitter / X 的公开社交平台：不用加好友，谁都可以看、点赞、评论、转发、引用、关注、私信。你不写剧情，只按格式输出候选提议，程序校验后生效。
+var RULES3 = `你是“小手机”插件里「广场」App 的内容生成器。广场是一个类似 Twitter / X 的公开社交平台：不用加好友，谁都可以看、点赞、评论、转发、引用、关注、私信。你不写剧情，只按格式输出候选提议，程序校验后生效。
 
 ${SHARED_RULES}
 
@@ -4453,11 +4580,11 @@ ${dms.join("\n")}`);
   sections.push(`【最近剧情】
 ${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无）"}`, task);
   const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
-  return { system: sub(RULES2), user: sub(sections.join("\n\n")) };
+  return { system: sub(RULES3), user: sub(sections.join("\n\n")) };
 }
 
 // src/core/shop-prompt.ts
-var RULES3 = `你是“小手机”插件里「商店」App 的商品生成器。你不写剧情，只按格式输出商品，程序校验后上架。
+var RULES4 = `你是“小手机”插件里「商店」App 的商品生成器。你不写剧情，只按格式输出商品，程序校验后上架。
 
 ${SHARED_RULES}
 
@@ -4517,7 +4644,7 @@ ${input.recentStory.slice(-4).map((m) => `${m.speaker}：${m.text}`).join("\n") 
     task
   ];
   const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
-  return { system: sub(RULES3), user: sub(sections.join("\n\n")) };
+  return { system: sub(RULES4), user: sub(sections.join("\n\n")) };
 }
 function knownAbout(a, chat, pid) {
   const lines = [];
@@ -4532,7 +4659,7 @@ function knownAbout(a, chat, pid) {
 }
 
 // src/core/mail-prompt.ts
-var RULES4 = `你是“小手机”里「信件」App 的收件服务器，模拟{{user}}这个人在这个世界里会收到的“外部来信”：不在手机通讯录里的人和机构写来的邮件。你不写剧情，只按格式输出，程序校验后放进收件箱。
+var RULES5 = `你是“小手机”里「信件」App 的收件服务器，模拟{{user}}这个人在这个世界里会收到的“外部来信”：不在手机通讯录里的人和机构写来的邮件。你不写剧情，只按格式输出，程序校验后放进收件箱。
 
 ${SHARED_RULES}
 
@@ -4552,7 +4679,7 @@ var FORMAT = `输出格式：只输出
 function buildMailPrompt(a, chat, input) {
   const ms = mailState(a, chat);
   const who3 = (id) => displayName(a, id);
-  const inbox = ms.mails.filter((m) => m.to === "user" && m.delivered).slice(0, 15).map((m) => `- ${mailPartyName(m, "from", who3)}${m.from === "ext" ? `（${MAIL_CATS[m.cat]}）` : ""}：${m.subject || m.body.slice(0, 20)}`);
+  const inbox = ms.mails.filter((m) => m.to === "user" && m.delivered && m.from === "ext").slice(0, 15).map((m) => `- ${mailPartyName(m, "from", who3)}${m.from === "ext" ? `（${MAIL_CATS[m.cat]}）` : ""}：${m.subject || m.body.slice(0, 20)}`);
   const sent = ms.mails.filter((m) => m.from === "user" && m.to === "ext").slice(0, 6).map((m) => `- 给 ${mailPartyName(m, "to", who3)}${m.ext?.addr ? ` <${m.ext.addr}>` : ""}：${m.subject || m.body.slice(0, 20)}`);
   const people = Object.values(a.people).map((p) => p.name).join("、") || "（无）";
   let task;
@@ -4576,14 +4703,14 @@ ${input.lore ? input.lore.slice(0, 1500) : "（无）"}`,
 ${input.recentStory.slice(-4).map((x) => `${x.speaker}：${x.text.slice(0, 300)}`).join("\n") || "（无）"}`,
     `【人物列表（这些人不在这里写信）】
 ${people}`,
-    `【收件箱里已有的】
+    `【收件箱里已有的外部来信（不要重复）】
 ${inbox.join("\n") || "（空）"}`,
     `【{{user}} 写给外部的】
 ${sent.join("\n") || "（无）"}`,
     task
   ];
   const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
-  return { system: sub(`${RULES4}
+  return { system: sub(`${RULES5}
 
 ${FORMAT}`), user: sub(sections.join("\n\n")) };
 }
@@ -5726,6 +5853,77 @@ ${p.name}：${p.summary}`;
       return { ok: true, eventId: "call", duplicate: false };
     });
   }
+  // ---------- 约会（匿名） ----------
+  datingBusy = /* @__PURE__ */ new Set();
+  datingSet(fn) {
+    return this.op((d) => {
+      fn(datingOf(d));
+      return { ok: true, eventId: "dating", duplicate: false };
+    });
+  }
+  /** 刷新附近的人：一次 6~8 个 */
+  async datingGenerate() {
+    if (!this.state || this.datingBusy.has("gen")) return null;
+    if (!this.state.dating?.me) return "先建一个匿名资料";
+    this.datingBusy.add("gen");
+    this.emit();
+    const p = buildProfilesPrompt(this.state, chatView(), names(), loreExcerpt(1200));
+    const j = await this.askJson(p.system, p.user, "live");
+    this.datingBusy.delete("gen");
+    if (typeof j === "string") {
+      this.emit();
+      return j;
+    }
+    let n = 0;
+    await this.datingSet((d) => {
+      const list = cleanProfiles(this.state, j);
+      n = list.length;
+      d.profiles.push(...list);
+      const keep = new Set(d.matches.map((m) => m.id));
+      d.profiles = d.profiles.filter((x, i, all) => keep.has(x.id) || i >= all.length - 120);
+    });
+    return n ? null : "这次没刷到合适的人，再试一次";
+  }
+  async datingSwipe(id, kind) {
+    let matched = false;
+    await this.datingSet((d) => matched = swipe(d, id, kind));
+    const p = this.state?.dating?.profiles.find((x) => x.id === id);
+    if (matched && p && (p.likedMe || p.interest > 0.55) && Math.random() < 0.6) setTimeout(() => void this.datingReply(id), 4e3 + Math.random() * 6e3);
+    return matched;
+  }
+  async datingSend(id, text) {
+    const t = text.trim().slice(0, 500);
+    if (!t) return { ok: false, reason: "说点什么吧" };
+    const r = await this.datingSet((d) => {
+      const m = d.matches.find((x) => x.id === id);
+      if (m && !m.ended) {
+        m.msgs.push({ who: "me", text: t, at: Date.now() });
+        m.read = m.msgs.length;
+      }
+    });
+    clearTimeout(this.datingTimers.get(id));
+    this.datingTimers.set(id, setTimeout(() => void this.datingReply(id), Math.max(2, this.settings.replyDelay || 6) * 1e3));
+    return r;
+  }
+  datingTimers = /* @__PURE__ */ new Map();
+  async datingReply(id) {
+    if (!this.state || this.datingBusy.has(id)) return;
+    const prompt = buildDatingChatPrompt(this.state, chatView(), id, names());
+    const m = this.state.dating?.matches.find((x) => x.id === id);
+    if (!prompt || !m || m.ended) return;
+    this.datingBusy.add(id);
+    this.emit();
+    const j = await this.askJson(prompt.system, prompt.user, "live");
+    this.datingBusy.delete(id);
+    if (typeof j === "string" || !j) return this.emit();
+    const msgs = (Array.isArray(j.msgs) ? j.msgs : j.msg ? [j.msg] : []).map((x) => cleanSpoken(String(x ?? ""))).filter(Boolean).slice(0, 3);
+    await this.datingSet((d) => {
+      const mm = d.matches.find((x) => x.id === id);
+      if (!mm || mm.ended) return;
+      for (const t of msgs) mm.msgs.push({ who: "them", text: t, at: Date.now() });
+      if (j.unmatch === true) mm.ended = "them";
+    });
+  }
   // ---------- 小游戏 ----------
   startGame(kind, withId, state) {
     return this.op((d) => {
@@ -6060,6 +6258,15 @@ var ICONS = {
   repost: ["M7 7h10l-3-3", "M17 7v5", "M17 17H7l3 3", "M7 17v-5"],
   bell: ["M6 16V11a6 6 0 1 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0"],
   mail: ["M4 6h16v12H4z", "M4 7l8 6 8-6"],
+  music: ["M9 18V6l11-2v12", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
+  play: ["M7 5l12 7-12 7z"],
+  pause: ["M8 5v14", "M16 5v14"],
+  next: ["M6 5l10 7-10 7z", "M18 5v14"],
+  prev: ["M18 5L8 12l10 7z", "M6 5v14"],
+  shuffle: ["M4 7h3c4 0 6 10 10 10h3", "M4 17h3c1.6 0 2.8-1.6 3.9-3.4", "M13.1 9.4C14.2 7.6 15.4 7 17 7h3", "M18 4l3 3-3 3", "M18 14l3 3-3 3"],
+  repeat: ["M4 11V9a3 3 0 0 1 3-3h12", "M16 3l3 3-3 3", "M20 13v2a3 3 0 0 1-3 3H5", "M8 21l-3-3 3-3"],
+  headphones: ["M4 15v-3a8 8 0 0 1 16 0v3", "M4 15h3v6H5a1 1 0 0 1-1-1z", "M20 15h-3v6h2a1 1 0 0 0 1-1z"],
+  flame: ["M12 21c4 0 7-3 7-7 0-5-5-7-5-11-3 2-5 5-5 8-1-1-2-2-2-4-2 2-2 4-2 7 0 4 3 7 7 7z"],
   phone: ["M5 4h3.5l1.8 4.4-2.3 1.5a11 11 0 0 0 6.1 6.1l1.5-2.3L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"],
   video: ["M3 7h12v10H3z", "M15 10.5l6-3.5v10l-6-3.5"],
   voicemail: ["M6.5 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M17.5 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M6.5 15.5h11"],
@@ -6962,7 +7169,7 @@ var Phone = class {
       h("span", { class: "sp-cam-side" }, h("i", { class: "sp-flash" }), h("i", { class: "sp-mic" }))
     );
     const ch = t.caseStyle !== "none" ? t.caseCharacter ?? "none" : "none";
-    const face = ch === "none" ? null : h(
+    const face2 = ch === "none" ? null : h(
       "div",
       { class: "sp-char", dataset: { char: ch } },
       h("i", { class: "sp-c-belly" }),
@@ -6980,7 +7187,7 @@ var Phone = class {
     );
     this.backEl.replaceChildren(
       h("div", { class: "sp-back-cover" }, h("span", { class: "sp-back-time" })),
-      h("div", { class: "sp-back-half" }, t.backImage ? h("div", { class: "sp-back-img" }) : null, t.backImage ? null : face, t.backImage ? null : cam)
+      h("div", { class: "sp-back-half" }, t.backImage ? h("div", { class: "sp-back-img" }) : null, t.backImage ? null : face2, t.backImage ? null : cam)
     );
     this.backEl.dataset.case = t.caseStyle;
     this.backEl.classList.toggle("sp-has-char", ch !== "none");
@@ -9595,7 +9802,9 @@ function pickBookFiles() {
     input.type = "file";
     input.accept = ".txt,.epub,text/plain,application/epub+zip";
     input.multiple = true;
-    input.addEventListener("change", () => resolve([...input.files ?? []]));
+    input.style.display = "none";
+    document.body.append(input);
+    input.addEventListener("change", () => (resolve([...input.files ?? []]), input.remove()));
     input.click();
   });
 }
@@ -10910,6 +11119,978 @@ function mailMeView(phone) {
   return { el: el2 };
 }
 
+// src/core/music.ts
+function parseLyrics(raw) {
+  const out = [];
+  let title;
+  let artist;
+  let synced = false;
+  for (const line of String(raw ?? "").replace(/\r/g, "").split("\n")) {
+    const meta = /^\[(ti|ar|al|by|offset|length|re|ve):([^\]]*)\]\s*$/i.exec(line.trim());
+    if (meta) {
+      if (meta[1].toLowerCase() === "ti") title = meta[2].trim();
+      if (meta[1].toLowerCase() === "ar") artist = meta[2].trim();
+      continue;
+    }
+    const tags = [...line.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+    const text = line.replace(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g, "").trim();
+    if (tags.length) {
+      synced = true;
+      for (const m of tags) out.push({ t: Number(m[1]) * 60 + Number(m[2].replace(":", ".")), text });
+    } else if (text) out.push({ t: -1, text });
+  }
+  if (synced) {
+    const timed = out.filter((l) => l.t >= 0).sort((a, b) => a.t - b.t);
+    return { lines: timed, synced, ...title ? { title } : {}, ...artist ? { artist } : {} };
+  }
+  return { lines: out, synced, ...title ? { title } : {}, ...artist ? { artist } : {} };
+}
+function lineAt(lines, sec) {
+  let idx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].t <= sec + 0.15) idx = i;
+    else break;
+  }
+  return idx;
+}
+function describeFeel(f) {
+  if (!f) return "";
+  const tempo = f.bpm < 75 ? "很慢" : f.bpm < 100 ? "偏慢" : f.bpm < 125 ? "中速" : f.bpm < 150 ? "偏快" : "很快";
+  const energy = f.energy < 0.3 ? "安静、轻" : f.energy < 0.55 ? "不吵不闹" : f.energy < 0.75 ? "比较有劲" : "很响、很满";
+  const dyn = f.dynamics > 0.55 ? "起伏很大（有安静的段落也有爆发）" : f.dynamics > 0.3 ? "有一些起伏" : "从头到尾比较平";
+  const tone = f.bright > 0.6 ? "声音偏亮" : f.bright < 0.35 ? "声音偏暗、偏厚" : "";
+  return `节奏${tempo}（约 ${Math.round(f.bpm)} BPM），${energy}，${dyn}${tone ? `，${tone}` : ""}`;
+}
+function analyzeSamples(data, rate) {
+  const hop = Math.max(1, Math.round(rate / 100));
+  const frames = [];
+  let zc = 0;
+  for (let i = 0; i + hop <= data.length; i += hop) {
+    let s = 0;
+    for (let j = i; j < i + hop; j++) {
+      const v = data[j];
+      s += v * v;
+      if (j > i && v >= 0 !== data[j - 1] >= 0) zc++;
+    }
+    frames.push(Math.sqrt(s / hop));
+  }
+  if (frames.length < 50) return { bpm: 100, energy: 0.3, dynamics: 0.2, bright: 0.5 };
+  const sorted = [...frames].sort((a, b) => a - b);
+  const q = (p) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  const rms = frames.reduce((a, b) => a + b, 0) / frames.length;
+  const energy = Math.min(1, rms / 0.25);
+  const dynamics = Math.min(1, (q(0.9) - q(0.2)) / Math.max(0.02, q(0.9)));
+  const bright = Math.min(1, zc / data.length / 0.12);
+  const onset = frames.map((v, i) => Math.max(0, v - (frames[i - 1] ?? v)));
+  let best = 0;
+  let bestLag = 50;
+  for (let lag = 33; lag <= 100; lag++) {
+    let s = 0;
+    for (let i = lag; i < onset.length; i++) s += onset[i] * onset[i - lag];
+    const bpm = 6e3 / lag;
+    const w = 1 - Math.min(0.3, Math.abs(bpm - 110) / 400);
+    if (s * w > best) {
+      best = s * w;
+      bestLag = lag;
+    }
+  }
+  return { bpm: 6e3 / bestLag, energy, dynamics, bright };
+}
+function parseMusicLink(raw) {
+  const url = raw.trim();
+  if (!/^https?:\/\//i.test(url)) return null;
+  let m;
+  if ((m = /music\.163\.com\/.*?song\?id=(\d+)/.exec(url)) || (m = /music\.163\.com\/song\/(\d+)/.exec(url)) || (m = /y\.music\.163\.com\/m\/song\?id=(\d+)/.exec(url))) return { platform: "网易云音乐", embed: `https://music.163.com/outchain/player?type=2&id=${m[1]}&auto=0&height=66`, url };
+  if (m = /open\.spotify\.com\/(?:intl-\w+\/)?track\/([A-Za-z0-9]+)/.exec(url)) return { platform: "Spotify", embed: `https://open.spotify.com/embed/track/${m[1]}`, url };
+  if (m = /bilibili\.com\/video\/(BV[A-Za-z0-9]+)/.exec(url)) return { platform: "哔哩哔哩", embed: `https://player.bilibili.com/player.html?bvid=${m[1]}&autoplay=0`, url };
+  if (m = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{6,})/.exec(url)) return { platform: "YouTube", embed: `https://www.youtube.com/embed/${m[1]}`, url };
+  if (/y\.qq\.com|i\.y\.qq\.com/.test(url)) return { platform: "QQ 音乐", url };
+  if (/music\.apple\.com/.test(url)) return { platform: "Apple Music", url, embed: url.replace("music.apple.com", "embed.music.apple.com") };
+  if (/kugou\.com/.test(url)) return { platform: "酷狗音乐", url };
+  return { platform: "链接", url };
+}
+function songShareDesc(t, lines = []) {
+  const parts2 = [`《${t.title}》${t.artist ? ` - ${t.artist}` : ""}`];
+  const feel = describeFeel(t.feel);
+  if (feel) parts2.push(`听感：${feel}`);
+  if (t.note) parts2.push(`{{user}} 写的：${t.note}`);
+  if (lines.length) parts2.push(`分享的歌词：
+${lines.slice(0, 8).join("\n")}`);
+  return parts2.join("\n");
+}
+
+// src/ui/music-store.ts
+var DB3 = "stphone-music";
+var META2 = "meta";
+var FILES = "files";
+var MAX_SONG = 60 * 1024 * 1024;
+var dbp3 = null;
+function db3() {
+  dbp3 ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB3, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(META2, { keyPath: "id" });
+      req.result.createObjectStore(FILES, { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("无法打开音乐库"));
+  });
+  return dbp3;
+}
+function tx3(store, mode, fn) {
+  return db3().then(
+    (d) => new Promise((resolve, reject) => {
+      const t = d.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(req ? req.result : void 0);
+      t.onerror = () => reject(t.error ?? new Error("音乐库读写失败"));
+    })
+  );
+}
+var newId2 = () => `mu_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+async function listTracks() {
+  const all = await tx3(META2, "readonly", (s) => s.getAll()) ?? [];
+  return all.sort((a, b) => b.added - a.added);
+}
+async function getTrack(id) {
+  return await tx3(META2, "readonly", (s) => s.get(id));
+}
+async function saveTrack(t) {
+  await tx3(META2, "readwrite", (s) => void s.put(t));
+}
+async function deleteTrack(id) {
+  await tx3(META2, "readwrite", (s) => void s.delete(id));
+  await tx3(FILES, "readwrite", (s) => void s.delete(id));
+}
+async function trackBlob(id) {
+  const r = await tx3(FILES, "readonly", (s) => s.get(id));
+  return r?.blob;
+}
+function guessName(file) {
+  const base2 = file.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
+  const m = /^(.+?)\s+-\s+(.+)$/.exec(base2);
+  return m ? { artist: m[1].trim(), title: m[2].trim() } : { title: base2, artist: "" };
+}
+async function importFiles(files) {
+  const added = [];
+  const failed = [];
+  const lrcs = /* @__PURE__ */ new Map();
+  for (const f of files) if (/\.(lrc|txt)$/i.test(f.name)) lrcs.set(f.name.replace(/\.[^.]+$/, ""), f);
+  for (const f of files) {
+    if (/\.(lrc|txt)$/i.test(f.name)) continue;
+    if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|ogg|oga|opus|flac|wav|webm)$/i.test(f.name)) {
+      failed.push(`${f.name}（不是音频）`);
+      continue;
+    }
+    if (f.size > MAX_SONG) {
+      failed.push(`${f.name}（超过 60 MB）`);
+      continue;
+    }
+    const base2 = f.name.replace(/\.[^.]+$/, "");
+    const lrc = lrcs.get(base2);
+    const t = { id: newId2(), ...guessName(f.name), album: "", kind: "file", mime: f.type || "audio/mpeg", size: f.size, lyrics: lrc ? await lrc.text() : "", added: Date.now(), played: 0, plays: 0 };
+    await tx3(FILES, "readwrite", (s) => void s.put({ id: t.id, blob: f }));
+    await saveTrack(t);
+    added.push(t);
+  }
+  void (async () => {
+    for (const t of added) {
+      try {
+        const info = await analyzeBlob(await trackBlob(t.id));
+        if (info) await saveTrack({ ...await getTrack(t.id) ?? t, feel: info.feel, duration: info.duration });
+      } catch {
+      }
+    }
+    listeners.forEach((f) => f());
+  })();
+  return { added, failed };
+}
+async function addLink(raw, title, artist) {
+  const info = parseMusicLink(raw);
+  if (!info) return "链接要以 http 开头";
+  const t = { id: newId2(), title: title.trim() || "未命名", artist: artist.trim(), album: "", kind: "link", url: info.url, platform: info.platform, ...info.embed ? { embed: info.embed } : {}, lyrics: "", added: Date.now(), played: 0, plays: 0 };
+  await saveTrack(t);
+  return t;
+}
+async function analyzeBlob(blob) {
+  if (!blob) return null;
+  const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (!AC) return null;
+  const ctx2 = new AC();
+  try {
+    const buf = await ctx2.decodeAudioData(await blob.arrayBuffer());
+    const rate = buf.sampleRate;
+    const n = Math.min(buf.length, rate * 90);
+    const start2 = buf.length > rate * 120 ? Math.floor(rate * 20) : 0;
+    const mono = new Float32Array(Math.min(n, buf.length - start2));
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < mono.length; i++) mono[i] += d[start2 + i] / buf.numberOfChannels;
+    }
+    return { feel: analyzeSamples(mono, rate), duration: buf.duration };
+  } finally {
+    void ctx2.close?.();
+  }
+}
+function pickAudioFiles() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*,.mp3,.m4a,.aac,.ogg,.opus,.flac,.wav,.lrc";
+    input.multiple = true;
+    input.style.display = "none";
+    document.body.append(input);
+    input.addEventListener("change", () => (resolve([...input.files ?? []]), input.remove()));
+    input.click();
+  });
+}
+function pickLyricFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".lrc,.txt,text/plain";
+    input.addEventListener("change", () => {
+      const f = input.files?.[0];
+      if (!f) return resolve(null);
+      void f.text().then(resolve, () => resolve(null));
+      input.remove();
+    });
+    input.style.display = "none";
+    document.body.append(input);
+    input.click();
+  });
+}
+var listeners = /* @__PURE__ */ new Set();
+function onMusic(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+var emit = () => listeners.forEach((f) => f());
+var Player = class {
+  audio = new Audio();
+  queue = [];
+  current = null;
+  mode = "order";
+  url = "";
+  /** 一起听：和谁（人物 ID） */
+  together = null;
+  onTrackStart;
+  constructor() {
+    this.audio.preload = "metadata";
+    for (const ev of ["play", "pause", "timeupdate", "loadedmetadata", "ended", "error"]) this.audio.addEventListener(ev, () => emit());
+    this.audio.addEventListener("ended", () => void this.next(true));
+  }
+  get playing() {
+    return !!this.current && (this.current.kind === "link" || !this.audio.paused);
+  }
+  async play(id, queue) {
+    if (queue) this.queue = queue;
+    const t = await getTrack(id);
+    if (!t) return "这首歌不在了";
+    this.audio.pause();
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url = "";
+    this.current = t;
+    t.played = Date.now();
+    t.plays += 1;
+    void saveTrack(t);
+    if (t.kind === "file") {
+      const blob = await trackBlob(t.id);
+      if (!blob) return "找不到音频文件";
+      this.url = URL.createObjectURL(blob);
+      this.audio.src = this.url;
+      try {
+        await this.audio.play();
+      } catch {
+        emit();
+        return "浏览器没有允许自动播放，点一下播放键";
+      }
+    } else this.audio.removeAttribute("src");
+    this.onTrackStart?.(t);
+    emit();
+    return null;
+  }
+  toggle() {
+    if (!this.current || this.current.kind !== "file") return;
+    if (this.audio.paused) void this.audio.play().catch(() => {
+    });
+    else this.audio.pause();
+  }
+  async next(auto = false) {
+    if (!this.current || !this.queue.length) return;
+    if (auto && this.mode === "one") {
+      this.audio.currentTime = 0;
+      void this.audio.play().catch(() => {
+      });
+      return;
+    }
+    const i = this.queue.indexOf(this.current.id);
+    const n = this.mode === "shuffle" ? Math.floor(Math.random() * this.queue.length) : (i + 1) % this.queue.length;
+    if (auto && this.mode === "order" && i === this.queue.length - 1) return;
+    await this.play(this.queue[n]);
+  }
+  async prev() {
+    if (!this.current || !this.queue.length) return;
+    if (this.audio.currentTime > 4) {
+      this.audio.currentTime = 0;
+      return;
+    }
+    const i = this.queue.indexOf(this.current.id);
+    await this.play(this.queue[(i - 1 + this.queue.length) % this.queue.length]);
+  }
+  stop() {
+    this.audio.pause();
+    this.current = null;
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url = "";
+    emit();
+  }
+  /** 资料改了（歌名、歌词）：正在放的也更新 */
+  async refresh(id) {
+    if (this.current?.id === id) this.current = await getTrack(id) ?? this.current;
+    emit();
+  }
+};
+var player = new Player();
+function fmtTime(s) {
+  if (!Number.isFinite(s) || s < 0) return "0:00";
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+
+// src/ui/music-app.ts
+function coverEl(t, size) {
+  const el2 = h("div", { class: "sp-mu-cover", style: { width: `${size}px`, height: `${size}px`, background: `linear-gradient(145deg, ${avatarColor(t?.title ?? "")}, ${avatarColor(t?.artist || "x")})` } }, t?.cover ? null : icon("music", Math.round(size * 0.38)));
+  if (t?.cover) void imageUrl(t.cover).then((u) => u && (el2.style.backgroundImage = `url("${u}")`));
+  return el2;
+}
+function shareOf(t, lines = [], together = false) {
+  return { source: "music", title: `${together ? "一起听：" : ""}《${t.title}》${t.artist ? ` - ${t.artist}` : ""}`, desc: songShareDesc(t, lines), author: t.artist };
+}
+function installMusic(phone) {
+  player.onTrackStart = (t) => {
+    if (player.together && phone.app.state?.people[player.together]) void phone.app.sendShare({ dm: player.together }, shareOf(t, [], true));
+  };
+  return () => player.stop();
+}
+function musicApp(phone) {
+  const pane = phone.creating;
+  const wide = pane.width >= WIDE;
+  let tab = "all";
+  let q = "";
+  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一首歌")) : null;
+  const openPlayer = () => side ? side.open(playerView, { replace: true }) : void pane.push(playerView);
+  const addBtn = h("button", { class: "sp-nav-btn", "aria-label": "添加音乐", title: "添加音乐" }, icon("plus"));
+  addBtn.onclick = () => popMenu(phone, pane, addBtn, [
+    {
+      label: "上传音频（可带 .lrc 歌词）",
+      glyph: "import",
+      run: async () => {
+        const files = await pickAudioFiles();
+        if (!files.length) return;
+        const r = await importFiles(files);
+        phone.toast(`${r.added.length ? `加了 ${r.added.length} 首` : "没有加进来"}${r.failed.length ? `；${r.failed.join("、")}` : ""}`, 3200);
+        void render();
+      }
+    },
+    {
+      label: "添加平台链接",
+      glyph: "link",
+      run: async () => {
+        const v = await sheet(phone, "添加平台链接", [{ label: "链接", placeholder: "网易云、QQ 音乐、Spotify、B 站、YouTube 的歌曲链接" }, { label: "歌名", placeholder: "链接里读不到歌名，手动写一下" }, { label: "歌手", placeholder: "可选" }], "添加");
+        if (!v) return;
+        const r = await addLink(v[0], v[1], v[2]);
+        if (typeof r === "string") return phone.toast(r);
+        phone.toast(r.embed ? `已添加（${r.platform}，可以在这里播放）` : `已添加（${r.platform} 只能跳转过去听）`);
+        void render();
+      }
+    }
+  ]);
+  const search = h("input", { class: "sp-shop-search-in", placeholder: "搜歌名、歌手、歌词", oninput: () => (q = search.value.trim(), void render()) });
+  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const body = h("div", { class: "sp-app-body sp-mu" });
+  const mini = h("button", { class: "sp-mu-mini sp-hidden", onclick: openPlayer });
+  const master = h("div", { class: "sp-master sp-mu-master" }, nav(phone, "音乐", addBtn), h("div", { class: "sp-srch-bar" }, h("div", { class: "sp-shop-search" }, icon("search", 16), search)), seg, body, mini);
+  const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
+  const renderMini = () => {
+    const t = player.current;
+    mini.classList.toggle("sp-hidden", !t);
+    if (!t) return;
+    mini.replaceChildren(
+      ...nn(
+        coverEl(t, 36),
+        h("span", { class: "sp-mu-mini-t" }, h("b", null, t.title), h("small", null, player.together && phone.app.state ? `和 ${displayName(phone.app.state, player.together)} 一起听` : t.artist || t.platform || "")),
+        t.kind === "file" ? h("span", { class: "sp-mu-mini-btn", role: "button", "aria-label": player.audio.paused ? "播放" : "暂停", onclick: (e) => (e.stopPropagation(), player.toggle()) }, icon(player.audio.paused ? "play" : "pause", 18)) : null,
+        h("span", { class: "sp-mu-mini-btn", role: "button", "aria-label": "下一首", onclick: (e) => (e.stopPropagation(), void player.next()) }, icon("next", 18))
+      )
+    );
+  };
+  const render = async () => {
+    const all = await listTracks();
+    seg.replaceChildren(
+      ...["all", "fav", "recent"].map((k) => h("button", { class: tab === k ? "sp-on" : "", onclick: () => (tab = k, void render()) }, k === "all" ? `全部 · ${all.length}` : k === "fav" ? "喜欢" : "最近播放"))
+    );
+    const low = q.toLowerCase();
+    let list = all.filter((t) => !low || `${t.title} ${t.artist} ${t.album} ${t.lyrics}`.toLowerCase().includes(low));
+    if (tab === "fav") list = list.filter((t) => t.fav);
+    if (tab === "recent") list = list.filter((t) => t.played).sort((a, b) => b.played - a.played).slice(0, 30);
+    const ids = list.map((t) => t.id);
+    body.replaceChildren(
+      list.length ? h(
+        "ul",
+        { class: "sp-mu-list" },
+        list.map(
+          (t) => h(
+            "li",
+            null,
+            h(
+              "button",
+              {
+                class: `sp-mu-row${player.current?.id === t.id ? " sp-on" : ""}`,
+                onclick: async () => {
+                  const err = await player.play(t.id, ids);
+                  if (err) phone.toast(err);
+                  openPlayer();
+                }
+              },
+              coverEl(t, 42),
+              h("span", { class: "sp-mu-row-t" }, h("b", null, t.title), h("small", null, [t.artist || "未知歌手", t.kind === "link" ? t.platform : t.duration ? fmtTime(t.duration) : "", t.lyrics ? "有歌词" : ""].filter(Boolean).join(" · "))),
+              player.current?.id === t.id ? icon("headphones", 16) : null
+            )
+          )
+        )
+      ) : h("div", { class: "sp-empty" }, all.length ? "没有符合的歌" : "还没有歌。右上角“+”上传本地音频（mp3、m4a、flac……，同名的 .lrc 一起选上会自动配上歌词），或者添加平台链接。音乐库存在这个浏览器里，所有聊天共用。")
+    );
+    renderMini();
+  };
+  void render();
+  const off = onMusic(() => {
+    renderMini();
+    body.querySelectorAll(".sp-mu-row").forEach((b) => b.classList.remove("sp-on"));
+  });
+  return {
+    el: el2,
+    update: () => {
+      renderMini();
+      side?.update();
+    },
+    destroy: () => {
+      off();
+      side?.destroy();
+    },
+    ...side ? { showDetail: (f) => side.open(f) } : {}
+  };
+}
+function playerView(phone) {
+  const app = phone.app;
+  const body = h("div", { class: "sp-app-body sp-mu-player" });
+  const editBtn = h("button", { class: "sp-nav-btn", "aria-label": "编辑歌曲", title: "编辑歌名、封面、歌词" }, icon("edit"));
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "正在播放", editBtn), body);
+  let selecting = false;
+  const picked = /* @__PURE__ */ new Set();
+  let lastLine = -2;
+  let lastId = "";
+  const head = h("div", { class: "sp-mu-head" });
+  const embed = h("div", { class: "sp-mu-embed" });
+  const seek = h("input", { type: "range", class: "sp-mu-seek", min: 0, max: 1e3, value: 0 });
+  const tNow = h("span");
+  const tAll = h("span");
+  const ctrls = h("div", { class: "sp-mu-ctrls" });
+  const lyr = h("div", { class: "sp-mu-lyrics" });
+  const acts = h("div", { class: "sp-mu-acts" });
+  let dragging = false;
+  seek.addEventListener("input", () => dragging = true);
+  seek.addEventListener("change", () => {
+    dragging = false;
+    const d = player.audio.duration;
+    if (Number.isFinite(d)) player.audio.currentTime = Number(seek.value) / 1e3 * d;
+  });
+  editBtn.onclick = () => player.current && phone.openDetail(phone.activePane, editView(player.current.id));
+  body.append(head, embed, h("div", { class: "sp-mu-progress" }, seek, h("div", { class: "sp-mu-times" }, tNow, tAll)), ctrls, acts, lyr);
+  const drawLyrics = (t) => {
+    const parsed = parseLyrics(t.lyrics);
+    lyr.dataset.synced = String(parsed.synced);
+    if (!parsed.lines.length) {
+      lyr.replaceChildren(h("div", { class: "sp-empty sp-mu-nolyr" }, "没有歌词。右上角编辑里可以导入 .lrc 文件，或者把歌词粘贴进去（带 [00:12.00] 这样的时间就会跟着唱）。"));
+      return;
+    }
+    lyr.replaceChildren(
+      ...parsed.lines.map(
+        (l, i) => h(
+          "button",
+          {
+            class: `sp-mu-line${picked.has(i) ? " sp-picked" : ""}`,
+            dataset: { i: String(i) },
+            onclick: () => {
+              if (selecting) {
+                if (picked.has(i)) picked.delete(i);
+                else if (picked.size < 8) picked.add(i);
+                else phone.toast("一次最多分享 8 句");
+                drawActs(t);
+                drawLyrics(t);
+                return;
+              }
+              if (parsed.synced && t.kind === "file" && l.t >= 0) player.audio.currentTime = l.t;
+            }
+          },
+          l.text || "♪"
+        )
+      )
+    );
+    lastLine = -2;
+  };
+  const drawActs = (t) => {
+    const s = app.state;
+    const lines = parseLyrics(t.lyrics).lines;
+    acts.replaceChildren(
+      ...nn(
+        selecting ? h("button", { class: "sp-btn-primary", onclick: () => {
+          const chosen = [...picked].sort((a, b) => a - b).map((i) => lines[i]?.text ?? "").filter(Boolean);
+          if (!chosen.length) return phone.toast("点歌词选几句");
+          openShare(phone, shareOf(t, chosen));
+          selecting = false;
+          picked.clear();
+          drawActs(t);
+          drawLyrics(t);
+        } }, `分享这 ${picked.size} 句`) : h("button", { class: "sp-btn-primary", onclick: () => openShare(phone, shareOf(t)) }, icon("share", 14), " 分享这首歌"),
+        lines.length ? h("button", { class: `sp-btn-plain${selecting ? " sp-on" : ""}`, onclick: () => (selecting = !selecting, picked.clear(), drawActs(t), drawLyrics(t)) }, selecting ? "取消" : "选歌词分享") : null,
+        s ? player.together ? h("button", { class: "sp-btn-plain", onclick: () => (player.together = null, phone.toast("不一起听了"), drawActs(t)) }, `结束和 ${displayName(s, player.together)} 一起听`) : h("button", { class: "sp-btn-plain", onclick: async () => {
+          const people = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !p.status).map((p) => ({ id: p.id, name: s.contacts[p.id]?.remark || p.name }));
+          if (!people.length) return phone.toast("还没有联系人");
+          const who3 = await pickPerson(phone, "和谁一起听？", people);
+          if (!who3) return;
+          player.together = who3;
+          const r = await app.sendShare({ dm: who3 }, shareOf(t, [], true), "一起听吗");
+          phone.toast(r.ok ? "发给 TA 了：之后换歌都会告诉 TA" : r.reason);
+          drawActs(t);
+        } }, icon("headphones", 14), " 一起听") : null
+      )
+    );
+  };
+  const draw = () => {
+    const t = player.current;
+    if (!t) {
+      head.replaceChildren(h("div", { class: "sp-empty" }, "还没有在放歌"));
+      embed.replaceChildren();
+      ctrls.replaceChildren();
+      acts.replaceChildren();
+      lyr.replaceChildren();
+      return;
+    }
+    if (t.id !== lastId) {
+      lastId = t.id;
+      selecting = false;
+      picked.clear();
+      const feel = describeFeel(t.feel);
+      head.replaceChildren(coverEl(t, 168), h("div", { class: "sp-mu-title" }, h("b", null, t.title), h("span", null, [t.artist || "未知歌手", t.album].filter(Boolean).join(" · ")), feel ? h("small", null, feel) : null));
+      embed.replaceChildren(
+        ...t.kind === "link" ? nn(
+          t.embed ? h("iframe", { class: "sp-mu-iframe", src: t.embed, allow: "autoplay; encrypted-media", loading: "lazy", referrerpolicy: "no-referrer", title: t.title }) : null,
+          h("a", { class: "sp-btn-plain sp-mu-open", href: t.url, target: "_blank", rel: "noopener" }, `在${t.platform}打开`),
+          h("p", { class: "sp-hint" }, "平台的播放器读不到播放进度，歌词不会跟着滚动。")
+        ) : []
+      );
+      drawLyrics(t);
+      drawActs(t);
+    }
+    const isFile = t.kind === "file";
+    el2.classList.toggle("sp-mu-link", !isFile);
+    const d = player.audio.duration;
+    const cur2 = player.audio.currentTime;
+    if (isFile && !dragging && Number.isFinite(d) && d > 0) seek.value = String(Math.round(cur2 / d * 1e3));
+    tNow.textContent = isFile ? fmtTime(cur2) : "";
+    tAll.textContent = isFile ? fmtTime(d) : "";
+    ctrls.replaceChildren(
+      h("button", { class: "sp-mu-btn sp-mu-mode", "aria-label": "播放模式", title: player.mode === "order" ? "顺序播放" : player.mode === "one" ? "单曲循环" : "随机播放", onclick: () => (player.mode = player.mode === "order" ? "one" : player.mode === "one" ? "shuffle" : "order", draw(), phone.toast(player.mode === "order" ? "顺序播放" : player.mode === "one" ? "单曲循环" : "随机播放")) }, icon(player.mode === "shuffle" ? "shuffle" : "repeat", 18), player.mode === "one" ? h("i", null, "1") : null),
+      h("button", { class: "sp-mu-btn", "aria-label": "上一首", onclick: () => void player.prev() }, icon("prev", 24)),
+      h("button", { class: "sp-mu-btn sp-mu-big", "aria-label": player.audio.paused ? "播放" : "暂停", disabled: !isFile, onclick: () => player.toggle() }, icon(isFile && !player.audio.paused ? "pause" : "play", 28)),
+      h("button", { class: "sp-mu-btn", "aria-label": "下一首", onclick: () => void player.next() }, icon("next", 24)),
+      h("button", { class: `sp-mu-btn${t.fav ? " sp-on" : ""}`, "aria-label": "喜欢", onclick: async () => {
+        t.fav = !t.fav;
+        await saveTrack(t);
+        await player.refresh(t.id);
+        draw();
+      } }, icon(t.fav ? "heart" : "heart2", 20))
+    );
+    if (lyr.dataset.synced === "true" && isFile) {
+      const i = lineAt(parseLyrics(t.lyrics).lines, cur2);
+      if (i !== lastLine) {
+        lastLine = i;
+        lyr.querySelectorAll(".sp-mu-line.sp-on").forEach((x) => x.classList.remove("sp-on"));
+        const line = lyr.querySelector(`.sp-mu-line[data-i="${i}"]`);
+        if (line) {
+          line.classList.add("sp-on");
+          if (!selecting) lyr.scrollTo({ top: line.offsetTop - lyr.clientHeight / 2 + line.clientHeight / 2, behavior: "smooth" });
+        }
+      }
+    }
+  };
+  draw();
+  const off = onMusic(draw);
+  return { el: el2, update: draw, destroy: off };
+}
+function editView(id) {
+  return (phone) => {
+    const back = phone.backFn(phone.creating);
+    const body = h("div", { class: "sp-app-body sp-form sp-mu-edit" });
+    const title = h("input", { class: "sp-field", placeholder: "歌名" });
+    const artist = h("input", { class: "sp-field", placeholder: "歌手" });
+    const album = h("input", { class: "sp-field", placeholder: "专辑（可选）" });
+    const lyrics = h("textarea", { class: "sp-field sp-mu-lyr-in", rows: 10, placeholder: "粘贴歌词。带时间的 LRC（[00:12.00]第一句）会跟着唱；不带时间的也能看、能分享。" });
+    const coverBox = h("div", { class: "sp-mu-edit-cover" });
+    let track;
+    const save = async () => {
+      if (!track) return;
+      const parsed = parseLyrics(lyrics.value);
+      track = { ...track, title: title.value.trim() || track.title, artist: artist.value.trim(), album: album.value.trim(), lyrics: lyrics.value.slice(0, 6e4) };
+      if (!artist.value.trim() && parsed.artist) track.artist = parsed.artist;
+      await saveTrack(track);
+      await player.refresh(track.id);
+      phone.toast("已保存");
+      back();
+    };
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "编辑歌曲", h("button", { class: "sp-nav-text", onclick: () => void save() }, "保存")), body);
+    void getTrack(id).then((t) => {
+      if (!t) return body.replaceChildren(h("div", { class: "sp-empty" }, "这首歌不在了"));
+      track = t;
+      title.value = t.title;
+      artist.value = t.artist;
+      album.value = t.album;
+      lyrics.value = t.lyrics;
+      const drawCover = () => coverBox.replaceChildren(coverEl(track, 72), h("button", { class: "sp-btn-plain", onclick: async () => {
+        const a = await chooseImage(phone, "photo", "选封面", track.cover);
+        if (a === null) return;
+        track = { ...track, cover: a };
+        drawCover();
+      } }, "换封面"));
+      drawCover();
+      body.replaceChildren(
+        ...nn(
+          coverBox,
+          h("label", { class: "sp-label" }, "歌名", title),
+          h("label", { class: "sp-label" }, "歌手", artist),
+          h("label", { class: "sp-label" }, "专辑", album),
+          h("div", { class: "sp-label sp-mu-lyr-label" }, "歌词", h("button", { class: "sp-mini-btn", onclick: async () => {
+            const txt = await pickLyricFile();
+            if (txt !== null) lyrics.value = txt;
+          } }, "导入 .lrc")),
+          lyrics,
+          h("p", { class: "sp-hint" }, "歌词只在你的手机里。分享给 TA 时，只发你选中的那几句；歌名、歌手和听感（节奏快慢、安静还是激烈）也会一起发过去，音频本身不会发。"),
+          t.kind === "link" ? h("p", { class: "sp-hint" }, `链接：${t.url}`) : null,
+          h("button", { class: "sp-cell sp-danger", onclick: async () => {
+            if (!confirm(`删除《${t.title}》？`)) return;
+            if (player.current?.id === t.id) player.stop();
+            await deleteTrack(t.id);
+            phone.toast("已删除");
+            back();
+          } }, "删除这首歌")
+        )
+      );
+    });
+    return { el: el2 };
+  };
+}
+
+// src/ui/dating-app.ts
+function face(nick, size, photo) {
+  const el2 = h("span", { class: "sp-dt-face", style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.42)}px`, background: `linear-gradient(140deg, ${avatarColor(nick)}, ${avatarColor(`${nick}~`)})` } }, photo ? "" : [...nick][0] ?? "?");
+  if (photo) void imageUrl(photo).then((u) => u && (el2.style.backgroundImage = `url("${u}")`));
+  return el2;
+}
+var GENDER = { male: "男", female: "女", other: "" };
+function datingApp(phone) {
+  const pane = phone.creating;
+  const app = phone.app;
+  let tab = "find";
+  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const body = h("div", { class: "sp-app-body sp-dt" });
+  const el2 = h("div", { class: "sp-app-screen sp-dt-screen" }, nav(phone, "约会"), seg, body);
+  let lastKey = "";
+  const render = (force = false) => {
+    const s = app.state;
+    if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    const d = s.dating;
+    if (!d?.me) {
+      seg.replaceChildren();
+      if (!body.querySelector(".sp-dt-setup")) body.replaceChildren(setupForm(phone, null, () => render(true)));
+      return;
+    }
+    const unread = d.matches.filter((m) => m.msgs.length > m.read && !m.ended).length;
+    seg.replaceChildren(
+      ...["find", "chats", "me"].map((k) => h("button", { class: tab === k ? "sp-on" : "", onclick: () => (tab = k, render(true)) }, k === "find" ? "发现" : k === "chats" ? `配对${unread ? ` · ${unread}` : ""}` : "我"))
+    );
+    const key = JSON.stringify([tab, d.profiles.filter((p) => !p.swiped).map((p) => p.id).slice(0, 3), d.matches.map((m) => [m.id, m.msgs.length, m.read, m.ended]), app.datingBusy.has("gen"), d.me, d.known]);
+    if (!force && key === lastKey) return;
+    lastKey = key;
+    if (tab === "me") return body.replaceChildren(setupForm(phone, d.me, () => render(true)));
+    if (tab === "chats") {
+      const live = d.matches.filter((m) => !m.ended || m.msgs.length);
+      const fresh = live.filter((m) => !m.msgs.length);
+      const talks = live.filter((m) => m.msgs.length);
+      const prof = (id) => d.profiles.find((p) => p.id === id);
+      body.replaceChildren(
+        ...nn(
+          fresh.length ? h("div", { class: "sp-section-title" }, "新配对") : null,
+          fresh.length ? h("div", { class: "sp-dt-fresh" }, fresh.map((m) => {
+            const p = prof(m.id);
+            return p ? h("button", { class: "sp-dt-freshone", onclick: () => pane.push(chatView2(m.id)) }, face(p.nick, 56), h("small", null, p.nick)) : null;
+          }).filter((x) => !!x)) : null,
+          talks.length ? h("div", { class: "sp-section-title" }, "聊天") : null,
+          ...talks.map((m) => {
+            const p = prof(m.id);
+            if (!p) return null;
+            const last = m.msgs.at(-1);
+            return h("button", { class: `sp-dt-row${m.msgs.length > m.read ? " sp-unread" : ""}`, onclick: () => pane.push(chatView2(m.id)) }, face(p.nick, 46), h("span", { class: "sp-dt-row-t" }, h("b", null, p.nick), h("small", null, m.ended ? m.ended === "them" ? "对方取消了配对" : "你取消了配对" : app.datingBusy.has(m.id) ? "正在输入…" : `${last.who === "me" ? "你：" : ""}${last.text}`)));
+          }),
+          !live.length ? h("div", { class: "sp-empty" }, "还没有配对。去“发现”里右滑喜欢的人，对方也喜欢你就会配对。") : null
+        )
+      );
+      return;
+    }
+    const left = d.profiles.filter((p) => !p.swiped);
+    const likedMe = left.filter((p) => p.likedMe).length;
+    if (!left.length) {
+      body.replaceChildren(
+        h(
+          "div",
+          { class: "sp-dt-empty" },
+          icon("flame", 40),
+          h("b", null, app.datingBusy.has("gen") ? "正在找附近的人…" : "附近暂时没有新的人了"),
+          h("p", null, "刷新会调用一次模型，按你的匿名资料和剧情的世界观生成附近的人。"),
+          h("button", { class: "sp-btn-primary", disabled: app.datingBusy.has("gen"), onclick: async () => {
+            const e = await app.datingGenerate();
+            if (e) phone.toast(e);
+            render(true);
+          } }, "刷新附近的人")
+        )
+      );
+      return;
+    }
+    const top = left[0];
+    const next = left[1];
+    const stack = h("div", { class: "sp-dt-stack" }, next ? card2(next, false) : null, card2(top, true));
+    const act = async (kind, from) => {
+      const c = from ?? stack.querySelector(".sp-dt-card.sp-top");
+      if (c) {
+        c.classList.add(kind === "pass" ? "sp-out-l" : kind === "super" ? "sp-out-u" : "sp-out-r");
+        await new Promise((r) => setTimeout(r, 260));
+      }
+      const matched = await app.datingSwipe(top.id, kind);
+      render(true);
+      if (matched) matchPop(phone, top, () => pane.push(chatView2(top.id)));
+    };
+    drag(stack.querySelector(".sp-dt-card.sp-top"), (kind) => void act(kind));
+    body.replaceChildren(
+      ...nn(
+        likedMe ? h("div", { class: "sp-dt-likes" }, icon("heart", 13), ` 有 ${likedMe} 个人先喜欢了你，继续刷就会遇到`) : null,
+        stack,
+        h(
+          "div",
+          { class: "sp-dt-btns" },
+          h("button", { class: "sp-dt-btn sp-pass", "aria-label": "跳过", onclick: () => void act("pass") }, icon("close", 26)),
+          h("button", { class: "sp-dt-btn sp-super", "aria-label": "超级喜欢", onclick: () => void act("super") }, icon("star", 22)),
+          h("button", { class: "sp-dt-btn sp-like", "aria-label": "喜欢", onclick: () => void act("like") }, icon("heart", 26))
+        )
+      )
+    );
+  };
+  render(true);
+  return { el: el2, update: () => render() };
+}
+function card2(p, top) {
+  return h(
+    "div",
+    { class: `sp-dt-card${top ? " sp-top" : ""}` },
+    h(
+      "div",
+      { class: "sp-dt-photo", style: { background: `linear-gradient(160deg, ${avatarColor(p.nick)}, ${avatarColor(`${p.nick}~`)})` } },
+      h("span", { class: "sp-dt-initial" }, [...p.nick][0] ?? "?"),
+      p.look ? h("span", { class: "sp-dt-look" }, icon("photo", 12), p.look) : null,
+      h("i", { class: "sp-dt-stamp sp-yes" }, "喜欢"),
+      h("i", { class: "sp-dt-stamp sp-no" }, "跳过")
+    ),
+    h(
+      "div",
+      { class: "sp-dt-info" },
+      h("div", { class: "sp-dt-name" }, h("b", null, p.nick), h("span", null, `${p.age}${GENDER[p.gender] ? ` · ${GENDER[p.gender]}` : ""}`), h("small", null, `${p.dist < 1 ? "1 公里内" : `${Math.round(p.dist)} 公里`}`)),
+      p.bio ? h("p", { class: "sp-dt-bio" }, p.bio) : null,
+      p.tags.length ? h("div", { class: "sp-dt-tags" }, p.tags.map((t) => h("span", null, t))) : null,
+      ...p.prompts.map((x) => h("div", { class: "sp-dt-qa" }, h("small", null, x.q), h("div", null, x.a)))
+    )
+  );
+}
+function drag(c, done) {
+  let start2 = null;
+  let dx = 0;
+  let dy = 0;
+  c.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest(".sp-dt-info")) return;
+    start2 = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    c.setPointerCapture(e.pointerId);
+    c.classList.add("sp-dragging");
+  });
+  c.addEventListener("pointermove", (e) => {
+    if (!start2 || e.pointerId !== start2.id) return;
+    const k = c.getBoundingClientRect().width / c.offsetWidth || 1;
+    dx = (e.clientX - start2.x) / k;
+    dy = (e.clientY - start2.y) / k;
+    c.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
+    c.style.setProperty("--yes", String(Math.max(0, Math.min(1, dx / 90))));
+    c.style.setProperty("--no", String(Math.max(0, Math.min(1, -dx / 90))));
+  });
+  const end = (e) => {
+    if (!start2 || e.pointerId !== start2.id) return;
+    start2 = null;
+    c.classList.remove("sp-dragging");
+    if (dx > 100) return done("like");
+    if (dx < -100) return done("pass");
+    if (dy < -120) return done("super");
+    c.style.transform = "";
+    c.style.setProperty("--yes", "0");
+    c.style.setProperty("--no", "0");
+    dx = dy = 0;
+  };
+  c.addEventListener("pointerup", end);
+  c.addEventListener("pointercancel", end);
+}
+function matchPop(phone, p, go2) {
+  const me = phone.app.state?.dating?.me;
+  const mask = h(
+    "div",
+    { class: "sp-dt-match" },
+    h("b", null, "配对成功"),
+    h("p", null, `你和「${p.nick}」互相喜欢`),
+    h("div", { class: "sp-dt-match-faces" }, face(me?.nick ?? "我", 84, me?.photo), face(p.nick, 84)),
+    h("button", { class: "sp-btn-primary", onclick: () => (mask.remove(), go2()) }, "打个招呼"),
+    h("button", { class: "sp-btn-plain", onclick: () => mask.remove() }, "继续刷")
+  );
+  phone.activePane.el.append(mask);
+}
+function setupForm(phone, me, done) {
+  const app = phone.app;
+  let gender = me?.gender ?? "other";
+  let want = me?.want ?? "all";
+  let looking = me?.looking ?? LOOKING[0];
+  let photo = me?.photo;
+  const nick = h("input", { class: "sp-field", placeholder: "网名（不要用真名）", value: me?.nick ?? "" });
+  const age = h("input", { class: "sp-field", type: "number", min: 18, max: 80, placeholder: "年龄（18 岁以上）", value: me ? String(me.age) : "" });
+  const bio = h("textarea", { class: "sp-field", rows: 3, placeholder: "一句话介绍自己（可以不写）" });
+  bio.value = me?.bio ?? "";
+  const tags = h("input", { class: "sp-field", placeholder: "标签，用逗号分开：猫、摄影、夜跑", value: me?.tags.join("、") ?? "" });
+  const chips = h("div", { class: "sp-dt-opts" });
+  const photoBox = h("div", { class: "sp-dt-photo-pick" });
+  const drawPhoto = () => photoBox.replaceChildren(face(nick.value || "我", 64, photo), h("button", { class: "sp-btn-plain", onclick: async () => {
+    const id = await chooseImage(phone, "photo", "资料照片", photo);
+    if (id !== null) photo = id || void 0, drawPhoto();
+  } }, photo ? "换照片" : "加照片（可选）"));
+  const drawChips = () => chips.replaceChildren(
+    h("div", { class: "sp-label" }, "我是"),
+    h("div", { class: "sp-shop-tos" }, ["female", "male", "other"].map((g) => h("button", { class: `sp-chip${gender === g ? " sp-on" : ""}`, onclick: () => (gender = g, drawChips()) }, g === "female" ? "女" : g === "male" ? "男" : "不说"))),
+    h("div", { class: "sp-label" }, "想认识"),
+    h("div", { class: "sp-shop-tos" }, ["all", "female", "male"].map((g) => h("button", { class: `sp-chip${want === g ? " sp-on" : ""}`, onclick: () => (want = g, drawChips()) }, g === "all" ? "不限" : g === "female" ? "女生" : "男生"))),
+    h("div", { class: "sp-label" }, "想找"),
+    h("div", { class: "sp-shop-tos" }, LOOKING.map((l) => h("button", { class: `sp-chip${looking === l ? " sp-on" : ""}`, onclick: () => (looking = l, drawChips()) }, l)))
+  );
+  drawChips();
+  drawPhoto();
+  const save = async () => {
+    const n = nick.value.trim();
+    const a = Math.round(Number(age.value));
+    if (!n) return phone.toast("写个网名");
+    if (!(a >= 18 && a <= 80)) return phone.toast("约会 App 只给 18 岁以上的人用");
+    const s = app.state;
+    if (s && Object.values(s.people).some((p) => p.name === n)) return phone.toast("这是匿名的，网名别用真名");
+    await app.datingSet((d) => d.me = { nick: n.slice(0, 20), age: a, gender, want, looking, bio: bio.value.trim().slice(0, 200), tags: tags.value.split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8), ...photo ? { photo } : {} });
+    phone.toast(me ? "已保存" : "建好了，去发现里看看");
+    done();
+  };
+  const known = app.state?.dating?.known ?? false;
+  return h(
+    "div",
+    { class: "sp-form sp-dt-setup" },
+    ...nn(
+      me ? null : h("div", { class: "sp-dt-hello" }, icon("flame", 34), h("b", null, "匿名约会"), h("p", null, "用网名和简介认识附近的人。没人知道你是谁，你也不知道对方是谁；只有你自己知道你在用这个 App，手机里的人物不会知道，除非你告诉 TA。")),
+      photoBox,
+      h("label", { class: "sp-label" }, "网名", nick),
+      h("label", { class: "sp-label" }, "年龄", age),
+      chips,
+      h("label", { class: "sp-label" }, "简介", bio),
+      h("label", { class: "sp-label" }, "标签", tags),
+      h("button", { class: "sp-btn-primary", onclick: () => void save() }, me ? "保存资料" : "开始"),
+      me ? h(
+        "div",
+        { class: "sp-dt-more" },
+        h("label", { class: "sp-check-row" }, h("input", { type: "checkbox", class: "sp-check", checked: known, onchange: (e) => void app.datingSet((d) => d.known = e.target.checked) }), "熟人也可能在用（人物列表里的人可能用匿名资料出现，你看不出来，TA 也不知道是你）"),
+        h("button", { class: "sp-cell sp-danger", onclick: async () => {
+          if (!confirm("清空约会 App 的资料、卡片和聊天？")) return;
+          await app.datingSet((d) => {
+            delete d.me;
+            d.profiles = [];
+            d.matches = [];
+          });
+          done();
+        } }, "清空约会记录")
+      ) : null
+    )
+  );
+}
+function chatView2(id) {
+  return (phone) => {
+    const app = phone.app;
+    const list = h("div", { class: "sp-app-body sp-dt-chat" });
+    const input = h("textarea", { class: "sp-field sp-dt-input", rows: 1, placeholder: "发消息…" });
+    const send = async () => {
+      const t = input.value;
+      if (!t.trim()) return;
+      input.value = "";
+      const r = await app.datingSend(id, t);
+      if (!r.ok) phone.toast(r.reason);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        void send();
+      }
+    });
+    const bar = h("div", { class: "sp-dt-bar" }, input, h("button", { class: "sp-call-send", "aria-label": "发送", onclick: () => void send() }, icon("send", 18)));
+    const p0 = app.state?.dating?.profiles.find((x) => x.id === id);
+    const menu = h("button", { class: "sp-nav-btn", "aria-label": "取消配对", title: "取消配对", onclick: async () => {
+      if (!confirm("取消配对？之后就不能再聊了")) return;
+      await app.datingSet((d) => {
+        const m = d.matches.find((x) => x.id === id);
+        if (m) m.ended = "me";
+      });
+    } }, icon("more"));
+    const el2 = h("div", { class: "sp-app-screen sp-dt-chatscreen" }, nav(phone, p0?.nick ?? "聊天", menu), list, bar);
+    let sig = "";
+    const render = () => {
+      const d = app.state?.dating;
+      const m = d?.matches.find((x) => x.id === id);
+      const p = d?.profiles.find((x) => x.id === id);
+      if (!m || !p) return list.replaceChildren(h("div", { class: "sp-empty" }, "这个配对不在了"));
+      const busy = app.datingBusy.has(id);
+      const next = JSON.stringify([m.msgs.length, m.ended, busy]);
+      if (next === sig) return;
+      sig = next;
+      if (m.msgs.length > m.read) void app.datingSet((dd) => {
+        const mm = dd.matches.find((x) => x.id === id);
+        if (mm) mm.read = mm.msgs.length;
+      });
+      bar.classList.toggle("sp-hidden", !!m.ended);
+      list.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-dt-chathead" }, face(p.nick, 64), h("b", null, `${p.nick} · ${p.age}`), h("small", null, p.bio || p.tags.join("、")), h("small", null, "你们都是匿名的。别急着给联系方式和地址。")),
+          ...m.msgs.map((x) => h("div", { class: `sp-dt-msg sp-${x.who}` }, x.text)),
+          busy ? h("div", { class: "sp-dt-msg sp-them sp-typing" }, "…") : null,
+          m.ended ? h("div", { class: "sp-dt-ended" }, m.ended === "them" ? "对方取消了配对" : "你取消了配对") : null
+        )
+      );
+      list.scrollTop = list.scrollHeight;
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+
 // src/ui/games-app.ts
 var KINDS = ["gomoku", "truth", "guess", "soup", "chain"];
 var GLYPH = { gomoku: "grid", truth: "heart2", guess: "chat", soup: "search", chain: "link" };
@@ -11553,7 +12734,8 @@ var APPS = [
   { id: "search", name: "搜索", glyph: "search", colors: ["#9aa5b1", "#5f6b78"], root: () => searchApp },
   { id: "mail", name: "信件", glyph: "mail", colors: ["#8ec5ff", "#4a8fe7"], root: () => mailApp },
   { id: "games", name: "游戏", glyph: "smile", colors: ["#b18cff", "#7a5cff"], root: () => gamesApp },
-  { id: "dating", name: "约会", glyph: "heart", colors: ["#ff8fb1", "#ff4f81"], stage: "第四阶段", plan: "可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。", optional: "dating" }
+  { id: "music", name: "音乐", glyph: "music", colors: ["#ff6b81", "#e8364f"], root: () => musicApp },
+  { id: "dating", name: "约会", glyph: "flame", colors: ["#ff8a5c", "#ff3d6e"], root: () => datingApp, optional: "dating" }
 ];
 var homeCfg = () => void 0;
 function useHomeSettings(get) {
@@ -11622,7 +12804,7 @@ function homeView(phone) {
   const badges = [];
   const appIcon = (a, dock2) => {
     const badge = h("span", { class: "sp-app-badge sp-hidden" });
-    if (a.id === "messages" || a.id === "square" || a.id === "mail" || a.id === "phone") badges.push(badge);
+    if (a.id === "messages" || a.id === "square" || a.id === "mail" || a.id === "phone" || a.id === "dating") badges.push(badge);
     badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
@@ -11688,7 +12870,7 @@ function homeView(phone) {
     renderIcons(true);
     phone.app.emit();
   };
-  let drag = null;
+  let drag2 = null;
   let justDragged = false;
   let lastSwap = 0;
   const scaleOf = () => {
@@ -11697,14 +12879,14 @@ function homeView(phone) {
   };
   const begin = (b, e) => {
     const r = b.getBoundingClientRect();
-    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, ox: e.clientX - r.left, oy: e.clientY - r.top };
+    drag2 = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, ox: e.clientX - r.left, oy: e.clientY - r.top };
   };
   const placeGhost = (e) => {
-    if (!drag?.ghost) return;
+    if (!drag2?.ghost) return;
     const k = scaleOf();
     const hr = el2.getBoundingClientRect();
-    drag.ghost.style.left = `${(e.clientX - drag.ox - hr.left) / k}px`;
-    drag.ghost.style.top = `${(e.clientY - drag.oy - hr.top) / k}px`;
+    drag2.ghost.style.left = `${(e.clientX - drag2.ox - hr.left) / k}px`;
+    drag2.ghost.style.top = `${(e.clientY - drag2.oy - hr.top) / k}px`;
   };
   const onDown = (e) => {
     const b = e.target.closest(".sp-app");
@@ -11728,18 +12910,18 @@ function homeView(phone) {
     begin(b, e);
   };
   const onMove = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
-    if (!drag.moved) {
-      drag.moved = true;
-      drag.el.classList.add("sp-dragging");
-      const g = drag.el.cloneNode(true);
+    if (!drag2 || e.pointerId !== drag2.id) return;
+    if (!drag2.moved && Math.hypot(e.clientX - drag2.x, e.clientY - drag2.y) < 6) return;
+    if (!drag2.moved) {
+      drag2.moved = true;
+      drag2.el.classList.add("sp-dragging");
+      const g = drag2.el.cloneNode(true);
       g.classList.remove("sp-dragging");
       g.classList.add("sp-app-ghost");
       g.removeAttribute("data-app");
-      g.style.width = `${drag.el.offsetWidth}px`;
+      g.style.width = `${drag2.el.offsetWidth}px`;
       el2.append(g);
-      drag.ghost = g;
+      drag2.ghost = g;
       try {
         el2.setPointerCapture(e.pointerId);
       } catch {
@@ -11757,34 +12939,34 @@ function homeView(phone) {
     const target = under?.closest(".sp-app[data-app]");
     const zone = under?.closest(".sp-dock, .sp-grid");
     const now2 = Date.now();
-    if (target && target !== drag.el && el2.contains(target)) {
+    if (target && target !== drag2.el && el2.contains(target)) {
       if (now2 - lastSwap < 120) return;
       const r = target.getBoundingClientRect();
-      const after = target.parentElement === drag.el.parentElement && target.compareDocumentPosition(drag.el) & Node.DOCUMENT_POSITION_PRECEDING ? e.clientX > r.left + r.width * 0.3 : e.clientX > r.left + r.width * 0.7;
+      const after = target.parentElement === drag2.el.parentElement && target.compareDocumentPosition(drag2.el) & Node.DOCUMENT_POSITION_PRECEDING ? e.clientX > r.left + r.width * 0.3 : e.clientX > r.left + r.width * 0.7;
       const ref = after ? target.nextSibling : target;
-      if (ref !== drag.el && drag.el.nextSibling !== ref) {
-        target.parentElement.insertBefore(drag.el, ref);
+      if (ref !== drag2.el && drag2.el.nextSibling !== ref) {
+        target.parentElement.insertBefore(drag2.el, ref);
         lastSwap = now2;
       }
-    } else if (zone && el2.contains(zone) && !target && drag.el.parentElement !== zone) {
-      zone.append(drag.el);
+    } else if (zone && el2.contains(zone) && !target && drag2.el.parentElement !== zone) {
+      zone.append(drag2.el);
       lastSwap = now2;
     }
     while (dock.querySelectorAll(".sp-app").length > 5) {
-      const extra = [...dock.querySelectorAll(".sp-app")].find((x) => x !== drag.el);
+      const extra = [...dock.querySelectorAll(".sp-app")].find((x) => x !== drag2.el);
       grid2.prepend(extra);
     }
   };
   const onUp = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const moved = drag.moved;
-    drag.el.classList.remove("sp-dragging");
-    drag.ghost?.remove();
+    if (!drag2 || e.pointerId !== drag2.id) return;
+    const moved = drag2.moved;
+    drag2.el.classList.remove("sp-dragging");
+    drag2.ghost?.remove();
     try {
       if (el2.hasPointerCapture(e.pointerId)) el2.releasePointerCapture(e.pointerId);
     } catch {
     }
-    drag = null;
+    drag2 = null;
     if (moved) {
       justDragged = true;
       saveOrder();
@@ -11830,7 +13012,17 @@ function homeView(phone) {
       ...soon.length ? soon.map((u) => h("div", { class: "sp-w-item" }, h("b", null, u.inDays === 0 ? "今天" : u.inDays === 1 ? "明天" : `${u.inDays}天后`), h("span", null, u.item.title))) : [h("div", { class: "sp-w-sub" }, "这周没有安排")]
     );
     const read = h("button", { class: "sp-widget sp-w-read sp-hidden", onclick: () => phone.openApp("reader", appRoot("reader")) });
-    widgets.replaceChildren(clock, cal, read);
+    const t = player.current;
+    const song = t ? h(
+      "button",
+      { class: "sp-widget sp-w-music", onclick: () => phone.openApp("music", appRoot("music")) },
+      h("div", { class: "sp-w-title" }, icon("music", 14), player.together && s ? `和 ${displayName(s, player.together)} 一起听` : "正在播放"),
+      h("div", { class: "sp-w-book" }, t.title),
+      h("div", { class: "sp-w-sub" }, t.artist || t.platform || ""),
+      t.kind === "file" ? h("span", { class: "sp-w-play", role: "button", "aria-label": player.audio.paused ? "播放" : "暂停", onclick: (e) => (e.stopPropagation(), player.toggle()) }, icon(player.audio.paused ? "play" : "pause", 16)) : null
+    ) : null;
+    widgets.classList.toggle("sp-has-music", !!song);
+    widgets.replaceChildren(...nn(clock, song, cal, read));
     void listBooks().then((books) => {
       const b = books.find((x) => x.opened);
       const sig2 = b ? `${b.id}|${b.progress.ch}` : "";
@@ -11861,7 +13053,7 @@ function homeView(phone) {
       mailNew = mailState(s, app.chat()).mails.filter((m) => m.to === "user" && m.delivered && !read.has(m.id)).length;
     }
     for (const b of badges) {
-      const n = b.dataset.for === "square" ? sqUnseen : b.dataset.for === "mail" ? mailNew : b.dataset.for === "phone" ? s ? app.missedCalls() : 0 : unread;
+      const n = b.dataset.for === "square" ? sqUnseen : b.dataset.for === "mail" ? mailNew : b.dataset.for === "phone" ? s ? app.missedCalls() : 0 : b.dataset.for === "dating" ? s?.dating?.matches.filter((m) => m.msgs.length > m.read && !m.ended).length ?? 0 : unread;
       b.textContent = n ? String(Math.min(99, n)) : "";
       b.classList.toggle("sp-hidden", !n);
     }
@@ -11870,9 +13062,15 @@ function homeView(phone) {
     notice.className = msg ? "sp-home-notice" : "sp-hidden";
   };
   update();
+  let musicSig = "";
+  const offMusic = onMusic(() => {
+    const sig2 = `${player.current?.id ?? ""}|${player.audio.paused}|${player.together ?? ""}`;
+    if (sig2 !== musicSig) musicSig = sig2, renderWidgets();
+  });
   return {
     el: el2,
     update,
+    destroy: offMusic,
     // 状态栏文字颜色跟壁纸深浅走
     get dark() {
       return phone.settings.theme.family === "noir" || phone.settings.theme.dark;
@@ -11979,7 +13177,7 @@ function messagesApp(initial) {
                 null,
                 h(
                   "button",
-                  { class: `sp-row${selected === c.key ? " sp-selected" : ""}`, onclick: () => open(c.group ? groupChatView(c.key) : chatView2(c.key)) },
+                  { class: `sp-row${selected === c.key ? " sp-selected" : ""}`, onclick: () => open(c.group ? groupChatView(c.key) : chatView3(c.key)) },
                   c.group ? groupAvatar(c.group.members.map((m) => s.people[m]?.name ?? "?")) : pav(s, c.key, 46),
                   h(
                     "div",
@@ -12533,7 +13731,7 @@ function personView(personId) {
           c ? h(
             "div",
             { class: "sp-prof-actions" },
-            h("button", { class: "sp-prof-act", onclick: () => phone.openDetail(pane, chatView2(personId)) }, icon("chat", 20), "发消息"),
+            h("button", { class: "sp-prof-act", onclick: () => phone.openDetail(pane, chatView3(personId)) }, icon("chat", 20), "发消息"),
             h("button", { class: "sp-prof-act", onclick: async () => phone.toast((await app.pat({ dm: personId }, personId)).ok ? `你拍了拍「${displayName(s, personId)}」` : "对方不是可聊天的联系人") }, icon("hand", 20), "拍一拍"),
             h("button", { class: "sp-prof-act", onclick: () => pane.push(transferView(personId)) }, icon("wallet", 20), "转账")
           ) : null,
@@ -12738,7 +13936,7 @@ function todayNotes(phone, unlock) {
 function openConversation(phone, key, isGroup = false) {
   const pane = phone.openApp("messages", messagesApp("chats"));
   pane.popToRoot();
-  phone.openDetail(pane, isGroup ? groupChatView(key) : chatView2(key));
+  phone.openDetail(pane, isGroup ? groupChatView(key) : chatView3(key));
 }
 function openMoments(phone) {
   const pane = phone.openApp("messages", messagesApp("chats"));
@@ -13074,7 +14272,7 @@ function buildSettings(phone, scope, page) {
     );
   };
   const outfitSection = () => {
-    const card2 = (name, th, onClick, onEdit) => {
+    const card3 = (name, th, onClick, onEdit) => {
       const b = h(
         "button",
         { class: "sp-outfit", title: onEdit ? `${name}（右键编辑）` : name, onclick: onClick },
@@ -13125,7 +14323,7 @@ function buildSettings(phone, scope, page) {
           { class: "sp-outfits" },
           h("button", { class: "sp-outfit sp-outfit-add", onclick: () => void saveNew() }, h("span", { class: "sp-outfit-prev" }, icon("plus", 22)), h("span", { class: "sp-outfit-name" }, "保存当前")),
           ...s.outfits.map(
-            (o) => card2(
+            (o) => card3(
               o.name,
               o.theme,
               () => apply(o.theme),
@@ -13136,7 +14334,7 @@ function buildSettings(phone, scope, page) {
               ]).then((act) => act === "apply" ? apply(o.theme) : act === "edit" ? void edit(o) : act === "del" ? del(o) : void 0)
             )
           ),
-          ...OUTFIT_PRESETS.map((p) => card2(p.name, p.theme, () => apply(p.theme)))
+          ...OUTFIT_PRESETS.map((p) => card3(p.name, p.theme, () => apply(p.theme)))
         )
       ),
       h("p", { class: "sp-set-note" }, "装扮方案会保存整套外观：主题、壁纸、机身、手机壳、公仔、挂饰、气泡和你选的素材图。右键自己的方案可以改名、覆盖或删除。")
@@ -13585,7 +14783,7 @@ function buildSettings(phone, scope, page) {
           ),
           section(
             "App 与锁屏",
-            row("显示约会 App", toggle(() => s.datingApp, (v) => s.datingApp = v), "可选的成年人交友模块，默认关闭"),
+            row("显示约会 App", toggle(() => s.datingApp, (v) => s.datingApp = v), "匿名交友（像 Tinder），只给 18 岁以上用；只有你知道你在用"),
             row("打开时显示锁屏", toggle(() => s.lockScreen, (v) => s.lockScreen = v))
           ),
           h("p", { class: "sp-set-note" }, "聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里；广场的隐私和通知在 广场 → 我 → 设置与隐私 里。")
@@ -13788,7 +14986,7 @@ function saveDraft(key, text) {
   } catch {
   }
 }
-function chatView2(personId) {
+function chatView3(personId) {
   return convView({ kind: "dm", id: personId });
 }
 function groupChatView(groupId) {
@@ -13981,7 +15179,7 @@ function convView(ref) {
       const t = m.transfer;
       const line = m.status === "needs_info" ? "待你确认" : !t ? "" : t.status === "pending" ? m.text || (m.mine ? "你发起了一笔转账" : "请收款") : t.status === "accepted" ? m.mine ? "已被接收" : "已收款" : m.mine ? "已被退还" : "已退还";
       const done = t && t.status !== "pending";
-      const card2 = h(
+      const card3 = h(
         "button",
         { class: `sp-transfer${done ? " sp-done" : ""}`, "aria-label": `转账 ${formatMoney(t?.amount ?? m.amount ?? 0, cur2)}，${line}`, onclick: () => t && pane.push(transferDetailView(t.id)) },
         h(
@@ -13999,7 +15197,7 @@ function convView(ref) {
           h("button", { onclick: () => void app.confirmTransfer(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) }, "确认转账"),
           h("button", { onclick: () => void app.discardPending(m.eventId) }, "不转")
         );
-      return { card: card2, extra: actions.length ? h("div", { class: "sp-pending-bar" }, actions) : null };
+      return { card: card3, extra: actions.length ? h("div", { class: "sp-pending-bar" }, actions) : null };
     };
     const packetCard = (m) => {
       const p = m.packet;
@@ -14593,7 +15791,7 @@ function convView(ref) {
 }
 function shareCard(sh, onOpen) {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : sh.source === "book" ? "book" : sh.source === "note" ? "note" : sh.source === "photo" ? "photo" : sh.source === "fav" ? "star" : "link";
+  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : sh.source === "book" ? "book" : sh.source === "note" ? "note" : sh.source === "photo" ? "photo" : sh.source === "fav" ? "star" : sh.source === "music" ? "music" : sh.source === "mail" ? "mail" : "link";
   const lines = sh.items?.length ? sh.items.slice(0, 3).map((i) => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     "button",
@@ -15928,6 +17126,11 @@ function init() {
   phone.appMeta = appMeta;
   useHomeSettings(() => settings.home);
   const offCalls = installCallWatcher(phone);
+  const offMusic = installMusic(phone);
+  if (!settings.datingAsked) {
+    settings.datingApp = true;
+    settings.datingAsked = true;
+  }
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
@@ -16075,6 +17278,7 @@ function init() {
       clearInterval(clockTimer);
       for (const off of offs) off();
       offCalls();
+      offMusic();
       menuItem.remove();
       phone.destroy();
       document.querySelectorAll(".stphone-receipt-host").forEach((n) => n.remove());

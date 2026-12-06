@@ -27,6 +27,9 @@ import { shopApp } from './shop-app.ts';
 import { readerApp } from './reader-app.ts';
 import { mailApp } from './mail-app.ts';
 import { callsApp } from './calls-app.ts';
+import { musicApp } from './music-app.ts';
+import { datingApp } from './dating-app.ts';
+import { onMusic, player } from './music-store.ts';
 import { gamesApp } from './games-app.ts';
 import { favsApp, notesApp, photosApp, searchApp } from './tools-apps.ts';
 
@@ -65,7 +68,8 @@ const APPS: AppDef[] = [
   { id: 'search', name: '搜索', glyph: 'search', colors: ['#9aa5b1', '#5f6b78'], root: () => searchApp },
   { id: 'mail', name: '信件', glyph: 'mail', colors: ['#8ec5ff', '#4a8fe7'], root: () => mailApp },
   { id: 'games', name: '游戏', glyph: 'smile', colors: ['#b18cff', '#7a5cff'], root: () => gamesApp },
-  { id: 'dating', name: '约会', glyph: 'heart', colors: ['#ff8fb1', '#ff4f81'], stage: '第四阶段', plan: '可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。', optional: 'dating' },
+  { id: 'music', name: '音乐', glyph: 'music', colors: ['#ff6b81', '#e8364f'], root: () => musicApp },
+  { id: 'dating', name: '约会', glyph: 'flame', colors: ['#ff8a5c', '#ff3d6e'], root: () => datingApp, optional: 'dating' },
 ];
 
 /** 主屏幕布局和自定义（名字、图标、颜色）；启动时由 index 传入设置 */
@@ -147,7 +151,7 @@ export function homeView(phone: Phone): View {
   const badges: HTMLElement[] = [];
   const appIcon = (a: AppDef, dock: boolean) => {
     const badge = h('span', { class: 'sp-app-badge sp-hidden' });
-    if (a.id === 'messages' || a.id === 'square' || a.id === 'mail' || a.id === 'phone') badges.push(badge);
+    if (a.id === 'messages' || a.id === 'square' || a.id === 'mail' || a.id === 'phone' || a.id === 'dating') badges.push(badge);
     badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
@@ -362,7 +366,20 @@ export function homeView(phone: Phone): View {
         : [h('div', { class: 'sp-w-sub' }, '这周没有安排')]),
     );
     const read = h('button', { class: 'sp-widget sp-w-read sp-hidden', onclick: () => phone.openApp('reader', appRoot('reader')!) });
-    widgets.replaceChildren(clock, cal, read);
+    // 正在放歌：小组件（合上时顶替“接下来”）
+    const t = player.current;
+    const song = t
+      ? h(
+          'button',
+          { class: 'sp-widget sp-w-music', onclick: () => phone.openApp('music', appRoot('music')!) },
+          h('div', { class: 'sp-w-title' }, icon('music', 14), player.together && s ? `和 ${displayName(s, player.together)} 一起听` : '正在播放'),
+          h('div', { class: 'sp-w-book' }, t.title),
+          h('div', { class: 'sp-w-sub' }, t.artist || t.platform || ''),
+          t.kind === 'file' ? h('span', { class: 'sp-w-play', role: 'button', 'aria-label': player.audio.paused ? '播放' : '暂停', onclick: (e: Event) => (e.stopPropagation(), player.toggle()) }, icon(player.audio.paused ? 'play' : 'pause', 16)) : null,
+        )
+      : null;
+    widgets.classList.toggle('sp-has-music', !!song);
+    widgets.replaceChildren(...nn(clock, song, cal, read));
     void listBooks()
       .then(books => {
         const b = books.find(x => x.opened);
@@ -394,7 +411,7 @@ export function homeView(phone: Phone): View {
       mailNew = mailState(s, app.chat()).mails.filter(m => m.to === 'user' && m.delivered && !read.has(m.id)).length;
     }
     for (const b of badges) {
-      const n = b.dataset.for === 'square' ? sqUnseen : b.dataset.for === 'mail' ? mailNew : b.dataset.for === 'phone' ? (s ? app.missedCalls() : 0) : unread;
+      const n = b.dataset.for === 'square' ? sqUnseen : b.dataset.for === 'mail' ? mailNew : b.dataset.for === 'phone' ? (s ? app.missedCalls() : 0) : b.dataset.for === 'dating' ? (s?.dating?.matches.filter(m => m.msgs.length > m.read && !m.ended).length ?? 0) : unread;
       b.textContent = n ? String(Math.min(99, n)) : '';
       b.classList.toggle('sp-hidden', !n);
     }
@@ -404,9 +421,16 @@ export function homeView(phone: Phone): View {
     notice.className = msg ? 'sp-home-notice' : 'sp-hidden';
   };
   update();
+  // 换歌、暂停时更新小组件（播放进度不用跟着刷新）
+  let musicSig = '';
+  const offMusic = onMusic(() => {
+    const sig = `${player.current?.id ?? ''}|${player.audio.paused}|${player.together ?? ''}`;
+    if (sig !== musicSig) ((musicSig = sig), renderWidgets());
+  });
   return {
     el,
     update,
+    destroy: offMusic,
     // 状态栏文字颜色跟壁纸深浅走
     get dark() {
       return phone.settings.theme.family === 'noir' || phone.settings.theme.dark;

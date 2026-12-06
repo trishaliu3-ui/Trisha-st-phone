@@ -224,6 +224,8 @@ export interface Archive {
   mailRead?: string[];
   /** 小游戏的进行中对局（不算剧情；结束后记一条 game.result） */
   games?: GameSession[];
+  /** 约会 App（匿名，只有 {{user}} 知道；不跟剧情回退） */
+  dating?: import('./dating.ts').DatingState;
   /** 电话：看过的未接来电（seq） */
   callSeen?: number;
   /** 记账：手动记的手机外的花销（现金、线下），以及月预算 */

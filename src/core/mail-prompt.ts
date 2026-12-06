@@ -44,7 +44,8 @@ const FORMAT = `输出格式：只输出
 export function buildMailPrompt(a: Archive, chat: ChatView, input: MailFetchInput): { system: string; user: string } {
   const ms = mailState(a, chat);
   const who = (id: string) => displayName(a, id);
-  const inbox = ms.mails.filter(m => m.to === 'user' && m.delivered).slice(0, 15).map(m => `- ${mailPartyName(m, 'from', who)}${m.from === 'ext' ? `（${MAIL_CATS[m.cat]}）` : ''}：${m.subject || m.body.slice(0, 20)}`);
+  // 只给外部来信：联系人写给 {{user}} 的信是私事，学校、公司不知道
+  const inbox = ms.mails.filter(m => m.to === 'user' && m.delivered && m.from === 'ext').slice(0, 15).map(m => `- ${mailPartyName(m, 'from', who)}${m.from === 'ext' ? `（${MAIL_CATS[m.cat]}）` : ''}：${m.subject || m.body.slice(0, 20)}`);
   const sent = ms.mails.filter(m => m.from === 'user' && m.to === 'ext').slice(0, 6).map(m => `- 给 ${mailPartyName(m, 'to', who)}${m.ext?.addr ? ` <${m.ext.addr}>` : ''}：${m.subject || m.body.slice(0, 20)}`);
   const people = Object.values(a.people).map(p => p.name).join('、') || '（无）';
   let task: string;
@@ -63,7 +64,7 @@ ${m.body.slice(0, 3000)}`;
     `【世界观摘录】\n${input.lore ? input.lore.slice(0, 1500) : '（无）'}`,
     `【最近剧情（只用来判断{{user}}现在的身份和处境，不要把剧情里的私事写进机构邮件）】\n${input.recentStory.slice(-4).map(x => `${x.speaker}：${x.text.slice(0, 300)}`).join('\n') || '（无）'}`,
     `【人物列表（这些人不在这里写信）】\n${people}`,
-    `【收件箱里已有的】\n${inbox.join('\n') || '（空）'}`,
+    `【收件箱里已有的外部来信（不要重复）】\n${inbox.join('\n') || '（空）'}`,
     `【{{user}} 写给外部的】\n${sent.join('\n') || '（无）'}`,
     task,
   ];

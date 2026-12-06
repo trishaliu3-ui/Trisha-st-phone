@@ -112,7 +112,10 @@ export function pickBookFiles(): Promise<File[]> {
     input.type = 'file';
     input.accept = '.txt,.epub,text/plain,application/epub+zip';
     input.multiple = true;
-    input.addEventListener('change', () => resolve([...(input.files ?? [])]));
+    // 放进页面里再点：有的浏览器不给没挂在页面上的输入框发 change
+    input.style.display = 'none';
+    document.body.append(input);
+    input.addEventListener('change', () => (resolve([...(input.files ?? [])]), input.remove()));
     input.click();
   });
 }

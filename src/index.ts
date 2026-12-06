@@ -3,6 +3,7 @@ import { totalUnread } from './core/views.ts';
 import * as host from './host/st.ts';
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts';
 import { installCallWatcher } from './ui/calls-app.ts';
+import { installMusic } from './ui/music-app.ts';
 import { appMeta, appRoot, homeView, lockView, meViewFactory, openConversation, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
@@ -46,6 +47,12 @@ function init(): void {
   phone.appMeta = appMeta;
   useHomeSettings(() => settings.home);
   const offCalls = installCallWatcher(phone);
+  const offMusic = installMusic(phone);
+  if (!settings.datingAsked) {
+    // 0.25 起约会 App 默认显示（只改一次，之后按你的设置）
+    settings.datingApp = true;
+    settings.datingAsked = true;
+  }
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
@@ -215,6 +222,7 @@ function init(): void {
       clearInterval(clockTimer);
       for (const off of offs) off();
       offCalls();
+      offMusic();
       menuItem.remove();
       phone.destroy();
       document.querySelectorAll('.stphone-receipt-host').forEach(n => n.remove());

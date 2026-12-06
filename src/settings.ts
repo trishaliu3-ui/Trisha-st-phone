@@ -117,6 +117,8 @@ export interface Settings {
   split: boolean;
   /** 约会 App（可选，成年人模块），默认不显示 */
   datingApp: boolean;
+  /** 0.25 起约会 App 默认打开（只改一次） */
+  datingAsked: boolean;
   /** 新手引导：已关掉 / 看过回复方式 */
   guideDone: boolean;
   guideReply: boolean;
@@ -468,7 +470,8 @@ export const DEFAULT_SETTINGS: Settings = {
   visible: false,
   folded: true,
   split: false,
-  datingApp: false,
+  datingApp: true,
+  datingAsked: false,
   guideDone: false,
   guideReply: false,
   lockScreen: true,
