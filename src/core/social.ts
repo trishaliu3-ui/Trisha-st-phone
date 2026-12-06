@@ -621,6 +621,7 @@ export function userSendFriendRequest(a: Archive, ctx: ApplyContext, opId: strin
   if (d) return d;
   if (!a.people[personId]) return { ok: false, reason: '人物不存在' };
   if (a.contacts[personId]) return { ok: false, reason: '已经是联系人' };
+  if (a.people[personId]!.status) return { ok: false, reason: '这个人已经联系不上了' };
   if (friendRequests(a, ctx.chat).some(r => r.status === 'pending' && (r.to === personId || r.from === personId))) return { ok: false, reason: '已经有一条待处理的申请' };
   return ok(pushEvent(a, ctx, { type: 'contact.request', origin: 'user', actor: 'user', payload: { to: personId, greeting: greeting.trim().slice(0, 60) }, opId }));
 }

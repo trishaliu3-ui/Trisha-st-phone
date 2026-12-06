@@ -191,6 +191,7 @@ function init(): void {
 
   app.loadChat();
   if (settings.visible) phone.show();
+  else if (settings.idle === 'decor') phone.hide();
   else phone.refreshLauncher(app.state ? totalUnread(app.state, app.chat()) : 0);
   receipts();
 

@@ -7,7 +7,7 @@ import { avatar, h, icon, switchEl } from './dom.ts';
 import { WIDE, type AppMeta, type Phone, type View, type ViewFactory } from './phone.ts';
 import type { Archive, Person } from '../core/types.ts';
 import { personaHistory } from '../core/persona.ts';
-import { settingsView } from './settings-view.ts';
+import { chatSettingsView, settingsView } from './settings-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
 
@@ -302,8 +302,8 @@ function messagesApp(initial: Tab) {
               ? h(
                   'div',
                   null,
-                  h('div', { class: 'sp-section-title sp-pad' }, '认识的人（还不是联系人）'),
-                  h('ul', { class: 'sp-list' }, others.map(p => contactRow(p, p.source === 'story' ? `剧情中出现 · ${p.summary}` : p.summary))),
+                  h('div', { class: 'sp-section-title sp-pad' }, '其他人物（还不是联系人）'),
+                  h('ul', { class: 'sp-list' }, others.map(p => contactRow(p, p.status ? `${p.status === 'dead' ? '已故' : '失踪'} · ${p.summary}` : p.source === 'story' ? `剧情中出现 · ${p.summary}` : p.summary))),
                 )
               : null,
           ),
@@ -326,7 +326,7 @@ function messagesApp(initial: Tab) {
             h('span', { class: 'sp-chev' }, icon('chevron', 16)),
           ),
           h('div', { class: 'sp-cells sp-grouped' }, cellRow('wallet', '服务 · 钱包', () => open(walletView), h('span', { class: 'sp-cell-val' }, w.initialized ? formatMoney(w.balance, w.currency) : '未设置'))),
-          h('div', { class: 'sp-cells sp-grouped' }, cellRow('palette', '外观与设置', () => open(settingsView))),
+          h('div', { class: 'sp-cells sp-grouped' }, cellRow('palette', '消息设置', () => open(chatSettingsView), h('span', { class: 'sp-cell-val' }, '背景 · 气泡 · 表情'))),
         );
       }
     };
@@ -360,7 +360,7 @@ function addModeSeg(init: 'contact' | 'known', onChange: (v: 'contact' | 'known'
       ...(
         [
           ['contact', '加为联系人'],
-          ['known', '只记为认识的人'],
+          ['known', '只存资料'],
         ] as const
       ).map(([v, label]) => h('button', { class: `sp-seg-btn${mode === v ? ' sp-on' : ''}`, role: 'radio', 'aria-checked': String(mode === v), onclick: () => ((mode = v), onChange(v), render()) }, label)),
     );
@@ -369,11 +369,12 @@ function addModeSeg(init: 'contact' | 'known', onChange: (v: 'contact' | 'known'
 }
 
 /** 可勾选的人物草稿列表（导入和生成共用）；editable 时可以直接改名字和设定 */
-function draftList(drafts: PersonDraft[], picks: Set<number>, editable: boolean): HTMLElement {
+function draftList(drafts: PersonDraft[], picks: Set<number>, editable: boolean, only?: number[]): HTMLElement {
   return h(
     'ul',
     { class: 'sp-list sp-rounded sp-drafts' },
-    drafts.map((d, i) => {
+    (only ?? drafts.map((_, i) => i)).map(i => {
+      const d = drafts[i]!;
       const check = h('input', { type: 'checkbox', class: 'sp-check', checked: picks.has(i), 'aria-label': `选择 ${d.name}` }) as HTMLInputElement;
       check.addEventListener('change', () => (check.checked ? picks.add(i) : picks.delete(i)));
       const main = editable
@@ -390,6 +391,7 @@ function draftList(drafts: PersonDraft[], picks: Set<number>, editable: boolean)
             h('div', { class: 'sp-row-name' }, d.name),
             h('div', { class: 'sp-row-sub sp-wrap' }, d.summary || '（资料里没有更多介绍）'),
             d.relation ? h('div', { class: 'sp-draft-rel' }, `与你：${d.relation}`) : null,
+            d.note ? h('div', { class: 'sp-draft-note' }, d.note) : null,
           );
       return h('li', null, h('label', { class: 'sp-row sp-row-top-align' }, check, avatar(d.name || '?', 40), main));
     }),
@@ -428,11 +430,36 @@ function importView(phone: Phone): View {
     }
     drafts = r.list;
     picks.clear();
-    drafts.forEach((_, i) => picks.add(i));
+    const idx = drafts.map((_, i) => i);
+    const known = idx.filter(i => !drafts[i]!.status && drafts[i]!.knows !== 'no' && drafts[i]!.knows !== 'unclear');
+    const strangers = idx.filter(i => !drafts[i]!.status && (drafts[i]!.knows === 'no' || drafts[i]!.knows === 'unclear'));
+    const gone = idx.filter(i => !!drafts[i]!.status);
+    for (const i of known) picks.add(i);
+    const goneBox = h('div', { class: 'sp-hidden' }, gone.length ? draftList(drafts, picks, false, gone) : null);
     body.replaceChildren(
       ...nn(
         h('p', { class: 'sp-hint' }, `从角色卡${r.books ? `和 ${r.books} 本世界书` : ''}里找到 ${drafts.length} 位人物。已经在通讯录里的不会重复列出。`),
-        drafts.length ? draftList(drafts, picks, false) : h('div', { class: 'sp-empty' }, '没有找到新的具体人物。可以手动创建，或用“生成新人物”。'),
+        !drafts.length ? h('div', { class: 'sp-empty' }, '没有找到新的具体人物。可以手动创建，或用“生成新人物”。') : null,
+        known.length ? h('div', { class: 'sp-section-title' }, `你认识的人（${known.length}）`) : null,
+        known.length ? draftList(drafts, picks, false, known) : null,
+        strangers.length ? h('div', { class: 'sp-section-title' }, `可能还不认识你（${strangers.length}）`) : null,
+        strangers.length ? h('p', { class: 'sp-hint' }, '例如角色的家人、只在设定里出现的人。勾选后只存为人物资料，不进通讯录；想认识可以之后在资料卡里发好友申请。') : null,
+        strangers.length ? draftList(drafts, picks, false, strangers) : null,
+        gone.length
+          ? h(
+              'button',
+              {
+                class: 'sp-btn-plain sp-block',
+                onclick: (e: Event) => {
+                  goneBox.classList.toggle('sp-hidden');
+                  (e.currentTarget as HTMLElement).textContent = goneBox.classList.contains('sp-hidden') ? `显示已故 / 失踪的人物（${gone.length}）` : '隐藏已故 / 失踪的人物';
+                },
+              },
+              `显示已故 / 失踪的人物（${gone.length}）`,
+            )
+          : null,
+        gone.length ? goneBox : null,
+        gone.length ? h('p', { class: 'sp-hint' }, '已故或失踪的人只能存为资料，不会进通讯录，也不会给你发消息。') : null,
         ...(drafts.length ? importControls(phone, () => drafts, picks, 'worldbook', back) : []),
         h('button', { class: 'sp-btn-plain sp-block', onclick: () => void run() }, '重新读取'),
       ),
@@ -803,6 +830,13 @@ export function personView(personId: string) {
                 h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '消息免打扰'), switchEl(c.muted, v => void app.updatePerson(personId, { muted: v }))),
                 h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: async () => (await app.setBlocked(personId, !c.blocked), render()) }, h('span', { class: 'sp-cell-text' }, c.blocked ? '解除拉黑' : '拉黑（只在本 App）')),
               )
+            : p.status
+              ? h(
+                  'div',
+                  { class: 'sp-cells sp-grouped sp-mt' },
+                  h('div', { class: 'sp-cell sp-cell-row' }, h('span', { class: 'sp-cell-text' }, p.status === 'dead' ? '这个人已经不在了，不会出现在通讯录里' : '这个人现在联系不上（失踪 / 下落不明）')),
+                  h('button', { class: 'sp-cell sp-cell-row', onclick: async () => (await app.updatePerson(personId, { status: null }), render()) }, h('span', { class: 'sp-cell-text sp-accent' }, p.status === 'dead' ? '设定有误：其实还在世' : '已经找到 / 恢复联系')),
+                )
             : pending
               ? h('p', { class: 'sp-hint sp-center sp-mt' }, pending.from === 'user' ? '好友申请已发送，等待对方验证' : '对方向你发了好友申请，可以在“新的朋友”里处理')
               : h(

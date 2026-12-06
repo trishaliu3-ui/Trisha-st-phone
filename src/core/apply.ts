@@ -142,6 +142,18 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       if (outcome === 'rejected' || outcome === 'needs_info') failedRefs.add(ref);
     };
 
+    // 已故 / 失踪的人不能发消息、发圈、转账或做任何手机上的事（人设变化除外，用于修正状态）
+    const actorId = typeof p.actor === 'string' && !p.actor.startsWith('$') ? p.actor : undefined;
+    if (actorId && a.people[actorId]?.status && type !== 'person.evolve') {
+      done('rejected', { reason: `${a.people[actorId]!.name} ${a.people[actorId]!.status === 'dead' ? '已故' : '已失踪'}，不能在手机上行动` });
+      return;
+    }
+    const targetId = typeof p.to === 'string' && !p.to.startsWith('$') ? p.to : undefined;
+    if (targetId && a.people[targetId]?.status && (type === 'contact.add' || type === 'dm.send' || type === 'transfer.send')) {
+      done('rejected', { reason: `${a.people[targetId]!.name} 已联系不上` });
+      return;
+    }
+
     if (p.kind === 'unsure') {
       done('needs_info', { reason: p.missing || '无法确定是新操作还是复述' });
       return;
@@ -343,13 +355,14 @@ export function userAddContact(a: Archive, ctx: ApplyContext, opId: string, pers
   if (existing) return { ok: true, eventId: existing, duplicate: true };
   if (!a.people[personId]) return { ok: false, reason: '人物不存在' };
   if (a.contacts[personId]) return { ok: false, reason: '已经是联系人' };
+  if (a.people[personId]!.status) return { ok: false, reason: a.people[personId]!.status === 'dead' ? '这个人已经不在了' : '这个人已经联系不上了' };
   const ev = pushEvent(a, ctx, { type: 'contact.add', origin: 'user', actor: 'user', payload: { personId }, opId });
   a.contacts[personId] = { personId, app: 'messages', blocked: false, pinned: false, muted: false, addedSeq: ev.seq, eventId: ev.id };
   return { ok: true, eventId: ev.id, duplicate: false };
 }
 
 /** 手动创建人物：属于玩家明确设定，不挂楼层，重新生成不会删除。 */
-export function userCreatePerson(a: Archive, input: { name: string; summary: string; speechStyle?: string; aliases?: string[]; source?: PersonSource; signature?: string }): Person | string {
+export function userCreatePerson(a: Archive, input: { name: string; summary: string; speechStyle?: string; aliases?: string[]; source?: PersonSource; signature?: string; status?: 'dead' | 'missing' }): Person | string {
   const name = input.name.trim();
   if (!name || name.length > MAX_NAME) return '名称为空或过长';
   const person: Person = {
@@ -359,6 +372,7 @@ export function userCreatePerson(a: Archive, input: { name: string; summary: str
     source: input.source ?? 'manual',
     summary: input.summary.trim().slice(0, 300),
     ...(input.signature?.trim() ? { signature: input.signature.trim().slice(0, 60) } : {}),
+    ...(input.status ? { status: input.status } : {}),
     ...(input.speechStyle ? { speechStyle: input.speechStyle.trim().slice(0, 300) } : {}),
     anchor: null,
   };
@@ -476,13 +490,17 @@ export function ensureCharacterPerson(a: Archive, name: string, summary: string)
 export function userUpdatePerson(
   a: Archive,
   personId: string,
-  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null },
+  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null; status?: 'dead' | 'missing' | null },
 ): boolean {
   const p = a.people[personId];
   if (!p) return false;
   if (patch.name !== undefined && patch.name.trim() && patch.name.trim().length <= MAX_NAME && patch.name.trim() !== p.name) {
     if (!p.aliases.includes(p.name)) p.aliases = [...p.aliases, p.name].slice(-8);
     p.name = patch.name.trim();
+  }
+  if (patch.status !== undefined) {
+    if (patch.status) p.status = patch.status;
+    else delete p.status;
   }
   if (patch.signature !== undefined) p.signature = patch.signature.trim().slice(0, 60);
   if (patch.avatar !== undefined) {

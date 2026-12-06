@@ -116,6 +116,8 @@ export interface Person {
   speechStyle?: string;
   /** 个性签名 */
   signature?: string;
+  /** 已故 / 失踪：不能成为联系人，不会主动做任何事 */
+  status?: 'dead' | 'missing';
   /** 头像：本机素材 ID（图片存在浏览器里，不发给模型） */
   avatar?: string;
   /** 自动生成的人物所属的楼层；手动创建的人物为空，不随重新生成删除 */

@@ -779,6 +779,7 @@ function userSendFriendRequest(a, ctx2, opId, personId, greeting) {
   if (d) return d;
   if (!a.people[personId]) return { ok: false, reason: "人物不存在" };
   if (a.contacts[personId]) return { ok: false, reason: "已经是联系人" };
+  if (a.people[personId].status) return { ok: false, reason: "这个人已经联系不上了" };
   if (friendRequests(a, ctx2.chat).some((r) => r.status === "pending" && (r.to === personId || r.from === personId))) return { ok: false, reason: "已经有一条待处理的申请" };
   return ok(pushEvent(a, ctx2, { type: "contact.request", origin: "user", actor: "user", payload: { to: personId, greeting: greeting.trim().slice(0, 60) }, opId }));
 }
@@ -857,6 +858,16 @@ function applyProposals(a, proposals, ctx2) {
       results.push({ ref, type, outcome, ...extra });
       if (outcome === "rejected" || outcome === "needs_info") failedRefs.add(ref);
     };
+    const actorId = typeof p.actor === "string" && !p.actor.startsWith("$") ? p.actor : void 0;
+    if (actorId && a.people[actorId]?.status && type !== "person.evolve") {
+      done("rejected", { reason: `${a.people[actorId].name} ${a.people[actorId].status === "dead" ? "已故" : "已失踪"}，不能在手机上行动` });
+      return;
+    }
+    const targetId = typeof p.to === "string" && !p.to.startsWith("$") ? p.to : void 0;
+    if (targetId && a.people[targetId]?.status && (type === "contact.add" || type === "dm.send" || type === "transfer.send")) {
+      done("rejected", { reason: `${a.people[targetId].name} 已联系不上` });
+      return;
+    }
     if (p.kind === "unsure") {
       done("needs_info", { reason: p.missing || "无法确定是新操作还是复述" });
       return;
@@ -1028,6 +1039,7 @@ function userAddContact(a, ctx2, opId, personId) {
   if (existing) return { ok: true, eventId: existing, duplicate: true };
   if (!a.people[personId]) return { ok: false, reason: "人物不存在" };
   if (a.contacts[personId]) return { ok: false, reason: "已经是联系人" };
+  if (a.people[personId].status) return { ok: false, reason: a.people[personId].status === "dead" ? "这个人已经不在了" : "这个人已经联系不上了" };
   const ev = pushEvent(a, ctx2, { type: "contact.add", origin: "user", actor: "user", payload: { personId }, opId });
   a.contacts[personId] = { personId, app: "messages", blocked: false, pinned: false, muted: false, addedSeq: ev.seq, eventId: ev.id };
   return { ok: true, eventId: ev.id, duplicate: false };
@@ -1042,6 +1054,7 @@ function userCreatePerson(a, input) {
     source: input.source ?? "manual",
     summary: input.summary.trim().slice(0, 300),
     ...input.signature?.trim() ? { signature: input.signature.trim().slice(0, 60) } : {},
+    ...input.status ? { status: input.status } : {},
     ...input.speechStyle ? { speechStyle: input.speechStyle.trim().slice(0, 300) } : {},
     anchor: null
   };
@@ -1138,6 +1151,10 @@ function userUpdatePerson(a, personId, patch) {
   if (patch.name !== void 0 && patch.name.trim() && patch.name.trim().length <= MAX_NAME && patch.name.trim() !== p.name) {
     if (!p.aliases.includes(p.name)) p.aliases = [...p.aliases, p.name].slice(-8);
     p.name = patch.name.trim();
+  }
+  if (patch.status !== void 0) {
+    if (patch.status) p.status = patch.status;
+    else delete p.status;
   }
   if (patch.signature !== void 0) p.signature = patch.signature.trim().slice(0, 60);
   if (patch.avatar !== void 0) {
@@ -1624,7 +1641,7 @@ function buildUpdatePrompt(a, chat, input) {
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
   const people = Object.values(a.people).map((p) => {
     const c = a.contacts[p.id];
-    const rel = c ? c.blocked ? "联系人（本 App 已拉黑）" : "联系人" : "非联系人";
+    const rel = p.status ? p.status === "dead" ? "已故（不能有任何手机行为）" : "失踪/联系不上（不能有任何手机行为）" : c ? c.blocked ? "联系人（本 App 已拉黑）" : "联系人" : "非联系人";
     return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join("、")}）` : ""}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}`;
   });
   const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
@@ -2195,7 +2212,10 @@ function toDraft(j) {
     speechStyle: String(j.speechStyle ?? "").trim().slice(0, 80),
     signature: String(j.signature ?? "").trim().slice(0, 40),
     ...j.relation ? { relation: String(j.relation).slice(0, 60) } : {},
-    ...j.distance ? { distance: String(j.distance).slice(0, 20) } : {}
+    ...j.distance ? { distance: String(j.distance).slice(0, 20) } : {},
+    ...j.status === "dead" || j.status === "missing" ? { status: j.status } : {},
+    ...j.knows === "yes" || j.knows === "no" || j.knows === "unclear" ? { knows: j.knows } : {},
+    ...j.note ? { note: String(j.note).slice(0, 40) } : {}
   };
 }
 function parseJson(raw) {
@@ -2708,7 +2728,10 @@ ${e.content.slice(0, 1500)}
 2. 不要列出 {{user}} 本人（{{user}} 的名字是「${user}」）。
 3. 资料里没写的内容不要编造；summary 用资料里的身份、性格概括（不超过 60 字），speechStyle 写说话特点（资料没有就留空），signature 写一句符合人设的个性签名（可以留空），relation 写资料里明确的与 {{user}} 的关系（没有就留空）。
 4. 已经在通讯录里的人不要重复：${this.knownNames()}
-只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":""}]，最多 20 人。`.replaceAll("{{user}}", user);
+5. status：这个人在当前剧情时间点的状态——"alive"（在世、能联系）、"dead"（已故）、"missing"（失踪、下落不明、被囚禁等联系不上）。资料里明确写了死亡或失踪才用 dead / missing。
+6. knows：按设定 {{user}} 现在认不认识这个人——"yes"（明确认识，例如同学、同事、家人、朋友）、"no"（明确不认识，或只是 {{char}} 的亲友而 {{user}} 没见过）、"unclear"（资料没交代）。不要因为人物出现在世界书里就当成认识。
+7. note：一句话说明 status 和 knows 的依据（不超过 30 字）。
+只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":"","status":"alive","knows":"yes","note":""}]，最多 24 人。`.replaceAll("{{user}}", user);
     const prompt = [
       ...cards.map((c) => `【角色卡「${c.name}」】
 ${c.text}`),
@@ -2758,14 +2781,15 @@ ${story || "（无）"}`);
     return toDraft(Array.isArray(j) ? j[0] : j) ?? "没有摇到人，再试一次吧";
   }
   /** 批量导入人物：直接加为联系人，或只记为“认识的人” */
+  /** 已故 / 失踪的人只存资料；不认识的人只存资料（之后可以在资料卡发好友申请） */
   async importPeople(list, source, addContact) {
     return this.op((d, c) => {
       let last = "";
       for (const p of list) {
-        const person = userCreatePerson(d, { name: p.name, summary: p.summary, speechStyle: p.speechStyle, signature: p.signature, source });
+        const person = userCreatePerson(d, { name: p.name, summary: p.summary, speechStyle: p.speechStyle, signature: p.signature, source, ...p.status ? { status: p.status } : {} });
         if (typeof person === "string") continue;
         last = person.id;
-        if (addContact) userAddContact(d, c, newId("op"), person.id);
+        if (addContact && !p.status && p.knows !== "no" && p.knows !== "unclear") userAddContact(d, c, newId("op"), person.id);
       }
       return last ? { ok: true, eventId: last, duplicate: false } : { ok: false, reason: "没有可导入的人物" };
     });
@@ -2876,6 +2900,10 @@ var DEFAULT_THEME = {
   caseStyle: "solid",
   bodyColor: "#d6d0c6",
   caseEars: "none",
+  earScale: 1,
+  plushHead: false,
+  plushPaws: false,
+  plushTail: false,
   charm: "none",
   charmColor: "#a8834f",
   wallpaper: WALLPAPERS[0].value,
@@ -2907,6 +2935,9 @@ var DEFAULT_SETTINGS = {
   lockScreen: true,
   banners: true,
   pos: null,
+  idle: "decor",
+  decorPos: null,
+  decorScale: 0.32,
   launcherPos: null,
   recentColors: [],
   convBgs: {},
@@ -3277,7 +3308,51 @@ var BEZEL = 5;
 var MARGIN = 8;
 var AUTO_HEIGHT = 0.64;
 var CHARM_H = 150;
-var EARS_H = { bear: 34, cat: 32, bunny: 50 };
+function decoGeometry(t, W, H, Wf) {
+  if (t.caseStyle === "none") return { protrude: 0 };
+  const k = Math.max(0.4, Math.min(2.2, t.earScale || 1));
+  const cx = W / 2;
+  const out = { protrude: 0 };
+  let head;
+  if (t.plushHead) {
+    const hw = Wf * 0.8;
+    const hh = hw * 0.66;
+    head = { x: cx - hw / 2, y: -hh * 0.7, w: hw, h: hh };
+    out.head = head;
+  }
+  const d = Wf * 0.3 * k;
+  if (t.caseEars === "bear") {
+    const y = head ? head.y - d * 0.32 : -d * 0.62;
+    const off = head ? head.w * 0.36 : cx - Wf * 0.22;
+    out.earL = { x: cx - off - d / 2, y, w: d, h: d };
+    out.earR = { x: cx + off - d / 2, y, w: d, h: d };
+  } else if (t.caseEars === "cat") {
+    const s = d * 0.78;
+    const y = head ? head.y - s * 0.32 : -s * 0.55;
+    const off = head ? head.w * 0.3 : cx - Wf * 0.22;
+    out.earL = { x: cx - off - s / 2, y, w: s, h: s, rot: -12 };
+    out.earR = { x: cx + off - s / 2, y, w: s, h: s, rot: 12 };
+  } else if (t.caseEars === "bunny") {
+    const w = d * 0.46;
+    const hgt = d * 1.45;
+    const y = head ? head.y - hgt * 0.78 : -hgt * 0.86;
+    const off = head ? head.w * 0.17 : Wf * 0.17;
+    out.earL = { x: cx - off - w / 2, y, w, h: hgt, rot: -9 };
+    out.earR = { x: cx + off - w / 2, y, w, h: hgt, rot: 9 };
+  }
+  if (t.plushTail) {
+    const tw = Wf * 0.2;
+    out.tail = { x: W - tw * 0.2, y: H * 0.64, w: tw, h: tw };
+  }
+  if (t.plushPaws) {
+    const pw = Wf * 0.17;
+    out.pawL = { x: Wf * 0.05, y: H - pw * 0.42, w: pw, h: pw * 0.82 };
+    out.pawR = { x: W - Wf * 0.05 - pw, y: H - pw * 0.42, w: pw, h: pw * 0.82 };
+  }
+  const tops = [out.head?.y, out.earL?.y].filter((v) => v !== void 0);
+  out.protrude = Math.ceil(Math.max(0, ...tops.map((v) => -v)));
+  return out;
+}
 var WIDE = 640;
 var Pane = class {
   constructor(phone, appId) {
@@ -3378,7 +3453,16 @@ var Phone = class {
     );
     const power = h("button", { class: "sp-side sp-power", title: "收起手机（Alt+P）", "aria-label": "收起手机", onclick: () => this.hide() });
     this.charmEl = h("div", { class: "sp-charm", "aria-hidden": "true" });
-    this.earsEl = h("span", { class: "sp-ears", "aria-hidden": "true" }, h("span", { class: "sp-ear sp-ear-l" }, h("i")), h("span", { class: "sp-ear sp-ear-r" }, h("i")));
+    this.earsEl = h(
+      "span",
+      { class: "sp-ears", "aria-hidden": "true" },
+      h("span", { class: "sp-ear sp-ear-l" }, h("i")),
+      h("span", { class: "sp-ear sp-ear-r" }, h("i")),
+      h("span", { class: "sp-tail" }),
+      h("span", { class: "sp-head" }),
+      h("span", { class: "sp-face" }, h("i", { class: "sp-eye sp-eye-l" }), h("i", { class: "sp-eye sp-eye-r" }), h("i", { class: "sp-blush sp-blush-l" }), h("i", { class: "sp-blush sp-blush-r" }), h("i", { class: "sp-nose" }))
+    );
+    this.pawsEl = h("span", { class: "sp-ears sp-front", "aria-hidden": "true" }, h("span", { class: "sp-paw sp-paw-l" }, h("i"), h("i"), h("i")), h("span", { class: "sp-paw sp-paw-r" }, h("i"), h("i"), h("i")));
     this.caseEl = h(
       "div",
       { class: "sp-case", title: "拖动手机壳移动；双击复位" },
@@ -3394,7 +3478,7 @@ var Phone = class {
       h("div", { class: "sp-device" }, this.screen)
     );
     this.resizeEl = h("div", { class: "sp-resize", title: "拖动调整大小；双击恢复自动大小", "aria-label": "调整大小" }, icon("resize", 14));
-    this.root = h("div", { id: "stphone-root", class: "stphone", role: "dialog", "aria-label": "小手机" }, this.charmEl, this.earsEl, this.caseEl, controls, this.resizeEl);
+    this.root = h("div", { id: "stphone-root", class: "stphone", role: "dialog", "aria-label": "小手机" }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
     this.badge = h("span", { class: "sp-badge" });
     this.launcher = h("button", { id: "stphone-launcher", class: "stphone", title: "小手机（Alt+P）", "aria-label": "打开小手机" }, h("span", { class: "sp-launcher-icon" }, h("i")), this.badge);
     this.outerBanner = h("button", { id: "stphone-banner", class: "stphone sp-hidden" });
@@ -3450,6 +3534,8 @@ var Phone = class {
   charmEl;
   /** 壳耳朵：放在壳的后面，下半截被壳挡住，看起来像从壳上长出来 */
   earsEl;
+  /** 公仔爪子：在壳的前面，像抱着手机 */
+  pawsEl;
   foldBtn;
   rail;
   sideBar;
@@ -3487,10 +3573,15 @@ var Phone = class {
   get unfolded() {
     return !this.settings.folded;
   }
+  /** 收起后作为摆件：缩小显示锁屏，带壳和挂饰 */
+  get decor() {
+    return !this.settings.visible && this.settings.idle === "decor";
+  }
   show() {
-    const wasHidden = !this.root.classList.contains("sp-open");
+    const wasHidden = !this.root.classList.contains("sp-open") || this.root.classList.contains("sp-decor");
     this.settings.visible = true;
     saveSettings();
+    this.root.classList.remove("sp-decor");
     this.root.classList.add("sp-open");
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
@@ -3501,7 +3592,14 @@ var Phone = class {
   hide() {
     this.settings.visible = false;
     saveSettings();
-    this.root.classList.remove("sp-open");
+    if (this.decor) {
+      this.ensureHome();
+      this.root.classList.add("sp-open", "sp-decor");
+      this.lock();
+      this.layout();
+    } else {
+      this.root.classList.remove("sp-open", "sp-decor");
+    }
     this.refreshLauncher();
   }
   toggle() {
@@ -3781,8 +3879,12 @@ var Phone = class {
     void this.applyImages();
     this.caseEl.dataset.style = t.caseStyle;
     this.caseEl.dataset.ears = t.caseStyle === "none" ? "none" : t.caseEars;
-    this.earsEl.dataset.ears = this.caseEl.dataset.ears;
+    const deco = t.caseStyle !== "none" && (t.caseEars !== "none" || t.plushHead || t.plushTail);
+    this.earsEl.dataset.ears = deco ? t.caseEars : "none";
     this.earsEl.dataset.style = t.caseStyle;
+    this.earsEl.classList.toggle("sp-has-head", !!t.plushHead);
+    this.pawsEl.dataset.ears = t.caseStyle !== "none" && t.plushPaws ? "paws" : "none";
+    this.pawsEl.dataset.style = t.caseStyle;
     this.root.classList.toggle("sp-dark", t.dark);
     this.root.dataset.family = t.family ?? "porcelain";
     this.launcher.dataset.family = t.family ?? "porcelain";
@@ -3817,8 +3919,13 @@ var Phone = class {
   caseT() {
     return this.settings.theme.caseStyle === "none" ? 4 : this.settings.theme.caseThickness;
   }
+  deco() {
+    const c = this.caseSize();
+    const t = this.settings.theme;
+    return decoGeometry(t, c.w, c.h, OUTER_W + 2 * (BEZEL + this.caseT()));
+  }
   earsH() {
-    return this.settings.theme.caseEars !== "none" && this.settings.theme.caseStyle !== "none" ? EARS_H[this.settings.theme.caseEars] ?? 0 : 0;
+    return this.deco().protrude;
   }
   /** 整个手机（含耳朵和挂饰）占用的大小 */
   /** 决定缩放和位置的大小：机身加耳朵。挂饰挂在外面，不影响手机大小，也可以垂出窗口 */
@@ -3833,6 +3940,7 @@ var Phone = class {
   scale() {
     const { h: nh, w: nw } = this.fitSize();
     const fit = Math.min(window.innerHeight * AUTO_HEIGHT / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
+    if (this.decor) return clamp(this.settings.decorScale || 0.32, 0.18, 0.8);
     const s = this.settings.scale > 0 ? this.settings.scale : fit;
     return clamp(s, 0.35, 1.2);
   }
@@ -3855,6 +3963,23 @@ var Phone = class {
     this.caseEl.style.top = `${this.earsH()}px`;
     this.earsEl.style.top = `${this.earsH()}px`;
     this.earsEl.style.width = `${c.w}px`;
+    this.pawsEl.style.top = `${this.earsH()}px`;
+    this.pawsEl.style.width = `${c.w}px`;
+    const g = this.deco();
+    const place = (sel, host, b) => {
+      const el2 = host.querySelector(sel);
+      if (!el2) return;
+      el2.style.display = b ? "" : "none";
+      if (!b) return;
+      Object.assign(el2.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, transform: b.rot ? `rotate(${b.rot}deg)` : "" });
+    };
+    place(".sp-ear-l", this.earsEl, g.earL);
+    place(".sp-ear-r", this.earsEl, g.earR);
+    place(".sp-head", this.earsEl, g.head);
+    place(".sp-face", this.earsEl, g.head);
+    place(".sp-tail", this.earsEl, g.tail);
+    place(".sp-paw-l", this.pawsEl, g.pawL);
+    place(".sp-paw-r", this.pawsEl, g.pawR);
     this.charmEl.style.top = `${this.earsH() + c.h - 14}px`;
     this.resizeEl.style.left = `${c.w - 10}px`;
     this.resizeEl.style.top = `${this.earsH() + c.h - 10}px`;
@@ -3862,13 +3987,15 @@ var Phone = class {
     this.root.style.height = `${n.h}px`;
     const s = this.scale();
     const d = this.defaultPos();
-    const p = this.clampPos(this.settings.pos?.x ?? d.x, this.settings.pos?.y ?? d.y);
+    const saved = this.decor ? this.settings.decorPos : this.settings.pos;
+    const p = this.clampPos(saved?.x ?? d.x, saved?.y ?? d.y);
     this.root.style.transform = `translate(${p.x}px, ${p.y}px) scale(${s})`;
     this.current = p;
     this.placeLauncher();
   }
   resetPosition() {
     this.settings.pos = null;
+    this.settings.decorPos = null;
     this.settings.launcherPos = null;
     this.settings.scale = 0;
     saveSettings();
@@ -3880,6 +4007,7 @@ var Phone = class {
     const isHandle = (t) => {
       const el2 = t;
       if (!el2) return false;
+      if (this.decor) return !el2.closest(".sp-resize");
       if (el2.closest("button, input, textarea, select, a, [contenteditable], .sp-lock")) return false;
       return el2 === this.caseEl || el2.classList.contains("sp-device") || el2.classList.contains("sp-side") || !!el2.closest(".sp-ears") || !!el2.closest(".sp-statusbar, .sp-charm");
     };
@@ -3901,11 +4029,20 @@ var Phone = class {
     };
     const up = (e) => {
       if (!start2 || e.pointerId !== start2.id) return;
+      const s0 = start2;
       start2 = null;
       this.root.classList.remove("sp-dragging");
       this.charmEl.style.setProperty("--sp-swing", "0deg");
       if (this.root.hasPointerCapture(e.pointerId)) this.root.releasePointerCapture(e.pointerId);
-      this.settings.pos = { ...this.current };
+      if (this.decor) {
+        const moved = Math.hypot(e.clientX - s0.px, e.clientY - s0.py) > 5;
+        if (!moved) {
+          this.show();
+          this.unlock();
+          return;
+        }
+        this.settings.decorPos = { ...this.current };
+      } else this.settings.pos = { ...this.current };
       saveSettings();
     };
     this.root.addEventListener("pointerdown", down);
@@ -3924,7 +4061,8 @@ var Phone = class {
       e.preventDefault();
       e.stopPropagation();
       id = e.pointerId;
-      this.settings.pos = { ...this.current };
+      if (this.decor) this.settings.decorPos = { ...this.current };
+      else this.settings.pos = { ...this.current };
       this.resizeEl.setPointerCapture(e.pointerId);
       this.root.classList.add("sp-resizing");
     });
@@ -3934,20 +4072,23 @@ var Phone = class {
       const sx = (e.clientX - this.current.x) / c.w;
       const sy = (e.clientY - this.current.y) / (this.earsH() + c.h);
       const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.fitSize().h, (window.innerWidth - this.current.x - MARGIN) / this.fitSize().w);
-      this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
+      if (this.decor) this.settings.decorScale = Math.round(clamp(Math.max(sx, sy), 0.18, Math.min(0.8, max)) * 100) / 100;
+      else this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
       this.layout();
     });
     const end = (e) => {
       if (id !== e.pointerId) return;
       id = null;
       this.root.classList.remove("sp-resizing");
-      this.settings.pos = { ...this.current };
+      if (this.decor) this.settings.decorPos = { ...this.current };
+      else this.settings.pos = { ...this.current };
       saveSettings();
     };
     this.resizeEl.addEventListener("pointerup", end);
     this.resizeEl.addEventListener("pointercancel", end);
     this.resizeEl.addEventListener("dblclick", () => {
-      this.settings.scale = 0;
+      if (this.decor) this.settings.decorScale = 0.32;
+      else this.settings.scale = 0;
       saveSettings();
       this.layout();
     });
@@ -3989,7 +4130,7 @@ var Phone = class {
   }
   refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)) {
     this.badge.dataset.n = String(unread);
-    this.launcher.classList.toggle("sp-hidden", this.visible);
+    this.launcher.classList.toggle("sp-hidden", this.visible || this.decor);
     this.badge.textContent = unread > 99 ? "99+" : unread ? String(unread) : "";
     this.badge.classList.toggle("sp-hidden", !unread);
   }
@@ -4020,6 +4161,7 @@ var Phone = class {
     } else if (this.locked) {
       this.lock();
     }
+    if (this.decor) this.lock();
   }
   // ---------- 视图 ----------
   /** 换聊天时整体重建。 */
@@ -4068,6 +4210,43 @@ var Phone = class {
     p.push(root);
     if (detail) this.openDetail(p, detail);
     for (const f of pages) this.openDetail(p, f);
+  }
+  /**
+   * 设置里的“实际看看”：暂时去主屏 / 锁屏 / 收起状态看效果。
+   * 主屏会浮出“返回设置”，锁屏点一下解锁就回来，收起状态 3 秒后自动回来。
+   */
+  peek(kind) {
+    const from = this.mainPane?.appId;
+    if (kind === "lock") return this.lock();
+    if (kind === "decor") {
+      this.hide();
+      if (!this.decor) this.toast("收起后只显示小图标（可以在“收起后”里改成摆件）");
+      setTimeout(() => {
+        if (!this.visible) {
+          this.show();
+          this.unlock();
+        }
+      }, 3e3);
+      return;
+    }
+    this.goHome();
+    this.screen.querySelector(".sp-peek-pill")?.remove();
+    if (!from || from === "home") return;
+    const pill = h(
+      "button",
+      {
+        class: "sp-peek-pill",
+        onclick: () => {
+          pill.remove();
+          const root = this.appRoot?.(from);
+          if (root) this.openApp(from, root);
+        }
+      },
+      icon("back", 14),
+      "返回设置"
+    );
+    this.screen.append(pill);
+    setTimeout(() => pill.remove(), 15e3);
   }
   /** 由 apps.ts 提供：App 的首页 */
   appRoot;
@@ -4244,6 +4423,12 @@ function colorWheel(opts) {
 
 // src/ui/settings-view.ts
 function settingsView(phone) {
+  return buildSettings(phone, "system");
+}
+function chatSettingsView(phone) {
+  return buildSettings(phone, "chat");
+}
+function buildSettings(phone, scope) {
   const pane = phone.creating;
   const back = phone.backFn(pane);
   const s = phone.settings;
@@ -4393,6 +4578,92 @@ function settingsView(phone) {
     h("div", { class: "sp-msg sp-other" }, h("div", { class: "sp-bubble" }, "今天下雨了，记得带伞。")),
     h("div", { class: "sp-msg sp-mine" }, h("div", { class: "sp-bubble" }, "收到～你也是"))
   );
+  const systemPreview = () => {
+    const icons = (ids) => ids.map((id) => phone.appMeta(id)?.iconEl()).filter((x) => !!x);
+    const mini = h(
+      "div",
+      { class: "sp-mini-home", "aria-hidden": "true" },
+      h("div", { class: "sp-mini-status" }, h("span", null, "9:41"), h("i")),
+      h("div", { class: "sp-mini-grid" }, icons(["wallet", "calendar", "weather", "photos", "favorites", "notes", "diary", "search"])),
+      h("div", { class: "sp-mini-dock" }, icons(["messages", "square", "shop", "settings"]))
+    );
+    const btn = (label, kind) => h("button", { class: "sp-mini-btn", onclick: () => phone.peek(kind) }, label);
+    return h(
+      "section",
+      { class: "sp-set-section sp-preview-block" },
+      mini,
+      h("div", { class: "sp-peek" }, h("div", { class: "sp-peek-title" }, "实时预览"), h("p", { class: "sp-set-note" }, "改动会马上显示在左边和手机上。想看完整效果："), btn("看看主屏", "home"), btn("看看锁屏", "lock"), btn("看看收起后", "decor"))
+    );
+  };
+  const chatPreview = () => {
+    const showAv = t.showAvatars;
+    const line = (mine, content) => h(
+      "div",
+      { class: `sp-msg ${mine ? "sp-mine" : "sp-other"} sp-run-first sp-run-last` },
+      showAv && !mine ? h("div", { class: "sp-msg-av" }, avatar("林", 36)) : null,
+      h("div", { class: "sp-msg-col" }, content),
+      showAv && mine ? h("div", { class: "sp-msg-av" }, avatar("我", 36)) : null
+    );
+    const bubble = (text) => h("div", { class: "sp-bubble" }, text);
+    return h(
+      "section",
+      { class: "sp-set-section" },
+      h(
+        "div",
+        { class: "sp-msgs-wrap sp-chat-bg sp-preview-chat", "aria-hidden": "true" },
+        h(
+          "div",
+          { class: "sp-msgs" },
+          h("div", { class: "sp-sysmsg" }, "“林澈”拍了拍我"),
+          line(false, bubble("今天下雨了，记得带伞。")),
+          line(true, bubble("收到～你也是")),
+          line(false, h("div", { class: "sp-bubble sp-voice", style: { width: "96px" } }, icon("wave", 18), h("span", null, "6″"))),
+          line(true, h("div", { class: "sp-sticker" }, "🫶"))
+        )
+      ),
+      h("p", { class: "sp-set-note" }, "下面的改动会立即显示在这段示例对话里。")
+    );
+  };
+  const stickerSection = () => {
+    const grid = h(
+      "div",
+      { class: "sp-st-manage" },
+      s.stickers.map((st) => {
+        const img = h("span", { class: "sp-st-img" });
+        void imageUrl(st.id).then((u) => u && (img.style.backgroundImage = `url("${u}")`));
+        return h(
+          "div",
+          { class: "sp-st-item" },
+          img,
+          h("input", { class: "sp-inline-field", value: st.meaning, maxlength: 20, "aria-label": "表情含义", onchange: (e) => (st.meaning = e.target.value.trim() || st.meaning, saveSettings()) }),
+          h("button", { class: "sp-mini-btn sp-danger", onclick: () => (s.stickers = s.stickers.filter((x) => x !== st), saveSettings(), refresh()) }, "删除")
+        );
+      })
+    );
+    return section(
+      "我的表情",
+      h("div", { class: "sp-set-row sp-set-block" }, s.stickers.length ? grid : h("p", { class: "sp-set-note" }, "还没有上传表情。"), h(
+        "button",
+        {
+          class: "sp-mini-btn",
+          onclick: async () => {
+            try {
+              const id = await pickImage();
+              if (!id) return;
+              s.stickers = [{ id, meaning: "新表情" }, ...s.stickers];
+              saveSettings();
+              refresh();
+              phone.toast("已添加，记得把含义改成这个表情的意思");
+            } catch (e) {
+              phone.toast(e.message);
+            }
+          }
+        },
+        "＋ 上传表情"
+      )),
+      h("p", { class: "sp-set-note" }, "含义是写给模型看的，人物发表情时按含义来选。图片只保存在这台设备。")
+    );
+  };
   const body = h("div", { class: "sp-app-body sp-settings" });
   const refresh = () => {
     const themeCards = h(
@@ -4420,7 +4691,62 @@ function settingsView(phone) {
         )
       )
     );
+    const chatSection = section(
+      "消息",
+      row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
+      row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
+      row("发消息后对方自动回复", toggle(() => s.autoReply, (v) => s.autoReply = v), "每次会调用一次模型")
+    );
+    if (scope === "chat") {
+      body.replaceChildren(chatPreview(), section(
+        "聊天背景",
+        colorRow("背景颜色", () => t.chatBgColor, (v) => t.chatBgColor = v, ["#ffffff", "#f2f2f7", "#fdf6ec", "#eef6f0", "#1c1c1e"]),
+        row("背景透明度", slider(0, 100, 1, () => t.chatBgTransparency, (v) => t.chatBgTransparency = v, "%"), "透出壁纸"),
+        imageRow("背景图片", () => t.chatBgImage, (v) => t.chatBgImage = v, "单个会话可在会话菜单里单独设置"),
+        ...t.chatBgImage ? [row("背景压暗", slider(0, 60, 1, () => t.chatBgDim, (v) => t.chatBgDim = v, "%"), "让文字更清楚")] : []
+      ), section(
+        "聊天气泡",
+        h(
+          "div",
+          { class: "sp-set-row sp-set-block" },
+          h("span", { class: "sp-set-label" }, "一键样式"),
+          h(
+            "div",
+            { class: "sp-preset-grid" },
+            CHAT_PRESETS.map(
+              (p) => h(
+                "button",
+                { class: "sp-preset", title: p.label, onclick: (e) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
+                h(
+                  "span",
+                  { class: "sp-preset-prev", style: { background: p.apply.chatBgColor ?? "var(--sp-bg2)" } },
+                  h("i", { style: { background: p.apply.other?.bg ?? "#fff", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
+                  h("i", { style: { background: p.apply.mine?.bg ?? "#000", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } })
+                ),
+                h("span", null, p.label)
+              )
+            )
+          )
+        ),
+        preview2,
+        row("私聊显示双方头像", toggle(() => t.showAvatars, (v) => (t.showAvatars = v, refresh()))),
+        ...bubbleRows("我的", t.mine),
+        imageRow("我的气泡图片", () => t.mineImage, (v) => t.mineImage = v, "上传后代替颜色"),
+        ...bubbleRows("对方", t.other),
+        imageRow("对方气泡图片", () => t.otherImage, (v) => t.otherImage = v),
+        ...t.mineImage || t.otherImage ? [
+          row("图片边角保护", slider(4, 40, 1, () => t.bubbleSlice, (v) => t.bubbleSlice = v, "px"), "边角这一圈不会被拉伸变形"),
+          row("图片中间部分", select([{ label: "拉伸", value: "stretch" }, { label: "平铺", value: "repeat" }], () => t.bubbleImageRepeat ? "repeat" : "stretch", (v) => t.bubbleImageRepeat = v === "repeat"))
+        ] : [],
+        row("圆角", slider(0, 28, 1, () => t.bubbleRadius, (v) => t.bubbleRadius = v, "px")),
+        row("字号", slider(12, 22, 1, () => t.bubbleFontSize, (v) => t.bubbleFontSize = v, "px")),
+        row("最大宽度", slider(50, 90, 1, () => t.bubbleMaxWidth, (v) => t.bubbleMaxWidth = v, "%")),
+        row("内边距", slider(4, 16, 1, () => t.bubblePadding, (v) => t.bubblePadding = v, "px"))
+      ), stickerSection(), chatSection);
+      return;
+    }
     body.replaceChildren(
+      systemPreview(),
       section("主题", h("div", { class: "sp-set-row sp-set-block" }, themeCards), h("p", { class: "sp-set-note" }, "主题会一起换掉图标、配色、气泡、壁纸、手机壳和收起按钮；之后仍可在下面单独调整。")),
       section(
         "整体风格",
@@ -4472,9 +4798,13 @@ function settingsView(phone) {
                 { label: "兔耳", value: "bunny" }
               ],
               () => t.caseEars,
-              (v) => t.caseEars = v
+              (v) => (t.caseEars = v, refresh())
             )
-          )
+          ),
+          ...t.caseEars !== "none" ? [row("耳朵大小", slider(40, 220, 5, () => Math.round((t.earScale || 1) * 100), (v) => t.earScale = v / 100, "%"), "100% ≈ 流行毛绒壳的比例")] : [],
+          row("公仔大头", toggle(() => t.plushHead, (v) => t.plushHead = v), "壳顶上一颗带脸的毛绒脑袋，配毛绒大壳最像"),
+          row("小爪子", toggle(() => t.plushPaws, (v) => t.plushPaws = v), "抱在手机底部，不挡点击"),
+          row("小尾巴", toggle(() => t.plushTail, (v) => t.plushTail = v))
         ]
       ),
       section(
@@ -4483,56 +4813,23 @@ function settingsView(phone) {
         ...t.charm === "none" ? [] : [colorRow("挂饰颜色", () => t.charmColor, (v) => t.charmColor = v, ["#ff8fab", "#c89f7f", "#ffd166", "#8ecae6", "#b8b8ff"])]
       ),
       section("壁纸", h("div", { class: "sp-set-row" }, swatches(WALLPAPERS.map((w) => w.value), (v) => t.wallpaper = v, "bg"))),
-      section(
-        "聊天背景",
-        colorRow("背景颜色", () => t.chatBgColor, (v) => t.chatBgColor = v, ["#ffffff", "#f2f2f7", "#fdf6ec", "#eef6f0", "#1c1c1e"]),
-        row("背景透明度", slider(0, 100, 1, () => t.chatBgTransparency, (v) => t.chatBgTransparency = v, "%"), "透出壁纸"),
-        imageRow("背景图片", () => t.chatBgImage, (v) => t.chatBgImage = v, "单个会话可在会话菜单里单独设置"),
-        ...t.chatBgImage ? [row("背景压暗", slider(0, 60, 1, () => t.chatBgDim, (v) => t.chatBgDim = v, "%"), "让文字更清楚")] : []
-      ),
-      section(
-        "聊天气泡",
-        h(
-          "div",
-          { class: "sp-set-row sp-set-block" },
-          h("span", { class: "sp-set-label" }, "一键样式"),
-          h(
-            "div",
-            { class: "sp-preset-grid" },
-            CHAT_PRESETS.map(
-              (p) => h(
-                "button",
-                { class: "sp-preset", title: p.label, onclick: (e) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
-                h(
-                  "span",
-                  { class: "sp-preset-prev", style: { background: p.apply.chatBgColor ?? "var(--sp-bg2)" } },
-                  h("i", { style: { background: p.apply.other?.bg ?? "#fff", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
-                  h("i", { style: { background: p.apply.mine?.bg ?? "#000", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } })
-                ),
-                h("span", null, p.label)
-              )
-            )
-          )
-        ),
-        preview2,
-        row("私聊显示双方头像", toggle(() => t.showAvatars, (v) => t.showAvatars = v)),
-        ...bubbleRows("我的", t.mine),
-        imageRow("我的气泡图片", () => t.mineImage, (v) => t.mineImage = v, "上传后代替颜色"),
-        ...bubbleRows("对方", t.other),
-        imageRow("对方气泡图片", () => t.otherImage, (v) => t.otherImage = v),
-        ...t.mineImage || t.otherImage ? [
-          row("图片边角保护", slider(4, 40, 1, () => t.bubbleSlice, (v) => t.bubbleSlice = v, "px"), "边角这一圈不会被拉伸变形"),
-          row("图片中间部分", select([{ label: "拉伸", value: "stretch" }, { label: "平铺", value: "repeat" }], () => t.bubbleImageRepeat ? "repeat" : "stretch", (v) => t.bubbleImageRepeat = v === "repeat"))
-        ] : [],
-        row("圆角", slider(0, 28, 1, () => t.bubbleRadius, (v) => t.bubbleRadius = v, "px")),
-        row("字号", slider(12, 22, 1, () => t.bubbleFontSize, (v) => t.bubbleFontSize = v, "px")),
-        row("最大宽度", slider(50, 90, 1, () => t.bubbleMaxWidth, (v) => t.bubbleMaxWidth = v, "%")),
-        row("内边距", slider(4, 16, 1, () => t.bubblePadding, (v) => t.bubblePadding = v, "px"))
-      ),
       section("字体", row("手机字体", select(FONTS, () => t.font, (v) => t.font = v), "系统里没有的字体会自动用备用字体")),
       section(
         "位置与大小",
         row("自动适配窗口", toggle(() => s.scale === 0, (v) => s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100)),
+        row(
+          "收起后",
+          select(
+            [
+              { label: "缩小成摆件", value: "decor" },
+              { label: "只留小图标", value: "icon" }
+            ],
+            () => s.idle,
+            (v) => (s.idle = v, refresh())
+          ),
+          "摆件：收起后手机缩小显示锁屏，带壳和挂饰，可以拖动，点一下打开"
+        ),
+        ...s.idle === "decor" ? [row("摆件大小", slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), (v) => s.decorScale = v / 100, "%"), "收起时也可以拖摆件右下角的小角")] : [],
         row("缩放", slider(35, 120, 1, () => Math.round(phone.scale() * 100), (v) => s.scale = v / 100, "%"), "也可以拖手机右下角的小角来调"),
         h("button", { class: "sp-cell", onclick: () => phone.resetPosition() }, icon("reset", 18), " 复位位置和大小")
       ),
@@ -4540,9 +4837,6 @@ function settingsView(phone) {
         "行为",
         row("显示约会 App", toggle(() => s.datingApp, (v) => s.datingApp = v), "可选的成年人交友模块，默认关闭"),
         row("打开时显示锁屏", toggle(() => s.lockScreen, (v) => s.lockScreen = v)),
-        row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
-        row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
-        row("发消息后对方自动回复", toggle(() => s.autoReply, (v) => s.autoReply = v), "每次会调用一次模型"),
         row(
           "正文后自动更新",
           select(
@@ -4562,6 +4856,7 @@ function settingsView(phone) {
         row("正文显示手机卡片", toggle(() => s.receipts, (v) => s.receipts = v)),
         row("保存后回读确认", toggle(() => s.verifySave, (v) => s.verifySave = v), "更可靠，聊天很长时会稍慢")
       ),
+      h("p", { class: "sp-set-note" }, "聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里。"),
       h(
         "button",
         {
@@ -4581,7 +4876,7 @@ function settingsView(phone) {
   const el2 = h(
     "div",
     { class: "sp-app-screen" },
-    h("header", { class: "sp-nav" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, "设置"), h("div", { class: "sp-nav-right" })),
+    h("header", { class: "sp-nav" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, scope === "chat" ? "消息设置" : "设置"), h("div", { class: "sp-nav-right" })),
     body
   );
   return { el: el2 };
@@ -5020,6 +5315,7 @@ function convView(ref) {
     };
     const closeMenu = () => menu.classList.add("sp-hidden");
     const bgItems = () => [
+      h("button", { role: "menuitem", onclick: () => (closeMenu(), pane.push(chatSettingsView)) }, "聊天背景与气泡（所有会话）"),
       h(
         "button",
         {
@@ -6375,8 +6671,8 @@ function messagesApp(initial) {
             others.length ? h(
               "div",
               null,
-              h("div", { class: "sp-section-title sp-pad" }, "认识的人（还不是联系人）"),
-              h("ul", { class: "sp-list" }, others.map((p) => contactRow(p, p.source === "story" ? `剧情中出现 · ${p.summary}` : p.summary)))
+              h("div", { class: "sp-section-title sp-pad" }, "其他人物（还不是联系人）"),
+              h("ul", { class: "sp-list" }, others.map((p) => contactRow(p, p.status ? `${p.status === "dead" ? "已故" : "失踪"} · ${p.summary}` : p.source === "story" ? `剧情中出现 · ${p.summary}` : p.summary)))
             ) : null
           )
         );
@@ -6398,7 +6694,7 @@ function messagesApp(initial) {
             h("span", { class: "sp-chev" }, icon("chevron", 16))
           ),
           h("div", { class: "sp-cells sp-grouped" }, cellRow("wallet", "服务 · 钱包", () => open(walletView), h("span", { class: "sp-cell-val" }, w.initialized ? formatMoney(w.balance, w.currency) : "未设置"))),
-          h("div", { class: "sp-cells sp-grouped" }, cellRow("palette", "外观与设置", () => open(settingsView)))
+          h("div", { class: "sp-cells sp-grouped" }, cellRow("palette", "消息设置", () => open(chatSettingsView), h("span", { class: "sp-cell-val" }, "背景 · 气泡 · 表情")))
         );
       }
     };
@@ -6426,17 +6722,18 @@ function addModeSeg(init2, onChange) {
   const render = () => seg.replaceChildren(
     ...[
       ["contact", "加为联系人"],
-      ["known", "只记为认识的人"]
+      ["known", "只存资料"]
     ].map(([v, label]) => h("button", { class: `sp-seg-btn${mode === v ? " sp-on" : ""}`, role: "radio", "aria-checked": String(mode === v), onclick: () => (mode = v, onChange(v), render()) }, label))
   );
   render();
   return seg;
 }
-function draftList(drafts, picks, editable) {
+function draftList(drafts, picks, editable, only) {
   return h(
     "ul",
     { class: "sp-list sp-rounded sp-drafts" },
-    drafts.map((d, i) => {
+    (only ?? drafts.map((_, i) => i)).map((i) => {
+      const d = drafts[i];
       const check = h("input", { type: "checkbox", class: "sp-check", checked: picks.has(i), "aria-label": `选择 ${d.name}` });
       check.addEventListener("change", () => check.checked ? picks.add(i) : picks.delete(i));
       const main = editable ? h(
@@ -6450,7 +6747,8 @@ function draftList(drafts, picks, editable) {
         { class: "sp-row-main" },
         h("div", { class: "sp-row-name" }, d.name),
         h("div", { class: "sp-row-sub sp-wrap" }, d.summary || "（资料里没有更多介绍）"),
-        d.relation ? h("div", { class: "sp-draft-rel" }, `与你：${d.relation}`) : null
+        d.relation ? h("div", { class: "sp-draft-rel" }, `与你：${d.relation}`) : null,
+        d.note ? h("div", { class: "sp-draft-note" }, d.note) : null
       );
       return h("li", null, h("label", { class: "sp-row sp-row-top-align" }, check, avatar(d.name || "?", 40), main));
     })
@@ -6487,11 +6785,34 @@ function importView(phone) {
     }
     drafts = r.list;
     picks.clear();
-    drafts.forEach((_, i) => picks.add(i));
+    const idx = drafts.map((_, i) => i);
+    const known = idx.filter((i) => !drafts[i].status && drafts[i].knows !== "no" && drafts[i].knows !== "unclear");
+    const strangers = idx.filter((i) => !drafts[i].status && (drafts[i].knows === "no" || drafts[i].knows === "unclear"));
+    const gone = idx.filter((i) => !!drafts[i].status);
+    for (const i of known) picks.add(i);
+    const goneBox = h("div", { class: "sp-hidden" }, gone.length ? draftList(drafts, picks, false, gone) : null);
     body.replaceChildren(
       ...nn(
         h("p", { class: "sp-hint" }, `从角色卡${r.books ? `和 ${r.books} 本世界书` : ""}里找到 ${drafts.length} 位人物。已经在通讯录里的不会重复列出。`),
-        drafts.length ? draftList(drafts, picks, false) : h("div", { class: "sp-empty" }, "没有找到新的具体人物。可以手动创建，或用“生成新人物”。"),
+        !drafts.length ? h("div", { class: "sp-empty" }, "没有找到新的具体人物。可以手动创建，或用“生成新人物”。") : null,
+        known.length ? h("div", { class: "sp-section-title" }, `你认识的人（${known.length}）`) : null,
+        known.length ? draftList(drafts, picks, false, known) : null,
+        strangers.length ? h("div", { class: "sp-section-title" }, `可能还不认识你（${strangers.length}）`) : null,
+        strangers.length ? h("p", { class: "sp-hint" }, "例如角色的家人、只在设定里出现的人。勾选后只存为人物资料，不进通讯录；想认识可以之后在资料卡里发好友申请。") : null,
+        strangers.length ? draftList(drafts, picks, false, strangers) : null,
+        gone.length ? h(
+          "button",
+          {
+            class: "sp-btn-plain sp-block",
+            onclick: (e) => {
+              goneBox.classList.toggle("sp-hidden");
+              e.currentTarget.textContent = goneBox.classList.contains("sp-hidden") ? `显示已故 / 失踪的人物（${gone.length}）` : "隐藏已故 / 失踪的人物";
+            }
+          },
+          `显示已故 / 失踪的人物（${gone.length}）`
+        ) : null,
+        gone.length ? goneBox : null,
+        gone.length ? h("p", { class: "sp-hint" }, "已故或失踪的人只能存为资料，不会进通讯录，也不会给你发消息。") : null,
         ...drafts.length ? importControls(phone, () => drafts, picks, "worldbook", back) : [],
         h("button", { class: "sp-btn-plain sp-block", onclick: () => void run() }, "重新读取")
       )
@@ -6835,6 +7156,11 @@ function personView(personId) {
             h("label", { class: "sp-cell sp-cell-row sp-inline" }, h("span", { class: "sp-cell-text" }, "置顶聊天"), switchEl(c.pinned, (v) => void app.updatePerson(personId, { pinned: v }))),
             h("label", { class: "sp-cell sp-cell-row sp-inline" }, h("span", { class: "sp-cell-text" }, "消息免打扰"), switchEl(c.muted, (v) => void app.updatePerson(personId, { muted: v }))),
             h("button", { class: "sp-cell sp-cell-row sp-danger", onclick: async () => (await app.setBlocked(personId, !c.blocked), render()) }, h("span", { class: "sp-cell-text" }, c.blocked ? "解除拉黑" : "拉黑（只在本 App）"))
+          ) : p.status ? h(
+            "div",
+            { class: "sp-cells sp-grouped sp-mt" },
+            h("div", { class: "sp-cell sp-cell-row" }, h("span", { class: "sp-cell-text" }, p.status === "dead" ? "这个人已经不在了，不会出现在通讯录里" : "这个人现在联系不上（失踪 / 下落不明）")),
+            h("button", { class: "sp-cell sp-cell-row", onclick: async () => (await app.updatePerson(personId, { status: null }), render()) }, h("span", { class: "sp-cell-text sp-accent" }, p.status === "dead" ? "设定有误：其实还在世" : "已经找到 / 恢复联系"))
           ) : pending ? h("p", { class: "sp-hint sp-center sp-mt" }, pending.from === "user" ? "好友申请已发送，等待对方验证" : "对方向你发了好友申请，可以在“新的朋友”里处理") : h(
             "div",
             { class: "sp-cells sp-grouped sp-mt" },
@@ -7184,6 +7510,7 @@ function init() {
   }
   app.loadChat();
   if (settings.visible) phone.show();
+  else if (settings.idle === "decor") phone.hide();
   else phone.refreshLauncher(app.state ? totalUnread(app.state, app.chat()) : 0);
   receipts();
   window.__stphone = {

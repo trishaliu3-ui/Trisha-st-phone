@@ -214,7 +214,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
   const people = Object.values(a.people).map(p => {
     const c = a.contacts[p.id];
-    const rel = c ? (c.blocked ? '联系人（本 App 已拉黑）' : '联系人') : '非联系人';
+    const rel = p.status ? (p.status === 'dead' ? '已故（不能有任何手机行为）' : '失踪/联系不上（不能有任何手机行为）') : c ? (c.blocked ? '联系人（本 App 已拉黑）' : '联系人') : '非联系人';
     return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join('、')}）` : ''}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}`;
   });
   const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;

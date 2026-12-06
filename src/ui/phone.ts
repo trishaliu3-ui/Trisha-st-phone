@@ -25,7 +25,57 @@ const AUTO_HEIGHT = 0.64;
 /** 挂饰在壳下方占用的高度 */
 const CHARM_H = 150;
 /** 壳耳朵高出壳顶的高度（按耳朵形状） */
-const EARS_H: Record<string, number> = { bear: 34, cat: 32, bunny: 50 };
+type Box = { x: number; y: number; w: number; h: number; rot?: number };
+
+/**
+ * 公仔装饰（耳朵、大头、尾巴、爪子）的位置和大小，单位是手机壳坐标（壳左上角为原点）。
+ * 比例参考流行的毛绒手机壳：耳朵直径约为手机宽度的 1/3，大头约占手机宽度的 4/5。
+ */
+export function decoGeometry(t: { caseEars: string; earScale: number; plushHead: boolean; plushTail: boolean; plushPaws: boolean; caseStyle: string }, W: number, H: number, Wf: number): { protrude: number; earL?: Box; earR?: Box; head?: Box; tail?: Box; pawL?: Box; pawR?: Box } {
+  if (t.caseStyle === 'none') return { protrude: 0 };
+  const k = Math.max(0.4, Math.min(2.2, t.earScale || 1));
+  const cx = W / 2;
+  const out: ReturnType<typeof decoGeometry> = { protrude: 0 };
+  let head: Box | undefined;
+  if (t.plushHead) {
+    const hw = Wf * 0.8;
+    const hh = hw * 0.66;
+    head = { x: cx - hw / 2, y: -hh * 0.7, w: hw, h: hh };
+    out.head = head;
+  }
+  const d = Wf * 0.3 * k;
+  if (t.caseEars === 'bear') {
+    const y = head ? head.y - d * 0.32 : -d * 0.62;
+    const off = head ? head.w * 0.36 : cx - Wf * 0.22;
+    out.earL = { x: cx - off - d / 2, y, w: d, h: d };
+    out.earR = { x: cx + off - d / 2, y, w: d, h: d };
+  } else if (t.caseEars === 'cat') {
+    const s = d * 0.78;
+    const y = head ? head.y - s * 0.32 : -s * 0.55;
+    const off = head ? head.w * 0.3 : cx - Wf * 0.22;
+    out.earL = { x: cx - off - s / 2, y, w: s, h: s, rot: -12 };
+    out.earR = { x: cx + off - s / 2, y, w: s, h: s, rot: 12 };
+  } else if (t.caseEars === 'bunny') {
+    const w = d * 0.46;
+    const hgt = d * 1.45;
+    const y = head ? head.y - hgt * 0.78 : -hgt * 0.86;
+    const off = head ? head.w * 0.17 : Wf * 0.17;
+    out.earL = { x: cx - off - w / 2, y, w, h: hgt, rot: -9 };
+    out.earR = { x: cx + off - w / 2, y, w, h: hgt, rot: 9 };
+  }
+  if (t.plushTail) {
+    const tw = Wf * 0.2;
+    out.tail = { x: W - tw * 0.2, y: H * 0.64, w: tw, h: tw };
+  }
+  if (t.plushPaws) {
+    const pw = Wf * 0.17;
+    out.pawL = { x: Wf * 0.05, y: H - pw * 0.42, w: pw, h: pw * 0.82 };
+    out.pawR = { x: W - Wf * 0.05 - pw, y: H - pw * 0.42, w: pw, h: pw * 0.82 };
+  }
+  const tops = [out.head?.y, out.earL?.y].filter((v): v is number => v !== undefined);
+  out.protrude = Math.ceil(Math.max(0, ...tops.map(v => -v)));
+  return out;
+}
 
 export interface View {
   el: HTMLElement;
@@ -142,6 +192,8 @@ export class Phone {
   private readonly charmEl: HTMLElement;
   /** 壳耳朵：放在壳的后面，下半截被壳挡住，看起来像从壳上长出来 */
   private readonly earsEl: HTMLElement;
+  /** 公仔爪子：在壳的前面，像抱着手机 */
+  private readonly pawsEl: HTMLElement;
   private readonly foldBtn: HTMLButtonElement;
   private readonly rail: HTMLElement;
   private readonly sideBar: HTMLElement;
@@ -211,7 +263,16 @@ export class Phone {
     );
     const power = h('button', { class: 'sp-side sp-power', title: '收起手机（Alt+P）', 'aria-label': '收起手机', onclick: () => this.hide() });
     this.charmEl = h('div', { class: 'sp-charm', 'aria-hidden': 'true' });
-    this.earsEl = h('span', { class: 'sp-ears', 'aria-hidden': 'true' }, h('span', { class: 'sp-ear sp-ear-l' }, h('i')), h('span', { class: 'sp-ear sp-ear-r' }, h('i')));
+    this.earsEl = h(
+      'span',
+      { class: 'sp-ears', 'aria-hidden': 'true' },
+      h('span', { class: 'sp-ear sp-ear-l' }, h('i')),
+      h('span', { class: 'sp-ear sp-ear-r' }, h('i')),
+      h('span', { class: 'sp-tail' }),
+      h('span', { class: 'sp-head' }),
+      h('span', { class: 'sp-face' }, h('i', { class: 'sp-eye sp-eye-l' }), h('i', { class: 'sp-eye sp-eye-r' }), h('i', { class: 'sp-blush sp-blush-l' }), h('i', { class: 'sp-blush sp-blush-r' }), h('i', { class: 'sp-nose' })),
+    );
+    this.pawsEl = h('span', { class: 'sp-ears sp-front', 'aria-hidden': 'true' }, h('span', { class: 'sp-paw sp-paw-l' }, h('i'), h('i'), h('i')), h('span', { class: 'sp-paw sp-paw-r' }, h('i'), h('i'), h('i')));
     this.caseEl = h(
       'div',
       { class: 'sp-case', title: '拖动手机壳移动；双击复位' },
@@ -227,7 +288,7 @@ export class Phone {
       h('div', { class: 'sp-device' }, this.screen),
     );
     this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
-    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.charmEl, this.earsEl, this.caseEl, controls, this.resizeEl);
+    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
 
     this.badge = h('span', { class: 'sp-badge' });
     this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '小手机（Alt+P）', 'aria-label': '打开小手机' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
@@ -284,10 +345,16 @@ export class Phone {
     return !this.settings.folded;
   }
 
+  /** 收起后作为摆件：缩小显示锁屏，带壳和挂饰 */
+  get decor(): boolean {
+    return !this.settings.visible && this.settings.idle === 'decor';
+  }
+
   show(): void {
-    const wasHidden = !this.root.classList.contains('sp-open');
+    const wasHidden = !this.root.classList.contains('sp-open') || this.root.classList.contains('sp-decor');
     this.settings.visible = true;
     saveSettings();
+    this.root.classList.remove('sp-decor');
     this.root.classList.add('sp-open');
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
@@ -299,7 +366,14 @@ export class Phone {
   hide(): void {
     this.settings.visible = false;
     saveSettings();
-    this.root.classList.remove('sp-open');
+    if (this.decor) {
+      this.ensureHome();
+      this.root.classList.add('sp-open', 'sp-decor');
+      this.lock();
+      this.layout();
+    } else {
+      this.root.classList.remove('sp-open', 'sp-decor');
+    }
     this.refreshLauncher();
   }
 
@@ -608,8 +682,12 @@ export class Phone {
     void this.applyImages();
     this.caseEl.dataset.style = t.caseStyle;
     this.caseEl.dataset.ears = t.caseStyle === 'none' ? 'none' : t.caseEars;
-    this.earsEl.dataset.ears = this.caseEl.dataset.ears;
+    const deco = t.caseStyle !== 'none' && (t.caseEars !== 'none' || t.plushHead || t.plushTail);
+    this.earsEl.dataset.ears = deco ? t.caseEars : 'none';
     this.earsEl.dataset.style = t.caseStyle;
+    this.earsEl.classList.toggle('sp-has-head', !!t.plushHead);
+    this.pawsEl.dataset.ears = t.caseStyle !== 'none' && t.plushPaws ? 'paws' : 'none';
+    this.pawsEl.dataset.style = t.caseStyle;
     this.root.classList.toggle('sp-dark', t.dark);
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';
@@ -648,8 +726,14 @@ export class Phone {
     return this.settings.theme.caseStyle === 'none' ? 4 : this.settings.theme.caseThickness;
   }
 
+  private deco() {
+    const c = this.caseSize();
+    const t = this.settings.theme;
+    return decoGeometry(t, c.w, c.h, OUTER_W + 2 * (BEZEL + this.caseT()));
+  }
+
   private earsH(): number {
-    return this.settings.theme.caseEars !== 'none' && this.settings.theme.caseStyle !== 'none' ? (EARS_H[this.settings.theme.caseEars] ?? 0) : 0;
+    return this.deco().protrude;
   }
 
   /** 整个手机（含耳朵和挂饰）占用的大小 */
@@ -667,6 +751,7 @@ export class Phone {
   scale(): number {
     const { h: nh, w: nw } = this.fitSize();
     const fit = Math.min((window.innerHeight * AUTO_HEIGHT) / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
+    if (this.decor) return clamp(this.settings.decorScale || 0.32, 0.18, 0.8);
     const s = this.settings.scale > 0 ? this.settings.scale : fit;
     return clamp(s, 0.35, 1.2);
   }
@@ -692,6 +777,23 @@ export class Phone {
     this.caseEl.style.top = `${this.earsH()}px`;
     this.earsEl.style.top = `${this.earsH()}px`;
     this.earsEl.style.width = `${c.w}px`;
+    this.pawsEl.style.top = `${this.earsH()}px`;
+    this.pawsEl.style.width = `${c.w}px`;
+    const g = this.deco();
+    const place = (sel: string, host: HTMLElement, b?: Box) => {
+      const el = host.querySelector<HTMLElement>(sel);
+      if (!el) return;
+      el.style.display = b ? '' : 'none';
+      if (!b) return;
+      Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, transform: b.rot ? `rotate(${b.rot}deg)` : '' });
+    };
+    place('.sp-ear-l', this.earsEl, g.earL);
+    place('.sp-ear-r', this.earsEl, g.earR);
+    place('.sp-head', this.earsEl, g.head);
+    place('.sp-face', this.earsEl, g.head);
+    place('.sp-tail', this.earsEl, g.tail);
+    place('.sp-paw-l', this.pawsEl, g.pawL);
+    place('.sp-paw-r', this.pawsEl, g.pawR);
     this.charmEl.style.top = `${this.earsH() + c.h - 14}px`;
     this.resizeEl.style.left = `${c.w - 10}px`;
     this.resizeEl.style.top = `${this.earsH() + c.h - 10}px`;
@@ -699,7 +801,8 @@ export class Phone {
     this.root.style.height = `${n.h}px`;
     const s = this.scale();
     const d = this.defaultPos();
-    const p = this.clampPos(this.settings.pos?.x ?? d.x, this.settings.pos?.y ?? d.y);
+    const saved = this.decor ? this.settings.decorPos : this.settings.pos;
+    const p = this.clampPos(saved?.x ?? d.x, saved?.y ?? d.y);
     this.root.style.transform = `translate(${p.x}px, ${p.y}px) scale(${s})`;
     this.current = p;
     this.placeLauncher();
@@ -707,6 +810,7 @@ export class Phone {
 
   resetPosition(): void {
     this.settings.pos = null;
+    this.settings.decorPos = null;
     this.settings.launcherPos = null;
     this.settings.scale = 0;
     saveSettings();
@@ -719,6 +823,7 @@ export class Phone {
     const isHandle = (t: EventTarget | null) => {
       const el = t as HTMLElement | null;
       if (!el) return false;
+      if (this.decor) return !el.closest('.sp-resize'); // 摆件：整只手机都可以拖，点一下打开
       if (el.closest('button, input, textarea, select, a, [contenteditable], .sp-lock')) return false;
       return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || !!el.closest('.sp-ears') || !!el.closest('.sp-statusbar, .sp-charm');
     };
@@ -741,11 +846,20 @@ export class Phone {
     };
     const up = (e: PointerEvent) => {
       if (!start || e.pointerId !== start.id) return;
+      const s0 = start;
       start = null;
       this.root.classList.remove('sp-dragging');
       this.charmEl.style.setProperty('--sp-swing', '0deg');
       if (this.root.hasPointerCapture(e.pointerId)) this.root.releasePointerCapture(e.pointerId);
-      this.settings.pos = { ...this.current };
+      if (this.decor) {
+        const moved = Math.hypot(e.clientX - s0.px, e.clientY - s0.py) > 5;
+        if (!moved) {
+          this.show();
+          this.unlock();
+          return;
+        }
+        this.settings.decorPos = { ...this.current };
+      } else this.settings.pos = { ...this.current };
       saveSettings();
     };
     this.root.addEventListener('pointerdown', down);
@@ -766,7 +880,8 @@ export class Phone {
       e.stopPropagation();
       id = e.pointerId;
       // 以左上角为锚点缩放，拖角跟着指针走
-      this.settings.pos = { ...this.current };
+      if (this.decor) this.settings.decorPos = { ...this.current };
+      else this.settings.pos = { ...this.current };
       this.resizeEl.setPointerCapture(e.pointerId);
       this.root.classList.add('sp-resizing');
     });
@@ -776,20 +891,23 @@ export class Phone {
       const sx = (e.clientX - this.current.x) / c.w;
       const sy = (e.clientY - this.current.y) / (this.earsH() + c.h);
       const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.fitSize().h, (window.innerWidth - this.current.x - MARGIN) / this.fitSize().w);
-      this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
+      if (this.decor) this.settings.decorScale = Math.round(clamp(Math.max(sx, sy), 0.18, Math.min(0.8, max)) * 100) / 100;
+      else this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
       this.layout();
     });
     const end = (e: PointerEvent) => {
       if (id !== e.pointerId) return;
       id = null;
       this.root.classList.remove('sp-resizing');
-      this.settings.pos = { ...this.current };
+      if (this.decor) this.settings.decorPos = { ...this.current };
+      else this.settings.pos = { ...this.current };
       saveSettings();
     };
     this.resizeEl.addEventListener('pointerup', end);
     this.resizeEl.addEventListener('pointercancel', end);
     this.resizeEl.addEventListener('dblclick', () => {
-      this.settings.scale = 0;
+      if (this.decor) this.settings.decorScale = 0.32;
+      else this.settings.scale = 0;
       saveSettings();
       this.layout();
     });
@@ -835,7 +953,7 @@ export class Phone {
 
   refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)): void {
     this.badge.dataset.n = String(unread);
-    this.launcher.classList.toggle('sp-hidden', this.visible);
+    this.launcher.classList.toggle('sp-hidden', this.visible || this.decor);
     this.badge.textContent = unread > 99 ? '99+' : unread ? String(unread) : '';
     this.badge.classList.toggle('sp-hidden', !unread);
   }
@@ -868,6 +986,7 @@ export class Phone {
     } else if (this.locked) {
       this.lock(); // 刷新锁屏上的通知
     }
+    if (this.decor) this.lock();
   }
 
   // ---------- 视图 ----------
@@ -921,6 +1040,44 @@ export class Phone {
     p.push(root);
     if (detail) this.openDetail(p, detail);
     for (const f of pages) this.openDetail(p, f);
+  }
+
+  /**
+   * 设置里的“实际看看”：暂时去主屏 / 锁屏 / 收起状态看效果。
+   * 主屏会浮出“返回设置”，锁屏点一下解锁就回来，收起状态 3 秒后自动回来。
+   */
+  peek(kind: 'home' | 'lock' | 'decor'): void {
+    const from = this.mainPane?.appId;
+    if (kind === 'lock') return this.lock();
+    if (kind === 'decor') {
+      this.hide();
+      if (!this.decor) this.toast('收起后只显示小图标（可以在“收起后”里改成摆件）');
+      setTimeout(() => {
+        if (!this.visible) {
+          this.show();
+          this.unlock();
+        }
+      }, 3000);
+      return;
+    }
+    this.goHome();
+    this.screen.querySelector('.sp-peek-pill')?.remove();
+    if (!from || from === 'home') return;
+    const pill = h(
+      'button',
+      {
+        class: 'sp-peek-pill',
+        onclick: () => {
+          pill.remove();
+          const root = this.appRoot?.(from);
+          if (root) this.openApp(from, root);
+        },
+      },
+      icon('back', 14),
+      '返回设置',
+    );
+    this.screen.append(pill);
+    setTimeout(() => pill.remove(), 15000);
   }
 
   /** 由 apps.ts 提供：App 的首页 */

@@ -39,6 +39,11 @@ export interface PersonDraft {
   relation?: string;
   /** 摇一摇：距离 */
   distance?: string;
+  /** 已故 / 失踪：不能加为联系人，也不会主动发消息 */
+  status?: 'dead' | 'missing';
+  /** {{user}} 是否认识 */
+  knows?: 'yes' | 'no' | 'unclear';
+  note?: string;
 }
 
 function toDraft(j: any): PersonDraft | null {
@@ -51,6 +56,9 @@ function toDraft(j: any): PersonDraft | null {
     signature: String(j.signature ?? '').trim().slice(0, 40),
     ...(j.relation ? { relation: String(j.relation).slice(0, 60) } : {}),
     ...(j.distance ? { distance: String(j.distance).slice(0, 20) } : {}),
+    ...(j.status === 'dead' || j.status === 'missing' ? { status: j.status } : {}),
+    ...(j.knows === 'yes' || j.knows === 'no' || j.knows === 'unclear' ? { knows: j.knows } : {}),
+    ...(j.note ? { note: String(j.note).slice(0, 40) } : {}),
   };
 }
 
@@ -632,7 +640,10 @@ export class PhoneApp {
 2. 不要列出 {{user}} 本人（{{user}} 的名字是「${user}」）。
 3. 资料里没写的内容不要编造；summary 用资料里的身份、性格概括（不超过 60 字），speechStyle 写说话特点（资料没有就留空），signature 写一句符合人设的个性签名（可以留空），relation 写资料里明确的与 {{user}} 的关系（没有就留空）。
 4. 已经在通讯录里的人不要重复：${this.knownNames()}
-只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":""}]，最多 20 人。`.replaceAll('{{user}}', user);
+5. status：这个人在当前剧情时间点的状态——"alive"（在世、能联系）、"dead"（已故）、"missing"（失踪、下落不明、被囚禁等联系不上）。资料里明确写了死亡或失踪才用 dead / missing。
+6. knows：按设定 {{user}} 现在认不认识这个人——"yes"（明确认识，例如同学、同事、家人、朋友）、"no"（明确不认识，或只是 {{char}} 的亲友而 {{user}} 没见过）、"unclear"（资料没交代）。不要因为人物出现在世界书里就当成认识。
+7. note：一句话说明 status 和 knows 的依据（不超过 30 字）。
+只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":"","status":"alive","knows":"yes","note":""}]，最多 24 人。`.replaceAll('{{user}}', user);
     const prompt = [
       ...cards.map(c => `【角色卡「${c.name}」】\n${c.text}`),
       lore ? `【世界书】\n${lore}` : '',
@@ -679,14 +690,15 @@ export class PhoneApp {
   }
 
   /** 批量导入人物：直接加为联系人，或只记为“认识的人” */
+  /** 已故 / 失踪的人只存资料；不认识的人只存资料（之后可以在资料卡发好友申请） */
   async importPeople(list: PersonDraft[], source: PersonSource, addContact: boolean): Promise<OpResult> {
     return this.op((d, c) => {
       let last = '';
       for (const p of list) {
-        const person = userCreatePerson(d, { name: p.name, summary: p.summary, speechStyle: p.speechStyle, signature: p.signature, source });
+        const person = userCreatePerson(d, { name: p.name, summary: p.summary, speechStyle: p.speechStyle, signature: p.signature, source, ...(p.status ? { status: p.status } : {}) });
         if (typeof person === 'string') continue;
         last = person.id;
-        if (addContact) userAddContact(d, c, newId('op'), person.id);
+        if (addContact && !p.status && p.knows !== 'no' && p.knows !== 'unclear') userAddContact(d, c, newId('op'), person.id);
       }
       return last ? { ok: true, eventId: last, duplicate: false } : { ok: false, reason: '没有可导入的人物' };
     });

@@ -65,3 +65,13 @@ test('分享：卡片进入会话，注入里带上分享内容；人物也能�
   assert.equal(r[0]!.outcome, 'committed');
   assert.equal(convMessages(a, chat, `dm_${lin.id}`).at(-1)!.share!.title, '篮球赛直播');
 });
+
+test('已故 / 失踪的人：不能加为联系人，不能在手机上行动', () => {
+  const a = createArchive('i');
+  const ghost = userCreatePerson(a, { name: '林父', summary: '', status: 'dead' }) as Person;
+  assert.equal(userAddContact(a, ctx(), 'c', ghost.id).ok, false);
+  const r = applyProposals(a, [{ ref: 'm', type: 'moment.post', actor: ghost.id, content: { text: '…' } }, { ref: 'k', type: 'contact.add', origin: 'extracted', to: ghost.id }], ctx(replySrc));
+  assert.deepEqual(r.map(x => x.outcome), ['rejected', 'rejected']);
+  const prompt = buildUpdatePrompt(a, chat, { mode: 'refresh', charName: '', userName: '小雨', lore: '', recentStory: [] });
+  assert.match(prompt.user, /林父｜已故/);
+});

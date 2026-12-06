@@ -154,8 +154,8 @@ const out = process.argv[2] || './shots/';
 
   // 设置：主题与控件
   await p.click(L('.sp-nav button[aria-label="返回"]'));
-  await p.click(L('.sp-tab:nth-child(4)'));
-  await p.click(L('.sp-cell >> text=外观与设置'));
+  await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar');
+  await p.click(L('.sp-dock [data-app="settings"]'));
   await p.waitForTimeout(200);
   await phoneShot('v18-settings-top');
   await p.evaluate(sel => (document.querySelector(sel + ' .sp-app-body').scrollTop = 2600), M);
@@ -168,7 +168,6 @@ const out = process.argv[2] || './shots/';
   await p.waitForTimeout(200);
   await phoneShot('v21-home-noir');
   await p.click(L('.sp-dock [data-app="messages"]'));
-  await p.click(L('.sp-nav button[aria-label="返回"]'));
   await p.click(L('.sp-tab:nth-child(1)'));
   await p.click(L('.sp-row >> text=林澈'));
   await p.waitForTimeout(200);
@@ -182,7 +181,7 @@ const out = process.argv[2] || './shots/';
   await shot('v24-page-morandi');
   await p.keyboard.press('Alt+P');
   await p.waitForTimeout(200);
-  await p.locator('#stphone-launcher').screenshot({ path: out + 'v25-launcher.png' });
+  await shot('v25-decor');
 
   const s = await state();
   console.log(JSON.stringify({

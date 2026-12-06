@@ -4956,62 +4956,184 @@
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
 }
 #stphone-root .sp-ears[data-ears=bear] .sp-ear {
-  top: -34px;
-  width: 58px;
-  height: 58px;
   border-radius: 50%;
 }
 #stphone-root .sp-ears[data-ears=bear] .sp-ear i {
-  width: 30px;
-  height: 30px;
-  margin-top: -8px;
+  width: 52%;
+  height: 52%;
+  margin-top: -10%;
   border-radius: 50%;
 }
-#stphone-root .sp-ears[data-ears=bear] .sp-ear-l {
-  left: 40px;
-}
-#stphone-root .sp-ears[data-ears=bear] .sp-ear-r {
-  right: 40px;
-}
 #stphone-root .sp-ears[data-ears=cat] .sp-ear {
-  top: -20px;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px 4px 14px 4px;
+  border-radius: 50% 50% 14% 14% / 92% 92% 14% 14%;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  border-radius: 30% 30% 8% 8%;
 }
 #stphone-root .sp-ears[data-ears=cat] .sp-ear i {
-  width: 22px;
-  height: 22px;
-  margin: -8px 0 0 -8px;
-  border-radius: 7px 2px 9px 2px;
-}
-#stphone-root .sp-ears[data-ears=cat] .sp-ear-l {
-  left: 48px;
-  transform: rotate(38deg);
-}
-#stphone-root .sp-ears[data-ears=cat] .sp-ear-r {
-  right: 48px;
-  transform: rotate(52deg);
+  width: 52%;
+  height: 60%;
+  margin-top: 20%;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 #stphone-root .sp-ears[data-ears=bunny] .sp-ear {
-  top: -50px;
-  width: 30px;
-  height: 66px;
-  border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
+  border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
 }
 #stphone-root .sp-ears[data-ears=bunny] .sp-ear i {
-  width: 13px;
-  height: 44px;
-  margin-top: -6px;
-  border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
+  width: 46%;
+  height: 72%;
+  margin-top: -8%;
+  border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
 }
-#stphone-root .sp-ears[data-ears=bunny] .sp-ear-l {
-  left: 92px;
-  transform: rotate(-9deg);
+#stphone-root .sp-ears[data-ears=none] .sp-ear {
+  display: none !important;
 }
-#stphone-root .sp-ears[data-ears=bunny] .sp-ear-r {
-  right: 92px;
-  transform: rotate(9deg);
+#stphone-root .sp-ear-l,
+#stphone-root .sp-ear-r,
+#stphone-root .sp-head,
+#stphone-root .sp-tail,
+#stphone-root .sp-paw {
+  position: absolute;
+}
+#stphone-root .sp-head {
+  display: block;
+  border-radius: 50% 50% 46% 46% / 56% 56% 44% 44%;
+  background-color: var(--sp-mat-color);
+  background-image: var(--sp-mat);
+  box-shadow: inset 0 3px 4px rgba(255, 255, 255, 0.35), inset 0 -6px 10px rgba(0, 0, 0, 0.1);
+  pointer-events: auto;
+}
+#stphone-root .sp-ears:not(.sp-has-head) :is(.sp-head, .sp-face) {
+  display: none !important;
+}
+#stphone-root .sp-face {
+  position: absolute;
+  pointer-events: none;
+}
+#stphone-root .sp-face i {
+  position: absolute;
+  display: block;
+}
+#stphone-root .sp-eye {
+  top: 36%;
+  width: 7.5%;
+  height: 11%;
+  border-radius: 50%;
+  background: #2a2523;
+  box-shadow: inset 2px 2px 0 -1px rgba(255, 255, 255, 0.0), inset -1px -2px 0 rgba(255, 255, 255, 0.15);
+}
+#stphone-root .sp-eye::after {
+  content: "";
+  position: absolute;
+  left: 22%;
+  top: 18%;
+  width: 34%;
+  height: 30%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+}
+#stphone-root .sp-eye-l {
+  left: 30%;
+}
+#stphone-root .sp-eye-r {
+  right: 30%;
+}
+#stphone-root .sp-blush {
+  top: 50%;
+  width: 13%;
+  height: 7%;
+  border-radius: 50%;
+  background: rgba(255, 140, 150, 0.45);
+  filter: blur(1.5px);
+}
+#stphone-root .sp-blush-l {
+  left: 17%;
+}
+#stphone-root .sp-blush-r {
+  right: 17%;
+}
+#stphone-root .sp-nose {
+  left: 50%;
+  top: 47%;
+  width: 8%;
+  height: 5.5%;
+  margin-left: -4%;
+  border-radius: 50% 50% 60% 60%;
+  background: color-mix(in srgb, var(--sp-case-solid) 40%, #3a2a24);
+}
+#stphone-root .sp-tail {
+  display: block;
+  border-radius: 50%;
+  background-color: var(--sp-mat-color);
+  background-image:
+    radial-gradient(
+      circle at 35% 30%,
+      rgba(255, 255, 255, 0.45),
+      rgba(255, 255, 255, 0) 60%),
+    var(--sp-mat);
+  box-shadow: inset 0 -4px 8px rgba(0, 0, 0, 0.12);
+}
+#stphone-root .sp-front {
+  z-index: 2;
+}
+#stphone-root .sp-paw {
+  display: block;
+  border-radius: 48% 48% 42% 42% / 56% 56% 44% 44%;
+  background-color: var(--sp-mat-color);
+  background-image: var(--sp-mat);
+  box-shadow:
+    0 4px 8px rgba(0, 0, 0, 0.18),
+    inset 0 2px 3px rgba(255, 255, 255, 0.35),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.1);
+  pointer-events: none;
+}
+#stphone-root .sp-paw i {
+  position: absolute;
+  top: 14%;
+  width: 20%;
+  height: 22%;
+  border-radius: 50%;
+  background: var(--sp-inner-ear);
+}
+#stphone-root .sp-paw i:nth-child(1) {
+  left: 16%;
+  top: 24%;
+}
+#stphone-root .sp-paw i:nth-child(2) {
+  left: 40%;
+}
+#stphone-root .sp-paw i:nth-child(3) {
+  right: 16%;
+  top: 24%;
+}
+#stphone-root .sp-ears[data-style=plush] .sp-head,
+#stphone-root .sp-ears[data-style=plush] .sp-tail,
+#stphone-root .sp-ears[data-style=plush] .sp-paw {
+  background-color: var(--sp-case-solid);
+  background-image:
+    radial-gradient(
+      130% 70% at 25% 0%,
+      rgba(255, 255, 255, 0.3),
+      rgba(255, 255, 255, 0) 60%),
+    var(--sp-noise-fur),
+    var(--sp-noise-fine);
+  filter: url(#sp-fuzz);
+}
+#stphone-root .sp-ears[data-style=plush] .sp-paw {
+  filter: url(#sp-fuzz) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.15));
+}
+#stphone-root.sp-decor {
+  cursor: pointer;
+}
+#stphone-root.sp-decor .sp-controls {
+  display: none;
+}
+#stphone-root.sp-decor .sp-screen * {
+  pointer-events: none;
+}
+#stphone-root.sp-decor .sp-case,
+#stphone-root.sp-decor .sp-device,
+#stphone-root.sp-decor .sp-statusbar {
+  cursor: pointer;
 }
 #stphone-root .sp-ears[data-style=clear] .sp-ear {
   background-color: color-mix(in srgb, var(--sp-case-solid) 40%, rgba(255, 255, 255, 0.4));
@@ -5193,4 +5315,134 @@
   flex: 1;
   width: auto;
   color: var(--sp-text);
+}
+#stphone-root .sp-preview-block {
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+  margin-top: 14px;
+}
+#stphone-root .sp-mini-home {
+  position: relative;
+  flex: none;
+  width: 132px;
+  height: 194px;
+  overflow: hidden;
+  border: 4px solid #0a0a0b;
+  border-radius: 22px;
+  background: var(--sp-wall);
+  box-shadow: 0 0 0 2px var(--sp-case-solid), 0 8px 18px rgba(0, 0, 0, 0.18);
+}
+#stphone-root .sp-mini-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 12px 0;
+  font-size: 8px;
+  font-weight: 600;
+  color: var(--sp-on-wall, var(--sp-text));
+}
+#stphone-root .sp-mini-status i {
+  width: 26px;
+  height: 7px;
+  border-radius: 4px;
+  background: #000;
+  margin-right: 22px;
+}
+#stphone-root .sp-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px 4px;
+  padding: 10px 8px 0;
+  justify-items: center;
+}
+#stphone-root .sp-mini-dock {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 8px;
+  display: flex;
+  justify-content: space-around;
+  padding: 5px 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sp-card) 45%, transparent);
+}
+#stphone-root .sp-mini-home .sp-app-icon {
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 6px !important;
+}
+#stphone-root .sp-mini-home .sp-app-icon svg {
+  width: 12px;
+  height: 12px;
+}
+#stphone-root .sp-peek {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: 4px;
+}
+#stphone-root .sp-peek-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+#stphone-root .sp-peek .sp-set-note {
+  margin: 0 0 4px;
+}
+#stphone-root .sp-peek-pill {
+  position: absolute;
+  left: 50%;
+  top: 58px;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 16px;
+  border-radius: 18px;
+  background: rgba(28, 28, 30, 0.82);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 14px;
+  transform: translateX(-50%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+#stphone-root .sp-preview-chat {
+  height: 250px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: 0 0 0 0.5px var(--sp-line);
+}
+#stphone-root .sp-preview-chat .sp-msgs {
+  overflow: hidden;
+  padding-top: 4px;
+}
+#stphone-root .sp-st-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 8px;
+}
+#stphone-root .sp-st-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#stphone-root .sp-st-item .sp-st-img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+#stphone-root .sp-st-item .sp-inline-field {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--sp-bg);
+}
+#stphone-root .sp-draft-note {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--sp-sub);
 }

@@ -13,6 +13,7 @@ import { builtinGlyph, BUILTIN_STICKERS } from '../stickers.ts';
 import { imageUrl, pickImage } from './assets.ts';
 import { avatar, h, icon } from './dom.ts';
 import type { Pane, Phone, View } from './phone.ts';
+import { chatSettingsView } from './settings-view.ts';
 import { groupAvatar, groupInfoView, nav, nn, pav, sheet, transferDetailView, transferView } from './social-views.ts';
 
 const draftKey = (key: string) => `stphone:draft:${host.chatKey()}:${key}`;
@@ -494,6 +495,7 @@ function convView(ref: ConvRef) {
     // ---------- 右上角菜单 ----------
     const closeMenu = () => menu.classList.add('sp-hidden');
     const bgItems = () => [
+      h('button', { role: 'menuitem', onclick: () => (closeMenu(), pane.push(chatSettingsView)) }, '聊天背景与气泡（所有会话）'),
       h(
         'button',
         {

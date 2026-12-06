@@ -20,6 +20,14 @@ export interface Theme {
   /** 机身（金属边框与按键）颜色 */
   bodyColor: string;
   caseEars: 'none' | 'bear' | 'cat' | 'bunny';
+  /** 耳朵大小（1 = 流行毛绒壳的比例，直径约为手机宽度的 1/3） */
+  earScale: number;
+  /** 公仔大头：壳顶上一颗毛绒脑袋（形状跟耳朵类型走） */
+  plushHead: boolean;
+  /** 公仔小爪子（抱住手机底部） */
+  plushPaws: boolean;
+  /** 毛绒小尾巴 */
+  plushTail: boolean;
   charm: 'none' | 'strap' | 'chain' | 'pearl' | 'star' | 'bear';
   charmColor: string;
   wallpaper: string;
@@ -62,6 +70,10 @@ export interface Settings {
   lockScreen: boolean;
   banners: boolean;
   pos: { x: number; y: number } | null;
+  /** 收起后：decor = 缩小成锁屏摆件；icon = 小图标 */
+  idle: 'decor' | 'icon';
+  decorPos: { x: number; y: number } | null;
+  decorScale: number;
   launcherPos: { x: number; y: number } | null;
   recentColors: string[];
   /** 单个会话的背景图：键为 聊天|会话 */
@@ -190,6 +202,10 @@ export const DEFAULT_THEME: Theme = {
   caseStyle: 'solid',
   bodyColor: '#d6d0c6',
   caseEars: 'none',
+  earScale: 1,
+  plushHead: false,
+  plushPaws: false,
+  plushTail: false,
   charm: 'none',
   charmColor: '#a8834f',
   wallpaper: WALLPAPERS[0]!.value,
@@ -222,6 +238,9 @@ export const DEFAULT_SETTINGS: Settings = {
   lockScreen: true,
   banners: true,
   pos: null,
+  idle: 'decor',
+  decorPos: null,
+  decorScale: 0.32,
   launcherPos: null,
   recentColors: [],
   convBgs: {},

@@ -3,10 +3,19 @@ import { ACCENTS, BODY_COLORS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIE
 import { colorWheel } from './colorwheel.ts';
 import { imageUrl, pickImage } from './assets.ts';
 import { CHARMS } from './charms.ts';
-import { h, icon, switchEl } from './dom.ts';
+import { avatar, h, icon, switchEl } from './dom.ts';
 import type { Phone, View } from './phone.ts';
 
 export function settingsView(phone: Phone): View {
+  return buildSettings(phone, 'system');
+}
+
+/** 消息 App 自己的设置：聊天背景、气泡、表情、通知 */
+export function chatSettingsView(phone: Phone): View {
+  return buildSettings(phone, 'chat');
+}
+
+function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
   const pane = phone.creating;
   const back = phone.backFn(pane);
   const s = phone.settings;
@@ -171,6 +180,99 @@ export function settingsView(phone: Phone): View {
     h('div', { class: 'sp-msg sp-mine' }, h('div', { class: 'sp-bubble' }, '收到～你也是')),
   );
 
+  /** 系统设置顶部：主屏实时缩略图 + “实际看看” */
+  const systemPreview = () => {
+    const icons = (ids: string[]) => ids.map(id => phone.appMeta(id)?.iconEl()).filter((x): x is HTMLElement => !!x);
+    const mini = h(
+      'div',
+      { class: 'sp-mini-home', 'aria-hidden': 'true' },
+      h('div', { class: 'sp-mini-status' }, h('span', null, '9:41'), h('i')),
+      h('div', { class: 'sp-mini-grid' }, icons(['wallet', 'calendar', 'weather', 'photos', 'favorites', 'notes', 'diary', 'search'])),
+      h('div', { class: 'sp-mini-dock' }, icons(['messages', 'square', 'shop', 'settings'])),
+    );
+    const btn = (label: string, kind: 'home' | 'lock' | 'decor') => h('button', { class: 'sp-mini-btn', onclick: () => phone.peek(kind) }, label);
+    return h(
+      'section',
+      { class: 'sp-set-section sp-preview-block' },
+      mini,
+      h('div', { class: 'sp-peek' }, h('div', { class: 'sp-peek-title' }, '实时预览'), h('p', { class: 'sp-set-note' }, '改动会马上显示在左边和手机上。想看完整效果：'), btn('看看主屏', 'home'), btn('看看锁屏', 'lock'), btn('看看收起后', 'decor')),
+    );
+  };
+
+  /** 消息设置顶部：一段示例对话，背景、气泡、头像都按当前设置显示 */
+  const chatPreview = () => {
+    const showAv = t.showAvatars;
+    const line = (mine: boolean, content: HTMLElement) =>
+      h(
+        'div',
+        { class: `sp-msg ${mine ? 'sp-mine' : 'sp-other'} sp-run-first sp-run-last` },
+        showAv && !mine ? h('div', { class: 'sp-msg-av' }, avatar('林', 36)) : null,
+        h('div', { class: 'sp-msg-col' }, content),
+        showAv && mine ? h('div', { class: 'sp-msg-av' }, avatar('我', 36)) : null,
+      );
+    const bubble = (text: string) => h('div', { class: 'sp-bubble' }, text);
+    return h(
+      'section',
+      { class: 'sp-set-section' },
+      h(
+        'div',
+        { class: 'sp-msgs-wrap sp-chat-bg sp-preview-chat', 'aria-hidden': 'true' },
+        h(
+          'div',
+          { class: 'sp-msgs' },
+          h('div', { class: 'sp-sysmsg' }, '“林澈”拍了拍我'),
+          line(false, bubble('今天下雨了，记得带伞。')),
+          line(true, bubble('收到～你也是')),
+          line(false, h('div', { class: 'sp-bubble sp-voice', style: { width: '96px' } }, icon('wave', 18), h('span', null, '6″'))),
+          line(true, h('div', { class: 'sp-sticker' }, '🫶')),
+        ),
+      ),
+      h('p', { class: 'sp-set-note' }, '下面的改动会立即显示在这段示例对话里。'),
+    );
+  };
+
+  /** 我的表情：上传、改含义、删除 */
+  const stickerSection = () => {
+    const grid = h(
+      'div',
+      { class: 'sp-st-manage' },
+      s.stickers.map(st => {
+        const img = h('span', { class: 'sp-st-img' });
+        void imageUrl(st.id).then(u => u && (img.style.backgroundImage = `url("${u}")`));
+        return h(
+          'div',
+          { class: 'sp-st-item' },
+          img,
+          h('input', { class: 'sp-inline-field', value: st.meaning, maxlength: 20, 'aria-label': '表情含义', onchange: (e: Event) => ((st.meaning = (e.target as HTMLInputElement).value.trim() || st.meaning), saveSettings()) }),
+          h('button', { class: 'sp-mini-btn sp-danger', onclick: () => ((s.stickers = s.stickers.filter(x => x !== st)), saveSettings(), refresh()) }, '删除'),
+        );
+      }),
+    );
+    return section(
+      '我的表情',
+      h('div', { class: 'sp-set-row sp-set-block' }, s.stickers.length ? grid : h('p', { class: 'sp-set-note' }, '还没有上传表情。'), h(
+        'button',
+        {
+          class: 'sp-mini-btn',
+          onclick: async () => {
+            try {
+              const id = await pickImage();
+              if (!id) return;
+              s.stickers = [{ id, meaning: '新表情' }, ...s.stickers];
+              saveSettings();
+              refresh();
+              phone.toast('已添加，记得把含义改成这个表情的意思');
+            } catch (e) {
+              phone.toast((e as Error).message);
+            }
+          },
+        },
+        '＋ 上传表情',
+      )),
+      h('p', { class: 'sp-set-note' }, '含义是写给模型看的，人物发表情时按含义来选。图片只保存在这台设备。'),
+    );
+  };
+
   const body = h('div', { class: 'sp-app-body sp-settings' });
   const refresh = () => {
     const themeCards = h(
@@ -198,7 +300,64 @@ export function settingsView(phone: Phone): View {
         ),
       ),
     );
+    const chatSection = section(
+      '消息',
+      row('新消息横幅', toggle(() => s.banners, v => (s.banners = v))),
+      row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),
+      row('发消息后对方自动回复', toggle(() => s.autoReply, v => (s.autoReply = v)), '每次会调用一次模型'),
+    );
+    if (scope === 'chat') {
+      body.replaceChildren(chatPreview(), section(
+        '聊天背景',
+        colorRow('背景颜色', () => t.chatBgColor, v => (t.chatBgColor = v), ['#ffffff', '#f2f2f7', '#fdf6ec', '#eef6f0', '#1c1c1e']),
+        row('背景透明度', slider(0, 100, 1, () => t.chatBgTransparency, v => (t.chatBgTransparency = v), '%'), '透出壁纸'),
+        imageRow('背景图片', () => t.chatBgImage, v => (t.chatBgImage = v), '单个会话可在会话菜单里单独设置'),
+        ...(t.chatBgImage ? [row('背景压暗', slider(0, 60, 1, () => t.chatBgDim, v => (t.chatBgDim = v), '%'), '让文字更清楚')] : []),
+      ), section(
+        '聊天气泡',
+        h(
+          'div',
+          { class: 'sp-set-row sp-set-block' },
+          h('span', { class: 'sp-set-label' }, '一键样式'),
+          h(
+            'div',
+            { class: 'sp-preset-grid' },
+            CHAT_PRESETS.map(p =>
+              h(
+                'button',
+                { class: 'sp-preset', title: p.label, onclick: (e: Event) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
+                h(
+                  'span',
+                  { class: 'sp-preset-prev', style: { background: p.apply.chatBgColor ?? 'var(--sp-bg2)' } },
+                  h('i', { style: { background: p.apply.other?.bg ?? '#fff', borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
+                  h('i', { style: { background: p.apply.mine?.bg ?? '#000', borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
+                ),
+                h('span', null, p.label),
+              ),
+            ),
+          ),
+        ),
+        preview,
+        row('私聊显示双方头像', toggle(() => t.showAvatars, v => ((t.showAvatars = v), refresh()))),
+        ...bubbleRows('我的', t.mine),
+        imageRow('我的气泡图片', () => t.mineImage, v => (t.mineImage = v), '上传后代替颜色'),
+        ...bubbleRows('对方', t.other),
+        imageRow('对方气泡图片', () => t.otherImage, v => (t.otherImage = v)),
+        ...(t.mineImage || t.otherImage
+          ? [
+              row('图片边角保护', slider(4, 40, 1, () => t.bubbleSlice, v => (t.bubbleSlice = v), 'px'), '边角这一圈不会被拉伸变形'),
+              row('图片中间部分', select([{ label: '拉伸', value: 'stretch' }, { label: '平铺', value: 'repeat' }], () => (t.bubbleImageRepeat ? 'repeat' : 'stretch'), v => (t.bubbleImageRepeat = v === 'repeat'))),
+            ]
+          : []),
+        row('圆角', slider(0, 28, 1, () => t.bubbleRadius, v => (t.bubbleRadius = v), 'px')),
+        row('字号', slider(12, 22, 1, () => t.bubbleFontSize, v => (t.bubbleFontSize = v), 'px')),
+        row('最大宽度', slider(50, 90, 1, () => t.bubbleMaxWidth, v => (t.bubbleMaxWidth = v), '%')),
+        row('内边距', slider(4, 16, 1, () => t.bubblePadding, v => (t.bubblePadding = v), 'px')),
+      ), stickerSection(), chatSection);
+      return;
+    }
     body.replaceChildren(
+      systemPreview(),
       section('主题', h('div', { class: 'sp-set-row sp-set-block' }, themeCards), h('p', { class: 'sp-set-note' }, '主题会一起换掉图标、配色、气泡、壁纸、手机壳和收起按钮；之后仍可在下面单独调整。')),
       section(
         '整体风格',
@@ -253,9 +412,13 @@ export function settingsView(phone: Phone): View {
                     { label: '兔耳', value: 'bunny' as const },
                   ],
                   () => t.caseEars,
-                  v => (t.caseEars = v),
+                  v => ((t.caseEars = v), refresh()),
                 ),
               ),
+              ...(t.caseEars !== 'none' ? [row('耳朵大小', slider(40, 220, 5, () => Math.round((t.earScale || 1) * 100), v => (t.earScale = v / 100), '%'), '100% ≈ 流行毛绒壳的比例')] : []),
+              row('公仔大头', toggle(() => t.plushHead, v => (t.plushHead = v)), '壳顶上一颗带脸的毛绒脑袋，配毛绒大壳最像'),
+              row('小爪子', toggle(() => t.plushPaws, v => (t.plushPaws = v)), '抱在手机底部，不挡点击'),
+              row('小尾巴', toggle(() => t.plushTail, v => (t.plushTail = v))),
             ]),
       ),
       section(
@@ -264,58 +427,23 @@ export function settingsView(phone: Phone): View {
         ...(t.charm === 'none' ? [] : [colorRow('挂饰颜色', () => t.charmColor, v => (t.charmColor = v), ['#ff8fab', '#c89f7f', '#ffd166', '#8ecae6', '#b8b8ff'])]),
       ),
       section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => (t.wallpaper = v), 'bg'))),
-      section(
-        '聊天背景',
-        colorRow('背景颜色', () => t.chatBgColor, v => (t.chatBgColor = v), ['#ffffff', '#f2f2f7', '#fdf6ec', '#eef6f0', '#1c1c1e']),
-        row('背景透明度', slider(0, 100, 1, () => t.chatBgTransparency, v => (t.chatBgTransparency = v), '%'), '透出壁纸'),
-        imageRow('背景图片', () => t.chatBgImage, v => (t.chatBgImage = v), '单个会话可在会话菜单里单独设置'),
-        ...(t.chatBgImage ? [row('背景压暗', slider(0, 60, 1, () => t.chatBgDim, v => (t.chatBgDim = v), '%'), '让文字更清楚')] : []),
-      ),
-      section(
-        '聊天气泡',
-        h(
-          'div',
-          { class: 'sp-set-row sp-set-block' },
-          h('span', { class: 'sp-set-label' }, '一键样式'),
-          h(
-            'div',
-            { class: 'sp-preset-grid' },
-            CHAT_PRESETS.map(p =>
-              h(
-                'button',
-                { class: 'sp-preset', title: p.label, onclick: (e: Event) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
-                h(
-                  'span',
-                  { class: 'sp-preset-prev', style: { background: p.apply.chatBgColor ?? 'var(--sp-bg2)' } },
-                  h('i', { style: { background: p.apply.other?.bg ?? '#fff', borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
-                  h('i', { style: { background: p.apply.mine?.bg ?? '#000', borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
-                ),
-                h('span', null, p.label),
-              ),
-            ),
-          ),
-        ),
-        preview,
-        row('私聊显示双方头像', toggle(() => t.showAvatars, v => (t.showAvatars = v))),
-        ...bubbleRows('我的', t.mine),
-        imageRow('我的气泡图片', () => t.mineImage, v => (t.mineImage = v), '上传后代替颜色'),
-        ...bubbleRows('对方', t.other),
-        imageRow('对方气泡图片', () => t.otherImage, v => (t.otherImage = v)),
-        ...(t.mineImage || t.otherImage
-          ? [
-              row('图片边角保护', slider(4, 40, 1, () => t.bubbleSlice, v => (t.bubbleSlice = v), 'px'), '边角这一圈不会被拉伸变形'),
-              row('图片中间部分', select([{ label: '拉伸', value: 'stretch' }, { label: '平铺', value: 'repeat' }], () => (t.bubbleImageRepeat ? 'repeat' : 'stretch'), v => (t.bubbleImageRepeat = v === 'repeat'))),
-            ]
-          : []),
-        row('圆角', slider(0, 28, 1, () => t.bubbleRadius, v => (t.bubbleRadius = v), 'px')),
-        row('字号', slider(12, 22, 1, () => t.bubbleFontSize, v => (t.bubbleFontSize = v), 'px')),
-        row('最大宽度', slider(50, 90, 1, () => t.bubbleMaxWidth, v => (t.bubbleMaxWidth = v), '%')),
-        row('内边距', slider(4, 16, 1, () => t.bubblePadding, v => (t.bubblePadding = v), 'px')),
-      ),
       section('字体', row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体')),
       section(
         '位置与大小',
         row('自动适配窗口', toggle(() => s.scale === 0, v => (s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100))),
+        row(
+          '收起后',
+          select(
+            [
+              { label: '缩小成摆件', value: 'decor' as const },
+              { label: '只留小图标', value: 'icon' as const },
+            ],
+            () => s.idle,
+            v => ((s.idle = v), refresh()),
+          ),
+          '摆件：收起后手机缩小显示锁屏，带壳和挂饰，可以拖动，点一下打开',
+        ),
+        ...(s.idle === 'decor' ? [row('摆件大小', slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), v => (s.decorScale = v / 100), '%'), '收起时也可以拖摆件右下角的小角')] : []),
         row('缩放', slider(35, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%'), '也可以拖手机右下角的小角来调'),
         h('button', { class: 'sp-cell', onclick: () => phone.resetPosition() }, icon('reset', 18), ' 复位位置和大小'),
       ),
@@ -323,9 +451,6 @@ export function settingsView(phone: Phone): View {
         '行为',
         row('显示约会 App', toggle(() => s.datingApp, v => (s.datingApp = v)), '可选的成年人交友模块，默认关闭'),
         row('打开时显示锁屏', toggle(() => s.lockScreen, v => (s.lockScreen = v))),
-        row('新消息横幅', toggle(() => s.banners, v => (s.banners = v))),
-        row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),
-        row('发消息后对方自动回复', toggle(() => s.autoReply, v => (s.autoReply = v)), '每次会调用一次模型'),
         row(
           '正文后自动更新',
           select(
@@ -345,6 +470,7 @@ export function settingsView(phone: Phone): View {
         row('正文显示手机卡片', toggle(() => s.receipts, v => (s.receipts = v))),
         row('保存后回读确认', toggle(() => s.verifySave, v => (s.verifySave = v)), '更可靠，聊天很长时会稍慢'),
       ),
+      h('p', { class: 'sp-set-note' }, '聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里。'),
       h(
         'button',
         {
@@ -365,7 +491,7 @@ export function settingsView(phone: Phone): View {
   const el = h(
     'div',
     { class: 'sp-app-screen' },
-    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '设置'), h('div', { class: 'sp-nav-right' })),
+    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, scope === 'chat' ? '消息设置' : '设置'), h('div', { class: 'sp-nav-right' })),
     body,
   );
   return { el };
