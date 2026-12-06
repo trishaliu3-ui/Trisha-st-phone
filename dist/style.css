@@ -9170,7 +9170,7 @@
   font-size: 44px;
 }
 #stphone-root .sp-toast {
-  top: 58px;
+  top: 100px;
   bottom: auto;
 }
 #stphone-root .sp-sq-nmain {
@@ -9182,4 +9182,171 @@
 }
 #stphone-root .sp-sq-nmain > .sp-row-sub {
   grid-column: 2;
+}
+#stphone-root .sp-set-row.sp-set-block {
+  flex-wrap: nowrap;
+}
+#stphone-root .sp-set-row.sp-set-block > * {
+  margin-left: 0 !important;
+  width: 100%;
+  max-width: none;
+  flex: none;
+}
+#stphone-root .sp-set-row.sp-set-block > .sp-set-label {
+  min-width: 0;
+}
+#stphone-root .sp-api-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#stphone-root .sp-api-edit > * {
+  flex: none;
+}
+#stphone-root .sp-api-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#stphone-root .sp-api-row .sp-btn-primary,
+#stphone-root .sp-api-row .sp-btn-plain {
+  flex: 1;
+}
+#stphone-root .sp-api-models {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#stphone-root .sp-api-select {
+  flex: 1;
+  max-width: none !important;
+}
+#stphone-root .sp-api-status {
+  min-height: 18px;
+  color: var(--sp-accent);
+}
+#stphone-root .sp-set-add .sp-set-label {
+  color: var(--sp-accent);
+}
+#stphone-root .sp-home-done {
+  display: none;
+  position: absolute;
+  top: 46px;
+  right: 16px;
+  z-index: 5;
+  padding: 5px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--sp-card) 85%, transparent);
+  color: var(--sp-accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+#stphone-root .sp-editing .sp-home-done {
+  display: block;
+}
+#stphone-root .sp-editing .sp-app {
+  animation: sp-jiggle 0.32s ease-in-out infinite alternate;
+  touch-action: none;
+  cursor: grab;
+}
+#stphone-root .sp-editing .sp-app:nth-child(2n) {
+  animation-delay: -0.16s;
+}
+#stphone-root .sp-editing .sp-app.sp-dragging {
+  animation: none;
+  opacity: 0.55;
+  transform: scale(1.12);
+  z-index: 3;
+  cursor: grabbing;
+}
+#stphone-root .sp-editing .sp-widgets {
+  opacity: 0.5;
+  pointer-events: none;
+}
+@keyframes sp-jiggle {
+  from {
+    transform: rotate(-2deg);
+  }
+  to {
+    transform: rotate(2deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stphone-root .sp-editing .sp-app {
+    animation: none;
+  }
+}
+#stphone-root .sp-app-icon.sp-app-custom {
+  background:
+    linear-gradient(
+      165deg,
+      var(--ic-a),
+      var(--ic-b)) !important;
+  color: var(--ic-fg, #fff) !important;
+}
+#stphone-root .sp-app-icon.sp-app-img {
+  background-size: cover !important;
+  background-position: center !important;
+}
+#stphone-root .sp-app-icon.sp-app-img svg {
+  display: none;
+}
+#stphone-root .sp-appedit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#stphone-root .sp-appedit > * {
+  flex: none;
+}
+#stphone-root .sp-appedit-prev {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  font-size: 13px;
+  color: var(--sp-text);
+}
+#stphone-root .sp-appedit-glyphs {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+#stphone-root .sp-appedit-glyph {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--sp-card);
+  color: var(--sp-text);
+  box-shadow: inset 0 0 0 0.5px var(--sp-line);
+}
+#stphone-root .sp-appedit-glyph.sp-on {
+  background: var(--sp-accent);
+  color: var(--sp-on-accent, #fff);
+}
+#stphone-root .sp-appedit-colors {
+  display: flex;
+  gap: 14px;
+}
+#stphone-root .sp-appedit-color {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-appedit-color input {
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 12px;
+  padding: 0;
+  background: none;
+  cursor: pointer;
 }

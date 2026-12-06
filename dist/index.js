@@ -117,9 +117,9 @@ var MAX_PACKET_COUNT = 50;
 function splitPacket(total, count, mode, rand = Math.random) {
   if (count <= 1) return [total];
   if (mode === "normal") {
-    const base = Math.floor(total / count);
-    const out2 = Array.from({ length: count }, () => base);
-    out2[0] += total - base * count;
+    const base2 = Math.floor(total / count);
+    const out2 = Array.from({ length: count }, () => base2);
+    out2[0] += total - base2 * count;
     return out2;
   }
   const out = [];
@@ -894,7 +894,7 @@ function cnNum(s) {
 function parseStoryTime(raw, prev) {
   const s = raw.replace(/\s+/g, " ").trim();
   if (!s) return null;
-  const base = prev !== null ? parts(prev) : null;
+  const base2 = prev !== null ? parts(prev) : null;
   let y;
   let mo;
   let d;
@@ -921,11 +921,11 @@ function parseStoryTime(raw, prev) {
   }
   const hasDate = mo !== void 0 && d !== void 0;
   if (!hasDate && hh === void 0) return null;
-  const year = y ?? base?.y ?? (/* @__PURE__ */ new Date()).getFullYear();
-  const month = mo ?? base?.m ?? (/* @__PURE__ */ new Date()).getMonth() + 1;
-  const day = d ?? base?.d ?? (/* @__PURE__ */ new Date()).getDate();
-  const hour = hh ?? (hasDate ? base?.hh ?? 8 : 8);
-  const minute = hh === void 0 ? base?.mm ?? 0 : mm;
+  const year = y ?? base2?.y ?? (/* @__PURE__ */ new Date()).getFullYear();
+  const month = mo ?? base2?.m ?? (/* @__PURE__ */ new Date()).getMonth() + 1;
+  const day = d ?? base2?.d ?? (/* @__PURE__ */ new Date()).getDate();
+  const hour = hh ?? (hasDate ? base2?.hh ?? 8 : 8);
+  const minute = hh === void 0 ? base2?.mm ?? 0 : mm;
   let out = toMinutes(`${year}-${month}-${day}`, `${hour}:${pad(minute)}`);
   if (out === null) return null;
   if (!hasDate && prev !== null && out < prev) out += 1440;
@@ -2430,37 +2430,37 @@ function convMessages(a, chat, convId) {
       belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
     }
     if (!belongs) continue;
-    const base = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
+    const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
     const rc = recalled.get(e.id);
     if (rc) {
-      out.push({ ...base, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
+      out.push({ ...base2, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
       continue;
     }
     if (e.type === "pat") {
       const t = String(e.payload.target);
       const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
-      out.push({ ...base, mine: false, kind: "system", text });
+      out.push({ ...base2, mine: false, kind: "system", text });
       continue;
     }
     if (e.type === "redpacket.send") {
       const p = packets.get(String(e.payload.packet));
-      out.push({ ...base, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {} });
+      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {} });
       continue;
     }
     if (e.type === "transfer.send") {
       const t = transfers.get(String(e.payload.transfer));
-      out.push({ ...base, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {} });
+      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {} });
     } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
       const who2 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
       const members = (e.payload.members ?? []).map(name).join("、");
       const text = e.type === "group.create" ? `${who2 ? `${who2}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who2}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who2}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who2}将群名改为「${String(e.payload.name ?? "")}」` : `${who2}退出了群聊`;
-      out.push({ ...base, mine: false, kind: "system", text });
+      out.push({ ...base2, mine: false, kind: "system", text });
     } else {
       const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
       const r = rid ? byId.get(rid) : void 0;
       const k = String(e.payload.kind ?? "text");
       out.push({
-        ...base,
+        ...base2,
         kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
         ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
         text: String(e.payload.text ?? ""),
@@ -3009,47 +3009,356 @@ ${repairInstruction(parsed.error)}`, feature: spec.feature ?? "update" });
   }
 };
 
+// src/settings.ts
+var CASE_CHARACTERS = [
+  { value: "none", label: "无", ears: "none" },
+  { value: "dog", label: "垂耳小狗", ears: "dog" },
+  { value: "bear", label: "小熊", ears: "bear" },
+  { value: "bunny", label: "兔子", ears: "bunny" },
+  { value: "cat", label: "小猫", ears: "cat" },
+  { value: "panda", label: "熊猫", ears: "bear" },
+  { value: "frog", label: "青蛙", ears: "frog" },
+  { value: "sheep", label: "小羊", ears: "sheep" }
+];
+var FONTS = [
+  { label: "系统默认", value: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif' },
+  { label: "苹方", value: '"PingFang SC", -apple-system, sans-serif' },
+  { label: "微软雅黑", value: '"Microsoft YaHei", sans-serif' },
+  { label: "思源黑体", value: '"Source Han Sans SC", "Noto Sans SC", sans-serif' },
+  { label: "思源宋体", value: '"Source Han Serif SC", "Noto Serif SC", serif' },
+  { label: "宋体", value: 'SimSun, "Songti SC", serif' },
+  { label: "楷体", value: 'KaiTi, "Kaiti SC", STKaiti, serif' },
+  { label: "仿宋", value: "FangSong, STFangsong, serif" },
+  { label: "圆体", value: '"Yuanti SC", "YouYuan", sans-serif' }
+];
+var WALLPAPERS = [
+  { label: "白瓷", value: "radial-gradient(120% 80% at 15% 0%, #ffffff 0%, #f4f1eb 45%, #e6e0d5 100%)" },
+  { label: "宣纸", value: "radial-gradient(100% 70% at 80% 10%, #fbf8f2 0%, #efe9dd 60%, #e2d9c8 100%)" },
+  { label: "雾灰", value: "linear-gradient(170deg, #eceeef 0%, #d9dcdf 55%, #c7ccd1 100%)" },
+  { label: "莫兰迪", value: "linear-gradient(165deg, #dcd2c8 0%, #c5cbc1 52%, #a9b4be 100%)" },
+  { label: "豆沙", value: "linear-gradient(165deg, #e6d3cc 0%, #cdb4ad 55%, #b3a1a6 100%)" },
+  { label: "青瓷", value: "linear-gradient(165deg, #e3ebe5 0%, #c3d3cb 55%, #9fb5ae 100%)" },
+  { label: "暮山", value: "linear-gradient(170deg, #b9bfc9 0%, #8e95a3 55%, #5f6675 100%)" },
+  { label: "黑金", value: "radial-gradient(90% 60% at 75% 8%, #2c251a 0%, #141314 55%, #0a0a0b 100%)" },
+  { label: "夜航", value: "radial-gradient(100% 70% at 20% 0%, #1d2633 0%, #11151c 60%, #08090c 100%)" },
+  { label: "奶油", value: "radial-gradient(110% 80% at 20% 0%, #fffaf0 0%, #fbefd9 55%, #f3e0c2 100%)" },
+  { label: "樱花", value: "radial-gradient(110% 80% at 80% 0%, #fff4f6 0%, #fbdfe6 55%, #f1c3d0 100%)" },
+  { label: "薄荷", value: "linear-gradient(165deg, #f1fbf6 0%, #d6f0e3 55%, #b5e0cc 100%)" },
+  { label: "雾蓝", value: "linear-gradient(170deg, #eef3fa 0%, #d5e0ee 55%, #b6c6dc 100%)" },
+  { label: "胶片", value: "linear-gradient(170deg, #efe3cf 0%, #d9c4a3 55%, #b79a73 100%)" },
+  { label: "水墨", value: "radial-gradient(120% 90% at 70% 10%, #fbfaf7 0%, #ecebe6 50%, #d3d2cc 100%)" },
+  { label: "霓虹", value: "radial-gradient(90% 70% at 80% 0%, #3a1a5c 0%, #160d2b 55%, #07060f 100%)" },
+  { label: "星空", value: "radial-gradient(120% 80% at 30% 0%, #23305c 0%, #121a36 55%, #070a17 100%)" }
+];
+var PATTERNS = [
+  { id: "none", label: "无", image: "none", size: "auto" },
+  { id: "dots", label: "波点", image: "radial-gradient(C 1.6px, transparent 2px)", size: "16px 16px" },
+  { id: "grid", label: "方格", image: "linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)", size: "18px 18px" },
+  { id: "gingham", label: "格纹布", image: "repeating-linear-gradient(0deg, C 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, C 0 7px, transparent 7px 14px)", size: "auto" },
+  { id: "stripe", label: "斜条纹", image: "repeating-linear-gradient(45deg, C 0 5px, transparent 5px 14px)", size: "auto" },
+  { id: "check", label: "棋盘格", image: "conic-gradient(C 25%, transparent 0 50%, C 0 75%, transparent 0)", size: "22px 22px" },
+  { id: "floral", label: "碎花", image: "radial-gradient(circle at 20% 25%, C 2.4px, transparent 3px), radial-gradient(circle at 26% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 14% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 70% 70%, C 2.4px, transparent 3px), radial-gradient(circle at 76% 76%, C 1.6px, transparent 2px), radial-gradient(circle at 64% 76%, C 1.6px, transparent 2px)", size: "42px 42px" },
+  { id: "wave", label: "波浪", image: "radial-gradient(circle at 50% 0, transparent 7px, C 7.5px 8.5px, transparent 9px)", size: "20px 12px" },
+  { id: "stars", label: "星点", image: "radial-gradient(C 1px, transparent 1.4px), radial-gradient(C 0.7px, transparent 1.1px)", size: "37px 37px, 23px 23px" },
+  { id: "lattice", label: "回纹", image: "linear-gradient(C 2px, transparent 2px), linear-gradient(90deg, C 2px, transparent 2px), linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)", size: "32px 32px, 32px 32px, 8px 8px, 8px 8px" },
+  { id: "paper", label: "纸纹", image: "repeating-linear-gradient(0deg, C 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, transparent 0 2px, C 2px 3px, transparent 3px 7px)", size: "auto" }
+];
+var BODY_COLORS = ["#e8e4dc", "#1f2b45", "#d6d0c6", "#c9c4bd", "#b7aca2", "#8f8a84", "#3a332a", "#2b2b2d"];
+var CASE_COLORS = ["#ece7df", "#d8cfc4", "#c8b9ad", "#b9c1b5", "#aab3bd", "#3a3430", "#1b1b1d"];
+var FAMILIES = [
+  {
+    id: "porcelain",
+    label: "白瓷极简",
+    desc: "暖白底，墨蓝点缀，干净克制",
+    swatch: ["#f4f1eb", "#3d4b5c", "#a8834f"],
+    apply: {
+      family: "porcelain",
+      dark: false,
+      wallpaper: WALLPAPERS[0].value,
+      accent: "#3d4b5c",
+      money: "#a8834f",
+      mine: { bg: "#3d4b5c", transparency: 0, text: "#ffffff" },
+      other: { bg: "#ffffff", transparency: 0, text: "#1f2328" },
+      chatBgColor: "#f4f2ee",
+      caseStyle: "solid",
+      caseColor: "#ece7df",
+      caseTransparency: 0,
+      caseThickness: 10,
+      bodyColor: "#d6d0c6",
+      charmColor: "#a8834f"
+    }
+  },
+  {
+    id: "morandi",
+    label: "莫兰迪",
+    desc: "低饱和灰调，柔和安静",
+    swatch: ["#dcd2c8", "#8e9a88", "#b08a64"],
+    apply: {
+      family: "morandi",
+      dark: false,
+      wallpaper: WALLPAPERS[3].value,
+      accent: "#7f8c7a",
+      money: "#b08a64",
+      mine: { bg: "#8e9a88", transparency: 0, text: "#ffffff" },
+      other: { bg: "#f7f4ef", transparency: 0, text: "#3b3733" },
+      chatBgColor: "#ebe6df",
+      caseStyle: "fabric",
+      caseColor: "#c8b9ad",
+      caseTransparency: 0,
+      caseThickness: 10,
+      bodyColor: "#b7aca2",
+      charmColor: "#b08a64"
+    }
+  },
+  {
+    id: "noir",
+    label: "黑金",
+    desc: "深黑底，香槟金细线",
+    swatch: ["#121112", "#c8a86b", "#ece6da"],
+    apply: {
+      family: "noir",
+      dark: true,
+      wallpaper: WALLPAPERS[7].value,
+      accent: "#c8a86b",
+      money: "#d6b77a",
+      mine: { bg: "#c8a86b", transparency: 0, text: "#17130c" },
+      other: { bg: "#1f1f22", transparency: 0, text: "#ece6da" },
+      chatBgColor: "#0e0e10",
+      caseStyle: "leather",
+      caseColor: "#1d1b1a",
+      caseTransparency: 0,
+      caseThickness: 10,
+      bodyColor: "#3a332a",
+      charmColor: "#c8a86b"
+    }
+  },
+  fam("cream", "奶油", "奶黄底、焦糖色，圆润软糯", 9, { bg: "#fbf4e8", card: "#fffbf3", text: "#4a3a2a", sub: "#a08c74", line: "rgba(120, 90, 50, 0.14)", onWall: "#4a3a2a", icon: "#fff6e6", iconFg: "#c0844a" }, "#c0844a", "#d9963f", { pattern: "dots", iconStyle: "solid", corner: "round", caseStyle: "jelly", caseColor: "#f6e2c3", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
+  fam("sakura", "樱花", "粉白底、樱花粉，碎花点缀", 10, { bg: "#fdf3f5", card: "#fffafb", text: "#4b3036", sub: "#b08a93", line: "rgba(160, 80, 100, 0.13)", onWall: "#5a3440", icon: "#fff0f3", iconFg: "#e07a95" }, "#e07a95", "#e6a23c", { pattern: "floral", iconStyle: "line", corner: "round", caseStyle: "plush", caseColor: "#f7d3dc", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
+  fam("mint", "薄荷", "薄荷绿、清爽干净", 11, { bg: "#eef8f3", card: "#fbfffd", text: "#22392f", sub: "#7c9a8c", line: "rgba(40, 110, 80, 0.13)", onWall: "#22392f", icon: "#e3f5ec", iconFg: "#2f9e75" }, "#2f9e75", "#e08a3c", { pattern: "gingham", iconStyle: "solid", corner: "normal", caseStyle: "frosted", caseColor: "#cbeadb", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
+  fam("mist", "雾蓝", "灰蓝调、安静理性", 12, { bg: "#eef2f7", card: "#fbfcfe", text: "#1f2a3a", sub: "#7f8ba0", line: "rgba(40, 60, 100, 0.12)", onWall: "#1f2a3a", icon: "#f4f7fb", iconFg: "#4d6a92" }, "#4d6a92", "#c58a3a", { pattern: "grid", iconStyle: "line", corner: "normal", caseStyle: "solid", caseColor: "#cdd8e6", bodyColor: "#1f2b45", mineText: "#ffffff" }),
+  fam("film", "复古胶片", "牛皮纸色、旧照片的暖黄", 13, { bg: "#efe4d1", card: "#f8f0e1", text: "#3d2f22", sub: "#97836a", line: "rgba(90, 60, 30, 0.16)", onWall: "#3d2f22", icon: "#f3e6cf", iconFg: "#8a5a32" }, "#8a5a32", "#b5552f", { pattern: "paper", iconStyle: "hand", corner: "square", caseStyle: "leather", caseColor: "#8a5a32", bodyColor: "#d6d0c6", mineText: "#fff8ec" }),
+  fam("ink", "水墨", "宣纸白、墨黑、朱砂红，回纹边", 14, { bg: "#f5f3ee", card: "#fdfcf9", text: "#1c1c1c", sub: "#86827a", line: "rgba(0, 0, 0, 0.12)", onWall: "#1c1c1c", icon: "#fdfcf9", iconFg: "#1c1c1c" }, "#a8322d", "#a8322d", { pattern: "lattice", iconStyle: "hand", corner: "square", caseStyle: "fabric", caseColor: "#e9e4d8", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
+  fam("cyber", "赛博霓虹", "深紫黑、霓虹粉蓝", 15, { bg: "#0d0a18", card: "#171228", text: "#ece6ff", sub: "#8a80b0", line: "rgba(160, 120, 255, 0.2)", onWall: "#f1e9ff", icon: "#1e1736", iconFg: "#ff4fd8" }, "#ff4fd8", "#3de0ff", { pattern: "grid", iconStyle: "line", corner: "square", caseStyle: "clear", caseColor: "#2a1f4a", bodyColor: "#2b2b2d", mineText: "#120a1c", dark: true }),
+  fam("starry", "星空", "夜空蓝、星点、月光金", 16, { bg: "#0b1024", card: "#141b36", text: "#e7ecff", sub: "#8790b8", line: "rgba(150, 170, 255, 0.16)", onWall: "#eef1ff", icon: "#1a2347", iconFg: "#f3d17a" }, "#f3d17a", "#f3d17a", { pattern: "stars", iconStyle: "solid", corner: "round", caseStyle: "solid", caseColor: "#1f2b45", bodyColor: "#1f2b45", mineText: "#141b36", dark: true })
+];
+for (const f of FAMILIES.slice(0, 3)) Object.assign(f.apply, { palette: null, pattern: "none", iconStyle: "line", corner: "normal" });
+function fam(id, label, desc, wall, palette, accent, money, o) {
+  return {
+    id,
+    label,
+    desc,
+    swatch: [palette.bg, accent, palette.text],
+    apply: {
+      family: id,
+      dark: !!o.dark,
+      palette,
+      wallpaper: WALLPAPERS[wall].value,
+      accent,
+      money,
+      mine: { bg: accent, transparency: 0, text: o.mineText },
+      other: { bg: palette.card, transparency: 0, text: palette.text },
+      chatBgColor: palette.bg,
+      caseStyle: o.caseStyle,
+      caseColor: o.caseColor,
+      caseTransparency: o.caseStyle === "clear" ? 70 : 0,
+      caseThickness: o.caseStyle === "plush" || o.caseStyle === "jelly" ? 20 : 10,
+      bodyColor: o.bodyColor,
+      charmColor: accent,
+      pattern: o.pattern,
+      patternOn: "both",
+      patternStrength: o.dark ? 14 : 18,
+      iconStyle: o.iconStyle,
+      corner: o.corner,
+      appAccent: "theme"
+    }
+  };
+}
+var DEFAULT_THEME = {
+  family: "porcelain",
+  caseColor: "#ece7df",
+  caseTransparency: 0,
+  caseThickness: 10,
+  caseStyle: "solid",
+  bodyColor: "#d6d0c6",
+  caseEars: "none",
+  earScale: 1,
+  plushHead: false,
+  plushPaws: false,
+  plushTail: false,
+  earImage: null,
+  headImage: null,
+  charmImage: null,
+  wallpaperImage: null,
+  backImage: null,
+  caseCharacter: "none",
+  charm: "none",
+  charmColor: "#a8834f",
+  wallpaper: WALLPAPERS[0].value,
+  mine: { bg: "#3d4b5c", transparency: 0, text: "#ffffff" },
+  other: { bg: "#ffffff", transparency: 0, text: "#1f2328" },
+  bubbleRadius: 18,
+  bubbleFontSize: 15,
+  bubbleMaxWidth: 72,
+  bubblePadding: 9,
+  font: FONTS[0].value,
+  dark: false,
+  chatBgColor: "#f4f2ee",
+  chatBgTransparency: 0,
+  chatBgImage: null,
+  chatBgDim: 0,
+  mineImage: null,
+  otherImage: null,
+  bubbleSlice: 16,
+  bubbleImageRepeat: false,
+  showAvatars: false,
+  accent: "#3d4b5c",
+  money: "#a8834f"
+};
+var DEFAULT_SETTINGS = {
+  visible: false,
+  folded: true,
+  split: false,
+  datingApp: false,
+  lockScreen: true,
+  banners: true,
+  pos: null,
+  idle: "decor",
+  decorPos: null,
+  decorScale: 0.32,
+  launcherPos: null,
+  recentColors: [],
+  convBgs: {},
+  scale: 0,
+  enterToSend: true,
+  autoReply: true,
+  autoUpdate: "smart",
+  updateEvery: 3,
+  inject: true,
+  injectDepth: 1,
+  verifySave: true,
+  receipts: true,
+  stickers: [],
+  mvuTimePath: "",
+  mvuPlacePath: "",
+  mvuWeatherPath: "",
+  festivals: true,
+  outfits: [],
+  decorBack: true,
+  replyMode: "auto",
+  replyDelay: 6,
+  convReply: {},
+  themeRev: 2,
+  theme: DEFAULT_THEME,
+  api: { profiles: [], use: { update: "main", square: "main", shop: "main", people: "main" } },
+  webImages: false,
+  home: { grid: [], dock: [], hidden: [], custom: {} },
+  reader: { theme: "paper", fontSize: 18, lineHeight: 1.9, warm: 0, font: "serif", tap: true },
+  square: { autoTranslate: false, foreign: "some", batch: "medium", notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 }
+};
+function rgba(hex, transparency) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  const n = m ? parseInt(m[1], 16) : 0;
+  const alpha = Math.max(0, Math.min(1, 1 - transparency / 100));
+  return `rgba(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}, ${alpha})`;
+}
+var CHAT_PRESETS = [
+  { label: "墨蓝", apply: { mine: { bg: "#3d4b5c", transparency: 0, text: "#ffffff" }, other: { bg: "#ffffff", transparency: 0, text: "#1f2328" }, bubbleRadius: 18, chatBgColor: "#f4f2ee", showAvatars: false } },
+  { label: "苹果蓝", apply: { mine: { bg: "#0a84ff", transparency: 0, text: "#ffffff" }, other: { bg: "#e9e9eb", transparency: 0, text: "#111111" }, bubbleRadius: 18, chatBgColor: "#ffffff", showAvatars: false } },
+  { label: "经典绿", apply: { mine: { bg: "#95ec69", transparency: 0, text: "#111111" }, other: { bg: "#ffffff", transparency: 0, text: "#111111" }, bubbleRadius: 6, chatBgColor: "#ededed", showAvatars: true } },
+  { label: "鼠尾草", apply: { mine: { bg: "#8e9a88", transparency: 0, text: "#ffffff" }, other: { bg: "#f7f4ef", transparency: 0, text: "#3b3733" }, bubbleRadius: 16, chatBgColor: "#ebe6df", showAvatars: true } },
+  { label: "豆沙", apply: { mine: { bg: "#b98f8a", transparency: 0, text: "#ffffff" }, other: { bg: "#faf6f3", transparency: 0, text: "#433836" }, bubbleRadius: 20, chatBgColor: "#efe5e1", showAvatars: true } },
+  { label: "雾蓝", apply: { mine: { bg: "#8a9bb0", transparency: 0, text: "#ffffff" }, other: { bg: "#f5f6f8", transparency: 0, text: "#2f3640" }, bubbleRadius: 14, chatBgColor: "#e7eaee", showAvatars: false } },
+  { label: "奶茶", apply: { mine: { bg: "#d9c3a5", transparency: 0, text: "#3d2f22" }, other: { bg: "#fffaf3", transparency: 0, text: "#4a3f35" }, bubbleRadius: 22, chatBgColor: "#f3ebe0", showAvatars: true } },
+  { label: "樱粉", apply: { mine: { bg: "#f2b8c6", transparency: 0, text: "#4a2630" }, other: { bg: "#ffffff", transparency: 0, text: "#3a2b30" }, bubbleRadius: 22, chatBgColor: "#fbf0f2", showAvatars: true } },
+  { label: "黑金", apply: { mine: { bg: "#c8a86b", transparency: 0, text: "#17130c" }, other: { bg: "#1f1f22", transparency: 0, text: "#ece6da" }, bubbleRadius: 16, chatBgColor: "#0e0e10", showAvatars: false } },
+  { label: "夜间", apply: { mine: { bg: "#3a3a3c", transparency: 0, text: "#ffffff" }, other: { bg: "#1c1c1e", transparency: 0, text: "#e5e5ea" }, bubbleRadius: 18, chatBgColor: "#000000", showAvatars: false } },
+  { label: "玻璃", apply: { mine: { bg: "#ffffff", transparency: 35, text: "#1f2328" }, other: { bg: "#ffffff", transparency: 60, text: "#1f2328" }, bubbleRadius: 20, chatBgTransparency: 100, showAvatars: false } },
+  { label: "方正", apply: { mine: { bg: "#2f3640", transparency: 0, text: "#ffffff" }, other: { bg: "#ffffff", transparency: 0, text: "#2f3640" }, bubbleRadius: 4, chatBgColor: "#f1f1f1", showAvatars: true } }
+];
+var ACCENTS = ["#3d4b5c", "#7f8c7a", "#c8a86b", "#b98f8a", "#8a9bb0", "#0a84ff", "#07c160"];
+var OUTFIT_PRESETS = [
+  { name: "垂耳小狗", theme: { ...FAMILIES[0].apply, caseStyle: "plush", caseColor: "#f4f1ea", caseThickness: 20, caseCharacter: "dog", caseEars: "dog", earScale: 1, plushHead: false, plushTail: false, charm: "none" } },
+  { name: "奶油小熊", theme: { ...FAMILIES[0].apply, caseStyle: "plush", caseColor: "#ead8c2", caseThickness: 20, caseCharacter: "bear", caseEars: "bear", earScale: 1, plushHead: false, plushTail: true, charm: "none" } },
+  { name: "果冻兔", theme: { ...FAMILIES[1].apply, caseStyle: "jelly", caseColor: "#f2c4cf", caseThickness: 18, caseCharacter: "bunny", caseEars: "bunny", earScale: 1, plushHead: false, plushTail: false, charm: "none" } },
+  { name: "熊猫", theme: { ...FAMILIES[0].apply, caseStyle: "plush", caseColor: "#f7f6f3", caseThickness: 20, caseCharacter: "panda", caseEars: "bear", earScale: 0.9, plushHead: false, plushTail: false, charm: "none" } },
+  { name: "小青蛙", theme: { ...FAMILIES[1].apply, caseStyle: "jelly", caseColor: "#b9d39a", caseThickness: 18, caseCharacter: "frog", caseEars: "frog", earScale: 1, plushHead: false, plushTail: false, charm: "none" } },
+  { name: "小羊", theme: { ...FAMILIES[1].apply, caseStyle: "plush", caseColor: "#f3ede2", caseThickness: 20, caseCharacter: "sheep", caseEars: "sheep", earScale: 1, plushHead: false, plushTail: true, charm: "none" } },
+  { name: "灰猫", theme: { ...FAMILIES[1].apply, caseStyle: "plush", caseColor: "#b8bcc4", caseThickness: 20, caseCharacter: "cat", caseEars: "cat", earScale: 1, plushHead: false, plushTail: true, charm: "none" } },
+  { name: "黑金皮革", theme: { ...FAMILIES[2].apply, caseCharacter: "none", caseEars: "none", plushHead: false, plushTail: false } }
+];
+function normalizeApi(api) {
+  api.profiles ??= [];
+  api.use ??= { update: "main", square: "main", shop: "main", people: "main" };
+  if (api.url && !api.profiles.length) {
+    api.profiles.push({ id: "p_old", name: "备用 API", url: api.url, key: api.key ?? "", model: api.model ?? "", models: api.model ? [api.model] : [] });
+    for (const k of Object.keys(api.use)) if (api.use[k] === "alt") api.use[k] = "p_old";
+  }
+  delete api.url;
+  delete api.key;
+  delete api.model;
+  for (const k of Object.keys(api.use)) if (api.use[k] !== "main" && !api.profiles.some((p) => p.id === api.use[k])) api.use[k] = "main";
+  return api;
+}
+
 // src/host/api.ts
-function endpoint(url) {
-  const u = url.trim().replace(/\/+$/, "");
-  if (/\/chat\/completions$/.test(u)) return u;
-  return /\/v\d+$/.test(u) ? `${u}/chat/completions` : `${u}/v1/chat/completions`;
+function base(url) {
+  let u = url.trim().replace(/\/+$/, "");
+  u = u.replace(/\/chat\/completions$/, "").replace(/\/models$/, "");
+  return /\/v\d+[a-z]*$/.test(u) ? u : `${u}/v1`;
 }
-function altReady(api) {
-  return !!(api.url.trim() && api.model.trim());
+function headers(p) {
+  return { "Content-Type": "application/json", ...p.key ? { Authorization: `Bearer ${p.key}` } : {} };
 }
-async function callAlt(api, req, signal) {
-  if (!altReady(api)) throw new Error("备用 API 还没填地址和模型");
+function netError(e) {
+  return new Error(`连不上（${e.message}）。可能是地址错了，或这家服务不允许从浏览器直接调用（跨域限制）`);
+}
+async function httpError(res) {
+  const text = await res.text().catch(() => "");
+  return new Error(`返回 ${res.status}${res.status === 401 || res.status === 403 ? "：密钥不对或没有权限" : res.status === 404 ? "：地址或模型名不对" : ""}${text ? `（${text.slice(0, 120)}）` : ""}`);
+}
+function profileFor(api, feature) {
+  if (!api) return null;
+  normalizeApi(api);
+  const id = api.use[feature];
+  if (!id || id === "main") return null;
+  const p = api.profiles.find((x) => x.id === id);
+  return p && p.url.trim() && p.model.trim() ? p : null;
+}
+async function fetchModels(p) {
   let res;
   try {
-    res = await fetch(endpoint(api.url), {
+    res = await fetch(`${base(p.url)}/models`, { headers: headers(p) });
+  } catch (e) {
+    throw netError(e);
+  }
+  if (!res.ok) throw await httpError(res);
+  const j = await res.json().catch(() => null);
+  const list = (j?.data ?? j?.models ?? []).map((m) => String(m.id ?? m.name ?? "")).filter(Boolean);
+  if (!list.length) throw new Error("接口没有返回模型列表，可以手动填写模型名");
+  return [...new Set(list)].sort();
+}
+async function callProfile(p, req) {
+  let res;
+  try {
+    res = await fetch(`${base(p.url)}/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...api.key ? { Authorization: `Bearer ${api.key}` } : {} },
-      body: JSON.stringify({
-        model: api.model,
-        messages: [
-          { role: "system", content: req.system },
-          { role: "user", content: req.user }
-        ],
-        temperature: 0.9
-      }),
-      ...signal ? { signal } : {}
+      headers: headers(p),
+      body: JSON.stringify({ model: p.model, messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }], temperature: 0.9 })
     });
   } catch (e) {
-    throw new Error(`连不上备用 API（${e.message}）。可能是地址错了，或这家服务不允许从浏览器直接调用（跨域限制）`);
+    throw netError(e);
   }
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`备用 API 返回 ${res.status}${res.status === 401 ? "：密钥不对" : res.status === 404 ? "：地址或模型名不对" : ""}${text ? `（${text.slice(0, 120)}）` : ""}`);
-  }
+  if (!res.ok) throw await httpError(res);
   const j = await res.json().catch(() => null);
   const out = j?.choices?.[0]?.message?.content;
-  if (typeof out !== "string") throw new Error("备用 API 的返回格式看不懂（需要 OpenAI 兼容格式）");
+  if (typeof out !== "string") throw new Error("返回格式看不懂（需要 OpenAI 兼容格式）");
   return out;
 }
-async function testApi(api) {
+async function testProfile(p) {
+  if (!p.url.trim()) return "先填地址";
+  if (!p.model.trim()) return "先选或填一个模型";
   try {
-    const out = await callAlt(api, { system: "只回复两个字：收到", user: "测试" });
+    const out = await callProfile(p, { system: "只回复两个字：收到", user: "测试" });
     return `连接成功：${out.trim().slice(0, 20)}`;
   } catch (e) {
     return e.message;
@@ -3160,9 +3469,8 @@ function makePersister(opts) {
 }
 async function generateQuiet(req) {
   const settings = getSettingsRef();
-  const api = settings?.api;
-  const feature = req.feature ?? "update";
-  if (api && api.use?.[feature] === "alt" && altReady(api)) return callAlt(api, req);
+  const prof = profileFor(settings?.api, req.feature ?? "update");
+  if (prof) return callProfile(prof, req);
   const out = await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user });
   return String(out ?? "");
 }
@@ -3224,9 +3532,9 @@ function getSettings(defaults) {
 function saveSettings() {
   ctx().saveSettingsDebounced();
 }
-function deepMerge(base, over) {
-  if (!over || typeof over !== "object" || Array.isArray(over)) return base;
-  const out = base;
+function deepMerge(base2, over) {
+  if (!over || typeof over !== "object" || Array.isArray(over)) return base2;
+  const out = base2;
   for (const [k, v] of Object.entries(over)) {
     if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object") out[k] = deepMerge(out[k], v);
     else if (v !== void 0) out[k] = v;
@@ -4541,283 +4849,6 @@ ${story || "（无）"}`);
   }
 };
 
-// src/settings.ts
-var CASE_CHARACTERS = [
-  { value: "none", label: "无", ears: "none" },
-  { value: "dog", label: "垂耳小狗", ears: "dog" },
-  { value: "bear", label: "小熊", ears: "bear" },
-  { value: "bunny", label: "兔子", ears: "bunny" },
-  { value: "cat", label: "小猫", ears: "cat" },
-  { value: "panda", label: "熊猫", ears: "bear" },
-  { value: "frog", label: "青蛙", ears: "frog" },
-  { value: "sheep", label: "小羊", ears: "sheep" }
-];
-var FONTS = [
-  { label: "系统默认", value: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif' },
-  { label: "苹方", value: '"PingFang SC", -apple-system, sans-serif' },
-  { label: "微软雅黑", value: '"Microsoft YaHei", sans-serif' },
-  { label: "思源黑体", value: '"Source Han Sans SC", "Noto Sans SC", sans-serif' },
-  { label: "思源宋体", value: '"Source Han Serif SC", "Noto Serif SC", serif' },
-  { label: "宋体", value: 'SimSun, "Songti SC", serif' },
-  { label: "楷体", value: 'KaiTi, "Kaiti SC", STKaiti, serif' },
-  { label: "仿宋", value: "FangSong, STFangsong, serif" },
-  { label: "圆体", value: '"Yuanti SC", "YouYuan", sans-serif' }
-];
-var WALLPAPERS = [
-  { label: "白瓷", value: "radial-gradient(120% 80% at 15% 0%, #ffffff 0%, #f4f1eb 45%, #e6e0d5 100%)" },
-  { label: "宣纸", value: "radial-gradient(100% 70% at 80% 10%, #fbf8f2 0%, #efe9dd 60%, #e2d9c8 100%)" },
-  { label: "雾灰", value: "linear-gradient(170deg, #eceeef 0%, #d9dcdf 55%, #c7ccd1 100%)" },
-  { label: "莫兰迪", value: "linear-gradient(165deg, #dcd2c8 0%, #c5cbc1 52%, #a9b4be 100%)" },
-  { label: "豆沙", value: "linear-gradient(165deg, #e6d3cc 0%, #cdb4ad 55%, #b3a1a6 100%)" },
-  { label: "青瓷", value: "linear-gradient(165deg, #e3ebe5 0%, #c3d3cb 55%, #9fb5ae 100%)" },
-  { label: "暮山", value: "linear-gradient(170deg, #b9bfc9 0%, #8e95a3 55%, #5f6675 100%)" },
-  { label: "黑金", value: "radial-gradient(90% 60% at 75% 8%, #2c251a 0%, #141314 55%, #0a0a0b 100%)" },
-  { label: "夜航", value: "radial-gradient(100% 70% at 20% 0%, #1d2633 0%, #11151c 60%, #08090c 100%)" },
-  { label: "奶油", value: "radial-gradient(110% 80% at 20% 0%, #fffaf0 0%, #fbefd9 55%, #f3e0c2 100%)" },
-  { label: "樱花", value: "radial-gradient(110% 80% at 80% 0%, #fff4f6 0%, #fbdfe6 55%, #f1c3d0 100%)" },
-  { label: "薄荷", value: "linear-gradient(165deg, #f1fbf6 0%, #d6f0e3 55%, #b5e0cc 100%)" },
-  { label: "雾蓝", value: "linear-gradient(170deg, #eef3fa 0%, #d5e0ee 55%, #b6c6dc 100%)" },
-  { label: "胶片", value: "linear-gradient(170deg, #efe3cf 0%, #d9c4a3 55%, #b79a73 100%)" },
-  { label: "水墨", value: "radial-gradient(120% 90% at 70% 10%, #fbfaf7 0%, #ecebe6 50%, #d3d2cc 100%)" },
-  { label: "霓虹", value: "radial-gradient(90% 70% at 80% 0%, #3a1a5c 0%, #160d2b 55%, #07060f 100%)" },
-  { label: "星空", value: "radial-gradient(120% 80% at 30% 0%, #23305c 0%, #121a36 55%, #070a17 100%)" }
-];
-var PATTERNS = [
-  { id: "none", label: "无", image: "none", size: "auto" },
-  { id: "dots", label: "波点", image: "radial-gradient(C 1.6px, transparent 2px)", size: "16px 16px" },
-  { id: "grid", label: "方格", image: "linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)", size: "18px 18px" },
-  { id: "gingham", label: "格纹布", image: "repeating-linear-gradient(0deg, C 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, C 0 7px, transparent 7px 14px)", size: "auto" },
-  { id: "stripe", label: "斜条纹", image: "repeating-linear-gradient(45deg, C 0 5px, transparent 5px 14px)", size: "auto" },
-  { id: "check", label: "棋盘格", image: "conic-gradient(C 25%, transparent 0 50%, C 0 75%, transparent 0)", size: "22px 22px" },
-  { id: "floral", label: "碎花", image: "radial-gradient(circle at 20% 25%, C 2.4px, transparent 3px), radial-gradient(circle at 26% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 14% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 70% 70%, C 2.4px, transparent 3px), radial-gradient(circle at 76% 76%, C 1.6px, transparent 2px), radial-gradient(circle at 64% 76%, C 1.6px, transparent 2px)", size: "42px 42px" },
-  { id: "wave", label: "波浪", image: "radial-gradient(circle at 50% 0, transparent 7px, C 7.5px 8.5px, transparent 9px)", size: "20px 12px" },
-  { id: "stars", label: "星点", image: "radial-gradient(C 1px, transparent 1.4px), radial-gradient(C 0.7px, transparent 1.1px)", size: "37px 37px, 23px 23px" },
-  { id: "lattice", label: "回纹", image: "linear-gradient(C 2px, transparent 2px), linear-gradient(90deg, C 2px, transparent 2px), linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)", size: "32px 32px, 32px 32px, 8px 8px, 8px 8px" },
-  { id: "paper", label: "纸纹", image: "repeating-linear-gradient(0deg, C 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, transparent 0 2px, C 2px 3px, transparent 3px 7px)", size: "auto" }
-];
-var BODY_COLORS = ["#e8e4dc", "#1f2b45", "#d6d0c6", "#c9c4bd", "#b7aca2", "#8f8a84", "#3a332a", "#2b2b2d"];
-var CASE_COLORS = ["#ece7df", "#d8cfc4", "#c8b9ad", "#b9c1b5", "#aab3bd", "#3a3430", "#1b1b1d"];
-var FAMILIES = [
-  {
-    id: "porcelain",
-    label: "白瓷极简",
-    desc: "暖白底，墨蓝点缀，干净克制",
-    swatch: ["#f4f1eb", "#3d4b5c", "#a8834f"],
-    apply: {
-      family: "porcelain",
-      dark: false,
-      wallpaper: WALLPAPERS[0].value,
-      accent: "#3d4b5c",
-      money: "#a8834f",
-      mine: { bg: "#3d4b5c", transparency: 0, text: "#ffffff" },
-      other: { bg: "#ffffff", transparency: 0, text: "#1f2328" },
-      chatBgColor: "#f4f2ee",
-      caseStyle: "solid",
-      caseColor: "#ece7df",
-      caseTransparency: 0,
-      caseThickness: 10,
-      bodyColor: "#d6d0c6",
-      charmColor: "#a8834f"
-    }
-  },
-  {
-    id: "morandi",
-    label: "莫兰迪",
-    desc: "低饱和灰调，柔和安静",
-    swatch: ["#dcd2c8", "#8e9a88", "#b08a64"],
-    apply: {
-      family: "morandi",
-      dark: false,
-      wallpaper: WALLPAPERS[3].value,
-      accent: "#7f8c7a",
-      money: "#b08a64",
-      mine: { bg: "#8e9a88", transparency: 0, text: "#ffffff" },
-      other: { bg: "#f7f4ef", transparency: 0, text: "#3b3733" },
-      chatBgColor: "#ebe6df",
-      caseStyle: "fabric",
-      caseColor: "#c8b9ad",
-      caseTransparency: 0,
-      caseThickness: 10,
-      bodyColor: "#b7aca2",
-      charmColor: "#b08a64"
-    }
-  },
-  {
-    id: "noir",
-    label: "黑金",
-    desc: "深黑底，香槟金细线",
-    swatch: ["#121112", "#c8a86b", "#ece6da"],
-    apply: {
-      family: "noir",
-      dark: true,
-      wallpaper: WALLPAPERS[7].value,
-      accent: "#c8a86b",
-      money: "#d6b77a",
-      mine: { bg: "#c8a86b", transparency: 0, text: "#17130c" },
-      other: { bg: "#1f1f22", transparency: 0, text: "#ece6da" },
-      chatBgColor: "#0e0e10",
-      caseStyle: "leather",
-      caseColor: "#1d1b1a",
-      caseTransparency: 0,
-      caseThickness: 10,
-      bodyColor: "#3a332a",
-      charmColor: "#c8a86b"
-    }
-  },
-  fam("cream", "奶油", "奶黄底、焦糖色，圆润软糯", 9, { bg: "#fbf4e8", card: "#fffbf3", text: "#4a3a2a", sub: "#a08c74", line: "rgba(120, 90, 50, 0.14)", onWall: "#4a3a2a", icon: "#fff6e6", iconFg: "#c0844a" }, "#c0844a", "#d9963f", { pattern: "dots", iconStyle: "solid", corner: "round", caseStyle: "jelly", caseColor: "#f6e2c3", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
-  fam("sakura", "樱花", "粉白底、樱花粉，碎花点缀", 10, { bg: "#fdf3f5", card: "#fffafb", text: "#4b3036", sub: "#b08a93", line: "rgba(160, 80, 100, 0.13)", onWall: "#5a3440", icon: "#fff0f3", iconFg: "#e07a95" }, "#e07a95", "#e6a23c", { pattern: "floral", iconStyle: "line", corner: "round", caseStyle: "plush", caseColor: "#f7d3dc", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
-  fam("mint", "薄荷", "薄荷绿、清爽干净", 11, { bg: "#eef8f3", card: "#fbfffd", text: "#22392f", sub: "#7c9a8c", line: "rgba(40, 110, 80, 0.13)", onWall: "#22392f", icon: "#e3f5ec", iconFg: "#2f9e75" }, "#2f9e75", "#e08a3c", { pattern: "gingham", iconStyle: "solid", corner: "normal", caseStyle: "frosted", caseColor: "#cbeadb", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
-  fam("mist", "雾蓝", "灰蓝调、安静理性", 12, { bg: "#eef2f7", card: "#fbfcfe", text: "#1f2a3a", sub: "#7f8ba0", line: "rgba(40, 60, 100, 0.12)", onWall: "#1f2a3a", icon: "#f4f7fb", iconFg: "#4d6a92" }, "#4d6a92", "#c58a3a", { pattern: "grid", iconStyle: "line", corner: "normal", caseStyle: "solid", caseColor: "#cdd8e6", bodyColor: "#1f2b45", mineText: "#ffffff" }),
-  fam("film", "复古胶片", "牛皮纸色、旧照片的暖黄", 13, { bg: "#efe4d1", card: "#f8f0e1", text: "#3d2f22", sub: "#97836a", line: "rgba(90, 60, 30, 0.16)", onWall: "#3d2f22", icon: "#f3e6cf", iconFg: "#8a5a32" }, "#8a5a32", "#b5552f", { pattern: "paper", iconStyle: "hand", corner: "square", caseStyle: "leather", caseColor: "#8a5a32", bodyColor: "#d6d0c6", mineText: "#fff8ec" }),
-  fam("ink", "水墨", "宣纸白、墨黑、朱砂红，回纹边", 14, { bg: "#f5f3ee", card: "#fdfcf9", text: "#1c1c1c", sub: "#86827a", line: "rgba(0, 0, 0, 0.12)", onWall: "#1c1c1c", icon: "#fdfcf9", iconFg: "#1c1c1c" }, "#a8322d", "#a8322d", { pattern: "lattice", iconStyle: "hand", corner: "square", caseStyle: "fabric", caseColor: "#e9e4d8", bodyColor: "#e8e4dc", mineText: "#ffffff" }),
-  fam("cyber", "赛博霓虹", "深紫黑、霓虹粉蓝", 15, { bg: "#0d0a18", card: "#171228", text: "#ece6ff", sub: "#8a80b0", line: "rgba(160, 120, 255, 0.2)", onWall: "#f1e9ff", icon: "#1e1736", iconFg: "#ff4fd8" }, "#ff4fd8", "#3de0ff", { pattern: "grid", iconStyle: "line", corner: "square", caseStyle: "clear", caseColor: "#2a1f4a", bodyColor: "#2b2b2d", mineText: "#120a1c", dark: true }),
-  fam("starry", "星空", "夜空蓝、星点、月光金", 16, { bg: "#0b1024", card: "#141b36", text: "#e7ecff", sub: "#8790b8", line: "rgba(150, 170, 255, 0.16)", onWall: "#eef1ff", icon: "#1a2347", iconFg: "#f3d17a" }, "#f3d17a", "#f3d17a", { pattern: "stars", iconStyle: "solid", corner: "round", caseStyle: "solid", caseColor: "#1f2b45", bodyColor: "#1f2b45", mineText: "#141b36", dark: true })
-];
-for (const f of FAMILIES.slice(0, 3)) Object.assign(f.apply, { palette: null, pattern: "none", iconStyle: "line", corner: "normal" });
-function fam(id, label, desc, wall, palette, accent, money, o) {
-  return {
-    id,
-    label,
-    desc,
-    swatch: [palette.bg, accent, palette.text],
-    apply: {
-      family: id,
-      dark: !!o.dark,
-      palette,
-      wallpaper: WALLPAPERS[wall].value,
-      accent,
-      money,
-      mine: { bg: accent, transparency: 0, text: o.mineText },
-      other: { bg: palette.card, transparency: 0, text: palette.text },
-      chatBgColor: palette.bg,
-      caseStyle: o.caseStyle,
-      caseColor: o.caseColor,
-      caseTransparency: o.caseStyle === "clear" ? 70 : 0,
-      caseThickness: o.caseStyle === "plush" || o.caseStyle === "jelly" ? 20 : 10,
-      bodyColor: o.bodyColor,
-      charmColor: accent,
-      pattern: o.pattern,
-      patternOn: "both",
-      patternStrength: o.dark ? 14 : 18,
-      iconStyle: o.iconStyle,
-      corner: o.corner,
-      appAccent: "theme"
-    }
-  };
-}
-var DEFAULT_THEME = {
-  family: "porcelain",
-  caseColor: "#ece7df",
-  caseTransparency: 0,
-  caseThickness: 10,
-  caseStyle: "solid",
-  bodyColor: "#d6d0c6",
-  caseEars: "none",
-  earScale: 1,
-  plushHead: false,
-  plushPaws: false,
-  plushTail: false,
-  earImage: null,
-  headImage: null,
-  charmImage: null,
-  wallpaperImage: null,
-  backImage: null,
-  caseCharacter: "none",
-  charm: "none",
-  charmColor: "#a8834f",
-  wallpaper: WALLPAPERS[0].value,
-  mine: { bg: "#3d4b5c", transparency: 0, text: "#ffffff" },
-  other: { bg: "#ffffff", transparency: 0, text: "#1f2328" },
-  bubbleRadius: 18,
-  bubbleFontSize: 15,
-  bubbleMaxWidth: 72,
-  bubblePadding: 9,
-  font: FONTS[0].value,
-  dark: false,
-  chatBgColor: "#f4f2ee",
-  chatBgTransparency: 0,
-  chatBgImage: null,
-  chatBgDim: 0,
-  mineImage: null,
-  otherImage: null,
-  bubbleSlice: 16,
-  bubbleImageRepeat: false,
-  showAvatars: false,
-  accent: "#3d4b5c",
-  money: "#a8834f"
-};
-var DEFAULT_SETTINGS = {
-  visible: false,
-  folded: true,
-  split: false,
-  datingApp: false,
-  lockScreen: true,
-  banners: true,
-  pos: null,
-  idle: "decor",
-  decorPos: null,
-  decorScale: 0.32,
-  launcherPos: null,
-  recentColors: [],
-  convBgs: {},
-  scale: 0,
-  enterToSend: true,
-  autoReply: true,
-  autoUpdate: "smart",
-  updateEvery: 3,
-  inject: true,
-  injectDepth: 1,
-  verifySave: true,
-  receipts: true,
-  stickers: [],
-  mvuTimePath: "",
-  mvuPlacePath: "",
-  mvuWeatherPath: "",
-  festivals: true,
-  outfits: [],
-  decorBack: true,
-  replyMode: "auto",
-  replyDelay: 6,
-  convReply: {},
-  themeRev: 2,
-  theme: DEFAULT_THEME,
-  api: { url: "", key: "", model: "", use: { update: "main", square: "main", shop: "main", people: "main" } },
-  webImages: false,
-  reader: { theme: "paper", fontSize: 18, lineHeight: 1.9, warm: 0, font: "serif", tap: true },
-  square: { autoTranslate: false, foreign: "some", batch: "medium", notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 }
-};
-function rgba(hex, transparency) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  const n = m ? parseInt(m[1], 16) : 0;
-  const alpha = Math.max(0, Math.min(1, 1 - transparency / 100));
-  return `rgba(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}, ${alpha})`;
-}
-var CHAT_PRESETS = [
-  { label: "墨蓝", apply: { mine: { bg: "#3d4b5c", transparency: 0, text: "#ffffff" }, other: { bg: "#ffffff", transparency: 0, text: "#1f2328" }, bubbleRadius: 18, chatBgColor: "#f4f2ee", showAvatars: false } },
-  { label: "苹果蓝", apply: { mine: { bg: "#0a84ff", transparency: 0, text: "#ffffff" }, other: { bg: "#e9e9eb", transparency: 0, text: "#111111" }, bubbleRadius: 18, chatBgColor: "#ffffff", showAvatars: false } },
-  { label: "经典绿", apply: { mine: { bg: "#95ec69", transparency: 0, text: "#111111" }, other: { bg: "#ffffff", transparency: 0, text: "#111111" }, bubbleRadius: 6, chatBgColor: "#ededed", showAvatars: true } },
-  { label: "鼠尾草", apply: { mine: { bg: "#8e9a88", transparency: 0, text: "#ffffff" }, other: { bg: "#f7f4ef", transparency: 0, text: "#3b3733" }, bubbleRadius: 16, chatBgColor: "#ebe6df", showAvatars: true } },
-  { label: "豆沙", apply: { mine: { bg: "#b98f8a", transparency: 0, text: "#ffffff" }, other: { bg: "#faf6f3", transparency: 0, text: "#433836" }, bubbleRadius: 20, chatBgColor: "#efe5e1", showAvatars: true } },
-  { label: "雾蓝", apply: { mine: { bg: "#8a9bb0", transparency: 0, text: "#ffffff" }, other: { bg: "#f5f6f8", transparency: 0, text: "#2f3640" }, bubbleRadius: 14, chatBgColor: "#e7eaee", showAvatars: false } },
-  { label: "奶茶", apply: { mine: { bg: "#d9c3a5", transparency: 0, text: "#3d2f22" }, other: { bg: "#fffaf3", transparency: 0, text: "#4a3f35" }, bubbleRadius: 22, chatBgColor: "#f3ebe0", showAvatars: true } },
-  { label: "樱粉", apply: { mine: { bg: "#f2b8c6", transparency: 0, text: "#4a2630" }, other: { bg: "#ffffff", transparency: 0, text: "#3a2b30" }, bubbleRadius: 22, chatBgColor: "#fbf0f2", showAvatars: true } },
-  { label: "黑金", apply: { mine: { bg: "#c8a86b", transparency: 0, text: "#17130c" }, other: { bg: "#1f1f22", transparency: 0, text: "#ece6da" }, bubbleRadius: 16, chatBgColor: "#0e0e10", showAvatars: false } },
-  { label: "夜间", apply: { mine: { bg: "#3a3a3c", transparency: 0, text: "#ffffff" }, other: { bg: "#1c1c1e", transparency: 0, text: "#e5e5ea" }, bubbleRadius: 18, chatBgColor: "#000000", showAvatars: false } },
-  { label: "玻璃", apply: { mine: { bg: "#ffffff", transparency: 35, text: "#1f2328" }, other: { bg: "#ffffff", transparency: 60, text: "#1f2328" }, bubbleRadius: 20, chatBgTransparency: 100, showAvatars: false } },
-  { label: "方正", apply: { mine: { bg: "#2f3640", transparency: 0, text: "#ffffff" }, other: { bg: "#ffffff", transparency: 0, text: "#2f3640" }, bubbleRadius: 4, chatBgColor: "#f1f1f1", showAvatars: true } }
-];
-var ACCENTS = ["#3d4b5c", "#7f8c7a", "#c8a86b", "#b98f8a", "#8a9bb0", "#0a84ff", "#07c160"];
-var OUTFIT_PRESETS = [
-  { name: "垂耳小狗", theme: { ...FAMILIES[0].apply, caseStyle: "plush", caseColor: "#f4f1ea", caseThickness: 20, caseCharacter: "dog", caseEars: "dog", earScale: 1, plushHead: false, plushTail: false, charm: "none" } },
-  { name: "奶油小熊", theme: { ...FAMILIES[0].apply, caseStyle: "plush", caseColor: "#ead8c2", caseThickness: 20, caseCharacter: "bear", caseEars: "bear", earScale: 1, plushHead: false, plushTail: true, charm: "none" } },
-  { name: "果冻兔", theme: { ...FAMILIES[1].apply, caseStyle: "jelly", caseColor: "#f2c4cf", caseThickness: 18, caseCharacter: "bunny", caseEars: "bunny", earScale: 1, plushHead: false, plushTail: false, charm: "none" } },
-  { name: "熊猫", theme: { ...FAMILIES[0].apply, caseStyle: "plush", caseColor: "#f7f6f3", caseThickness: 20, caseCharacter: "panda", caseEars: "bear", earScale: 0.9, plushHead: false, plushTail: false, charm: "none" } },
-  { name: "小青蛙", theme: { ...FAMILIES[1].apply, caseStyle: "jelly", caseColor: "#b9d39a", caseThickness: 18, caseCharacter: "frog", caseEars: "frog", earScale: 1, plushHead: false, plushTail: false, charm: "none" } },
-  { name: "小羊", theme: { ...FAMILIES[1].apply, caseStyle: "plush", caseColor: "#f3ede2", caseThickness: 20, caseCharacter: "sheep", caseEars: "sheep", earScale: 1, plushHead: false, plushTail: true, charm: "none" } },
-  { name: "灰猫", theme: { ...FAMILIES[1].apply, caseStyle: "plush", caseColor: "#b8bcc4", caseThickness: 20, caseCharacter: "cat", caseEars: "cat", earScale: 1, plushHead: false, plushTail: true, charm: "none" } },
-  { name: "黑金皮革", theme: { ...FAMILIES[2].apply, caseCharacter: "none", caseEars: "none", plushHead: false, plushTail: false } }
-];
-
 // src/ui/assets.ts
 var DB = "stphone-assets";
 var STORE = "images";
@@ -4837,6 +4868,7 @@ var ASSET_KINDS = [
   { id: "cover", label: "朋友圈封面" },
   { id: "photo", label: "相册照片" },
   { id: "shop", label: "商品图" },
+  { id: "icon", label: "App 图标" },
   { id: "other", label: "其他" }
 ];
 var dbp = null;
@@ -6244,8 +6276,8 @@ var Phone = class {
   }
   // ---------- 通知横幅 ----------
   /** 新消息横幅：手机打开时显示在屏幕顶部，收起时显示在窗口右上角。点击打开对应会话。 */
-  notify(title, text, onOpen, appName = "消息") {
-    const fill = (el2) => el2.replaceChildren(h("span", { class: "sp-banner-app" }, appName), h("b", null, title), h("span", { class: "sp-banner-text" }, text));
+  notify(title, text, onOpen, appName2 = "消息") {
+    const fill = (el2) => el2.replaceChildren(h("span", { class: "sp-banner-app" }, appName2), h("b", null, title), h("span", { class: "sp-banner-text" }, text));
     if (this.visible && !this.locked) {
       fill(this.bannerEl);
       this.bannerEl.onclick = () => {
@@ -7318,46 +7350,29 @@ function buildSettings(phone, scope, page) {
     )
   ];
   const modelSections = () => {
-    const api = s.api;
-    const input = (get, set, ph, type = "text") => {
-      const el3 = h("input", { class: "sp-field sp-set-input", type, placeholder: ph, value: get() });
-      el3.addEventListener("change", () => (set(el3.value.trim()), saveSettings()));
-      return el3;
-    };
+    const api = normalizeApi(s.api);
     const feats = [
       { key: "update", label: "消息、朋友圈、正文后的更新" },
       { key: "square", label: "广场（路人帖子、热搜）" },
       { key: "shop", label: "商店（商品、送礼推荐）" },
       { key: "people", label: "导入 / 生成人物、摇一摇" }
     ];
+    const choices = [{ label: "酒馆主 API", value: "main" }, ...api.profiles.map((p) => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ""}`, value: p.id }))];
     return [
       section(
-        "备用 API",
-        h("p", { class: "sp-set-note" }, "默认所有内容都用酒馆当前的主 API。可以填一个 OpenAI 兼容的备用 API（例如便宜的小模型），按功能选择用哪个。"),
-        row("地址", input(() => api.url, (v) => api.url = v, "https://api.example.com/v1")),
-        row("密钥", input(() => api.key, (v) => api.key = v, "sk-…", "password"), "明文保存在酒馆的扩展设置里，共享的酒馆请不要填"),
-        row("模型", input(() => api.model, (v) => api.model = v, "例如 deepseek-chat")),
-        h(
-          "div",
-          { class: "sp-set-row" },
-          h("span", { class: "sp-set-label" }, "测试连接"),
-          h(
+        "API 配置",
+        h("p", { class: "sp-set-note" }, "默认所有内容都用酒馆当前连接的 API。也可以在这里保存几套 OpenAI 兼容的 API（例如便宜的小模型），再给每个功能单独选择。"),
+        ...api.profiles.map(
+          (p) => h(
             "button",
-            {
-              class: "sp-btn-small",
-              onclick: async (e) => {
-                const b = e.currentTarget;
-                b.textContent = "测试中…";
-                const r = await testApi(api);
-                b.textContent = "测试连接";
-                phone.toast(r, 4e3);
-              }
-            },
-            "测试连接"
+            { class: "sp-set-row sp-set-link", onclick: () => phone.openDetail(pane, apiEditView(p.id)) },
+            h("span", { class: "sp-set-label" }, p.name, h("small", null, `${p.model || "还没选模型"} · ${p.url.replace(/^https?:\/\//, "").slice(0, 32)}`)),
+            icon("chevron", 14)
           )
         ),
-        ...feats.map((f) => row(f.label, select([{ label: "主 API", value: "main" }, { label: "备用 API", value: "alt" }], () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings()))))
+        h("button", { class: "sp-set-row sp-set-link sp-set-add", onclick: () => phone.openDetail(pane, apiEditView(null)) }, h("span", { class: "sp-set-label" }, "＋ 新建 API 配置"))
       ),
+      section("每个功能用哪个", ...feats.map((f) => row(f.label, select(choices, () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings()))))),
       section(
         "网络图片",
         row("商品用网上的图", toggle(() => s.webImages, (v) => s.webImages = v), "从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站"),
@@ -7369,7 +7384,7 @@ function buildSettings(phone, scope, page) {
     const usage = h("span", { class: "sp-cell-val" }, "计算中…");
     void storageUsage().then((u) => usage.textContent = u);
     return [
-      h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => pane.push(libraryView) }, h("span", { class: "sp-cell-text" }, "素材库"), h("span", { class: "sp-cell-val" }, "所有上传的图片"), h("span", { class: "sp-chev" }, icon("chevron", 15)))),
+      h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => phone.openDetail(pane, libraryView) }, h("span", { class: "sp-cell-text" }, "素材库"), h("span", { class: "sp-cell-val" }, "所有上传的图片"), h("span", { class: "sp-chev" }, icon("chevron", 15)))),
       section("本机占用", h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "图片和书架"), usage)),
       section(
         "东西都存在哪",
@@ -7644,6 +7659,31 @@ function buildSettings(phone, scope, page) {
       case "apps":
         body.replaceChildren(
           section(
+            "主屏幕",
+            h("p", { class: "sp-set-note" }, "长按（或右键）主屏幕上的任意图标进入编辑：拖动图标排序，也可以拖进或拖出底部的 Dock（最多 5 个）；点图标可以改名字、换图标或图片、改颜色、隐藏。"),
+            ...s.home.hidden.map((id) => {
+              const a = allApps().find((x) => x.id === id);
+              return a ? row(`已隐藏：${a.name}`, h("button", { class: "sp-btn-small", onclick: () => (s.home.hidden = s.home.hidden.filter((x) => x !== id), saveSettings(), phone.app.emit(), refresh()) }, "显示")) : h("span");
+            }),
+            h(
+              "button",
+              {
+                class: "sp-cell",
+                onclick: () => {
+                  if (!confirm("恢复默认的图标顺序和 Dock？（自己改的名字和图标会保留）")) return;
+                  s.home.grid = [];
+                  s.home.dock = [];
+                  s.home.hidden = [];
+                  saveSettings();
+                  phone.app.emit();
+                  refresh();
+                }
+              },
+              icon("reset", 16),
+              " 恢复默认排列"
+            )
+          ),
+          section(
             "App 与锁屏",
             row("显示约会 App", toggle(() => s.datingApp, (v) => s.datingApp = v), "可选的成年人交友模块，默认关闭"),
             row("打开时显示锁屏", toggle(() => s.lockScreen, (v) => s.lockScreen = v))
@@ -7695,12 +7735,140 @@ function buildSettings(phone, scope, page) {
   const header = h("header", { class: "sp-nav" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, title), h("div", { class: "sp-nav-right" }));
   if (side) {
     const el3 = h("div", { class: "sp-app-screen sp-two-col sp-set-wide" }, h("div", { class: "sp-master" }, header, body), side.el);
-    return { el: el3, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f) => side.open(f, { replace: true }), get detailFactory() {
+    return { el: el3, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f) => side.open(f), get detailFactory() {
       return side.top()?.factory;
     } };
   }
   const el2 = h("div", { class: "sp-app-screen" }, header, body);
-  return { el: el2 };
+  return { el: el2, ...page === "model" || page === "apps" ? { update: () => refresh() } : {} };
+}
+function apiEditView(id) {
+  return (phone) => {
+    const back = phone.backFn(phone.creating);
+    const api = normalizeApi(phone.settings.api);
+    const orig = id ? api.profiles.find((p) => p.id === id) : void 0;
+    const draft = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: "", key: "", model: "", models: [] };
+    let dirty = false;
+    const field = (label, key, ph, type = "text") => {
+      const el3 = h("input", { class: "sp-field", type, placeholder: ph, value: draft[key], autocomplete: "off" });
+      el3.addEventListener("input", () => {
+        draft[key] = el3.value.trim();
+        dirty = true;
+        status.textContent = "有改动，还没保存";
+      });
+      return h("label", { class: "sp-label" }, label, el3);
+    };
+    const status = h("div", { class: "sp-hint sp-api-status" }, orig ? "已保存" : "新配置，填好后点保存");
+    const modelBox = h("div", { class: "sp-api-models" });
+    const drawModels = () => {
+      const manual = h("input", { class: "sp-field", placeholder: "或者手动填写模型名", value: draft.models.includes(draft.model) ? "" : draft.model });
+      manual.addEventListener("input", () => {
+        draft.model = manual.value.trim();
+        dirty = true;
+        status.textContent = "有改动，还没保存";
+      });
+      const sel = draft.models.length ? h(
+        "select",
+        { class: "sp-set-select sp-api-select" },
+        h("option", { value: "" }, `选择模型（共 ${draft.models.length} 个）`),
+        draft.models.map((m) => h("option", { value: m, selected: m === draft.model }, m))
+      ) : null;
+      sel?.addEventListener("change", () => {
+        draft.model = sel.value;
+        manual.value = "";
+        dirty = true;
+        status.textContent = "有改动，还没保存";
+      });
+      modelBox.replaceChildren(
+        h(
+          "div",
+          { class: "sp-api-row" },
+          h(
+            "button",
+            {
+              class: "sp-btn-small",
+              onclick: async (e) => {
+                const b = e.currentTarget;
+                b.textContent = "获取中…";
+                try {
+                  draft.models = await fetchModels(draft);
+                  dirty = true;
+                  status.textContent = `获取到 ${draft.models.length} 个模型，选一个后点保存`;
+                  drawModels();
+                } catch (err) {
+                  status.textContent = err.message;
+                  b.textContent = "获取模型列表";
+                }
+              }
+            },
+            "获取模型列表"
+          ),
+          sel
+        ),
+        manual
+      );
+    };
+    drawModels();
+    const save = () => {
+      if (!draft.url) return phone.toast("先填地址");
+      const i = api.profiles.findIndex((p) => p.id === draft.id);
+      if (i >= 0) api.profiles[i] = draft;
+      else api.profiles.push(draft);
+      saveSettings();
+      dirty = false;
+      status.textContent = "已保存";
+      phone.toast("已保存");
+      phone.app.emit();
+    };
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, orig ? "编辑 API" : "新建 API", h("button", { class: "sp-nav-text", onclick: save }, "保存")),
+      h(
+        "div",
+        { class: "sp-app-body sp-form sp-api-edit" },
+        field("名称", "name", "例如：DeepSeek / 便宜的小模型"),
+        field("地址", "url", "https://api.example.com/v1"),
+        field("密钥", "key", "sk-…", "password"),
+        h("div", { class: "sp-label" }, "模型"),
+        modelBox,
+        status,
+        h(
+          "div",
+          { class: "sp-api-row" },
+          h("button", { class: "sp-btn-primary", onclick: save }, "保存"),
+          h(
+            "button",
+            {
+              class: "sp-btn-plain",
+              onclick: async () => {
+                status.textContent = "测试中…";
+                status.textContent = await testProfile(draft);
+              }
+            },
+            "测试连接"
+          )
+        ),
+        h("p", { class: "sp-hint" }, "密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。有的服务商不允许浏览器直接调用（跨域），测试连接会告诉你。"),
+        orig ? h(
+          "button",
+          {
+            class: "sp-cell sp-danger",
+            onclick: () => {
+              if (!confirm(`删除「${orig.name}」？用它的功能会改回酒馆主 API。`)) return;
+              api.profiles = api.profiles.filter((p) => p.id !== orig.id);
+              normalizeApi(api);
+              saveSettings();
+              phone.app.emit();
+              back();
+            }
+          },
+          "删除这套配置"
+        ) : null
+      )
+    );
+    return { el: el2, destroy: () => void (dirty && phone.toast("改动没有保存")) };
+  };
 }
 
 // src/ui/chat-view.ts
@@ -10267,7 +10435,7 @@ function sqSettingsView(phone) {
       section(
         "内容偏好",
         row("自动显示翻译", switchEl(pref.autoTranslate, (v) => (pref.autoTranslate = v, save())), "外语帖子直接显示中文翻译"),
-        row("外国网友", select([["few", "很少"], ["some", "适中"], ["many", "很多"]], () => pref.foreign, (v) => (pref.foreign = v, save()))),
+        row("外地 / 外国网友", select([["few", "很少"], ["some", "适中"], ["many", "很多"]], () => pref.foreign, (v) => (pref.foreign = v, save()))),
         row("每次刷新", select([["small", "少一点（省额度）"], ["medium", "适中"], ["large", "多一点"]], () => pref.batch, (v) => (pref.batch = v, save())))
       ),
       section(
@@ -10389,12 +10557,12 @@ function splitChapters(raw) {
   return out.length ? out : [{ title: "正文", text }];
 }
 function guessTitle(fileName) {
-  const base = fileName.replace(/\.[^.]+$/, "").trim();
-  const m1 = /《([^》]+)》\s*(?:[(（]?作者[：:]?)?\s*([^)）]*)/.exec(base);
+  const base2 = fileName.replace(/\.[^.]+$/, "").trim();
+  const m1 = /《([^》]+)》\s*(?:[(（]?作者[：:]?)?\s*([^)）]*)/.exec(base2);
   if (m1) return { title: m1[1].trim(), author: (m1[2] ?? "").replace(/[)）]$/, "").trim() };
-  const m2 = /^(.+?)\s*(?:[-—_]|by)\s*(.+)$/i.exec(base);
+  const m2 = /^(.+?)\s*(?:[-—_]|by)\s*(.+)$/i.exec(base2);
   if (m2 && m2[2].length <= 20) return { title: m2[1].trim(), author: m2[2].trim() };
-  return { title: base || "未命名", author: "" };
+  return { title: base2 || "未命名", author: "" };
 }
 function parseTxt(buf, fileName) {
   const text = decodeText(buf);
@@ -10456,8 +10624,8 @@ function htmlToText(html) {
 function decodeEnt(s) {
   return s.replace(/&([a-z]+);/gi, (m, k) => ENT[k.toLowerCase()] ?? m);
 }
-function resolvePath(base, rel) {
-  const parts2 = (base.includes("/") ? base.slice(0, base.lastIndexOf("/") + 1) : "").concat(rel.split("#")[0]).split("/");
+function resolvePath(base2, rel) {
+  const parts2 = (base2.includes("/") ? base2.slice(0, base2.lastIndexOf("/") + 1) : "").concat(rel.split("#")[0]).split("/");
   const out = [];
   for (const p of parts2) {
     if (p === "..") out.pop();
@@ -10674,10 +10842,10 @@ function webPic(el2, id, q, name) {
   });
 }
 function pic(it, size = "md") {
-  const base = avatarColor(it.category || it.name);
+  const base2 = avatarColor(it.category || it.name);
   const el2 = h(
     "div",
-    { class: `sp-shop-pic sp-shop-pic-${size}`, style: { background: `linear-gradient(140deg, color-mix(in srgb, ${base} 30%, #fff), color-mix(in srgb, ${base} 65%, #fff))` } },
+    { class: `sp-shop-pic sp-shop-pic-${size}`, style: { background: `linear-gradient(140deg, color-mix(in srgb, ${base2} 30%, #fff), color-mix(in srgb, ${base2} 65%, #fff))` } },
     icon("bag", size === "lg" ? 34 : size === "md" ? 24 : 18),
     size === "sm" ? null : h("span", null, it.image || it.name)
   );
@@ -11971,14 +12139,43 @@ var APPS = [
   { id: "search", name: "搜索", glyph: "search", colors: ["#9aa5b1", "#5f6b78"], root: () => searchApp },
   { id: "dating", name: "约会", glyph: "heart", colors: ["#ff8fb1", "#ff4f81"], stage: "第四阶段", plan: "可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。", optional: "dating" }
 ];
+var homeCfg = () => void 0;
+function useHomeSettings(get) {
+  homeCfg = get;
+}
+var customOf = (id) => homeCfg()?.custom?.[id] ?? {};
+var appName = (a) => customOf(a.id).name || a.name;
 function appIconEl(a, size = 28) {
-  const svg = icon(a.glyph, size);
+  const c = customOf(a.id);
+  const glyph = c.glyph && c.glyph in ICONS ? c.glyph : a.glyph;
+  const svg = icon(glyph, size);
   svg.setAttribute("stroke-width", "1.5");
-  return h("span", { class: "sp-app-icon", dataset: { app: a.id }, style: { "--ic-a": a.colors[0], "--ic-b": a.colors[1] } }, svg);
+  const el2 = h("span", { class: `sp-app-icon${c.c1 || c.image ? " sp-app-custom" : ""}`, dataset: { app: a.id }, style: { "--ic-a": c.c1 || a.colors[0], "--ic-b": c.c2 || c.c1 || a.colors[1], ...c.c1 ? { "--ic-fg": c.fg || "#ffffff" } : {} } }, svg);
+  if (c.image)
+    void imageUrl(c.image).then((u) => {
+      if (!u) return;
+      el2.style.backgroundImage = `url("${u}")`;
+      el2.classList.add("sp-app-img");
+    });
+  return el2;
 }
 function appMeta(id) {
   const a = APPS.find((x) => x.id === id);
-  return a ? { id, name: a.name, iconEl: () => appIconEl(a, 24) } : void 0;
+  return a ? { id, name: appName(a), iconEl: () => appIconEl(a, 24) } : void 0;
+}
+function homeLayout(dating) {
+  const cfg = homeCfg();
+  const hidden = new Set(cfg?.hidden ?? []);
+  const apps = APPS.filter((a) => (!a.optional || a.optional === "dating" && dating) && !hidden.has(a.id));
+  const byId = new Map(apps.map((a) => [a.id, a]));
+  const dockIds = cfg?.dock?.length ? cfg.dock.filter((id) => byId.has(id)).slice(0, 5) : apps.filter((a) => a.dock).map((a) => a.id);
+  const rest = apps.filter((a) => !dockIds.includes(a.id));
+  const order = cfg?.grid ?? [];
+  rest.sort((x, y) => (order.indexOf(x.id) + 1 || 999) - (order.indexOf(y.id) + 1 || 999));
+  return { dock: dockIds.map((id) => byId.get(id)), grid: rest };
+}
+function allApps() {
+  return APPS.map((a) => ({ id: a.id, name: appName(a), defaultName: a.name, glyph: a.glyph }));
 }
 function appRoot(id) {
   const a = APPS.find((x) => x.id === id);
@@ -12016,26 +12213,108 @@ function homeView(phone) {
     if (!a.root) iconEl.append(h("span", { class: "sp-app-wip", title: "建设中" }));
     return h(
       "button",
-      { class: `sp-app${a.root ? "" : " sp-app-soon"}`, dataset: { app: a.id }, onclick: () => phone.openApp(a.id, appRoot(a.id)), "aria-label": a.root ? a.name : `${a.name}（建设中）` },
+      { class: `sp-app${a.root ? "" : " sp-app-soon"}`, dataset: { app: a.id }, onclick: () => clickApp(a), oncontextmenu: (e) => (e.preventDefault(), setEditing(true)), "aria-label": a.root ? appName(a) : `${appName(a)}（建设中）` },
       iconEl,
-      dock2 ? null : h("span", { class: "sp-app-name" }, a.name)
+      dock2 ? null : h("span", { class: "sp-app-name" }, appName(a))
     );
   };
   const notice = h("div", { class: "sp-home-notice" });
   const grid2 = h("div", { class: "sp-grid" });
   const dock = h("div", { class: "sp-dock" });
-  let dating = null;
-  const renderIcons = () => {
-    if (dating === phone.settings.datingApp) return;
-    dating = phone.settings.datingApp;
+  let sig = "";
+  let editing = false;
+  const renderIcons = (force = false) => {
+    const next = JSON.stringify([phone.settings.datingApp, phone.settings.home]);
+    if (!force && next === sig) return;
+    sig = next;
     badges.length = 0;
-    const apps = APPS.filter((a) => !a.optional || a.optional === "dating" && dating);
-    grid2.replaceChildren(...apps.filter((a) => !a.dock).map((a) => appIcon(a, false)));
-    dock.replaceChildren(...apps.filter((a) => a.dock).map((a) => appIcon(a, true)));
+    const lay = homeLayout(phone.settings.datingApp);
+    grid2.replaceChildren(...lay.grid.map((a) => appIcon(a, false)));
+    dock.replaceChildren(...lay.dock.map((a) => appIcon(a, true)));
+  };
+  const doneBtn = h("button", { class: "sp-home-done", onclick: () => setEditing(false) }, "完成");
+  const setEditing = (v) => {
+    editing = v;
+    el2.classList.toggle("sp-editing", v);
+  };
+  const saveOrder = () => {
+    const ids = (box) => [...box.querySelectorAll(".sp-app")].map((b) => b.dataset.app);
+    const home = phone.settings.home;
+    home.grid = ids(grid2);
+    home.dock = ids(dock);
+    saveSettings();
+    renderIcons(true);
+    phone.app.emit();
+  };
+  let drag = null;
+  let justDragged = false;
+  const onDown = (e) => {
+    const b = e.target.closest(".sp-app");
+    if (!b || e.button !== 0) return;
+    if (!editing) {
+      const t = setTimeout(() => {
+        setEditing(true);
+        justDragged = true;
+      }, 500);
+      const cancel = () => (clearTimeout(t), window.removeEventListener("pointerup", cancel), window.removeEventListener("pointermove", move));
+      const move = (m) => Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8 && cancel();
+      window.addEventListener("pointerup", cancel);
+      window.addEventListener("pointermove", move);
+      return;
+    }
+    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+  };
+  const onMove = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      drag.el.classList.add("sp-dragging");
+      try {
+        drag.el.setPointerCapture(e.pointerId);
+      } catch {
+      }
+    }
+    e.preventDefault();
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const target = under?.closest(".sp-app");
+    const zone = under?.closest(".sp-dock, .sp-grid");
+    if (target && target !== drag.el && el2.contains(target)) {
+      const r = target.getBoundingClientRect();
+      const after = e.clientX > r.left + r.width / 2;
+      target.parentElement.insertBefore(drag.el, after ? target.nextSibling : target);
+    } else if (zone && el2.contains(zone) && !target && drag.el.parentElement !== zone) zone.append(drag.el);
+    while (dock.querySelectorAll(".sp-app").length > 5) {
+      const extra = [...dock.querySelectorAll(".sp-app")].find((x) => x !== drag.el);
+      grid2.prepend(extra);
+    }
+  };
+  const onUp = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = drag.moved;
+    drag.el.classList.remove("sp-dragging");
+    drag = null;
+    if (moved) {
+      justDragged = true;
+      saveOrder();
+      setTimeout(() => justDragged = false, 0);
+    }
+  };
+  const clickApp = (a) => {
+    if (justDragged) {
+      justDragged = false;
+      return;
+    }
+    if (editing) return void pane.push(appEditView(a.id));
+    phone.openApp(a.id, appRoot(a.id));
   };
   const widgets = h("div", { class: "sp-widgets" });
   const wide = pane.width >= WIDE;
-  const el2 = h("div", { class: `sp-home${wide ? " sp-home-wide" : ""}` }, notice, h("div", { class: "sp-home-main" }, widgets, grid2), dock);
+  const el2 = h("div", { class: `sp-home${wide ? " sp-home-wide" : ""}` }, notice, doneBtn, h("div", { class: "sp-home-main" }, widgets, grid2), dock);
+  el2.addEventListener("pointerdown", onDown);
+  el2.addEventListener("pointermove", onMove);
+  el2.addEventListener("pointerup", onUp);
+  el2.addEventListener("pointercancel", onUp);
   let readSig = "";
   const renderWidgets = () => {
     const app = phone.app;
@@ -12063,8 +12342,8 @@ function homeView(phone) {
     widgets.replaceChildren(clock, cal, read);
     void listBooks().then((books) => {
       const b = books.find((x) => x.opened);
-      const sig = b ? `${b.id}|${b.progress.ch}` : "";
-      readSig = sig;
+      const sig2 = b ? `${b.id}|${b.progress.ch}` : "";
+      readSig = sig2;
       if (!b) return;
       const pct2 = Math.min(100, Math.round((b.progress.ch + b.progress.ratio) / Math.max(1, b.chapters.length) * 100));
       read.replaceChildren(h("div", { class: "sp-w-title" }, icon("book", 14), "继续阅读"), h("div", { class: "sp-w-book" }, b.title), h("div", { class: "sp-w-sub" }, `${b.chapters[b.progress.ch] ?? ""} · ${pct2}%`), h("div", { class: "sp-w-bar" }, h("i", { style: { width: `${pct2}%` } })));
@@ -12550,14 +12829,14 @@ function addContactView(phone) {
   });
   const submitNew = async () => {
     if (!name.value.trim()) return phone.toast("请填写姓名");
-    const base = { name: name.value, summary: summary.value, ...style.value.trim() ? { speechStyle: style.value } : {}, ...remark.value.trim() ? { remark: remark.value } : {} };
+    const base2 = { name: name.value, summary: summary.value, ...style.value.trim() ? { speechStyle: style.value } : {}, ...remark.value.trim() ? { remark: remark.value } : {} };
     if (mode === "direct") {
-      const r2 = await app.createPerson({ ...base, addContact: true });
+      const r2 = await app.createPerson({ ...base2, addContact: true });
       phone.toast(r2.ok ? "已添加" : r2.reason);
       if (r2.ok) back();
       return;
     }
-    const r = await app.createPerson({ ...base, addContact: false });
+    const r = await app.createPerson({ ...base2, addContact: false });
     if (!r.ok) return phone.toast(r.reason);
     const q = await app.sendFriendRequest(r.eventId, greeting.value);
     phone.toast(q.ok ? "好友申请已发送" : q.reason);
@@ -12945,6 +13224,85 @@ function openMoments(phone) {
   pane.popToRoot();
   pane.push(momentsView);
 }
+var PICK_GLYPHS = ["chat", "square", "bag", "gear", "wallet", "calendar", "weather", "book", "photo", "star", "note", "search", "heart", "heart2", "moments", "person", "me", "mail", "bell", "home", "globe", "gift", "cart", "box", "camera", "clock", "cake", "sparkle", "sun", "cloud", "rain", "snow", "fire", "smile", "location", "link", "palette", "grid", "hash", "mic"];
+function appEditView(id) {
+  return (phone) => {
+    const a = APPS.find((x) => x.id === id);
+    const home = phone.settings.home;
+    const cur2 = () => home.custom[id] ??= {};
+    const save = () => {
+      const c = home.custom[id];
+      if (c) {
+        for (const k of Object.keys(c)) if (!c[k]) delete c[k];
+      }
+      if (c && !Object.keys(c).length) delete home.custom[id];
+      saveSettings();
+      phone.app.emit();
+      draw();
+    };
+    const body = h("div", { class: "sp-app-body sp-form sp-appedit" });
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "编辑 App"), body);
+    const colorInput = (label, key, fallback) => {
+      const inp = h("input", { type: "color", value: cur2()[key] || fallback });
+      inp.addEventListener("change", () => (cur2()[key] = inp.value, save()));
+      return h("label", { class: "sp-appedit-color" }, inp, h("span", null, label));
+    };
+    const draw = () => {
+      const c = home.custom[id] ?? {};
+      const name = h("input", { class: "sp-field", value: c.name ?? "", placeholder: a.name, maxlength: 8 });
+      name.addEventListener("change", () => (cur2().name = name.value.trim(), save()));
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-appedit-prev" }, appIconEl(a, 34), h("span", null, c.name || a.name)),
+          h("label", { class: "sp-label" }, "名字（最多 8 个字）", name),
+          h("div", { class: "sp-label" }, "图标"),
+          h(
+            "div",
+            { class: "sp-appedit-glyphs" },
+            PICK_GLYPHS.map((g) => h("button", { class: `sp-appedit-glyph${(c.glyph || a.glyph) === g ? " sp-on" : ""}`, "aria-label": g, onclick: () => (cur2().glyph = g === a.glyph ? "" : g, save()) }, icon(g, 20)))
+          ),
+          h(
+            "div",
+            { class: "sp-api-row" },
+            h(
+              "button",
+              {
+                class: "sp-btn-small",
+                onclick: async () => {
+                  const img = await chooseImage(phone, "icon", "App 图标", c.image ?? null);
+                  if (img === null) return;
+                  cur2().image = img;
+                  save();
+                }
+              },
+              c.image ? "换一张图片" : "用图片做图标"
+            ),
+            c.image ? h("button", { class: "sp-btn-small", onclick: () => (cur2().image = "", save()) }, "不用图片") : null
+          ),
+          h("div", { class: "sp-label" }, "颜色（设置后不再跟随主题）"),
+          h("div", { class: "sp-appedit-colors" }, colorInput("底色", "c1", a.colors[0]), colorInput("渐变", "c2", a.colors[1]), colorInput("图标", "fg", "#ffffff")),
+          c.c1 || c.c2 || c.fg ? h("button", { class: "sp-btn-small", onclick: () => (cur2().c1 = "", cur2().c2 = "", cur2().fg = "", save()) }, "颜色跟随主题") : null,
+          h("button", { class: "sp-btn-plain", onclick: () => (delete home.custom[id], save()) }, "恢复默认名字、图标和颜色"),
+          h(
+            "button",
+            {
+              class: "sp-cell sp-danger",
+              onclick: () => {
+                if (!confirm(`在主屏幕上隐藏「${c.name || a.name}」？可以在 设置 → App 与锁屏 里重新显示。`)) return;
+                home.hidden = [.../* @__PURE__ */ new Set([...home.hidden, id])];
+                save();
+                phone.backFn(phone.activePane)();
+              }
+            },
+            "在主屏幕隐藏"
+          )
+        )
+      );
+    };
+    draw();
+    return { el: el2 };
+  };
+}
 
 // src/ui/receipts.ts
 var HOST_CLASS = "stphone-receipt-host";
@@ -13034,6 +13392,7 @@ function init() {
   phone.personViewFactory = personView;
   phone.meViewFactory = meViewFactory;
   phone.appMeta = appMeta;
+  useHomeSettings(() => settings.home);
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();

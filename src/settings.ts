@@ -163,10 +163,53 @@ export interface Settings {
   square: SquarePrefs;
   /** 阅读器：护眼配色、字号、行距、暖色滤镜、翻页方式 */
   reader: ReaderPrefs;
-  /** 备用 API：OpenAI 兼容接口，按功能选择用主 API 还是它 */
-  api: { url: string; key: string; model: string; use: { update: 'main' | 'alt'; square: 'main' | 'alt'; shop: 'main' | 'alt'; people: 'main' | 'alt' } };
+  /** 其他 API：可以保存多套（OpenAI 兼容），按功能选择用酒馆的主 API 还是其中一套 */
+  api: ApiSettings;
   /** 商品用网上开放授权的图片 */
   webImages: boolean;
+  /** 主屏幕：图标顺序、Dock、隐藏的 App、自定义名字 / 图标 / 颜色 */
+  home: HomeLayout;
+}
+
+export interface AppCustom {
+  name?: string;
+  /** 内置图标名 */
+  glyph?: string;
+  /** 素材库图片 ID（代替图标） */
+  image?: string;
+  /** 底色（两色渐变）和图标颜色 */
+  c1?: string;
+  c2?: string;
+  fg?: string;
+}
+
+export interface HomeLayout {
+  grid: string[];
+  dock: string[];
+  hidden: string[];
+  custom: Record<string, AppCustom>;
+}
+
+export interface ApiProfile {
+  id: string;
+  name: string;
+  url: string;
+  key: string;
+  model: string;
+  /** 上次从接口获取到的模型列表 */
+  models: string[];
+}
+
+export type ApiFeatureKey = 'update' | 'square' | 'shop' | 'people';
+
+export interface ApiSettings {
+  profiles: ApiProfile[];
+  /** 每个功能用哪个：'main' = 酒馆当前的 API，或某套配置的 ID */
+  use: Record<ApiFeatureKey, string>;
+  /** 0.20 的旧字段（只有一套），读取时迁移 */
+  url?: string;
+  key?: string;
+  model?: string;
 }
 
 export interface ReaderPrefs {
@@ -446,8 +489,9 @@ export const DEFAULT_SETTINGS: Settings = {
   convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
-  api: { url: '', key: '', model: '', use: { update: 'main', square: 'main', shop: 'main', people: 'main' } },
+  api: { profiles: [], use: { update: 'main', square: 'main', shop: 'main', people: 'main' } },
   webImages: false,
+  home: { grid: [], dock: [], hidden: [], custom: {} },
   reader: { theme: 'paper', fontSize: 18, lineHeight: 1.9, warm: 0, font: 'serif', tap: true },
   square: { autoTranslate: false, foreign: 'some', batch: 'medium', notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 },
 };
@@ -488,3 +532,18 @@ export const OUTFIT_PRESETS: { name: string; theme: Partial<Theme> }[] = [
   { name: '灰猫', theme: { ...FAMILIES[1]!.apply, caseStyle: 'plush', caseColor: '#b8bcc4', caseThickness: 20, caseCharacter: 'cat', caseEars: 'cat', earScale: 1, plushHead: false, plushTail: true, charm: 'none' } },
   { name: '黑金皮革', theme: { ...FAMILIES[2]!.apply, caseCharacter: 'none', caseEars: 'none', plushHead: false, plushTail: false } },
 ];
+
+/** 把 0.20 的单套“备用 API”迁移成配置列表 */
+export function normalizeApi(api: ApiSettings): ApiSettings {
+  api.profiles ??= [];
+  api.use ??= { update: 'main', square: 'main', shop: 'main', people: 'main' };
+  if (api.url && !api.profiles.length) {
+    api.profiles.push({ id: 'p_old', name: '备用 API', url: api.url, key: api.key ?? '', model: api.model ?? '', models: api.model ? [api.model] : [] });
+    for (const k of Object.keys(api.use) as ApiFeatureKey[]) if ((api.use[k] as string) === 'alt') api.use[k] = 'p_old';
+  }
+  delete api.url;
+  delete api.key;
+  delete api.model;
+  for (const k of Object.keys(api.use) as ApiFeatureKey[]) if (api.use[k] !== 'main' && !api.profiles.some(p => p.id === api.use[k])) api.use[k] = 'main';
+  return api;
+}

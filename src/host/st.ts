@@ -2,7 +2,7 @@
  * 避免扩展安装路径不同导致导入失败。接口依据见 docs/host-notes.md。
  */
 import { newId, type ChatView } from '../core/archive.ts';
-import { altReady, callAlt, type ApiFeature } from './api.ts';
+import { callProfile, profileFor, type ApiFeature } from './api.ts';
 import type { Settings } from '../settings.ts';
 import type { Persister } from '../core/store.ts';
 import type { Anchor, Archive } from '../core/types.ts';
@@ -134,9 +134,8 @@ export function makePersister(opts: { verify: () => boolean }): Persister {
 /** 按功能选择 API：设置里选了“备用 API”且已填好时走备用，否则用酒馆的主 API */
 export async function generateQuiet(req: { system: string; user: string; feature?: string }): Promise<string> {
   const settings = getSettingsRef();
-  const api = settings?.api;
-  const feature = (req.feature ?? 'update') as ApiFeature;
-  if (api && api.use?.[feature] === 'alt' && altReady(api)) return callAlt(api, req);
+  const prof = profileFor(settings?.api, (req.feature ?? 'update') as ApiFeature);
+  if (prof) return callProfile(prof, req);
   const out = await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user });
   return String(out ?? '');
 }

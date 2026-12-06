@@ -7,6 +7,9 @@ import { chooseImage } from './library.ts';
 import { avatar, h, icon, switchEl } from './dom.ts';
 import { WIDE, type AppMeta, type Phone, type View, type ViewFactory } from './phone.ts';
 import type { Archive, Person } from '../core/types.ts';
+import type { AppCustom, HomeLayout } from '../settings.ts';
+import { ICONS } from './dom.ts';
+import { saveSettings } from '../host/st.ts';
 import { personaHistory } from '../core/persona.ts';
 import { parts, realMinutes, storyNow, timeStr, WEEKDAYS } from '../core/clock.ts';
 import { lunarOf, upcoming } from '../core/calendar.ts';
@@ -14,7 +17,7 @@ import { weatherGlyph, weatherOn } from '../core/weather.ts';
 import { calendarView, weatherView } from './time-views.ts';
 import { chatSettingsView, settingsView } from './settings-view.ts';
 import { popMenu } from './chat-view.ts';
-import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
+import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, nav, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
 import { squareApp } from './square-app.ts';
 import { squareState } from '../core/square.ts';
@@ -58,18 +61,51 @@ const APPS: AppDef[] = [
   { id: 'dating', name: '约会', glyph: 'heart', colors: ['#ff8fb1', '#ff4f81'], stage: '第四阶段', plan: '可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。', optional: 'dating' },
 ];
 
-/** App 图标：底色和线条颜色由整套主题（白瓷 / 莫兰迪 / 黑金）决定 */
+/** 主屏幕布局和自定义（名字、图标、颜色）；启动时由 index 传入设置 */
+let homeCfg: () => HomeLayout | undefined = () => undefined;
+export function useHomeSettings(get: () => HomeLayout): void {
+  homeCfg = get;
+}
+const customOf = (id: string): AppCustom => homeCfg()?.custom?.[id] ?? {};
+export const appName = (a: AppDef): string => customOf(a.id).name || a.name;
+
+/** App 图标：底色和线条颜色由主题决定；自己改过的用自己的图标、图片和颜色 */
 function appIconEl(a: AppDef, size = 28): HTMLElement {
-  const svg = icon(a.glyph, size);
+  const c = customOf(a.id);
+  const glyph = (c.glyph && c.glyph in ICONS ? c.glyph : a.glyph) as Glyph;
+  const svg = icon(glyph, size);
   svg.setAttribute('stroke-width', '1.5');
-  // 彩色底图标用每个 App 自己的颜色
-  return h('span', { class: 'sp-app-icon', dataset: { app: a.id }, style: { '--ic-a': a.colors[0], '--ic-b': a.colors[1] } as Record<string, string> }, svg);
+  const el = h('span', { class: `sp-app-icon${c.c1 || c.image ? ' sp-app-custom' : ''}`, dataset: { app: a.id }, style: { '--ic-a': c.c1 || a.colors[0], '--ic-b': c.c2 || c.c1 || a.colors[1], ...(c.c1 ? { '--ic-fg': c.fg || '#ffffff' } : {}) } as Record<string, string> }, svg);
+  if (c.image)
+    void imageUrl(c.image).then(u => {
+      if (!u) return;
+      el.style.backgroundImage = `url("${u}")`;
+      el.classList.add('sp-app-img');
+    });
+  return el;
 }
 
 /** 应用栏需要的名称和图标 */
 export function appMeta(id: string): AppMeta | undefined {
   const a = APPS.find(x => x.id === id);
-  return a ? { id, name: a.name, iconEl: () => appIconEl(a, 24) } : undefined;
+  return a ? { id, name: appName(a), iconEl: () => appIconEl(a, 24) } : undefined;
+}
+
+/** 按设置排好的主屏幕：Dock 和图标格子 */
+function homeLayout(dating: boolean): { grid: AppDef[]; dock: AppDef[] } {
+  const cfg = homeCfg();
+  const hidden = new Set(cfg?.hidden ?? []);
+  const apps = APPS.filter(a => (!a.optional || (a.optional === 'dating' && dating)) && !hidden.has(a.id));
+  const byId = new Map(apps.map(a => [a.id, a]));
+  const dockIds = cfg?.dock?.length ? cfg.dock.filter(id => byId.has(id)).slice(0, 5) : apps.filter(a => a.dock).map(a => a.id);
+  const rest = apps.filter(a => !dockIds.includes(a.id));
+  const order = cfg?.grid ?? [];
+  rest.sort((x, y) => (order.indexOf(x.id) + 1 || 999) - (order.indexOf(y.id) + 1 || 999));
+  return { dock: dockIds.map(id => byId.get(id)!), grid: rest };
+}
+
+export function allApps(): { id: string; name: string; defaultName: string; glyph: string }[] {
+  return APPS.map(a => ({ id: a.id, name: appName(a), defaultName: a.name, glyph: a.glyph }));
 }
 
 /** App 的首页；建设中的 App 也能打开（显示建设中说明） */
@@ -111,27 +147,113 @@ export function homeView(phone: Phone): View {
     if (!a.root) iconEl.append(h('span', { class: 'sp-app-wip', title: '建设中' }));
     return h(
       'button',
-      { class: `sp-app${a.root ? '' : ' sp-app-soon'}`, dataset: { app: a.id }, onclick: () => phone.openApp(a.id, appRoot(a.id)!), 'aria-label': a.root ? a.name : `${a.name}（建设中）` },
+      { class: `sp-app${a.root ? '' : ' sp-app-soon'}`, dataset: { app: a.id }, onclick: () => clickApp(a), oncontextmenu: (e: Event) => (e.preventDefault(), setEditing(true)), 'aria-label': a.root ? appName(a) : `${appName(a)}（建设中）` },
       iconEl,
-      dock ? null : h('span', { class: 'sp-app-name' }, a.name),
+      dock ? null : h('span', { class: 'sp-app-name' }, appName(a)),
     );
   };
   const notice = h('div', { class: 'sp-home-notice' });
   const grid = h('div', { class: 'sp-grid' });
   const dock = h('div', { class: 'sp-dock' });
-  let dating: boolean | null = null;
-  const renderIcons = () => {
-    if (dating === phone.settings.datingApp) return;
-    dating = phone.settings.datingApp;
+  let sig = '';
+  let editing = false;
+  const renderIcons = (force = false) => {
+    const next = JSON.stringify([phone.settings.datingApp, phone.settings.home]);
+    if (!force && next === sig) return;
+    sig = next;
     badges.length = 0;
-    const apps = APPS.filter(a => !a.optional || (a.optional === 'dating' && dating));
-    grid.replaceChildren(...apps.filter(a => !a.dock).map(a => appIcon(a, false)));
-    dock.replaceChildren(...apps.filter(a => a.dock).map(a => appIcon(a, true)));
+    const lay = homeLayout(phone.settings.datingApp);
+    grid.replaceChildren(...lay.grid.map(a => appIcon(a, false)));
+    dock.replaceChildren(...lay.dock.map(a => appIcon(a, true)));
+  };
+  // ---------- 编辑主屏幕：长按图标进入，拖动排序，点图标改名字 / 图标 / 颜色 ----------
+  const doneBtn = h('button', { class: 'sp-home-done', onclick: () => setEditing(false) }, '完成');
+  const setEditing = (v: boolean) => {
+    editing = v;
+    el.classList.toggle('sp-editing', v);
+  };
+  const saveOrder = () => {
+    const ids = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('.sp-app')].map(b => b.dataset.app!);
+    const home = phone.settings.home;
+    home.grid = ids(grid);
+    home.dock = ids(dock);
+    saveSettings();
+    renderIcons(true);
+    phone.app.emit();
+  };
+  let drag: { el: HTMLElement; x: number; y: number; moved: boolean; id: number } | null = null;
+  let justDragged = false;
+  const onDown = (e: PointerEvent) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.sp-app');
+    if (!b || e.button !== 0) return;
+    if (!editing) {
+      // 长按进入编辑
+      const t = setTimeout(() => {
+        setEditing(true);
+        justDragged = true;
+      }, 500);
+      const cancel = () => (clearTimeout(t), window.removeEventListener('pointerup', cancel), window.removeEventListener('pointermove', move));
+      const move = (m: PointerEvent) => Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8 && cancel();
+      window.addEventListener('pointerup', cancel);
+      window.addEventListener('pointermove', move);
+      return;
+    }
+    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      drag.el.classList.add('sp-dragging');
+      try {
+        drag.el.setPointerCapture(e.pointerId);
+      } catch {
+        /* 忽略 */
+      }
+    }
+    e.preventDefault();
+    const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const target = under?.closest<HTMLElement>('.sp-app');
+    const zone = under?.closest<HTMLElement>('.sp-dock, .sp-grid');
+    if (target && target !== drag.el && el.contains(target)) {
+      const r = target.getBoundingClientRect();
+      const after = e.clientX > r.left + r.width / 2;
+      target.parentElement!.insertBefore(drag.el, after ? target.nextSibling : target);
+    } else if (zone && el.contains(zone) && !target && drag.el.parentElement !== zone) zone.append(drag.el);
+    // Dock 最多 5 个：多出来的挤回格子最前面
+    while (dock.querySelectorAll('.sp-app').length > 5) {
+      const extra = [...dock.querySelectorAll<HTMLElement>('.sp-app')].find(x => x !== drag!.el)!;
+      grid.prepend(extra);
+    }
+  };
+  const onUp = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = drag.moved;
+    drag.el.classList.remove('sp-dragging');
+    drag = null;
+    if (moved) {
+      justDragged = true;
+      saveOrder();
+      setTimeout(() => (justDragged = false), 0);
+    }
+  };
+  const clickApp = (a: AppDef) => {
+    if (justDragged) {
+      justDragged = false;
+      return;
+    }
+    if (editing) return void pane.push(appEditView(a.id));
+    phone.openApp(a.id, appRoot(a.id)!);
   };
   // 小组件：时间天气、接下来的日程、继续阅读（展开时在左边一列，合上时在图标上方一排）
   const widgets = h('div', { class: 'sp-widgets' });
   const wide = pane.width >= WIDE;
-  const el = h('div', { class: `sp-home${wide ? ' sp-home-wide' : ''}` }, notice, h('div', { class: 'sp-home-main' }, widgets, grid), dock);
+  const el = h('div', { class: `sp-home${wide ? ' sp-home-wide' : ''}` }, notice, doneBtn, h('div', { class: 'sp-home-main' }, widgets, grid), dock);
+  el.addEventListener('pointerdown', onDown);
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerup', onUp);
+  el.addEventListener('pointercancel', onUp);
   let readSig = '';
   const renderWidgets = () => {
     const app = phone.app;
@@ -1132,4 +1254,83 @@ export function openMoments(phone: Phone): void {
   const pane = phone.openApp('messages', messagesApp('chats'));
   pane.popToRoot();
   pane.push(momentsView);
+}
+
+// ---------- 自定义 App：名字、图标、颜色、隐藏 ----------
+
+const PICK_GLYPHS: Glyph[] = ['chat', 'square', 'bag', 'gear', 'wallet', 'calendar', 'weather', 'book', 'photo', 'star', 'note', 'search', 'heart', 'heart2', 'moments', 'person', 'me', 'mail', 'bell', 'home', 'globe', 'gift', 'cart', 'box', 'camera', 'clock', 'cake', 'sparkle', 'sun', 'cloud', 'rain', 'snow', 'fire', 'smile', 'location', 'link', 'palette', 'grid', 'hash', 'mic'];
+
+export function appEditView(id: string) {
+  return (phone: Phone): View => {
+    const a = APPS.find(x => x.id === id)!;
+    const home = phone.settings.home;
+    const cur = (): AppCustom => (home.custom[id] ??= {});
+    const save = () => {
+      const c = home.custom[id];
+      if (c) for (const k of Object.keys(c) as (keyof AppCustom)[]) if (!c[k]) delete c[k];
+      if (c && !Object.keys(c).length) delete home.custom[id];
+      saveSettings();
+      phone.app.emit();
+      draw();
+    };
+    const body = h('div', { class: 'sp-app-body sp-form sp-appedit' });
+    const el = h('div', { class: 'sp-app-screen' }, nav(phone, '编辑 App'), body);
+    const colorInput = (label: string, key: 'c1' | 'c2' | 'fg', fallback: string) => {
+      const inp = h('input', { type: 'color', value: cur()[key] || fallback }) as HTMLInputElement;
+      inp.addEventListener('change', () => ((cur()[key] = inp.value), save()));
+      return h('label', { class: 'sp-appedit-color' }, inp, h('span', null, label));
+    };
+    const draw = () => {
+      const c = home.custom[id] ?? {};
+      const name = h('input', { class: 'sp-field', value: c.name ?? '', placeholder: a.name, maxlength: 8 }) as HTMLInputElement;
+      name.addEventListener('change', () => ((cur().name = name.value.trim()), save()));
+      body.replaceChildren(
+        ...nn(h('div', { class: 'sp-appedit-prev' }, appIconEl(a, 34), h('span', null, c.name || a.name)),
+        h('label', { class: 'sp-label' }, '名字（最多 8 个字）', name),
+        h('div', { class: 'sp-label' }, '图标'),
+        h(
+          'div',
+          { class: 'sp-appedit-glyphs' },
+          PICK_GLYPHS.map(g => h('button', { class: `sp-appedit-glyph${(c.glyph || a.glyph) === g ? ' sp-on' : ''}`, 'aria-label': g, onclick: () => ((cur().glyph = g === a.glyph ? '' : g), save()) }, icon(g, 20))),
+        ),
+        h(
+          'div',
+          { class: 'sp-api-row' },
+          h(
+            'button',
+            {
+              class: 'sp-btn-small',
+              onclick: async () => {
+                const img = await chooseImage(phone, 'icon', 'App 图标', c.image ?? null);
+                if (img === null) return;
+                cur().image = img;
+                save();
+              },
+            },
+            c.image ? '换一张图片' : '用图片做图标',
+          ),
+          c.image ? h('button', { class: 'sp-btn-small', onclick: () => ((cur().image = ''), save()) }, '不用图片') : null,
+        ),
+        h('div', { class: 'sp-label' }, '颜色（设置后不再跟随主题）'),
+        h('div', { class: 'sp-appedit-colors' }, colorInput('底色', 'c1', a.colors[0]), colorInput('渐变', 'c2', a.colors[1]), colorInput('图标', 'fg', '#ffffff')),
+        c.c1 || c.c2 || c.fg ? h('button', { class: 'sp-btn-small', onclick: () => ((cur().c1 = ''), (cur().c2 = ''), (cur().fg = ''), save()) }, '颜色跟随主题') : null,
+        h('button', { class: 'sp-btn-plain', onclick: () => (delete home.custom[id], save()) }, '恢复默认名字、图标和颜色'),
+        h(
+          'button',
+          {
+            class: 'sp-cell sp-danger',
+            onclick: () => {
+              if (!confirm(`在主屏幕上隐藏「${c.name || a.name}」？可以在 设置 → App 与锁屏 里重新显示。`)) return;
+              home.hidden = [...new Set([...home.hidden, id])];
+              save();
+              phone.backFn(phone.activePane)();
+            },
+          },
+          '在主屏幕隐藏',
+        )),
+      );
+    };
+    draw();
+    return { el };
+  };
 }

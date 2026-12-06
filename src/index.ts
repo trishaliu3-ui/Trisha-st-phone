@@ -2,7 +2,7 @@ import { PhoneApp } from './app.ts';
 import { totalUnread } from './core/views.ts';
 import * as host from './host/st.ts';
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts';
-import { appMeta, appRoot, homeView, lockView, meViewFactory, openConversation, openMoments, personView } from './ui/apps.ts';
+import { appMeta, appRoot, homeView, lockView, meViewFactory, openConversation, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
@@ -43,6 +43,7 @@ function init(): void {
   phone.personViewFactory = personView;
   phone.meViewFactory = meViewFactory;
   phone.appMeta = appMeta;
+  useHomeSettings(() => settings.home);
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();

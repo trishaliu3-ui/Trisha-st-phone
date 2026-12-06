@@ -1,6 +1,6 @@
 import { WIDE } from './phone.ts';
 import { saveSettings } from '../host/st.ts';
-import { PATTERNS, ACCENTS, BODY_COLORS, CASE_CHARACTERS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, OUTFIT_PRESETS, WALLPAPERS, type BubbleStyle, type Settings, type Theme } from '../settings.ts';
+import { normalizeApi, type ApiFeatureKey, type ApiProfile, PATTERNS, ACCENTS, BODY_COLORS, CASE_CHARACTERS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, OUTFIT_PRESETS, WALLPAPERS, type BubbleStyle, type Settings, type Theme } from '../settings.ts';
 import { colorWheel } from './colorwheel.ts';
 import { imageUrl } from './assets.ts';
 import { addStickers, chooseImage, editMeaning, libraryView, myStickers } from './library.ts';
@@ -8,11 +8,12 @@ import { CHARMS } from './charms.ts';
 import { avatar, h, icon, switchEl } from './dom.ts';
 import type { Phone, View, ViewFactory } from './phone.ts';
 import { split } from './split.ts';
-import { testApi } from '../host/api.ts';
+import { fetchModels, testProfile } from '../host/api.ts';
 import { storageUsage } from './assets.ts';
 import { clockSheet } from './time-views.ts';
-import { sheet } from './social-views.ts';
+import { nav, sheet } from './social-views.ts';
 import { pickPerson } from './chat-view.ts';
+import { allApps } from './apps.ts';
 import { dateStr, parts, storyNow, timeStr } from '../core/clock.ts';
 import type { Archive } from '../core/types.ts';
 
@@ -441,46 +442,29 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
   ];
   /** 模型：主 API / 备用 API，网图 */
   const modelSections = (): HTMLElement[] => {
-    const api = s.api;
-    const input = (get: () => string, set: (v: string) => void, ph: string, type = 'text') => {
-      const el = h('input', { class: 'sp-field sp-set-input', type, placeholder: ph, value: get() }) as HTMLInputElement;
-      el.addEventListener('change', () => (set(el.value.trim()), saveSettings()));
-      return el;
-    };
-    const feats: { key: keyof Settings['api']['use']; label: string }[] = [
+    const api = normalizeApi(s.api);
+    const feats: { key: ApiFeatureKey; label: string }[] = [
       { key: 'update', label: '消息、朋友圈、正文后的更新' },
       { key: 'square', label: '广场（路人帖子、热搜）' },
       { key: 'shop', label: '商店（商品、送礼推荐）' },
       { key: 'people', label: '导入 / 生成人物、摇一摇' },
     ];
+    const choices = [{ label: '酒馆主 API', value: 'main' }, ...api.profiles.map(p => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ''}`, value: p.id }))];
     return [
       section(
-        '备用 API',
-        h('p', { class: 'sp-set-note' }, '默认所有内容都用酒馆当前的主 API。可以填一个 OpenAI 兼容的备用 API（例如便宜的小模型），按功能选择用哪个。'),
-        row('地址', input(() => api.url, v => (api.url = v), 'https://api.example.com/v1')),
-        row('密钥', input(() => api.key, v => (api.key = v), 'sk-…', 'password'), '明文保存在酒馆的扩展设置里，共享的酒馆请不要填'),
-        row('模型', input(() => api.model, v => (api.model = v), '例如 deepseek-chat')),
-        h(
-          'div',
-          { class: 'sp-set-row' },
-          h('span', { class: 'sp-set-label' }, '测试连接'),
+        'API 配置',
+        h('p', { class: 'sp-set-note' }, '默认所有内容都用酒馆当前连接的 API。也可以在这里保存几套 OpenAI 兼容的 API（例如便宜的小模型），再给每个功能单独选择。'),
+        ...api.profiles.map(p =>
           h(
             'button',
-            {
-              class: 'sp-btn-small',
-              onclick: async (e: Event) => {
-                const b = e.currentTarget as HTMLButtonElement;
-                b.textContent = '测试中…';
-                const r = await testApi(api);
-                b.textContent = '测试连接';
-                phone.toast(r, 4000);
-              },
-            },
-            '测试连接',
+            { class: 'sp-set-row sp-set-link', onclick: () => phone.openDetail(pane, apiEditView(p.id)) },
+            h('span', { class: 'sp-set-label' }, p.name, h('small', null, `${p.model || '还没选模型'} · ${p.url.replace(/^https?:\/\//, '').slice(0, 32)}`)),
+            icon('chevron', 14),
           ),
         ),
-        ...feats.map(f => row(f.label, select([{ label: '主 API', value: 'main' as const }, { label: '备用 API', value: 'alt' as const }], () => api.use[f.key], v => ((api.use[f.key] = v), saveSettings())))),
+        h('button', { class: 'sp-set-row sp-set-link sp-set-add', onclick: () => phone.openDetail(pane, apiEditView(null)) }, h('span', { class: 'sp-set-label' }, '＋ 新建 API 配置')),
       ),
+      section('每个功能用哪个', ...feats.map(f => row(f.label, select(choices, () => api.use[f.key], v => ((api.use[f.key] = v), saveSettings()))))),
       section(
         '网络图片',
         row('商品用网上的图', toggle(() => s.webImages, v => (s.webImages = v)), '从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站'),
@@ -493,7 +477,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     const usage = h('span', { class: 'sp-cell-val' }, '计算中…');
     void storageUsage().then(u => (usage.textContent = u));
     return [
-      h('div', { class: 'sp-cells sp-grouped sp-flush' }, h('button', { class: 'sp-cell sp-cell-row', onclick: () => pane.push(libraryView) }, h('span', { class: 'sp-cell-text' }, '素材库'), h('span', { class: 'sp-cell-val' }, '所有上传的图片'), h('span', { class: 'sp-chev' }, icon('chevron', 15)))),
+      h('div', { class: 'sp-cells sp-grouped sp-flush' }, h('button', { class: 'sp-cell sp-cell-row', onclick: () => phone.openDetail(pane, libraryView) }, h('span', { class: 'sp-cell-text' }, '素材库'), h('span', { class: 'sp-cell-val' }, '所有上传的图片'), h('span', { class: 'sp-chev' }, icon('chevron', 15)))),
       section('本机占用', h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '图片和书架'), usage)),
       section(
         '东西都存在哪',
@@ -777,6 +761,31 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         return;
       case 'apps':
         body.replaceChildren(
+          section(
+            '主屏幕',
+            h('p', { class: 'sp-set-note' }, '长按（或右键）主屏幕上的任意图标进入编辑：拖动图标排序，也可以拖进或拖出底部的 Dock（最多 5 个）；点图标可以改名字、换图标或图片、改颜色、隐藏。'),
+            ...s.home.hidden.map(id => {
+              const a = allApps().find(x => x.id === id);
+              return a ? row(`已隐藏：${a.name}`, h('button', { class: 'sp-btn-small', onclick: () => ((s.home.hidden = s.home.hidden.filter(x => x !== id)), saveSettings(), phone.app.emit(), refresh()) }, '显示')) : h('span');
+            }),
+            h(
+              'button',
+              {
+                class: 'sp-cell',
+                onclick: () => {
+                  if (!confirm('恢复默认的图标顺序和 Dock？（自己改的名字和图标会保留）')) return;
+                  s.home.grid = [];
+                  s.home.dock = [];
+                  s.home.hidden = [];
+                  saveSettings();
+                  phone.app.emit();
+                  refresh();
+                },
+              },
+              icon('reset', 16),
+              ' 恢复默认排列',
+            ),
+          ),
       section(
         'App 与锁屏',
         row('显示约会 App', toggle(() => s.datingApp, v => (s.datingApp = v)), '可选的成年人交友模块，默认关闭'),
@@ -832,8 +841,143 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
   // 展开时：左边是分类，右边是这个分类的设置
   if (side) {
     const el = h('div', { class: 'sp-app-screen sp-two-col sp-set-wide' }, h('div', { class: 'sp-master' }, header, body), side.el);
-    return { el, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f: ViewFactory) => side.open(f, { replace: true }), get detailFactory() { return side.top()?.factory; } };
+    return { el, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f: ViewFactory) => side.open(f), get detailFactory() { return side.top()?.factory; } };
   }
   const el = h('div', { class: 'sp-app-screen' }, header, body);
-  return { el };
+  // 模型页、App 页的内容会在别的页面里改（新建 API、隐藏 App），回来时要刷新
+  return { el, ...(page === 'model' || page === 'apps' ? { update: () => refresh() } : {}) };
+}
+
+/** 编辑一套 API 配置：改完点“保存”才生效；可以获取模型列表、测试连接 */
+function apiEditView(id: string | null) {
+  return (phone: Phone): View => {
+    const back = phone.backFn(phone.creating);
+    const api = normalizeApi(phone.settings.api);
+    const orig = id ? api.profiles.find(p => p.id === id) : undefined;
+    const draft: ApiProfile = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: '', key: '', model: '', models: [] };
+    let dirty = false;
+    const field = (label: string, key: 'name' | 'url' | 'key', ph: string, type = 'text') => {
+      const el = h('input', { class: 'sp-field', type, placeholder: ph, value: draft[key], autocomplete: 'off' }) as HTMLInputElement;
+      el.addEventListener('input', () => {
+        draft[key] = el.value.trim();
+        dirty = true;
+        status.textContent = '有改动，还没保存';
+      });
+      return h('label', { class: 'sp-label' }, label, el);
+    };
+    const status = h('div', { class: 'sp-hint sp-api-status' }, orig ? '已保存' : '新配置，填好后点保存');
+    const modelBox = h('div', { class: 'sp-api-models' });
+    const drawModels = () => {
+      const manual = h('input', { class: 'sp-field', placeholder: '或者手动填写模型名', value: draft.models.includes(draft.model) ? '' : draft.model }) as HTMLInputElement;
+      manual.addEventListener('input', () => {
+        draft.model = manual.value.trim();
+        dirty = true;
+        status.textContent = '有改动，还没保存';
+      });
+      const sel = draft.models.length
+        ? (h(
+            'select',
+            { class: 'sp-set-select sp-api-select' },
+            h('option', { value: '' }, `选择模型（共 ${draft.models.length} 个）`),
+            draft.models.map(m => h('option', { value: m, selected: m === draft.model }, m)),
+          ) as HTMLSelectElement)
+        : null;
+      sel?.addEventListener('change', () => {
+        draft.model = sel.value;
+        manual.value = '';
+        dirty = true;
+        status.textContent = '有改动，还没保存';
+      });
+      modelBox.replaceChildren(
+        h(
+          'div',
+          { class: 'sp-api-row' },
+          h(
+            'button',
+            {
+              class: 'sp-btn-small',
+              onclick: async (e: Event) => {
+                const b = e.currentTarget as HTMLButtonElement;
+                b.textContent = '获取中…';
+                try {
+                  draft.models = await fetchModels(draft);
+                  dirty = true;
+                  status.textContent = `获取到 ${draft.models.length} 个模型，选一个后点保存`;
+                  drawModels();
+                } catch (err) {
+                  status.textContent = (err as Error).message;
+                  b.textContent = '获取模型列表';
+                }
+              },
+            },
+            '获取模型列表',
+          ),
+          sel,
+        ),
+        manual,
+      );
+    };
+    drawModels();
+    const save = () => {
+      if (!draft.url) return phone.toast('先填地址');
+      const i = api.profiles.findIndex(p => p.id === draft.id);
+      if (i >= 0) api.profiles[i] = draft;
+      else api.profiles.push(draft);
+      saveSettings();
+      dirty = false;
+      status.textContent = '已保存';
+      phone.toast('已保存');
+      phone.app.emit();
+    };
+    const el = h(
+      'div',
+      { class: 'sp-app-screen' },
+      nav(phone, orig ? '编辑 API' : '新建 API', h('button', { class: 'sp-nav-text', onclick: save }, '保存')),
+      h(
+        'div',
+        { class: 'sp-app-body sp-form sp-api-edit' },
+        field('名称', 'name', '例如：DeepSeek / 便宜的小模型'),
+        field('地址', 'url', 'https://api.example.com/v1'),
+        field('密钥', 'key', 'sk-…', 'password'),
+        h('div', { class: 'sp-label' }, '模型'),
+        modelBox,
+        status,
+        h(
+          'div',
+          { class: 'sp-api-row' },
+          h('button', { class: 'sp-btn-primary', onclick: save }, '保存'),
+          h(
+            'button',
+            {
+              class: 'sp-btn-plain',
+              onclick: async () => {
+                status.textContent = '测试中…';
+                status.textContent = await testProfile(draft);
+              },
+            },
+            '测试连接',
+          ),
+        ),
+        h('p', { class: 'sp-hint' }, '密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。有的服务商不允许浏览器直接调用（跨域），测试连接会告诉你。'),
+        orig
+          ? h(
+              'button',
+              {
+                class: 'sp-cell sp-danger',
+                onclick: () => {
+                  if (!confirm(`删除「${orig.name}」？用它的功能会改回酒馆主 API。`)) return;
+                  api.profiles = api.profiles.filter(p => p.id !== orig.id);
+                  normalizeApi(api);
+                  saveSettings();
+                  phone.app.emit();
+                  back();
+                },
+              },
+              '删除这套配置',
+            )
+          : null,
+      ),
+    );
+    return { el, destroy: () => void (dirty && phone.toast('改动没有保存')) };
+  };
 }
