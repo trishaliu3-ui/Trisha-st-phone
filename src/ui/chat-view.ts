@@ -11,7 +11,8 @@ import type { Archive, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
 import { builtinGlyph, BUILTIN_STICKERS } from '../stickers.ts';
-import { imageUrl, pickImage } from './assets.ts';
+import { imageUrl } from './assets.ts';
+import { addStickers, chooseImage, editMeaning, myStickers } from './library.ts';
 import { avatar, h, icon } from './dom.ts';
 import type { Pane, Phone, View } from './phone.ts';
 import { chatSettingsView } from './settings-view.ts';
@@ -170,6 +171,8 @@ function convView(ref: ConvRef) {
     const stickerPanel = h('div', { class: 'sp-sticker-panel sp-hidden' });
     const wrap = h('div', { class: 'sp-msgs-wrap sp-chat-bg' }, list, newPill);
     const composer = h('div', { class: 'sp-composer' }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
+    /** 手动 / 跟正文一起 模式：发完消息后在这里请对方回复 */
+    const askBar = h('div', { class: 'sp-askbar sp-hidden' });
     /** 多选（合并转发）状态 */
     let selecting: Set<string> | null = null;
     const selectBar = h('div', { class: 'sp-selectbar sp-hidden' });
@@ -199,6 +202,7 @@ function convView(ref: ConvRef) {
       typing,
       note,
       replyBar,
+      askBar,
       composer,
       selectBar,
       tools,
@@ -495,7 +499,31 @@ function convView(ref: ConvRef) {
 
     // ---------- 右上角菜单 ----------
     const closeMenu = () => menu.classList.add('sp-hidden');
+    const replyModeItem = () => {
+      const cur = app.replyModeOf(scope);
+      const label = { auto: '停顿后自动回复', manual: '手动（点按钮才回）', story: '跟正文一起回复' }[cur];
+      return h(
+        'button',
+        {
+          role: 'menuitem',
+          onclick: async () => {
+            closeMenu();
+            const v = await pickPerson(phone, '这个会话的回复方式', [
+              { id: 'auto', name: '停顿后自动回复' },
+              { id: 'manual', name: '手动：点“让对方回复”才回（省额度）' },
+              { id: 'story', name: '跟正文一起：等下一段正文后再回' },
+              { id: 'default', name: '跟随消息设置里的默认方式' },
+            ]);
+            if (!v) return;
+            app.setConvReplyMode(scope, v === 'default' ? null : (v as 'auto' | 'manual' | 'story'));
+            phone.toast('已设置');
+          },
+        },
+        `回复方式：${label}`,
+      );
+    };
     const bgItems = () => [
+      replyModeItem(),
       h('button', { role: 'menuitem', onclick: () => (closeMenu(), pane.push(chatSettingsView)) }, '聊天背景与气泡（所有会话）'),
       h(
         'button',
@@ -503,15 +531,12 @@ function convView(ref: ConvRef) {
           role: 'menuitem',
           onclick: async () => {
             closeMenu();
-            try {
-              const id = await pickImage();
-              if (!id) return;
-              phone.settings.convBgs[bgKey] = id;
-              saveSettings();
-              void applyConvBg();
-            } catch (e) {
-              phone.toast((e as Error).message);
-            }
+            const id = await chooseImage(phone, 'chatbg', '本会话背景图', phone.settings.convBgs[bgKey]);
+            if (id === null) return;
+            if (id) phone.settings.convBgs[bgKey] = id;
+            else delete phone.settings.convBgs[bgKey];
+            saveSettings();
+            void applyConvBg();
           },
         },
         '设置本会话背景图',
@@ -720,48 +745,38 @@ function convView(ref: ConvRef) {
       stickerPanel.classList.toggle('sp-hidden', want !== 'stickers');
       plusBtn.setAttribute('aria-expanded', String(want === 'tools'));
       smileBtn.setAttribute('aria-expanded', String(want === 'stickers'));
-      if (want === 'stickers') renderStickers();
+      if (want === 'stickers') void renderStickers();
     };
 
-    const renderStickers = () => {
-      const mine = phone.settings.stickers;
-      const tile = (content: HTMLElement | string, label: string, run: () => void, onDelete?: () => void) => {
-        const b = h('button', { class: 'sp-st-tile', title: label, 'aria-label': `表情：${label}`, onclick: run }, content, h('span', { class: 'sp-st-label' }, label));
-        if (onDelete)
+    const renderStickers = async () => {
+      const mine = await myStickers(phone);
+      const tile = (content: HTMLElement | string, label: string, run: () => void, onEdit?: () => void) => {
+        const b = h('button', { class: 'sp-st-tile', title: onEdit ? `${label}（右键改含义）` : label, 'aria-label': `表情：${label}`, onclick: run }, content, h('span', { class: 'sp-st-label' }, label));
+        if (onEdit)
           b.addEventListener('contextmenu', e => {
             e.preventDefault();
-            onDelete();
+            onEdit();
           });
         return b;
       };
       const userTiles = mine.map(st => {
         const img = h('span', { class: 'sp-st-img' });
         void imageUrl(st.id).then(u => u && (img.style.backgroundImage = `url("${u}")`));
-        return tile(img, st.meaning, () => (togglePanel(null), void sendRich(st.meaning, 'sticker', st.id)), () => {
-          if (!confirm(`删除表情「${st.meaning}」？`)) return;
-          phone.settings.stickers = phone.settings.stickers.filter(x => x.id !== st.id);
-          saveSettings();
-          renderStickers();
-        });
+        const edit = () => void editMeaning(phone, st.id, st.meaning).then(m => m && void renderStickers());
+        return tile(img, st.meaning || '未写含义', () => {
+          if (!st.meaning) return edit(); // 没写含义的表情先补含义才能发
+          togglePanel(null);
+          void sendRich(st.meaning, 'sticker', st.id);
+        }, edit);
       });
       const add = h(
         'button',
         {
           class: 'sp-st-tile sp-st-add',
-          title: '上传表情',
+          title: '上传表情（可以一次选多张）',
           onclick: async () => {
-            try {
-              const id = await pickImage();
-              if (!id) return;
-              const v = await sheet(phone, '这个表情是什么意思？', [{ label: '含义（模型只能看到这句话）', placeholder: '例如：委屈巴巴、得意、敷衍的好' }], '保存');
-              const meaning = v?.[0]?.trim().slice(0, 20);
-              if (!meaning) return;
-              phone.settings.stickers = [{ id, meaning }, ...phone.settings.stickers];
-              saveSettings();
-              renderStickers();
-            } catch (e) {
-              phone.toast((e as Error).message);
-            }
+            const n = await addStickers(phone);
+            if (n) void renderStickers();
           },
         },
         h('span', { class: 'sp-st-img sp-st-plus' }, icon('plus', 22)),
@@ -769,7 +784,7 @@ function convView(ref: ConvRef) {
       );
       stickerPanel.replaceChildren(
         h('div', { class: 'sp-st-grid' }, add, ...userTiles, ...BUILTIN_STICKERS.map(st => tile(h('span', { class: 'sp-st-glyph' }, st.glyph), st.meaning, () => (togglePanel(null), void sendRich(st.meaning, 'sticker', st.id))))),
-        h('div', { class: 'sp-st-hint' }, '上传的表情只保存在这台设备；发给对方时，模型只读到你写的含义。右键可删除自己上传的表情。'),
+        h('div', { class: 'sp-st-hint' }, '上传的表情一直保存在这台设备；模型只看得到你写的含义。右键自己的表情可以改含义，删除在 设置 → 素材库。'),
       );
     };
 
@@ -821,6 +836,15 @@ function convView(ref: ConvRef) {
       input.disabled = !!blockedText;
       for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute('disabled', !!blockedText);
       typing.classList.toggle('sp-hidden', !app.typing.has(ref.id));
+      const waiting = app.awaiting.has(ref.id);
+      askBar.classList.toggle('sp-hidden', !waiting);
+      if (waiting) {
+        const story = app.replyModeOf(scope) === 'story';
+        askBar.replaceChildren(
+          h('span', null, story ? '会在下一段正文之后回复' : '想说的都说完了？'),
+          h('button', { class: 'sp-mini-btn sp-solid', onclick: () => app.replyNow(scope) }, icon('sparkle', 14), story ? '现在就回' : '让对方回复'),
+        );
+      }
       const msgs = convMessages(s, app.chat(), convId);
       const readNow = isGroup ? '' : JSON.stringify(dmReadState(s as Archive, app.chat(), ref.id));
       const sig = (m: DisplayMessage) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : '-'}`;
@@ -867,7 +891,7 @@ function convView(ref: ConvRef) {
 /** 聊天里的分享卡片 */
 export function shareCard(sh: ShareContent, onOpen: () => void): HTMLElement {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : 'link';
+  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : 'link';
   const lines = sh.items?.length ? sh.items.slice(0, 3).map(i => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     'button',

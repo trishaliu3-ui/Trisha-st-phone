@@ -2,7 +2,8 @@ import { formatMoney, friendRequests, walletState } from '../core/social.ts';
 import { convList, displayName, totalUnread } from '../core/views.ts';
 import * as host from '../host/st.ts';
 import type { PersonDraft } from '../app.ts';
-import { imageUrl, pickImage } from './assets.ts';
+import { imageUrl } from './assets.ts';
+import { chooseImage } from './library.ts';
 import { avatar, h, icon, switchEl } from './dom.ts';
 import { WIDE, type AppMeta, type Phone, type View, type ViewFactory } from './phone.ts';
 import type { Archive, Person } from '../core/types.ts';
@@ -15,6 +16,7 @@ import { chatSettingsView, settingsView } from './settings-view.ts';
 import { popMenu } from './chat-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
+import { squareApp } from './square-app.ts';
 
 // ---------- 主屏幕 ----------
 
@@ -37,7 +39,7 @@ interface AppDef {
 
 const APPS: AppDef[] = [
   { id: 'messages', name: '消息', glyph: 'chat', colors: ['#5ee07a', '#1fb34f'], root: () => messagesApp('chats'), dock: true },
-  { id: 'square', name: '广场', glyph: 'square', colors: ['#5c6bff', '#2f2fb3'], stage: '第二阶段', plan: '公开动态平台：发帖、关注、评论、点赞、转发，陌生人也能看到和互动。', dock: true },
+  { id: 'square', name: '广场', glyph: 'square', colors: ['#5c6bff', '#2f2fb3'], root: () => squareApp, dock: true },
   { id: 'shop', name: '商店', glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], stage: '第三阶段', plan: '随剧情推荐商品、搜索、购物车、下单、配送、退款，以及买礼物送人。', dock: true },
   { id: 'settings', name: '设置', glyph: 'gear', colors: ['#c4c9d0', '#7d858f'], root: () => settingsView, dock: true },
   { id: 'wallet', name: '钱包', glyph: 'wallet', colors: ['#3a3a3c', '#111'], root: () => walletView },
@@ -721,25 +723,14 @@ function friendRequestsView(phone: Phone): View {
 // ---------- 资料卡 ----------
 
 /** 头像按钮：点开选择上传 / 更换 / 移除 */
-function avatarEditor(phone: Phone, current: () => HTMLElement, hasImage: () => boolean, set: (id: string | null) => Promise<unknown>): HTMLElement {
-  const box = h('button', { class: 'sp-prof-av', 'aria-label': '更换头像', title: '更换头像' });
+function avatarEditor(phone: Phone, current: () => HTMLElement, currentId: () => string | null | undefined, set: (id: string | null) => Promise<unknown>): HTMLElement {
+  const box = h('button', { class: 'sp-prof-av', 'aria-label': '更换头像', title: '从素材库选头像，或上传新的' });
   const render = () => box.replaceChildren(current(), h('span', { class: 'sp-prof-cam' }, icon('camera', 14)));
   box.addEventListener('click', async () => {
-    if (hasImage() && !confirm('更换头像？\n（点“取消”可以选择移除当前头像）')) {
-      if (confirm('移除当前头像，恢复默认？')) {
-        await set(null);
-        render();
-      }
-      return;
-    }
-    try {
-      const id = await pickImage();
-      if (!id) return;
-      await set(id);
-      render();
-    } catch (e) {
-      phone.toast((e as Error).message);
-    }
+    const id = await chooseImage(phone, 'avatar', '选择头像', currentId());
+    if (id === null) return;
+    await set(id || null);
+    render();
   });
   render();
   return box;
@@ -828,7 +819,7 @@ export function personView(personId: string) {
             avatarEditor(
               phone,
               () => pav(app.state ?? s, personId, 72),
-              () => !!app.state?.people[personId]?.avatar,
+              () => app.state?.people[personId]?.avatar,
               id => app.updatePerson(personId, { avatar: id }),
             ),
             h(
@@ -927,7 +918,7 @@ function meView(phone: Phone): View {
         avatarEditor(
           phone,
           () => pav(app.state ?? s, 'user', 72),
-          () => !!app.state?.me?.avatar,
+          () => app.state?.me?.avatar,
           id => app.setMe({ avatar: id ?? undefined }),
         ),
         h('div', { class: 'sp-prof-text' }, h('div', { class: 'sp-prof-name' }, me.nickname || host.names().user), h('div', { class: 'sp-prof-sub' }, me.signature || '还没有签名')),
@@ -941,13 +932,10 @@ function meView(phone: Phone): View {
           {
             class: 'sp-cell sp-cell-row',
             onclick: async () => {
-              try {
-                const id = await pickImage();
-                if (id) await app.setMe({ cover: id });
-                render();
-              } catch (e) {
-                phone.toast((e as Error).message);
-              }
+              const id = await chooseImage(phone, 'cover', '朋友圈封面', me.cover);
+              if (id === null) return;
+              await app.setMe({ cover: id || undefined });
+              render();
             },
           },
           h('span', { class: 'sp-cell-text' }, '朋友圈封面'),

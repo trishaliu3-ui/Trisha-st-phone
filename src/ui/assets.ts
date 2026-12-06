@@ -17,7 +17,36 @@ interface Record_ {
   w: number;
   h: number;
   created: number;
+  /** 素材库分类：wallpaper / chatbg / bubble / avatar / ear / head / back / charm / sticker / cover / other */
+  kind?: string;
+  /** 表情的含义（发给模型的文字） */
+  meaning?: string;
 }
+
+/** 素材库里的一项（不含图片本身） */
+export interface AssetInfo {
+  id: string;
+  name: string;
+  kind: string;
+  w: number;
+  h: number;
+  created: number;
+  meaning?: string;
+}
+
+export const ASSET_KINDS: { id: string; label: string }[] = [
+  { id: 'wallpaper', label: '壁纸' },
+  { id: 'chatbg', label: '聊天背景' },
+  { id: 'bubble', label: '气泡' },
+  { id: 'avatar', label: '头像' },
+  { id: 'sticker', label: '表情' },
+  { id: 'back', label: '手机背面' },
+  { id: 'ear', label: '耳朵' },
+  { id: 'head', label: '公仔头' },
+  { id: 'charm', label: '挂饰' },
+  { id: 'cover', label: '朋友圈封面' },
+  { id: 'other', label: '其他' },
+];
 
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
@@ -52,7 +81,7 @@ async function decode(file: Blob): Promise<ImageBitmap> {
 }
 
 /** 校验并压缩后保存，返回素材 ID。动图（GIF）原样保存以保留动画。 */
-export async function saveImage(file: File): Promise<string> {
+export async function saveImage(file: File, kind = 'other', name?: string): Promise<string> {
   if (!TYPES.includes(file.type)) throw new Error('只支持 PNG、JPEG、WebP、GIF 图片');
   if (file.size > MAX_INPUT) throw new Error('图片太大（超过 15MB）');
   const bmp = await decode(file);
@@ -71,7 +100,7 @@ export async function saveImage(file: File): Promise<string> {
   }
   bmp.close();
   const id = `img_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  await tx('readwrite', s => s.put({ id, blob, name: file.name, w, h, created: Date.now() } satisfies Record_));
+  await tx('readwrite', s => s.put({ id, blob, name: name ?? file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 30), w, h, created: Date.now(), kind } satisfies Record_));
   return id;
 }
 
@@ -100,18 +129,91 @@ export async function deleteImage(id: string): Promise<void> {
 }
 
 /** 弹出文件选择并保存，返回素材 ID；取消返回 null。 */
-export function pickImage(): Promise<string | null> {
+export function pickImage(kind = 'other'): Promise<string | null> {
+  return pickImages(kind, false).then(r => r[0] ?? null);
+}
+
+/** 选择一张或多张图片存进素材库，返回素材 ID 列表（失败的跳过并在最后报错） */
+export function pickImages(kind: string, multiple = true): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = TYPES.join(',');
-    input.onchange = () => {
-      const f = input.files?.[0];
-      if (!f) return resolve(null);
-      saveImage(f).then(resolve, reject);
+    input.multiple = multiple;
+    input.onchange = async () => {
+      const files = [...(input.files ?? [])];
+      const ids: string[] = [];
+      let err: Error | null = null;
+      for (const f of files) {
+        try {
+          ids.push(await saveImage(f, kind));
+        } catch (e) {
+          err = e as Error;
+        }
+      }
+      if (!ids.length && err) reject(err);
+      else resolve(ids);
     };
     input.click();
   });
+}
+
+/** 素材库列表（新的在前）；kind 为空时列出全部 */
+export async function listImages(kind?: string): Promise<AssetInfo[]> {
+  try {
+    const all = (await tx<Record_[]>('readonly', s => s.getAll() as IDBRequest<Record_[]>)) ?? [];
+    return all
+      .map(r => ({ id: r.id, name: r.name, kind: r.kind ?? 'other', w: r.w, h: r.h, created: r.created, ...(r.meaning ? { meaning: r.meaning } : {}) }))
+      .filter(r => !kind || r.kind === kind)
+      .sort((a, b) => b.created - a.created);
+  } catch {
+    return [];
+  }
+}
+
+/** 改名、改分类、改表情含义 */
+export async function updateImage(id: string, patch: { name?: string; kind?: string; meaning?: string }): Promise<void> {
+  const rec = await tx<Record_ | undefined>('readonly', s => s.get(id) as IDBRequest<Record_ | undefined>);
+  if (!rec) return;
+  await tx('readwrite', s => s.put({ ...rec, ...(patch.name !== undefined ? { name: patch.name.slice(0, 30) } : {}), ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.meaning !== undefined ? { meaning: patch.meaning.slice(0, 20) } : {}) }));
+}
+
+function blobToDataUrl(b: Blob): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+}
+
+/** 打包素材（可指定 ID），用于导出备份或分享 */
+export async function exportImages(ids?: string[]): Promise<{ id: string; name: string; kind: string; meaning?: string; data: string }[]> {
+  const all = (await tx<Record_[]>('readonly', s => s.getAll() as IDBRequest<Record_[]>)) ?? [];
+  const out = [];
+  for (const r of all) {
+    if (ids && !ids.includes(r.id)) continue;
+    out.push({ id: r.id, name: r.name, kind: r.kind ?? 'other', ...(r.meaning ? { meaning: r.meaning } : {}), data: await blobToDataUrl(r.blob) });
+  }
+  return out;
+}
+
+/** 导入打包的素材：已有同 ID 的跳过；返回导入数量 */
+export async function importImages(list: { id: string; name: string; kind?: string; meaning?: string; data: string }[]): Promise<number> {
+  let n = 0;
+  for (const it of list) {
+    if (!/^img_[a-z0-9]+$/i.test(it.id) || !String(it.data).startsWith('data:image/')) continue;
+    const exists = await tx<Record_ | undefined>('readonly', s => s.get(it.id) as IDBRequest<Record_ | undefined>);
+    if (exists) continue;
+    const blob = await (await fetch(it.data)).blob();
+    if (!TYPES.includes(blob.type)) continue;
+    const bmp = await decode(blob);
+    const { width: w, height: h } = bmp;
+    bmp.close();
+    await tx('readwrite', s => s.put({ id: it.id, blob, name: String(it.name ?? '').slice(0, 30), w, h, created: Date.now(), kind: it.kind ?? 'other', ...(it.meaning ? { meaning: String(it.meaning).slice(0, 20) } : {}) } satisfies Record_));
+    n++;
+  }
+  return n;
 }
 
 /** 估算本站存储用量 */

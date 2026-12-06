@@ -15,6 +15,10 @@ export interface Generator {
 export interface JobSpec {
   input: UpdateInput;
   source: EventSource;
+  /** 自定义提示词（例如广场），不给就用通用的手机更新提示词 */
+  prompt?: (a: Archive, chat: ChatView) => { system: string; user: string };
+  /** 自定义去重键 */
+  key?: string;
 }
 
 export type JobResult =
@@ -67,6 +71,7 @@ export class Coordinator {
   }
 
   static jobKey(spec: JobSpec): string {
+    if (spec.key) return spec.key;
     const scope = Coordinator.scopeOf(spec.input);
     if (spec.input.mode === 'reply' && spec.source.anchor) return `reply:${anchorKey(spec.source.anchor)}`;
     return `${spec.input.mode}:${scope}`;
@@ -106,7 +111,9 @@ export class Coordinator {
 
   private async run(spec: JobSpec): Promise<JobResult> {
     const ticket = this.store.ticket();
-    const prompt = buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), { ...spec.input, stickers: spec.input.stickers ?? [...new Set(this.stickers().map(s => s.meaning))] });
+    const prompt = spec.prompt
+      ? spec.prompt(projectArchive(this.store.state as Archive, this.chat()), this.chat())
+      : buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), { ...spec.input, stickers: spec.input.stickers ?? [...new Set(this.stickers().map(s => s.meaning))] });
     let raw: string;
     try {
       raw = await this.gen.generate(prompt);

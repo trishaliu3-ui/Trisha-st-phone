@@ -1806,3 +1806,333 @@
 #stphone-root .sp-wx-note { margin: 12px 4px 0; font-size: 11.5px; opacity: 0.75; line-height: 1.5; }
 #stphone-root .sp-cal-dot { top: 5px; right: calc(50% - 17px); bottom: auto; }
 #stphone-root .sp-rp-row input:focus-visible, #stphone-root .sp-inline-field:focus-visible { outline: none; }
+
+/* ================================================================
+   0.15：手机背面、翻面、折叠动画、公仔壳、素材库、装扮方案
+   ================================================================ */
+
+/* ---------- 翻面 ---------- */
+#stphone-root .sp-case, #stphone-root .sp-ears:not(.sp-front) { transition: transform 0.17s ease-in-out; }
+#stphone-root.sp-flip-out .sp-case, #stphone-root.sp-flip-out .sp-ears { transform: scaleX(0.03); }
+#stphone-root.sp-show-back .sp-ears:not(.sp-front) { transform: scaleX(-1); }
+#stphone-root.sp-show-back.sp-flip-out .sp-ears { transform: scaleX(-0.03); }
+#stphone-root.sp-show-back .sp-face { display: none !important; }
+#stphone-root.sp-dragging .sp-case { transition: none; }
+
+/* ---------- 背面 ---------- */
+#stphone-root .sp-back { position: absolute; inset: 0; z-index: 3; display: none; overflow: hidden; border-radius: inherit; pointer-events: auto; cursor: grab; }
+#stphone-root.sp-show-back .sp-back { display: flex; }
+#stphone-root.sp-show-back .sp-device { visibility: hidden; }
+#stphone-root.sp-show-back .sp-resize { opacity: 0 !important; }
+/* 不装壳：机身背面是玻璃，颜色就是机身色 */
+#stphone-root .sp-back[data-case='none'] { background: linear-gradient(155deg, color-mix(in srgb, var(--sp-body) 70%, #fff) 0%, var(--sp-body) 55%, color-mix(in srgb, var(--sp-body) 88%, #000) 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 0 0 3px color-mix(in srgb, var(--sp-body) 80%, #000); }
+/* 装了壳：整个背面是壳的材质，比正面更“鼓”一点 */
+#stphone-root .sp-back:not([data-case='none']) { background-color: var(--sp-mat-color); background-image: radial-gradient(120% 80% at 30% 10%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%), var(--sp-mat); box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.4), inset 0 -6px 14px rgba(0, 0, 0, 0.14); }
+#stphone-root .sp-back[data-case='plush'] { background-color: var(--sp-case-solid); background-image: radial-gradient(120% 80% at 30% 10%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%), var(--sp-noise-fur), var(--sp-noise-fine); }
+#stphone-root .sp-back[data-case='clear'] { background-color: var(--sp-body); }
+#stphone-root .sp-back[data-case='leather']::after { content: ''; position: absolute; inset: calc(var(--sp-case-t) * 0.36); border: 1px dashed color-mix(in srgb, var(--sp-case-solid) 45%, #fff); border-radius: calc(var(--sp-r) + var(--sp-bezel) + var(--sp-case-t) * 0.64); opacity: 0.55; pointer-events: none; }
+#stphone-root .sp-back-cover { display: none; }
+#stphone-root .sp-back-half { position: relative; flex: 1; }
+/* 展开：背面左边是外屏（息屏时间），右边是相机那一面，中间是转轴 */
+#stphone-root.sp-unfolded .sp-back-cover { position: relative; display: grid; place-items: center; flex: 1; margin: calc(var(--sp-case-t) + var(--sp-bezel)); margin-right: calc(var(--sp-bezel) + 6px); border-radius: var(--sp-r); background: radial-gradient(120% 90% at 30% 0%, #1a1c22, #050506 60%); box-shadow: 0 0 0 var(--sp-bezel) #0a0a0b; }
+#stphone-root .sp-back-time { color: rgba(255, 255, 255, 0.85); font-size: 64px; font-weight: 200; letter-spacing: -1px; }
+#stphone-root.sp-unfolded .sp-back-half { border-left: 1px solid rgba(0, 0, 0, 0.12); box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.2); }
+#stphone-root .sp-back-img { position: absolute; inset: 0; background: center / cover no-repeat; }
+
+/* 相机平台：左上角横向的黑色平台，两颗镜头 + 闪光灯 + 麦克风 */
+#stphone-root .sp-cam { position: absolute; left: calc(var(--sp-case-t) + 16px); top: calc(var(--sp-case-t) + 16px); z-index: 2; display: flex; align-items: center; gap: 12px; width: 66%; height: 86px; padding: 0 14px; border-radius: 43px; background: linear-gradient(160deg, #26272b, #0b0b0d 60%); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.35); }
+#stphone-root .sp-lens { position: relative; flex: none; width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(circle at 50% 50%, #1a2336 0 22%, #07080c 24% 44%, #30323a 46% 58%, #0e0e10 60% 100%); box-shadow: 0 0 0 2px #3a3b40, 0 0 0 3.5px #151518, inset 0 2px 4px rgba(255, 255, 255, 0.12); }
+#stphone-root .sp-lens::after { content: ''; position: absolute; left: 30%; top: 26%; width: 16%; height: 12%; border-radius: 50%; background: rgba(170, 200, 255, 0.45); filter: blur(0.6px); }
+#stphone-root .sp-cam-side { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-left: auto; margin-right: 6px; }
+#stphone-root .sp-flash { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle, #fff5d6, #d8c48e 70%); box-shadow: 0 0 0 1.5px #3a3b40; }
+#stphone-root .sp-mic { width: 7px; height: 7px; border-radius: 50%; background: #2c2d31; box-shadow: inset 0 1px 1px #000; }
+/* 壳上的相机开孔：一圈有厚度的边 */
+#stphone-root .sp-back:not([data-case='none']):not([data-case='clear']) .sp-cam { box-shadow: 0 0 0 5px color-mix(in srgb, var(--sp-case-solid) 82%, #000), 0 0 0 6.5px color-mix(in srgb, var(--sp-case-solid) 70%, #fff), inset 0 3px 6px rgba(0, 0, 0, 0.6); }
+#stphone-root .sp-back.sp-has-char .sp-cam { width: 56%; height: 78px; left: 50%; top: calc(var(--sp-case-t) + 26px); transform: translateX(-50%); }
+
+/* ---------- 公仔造型（背面） ---------- */
+#stphone-root .sp-char { position: absolute; inset: 0; --c-light: color-mix(in srgb, var(--sp-case-solid) 45%, #fff); --c-dark: #2a2422; --c-shade: color-mix(in srgb, var(--sp-case-solid) 80%, #000); pointer-events: none; }
+#stphone-root .sp-char i { position: absolute; display: block; }
+#stphone-root .sp-c-eye { top: 41%; width: 9%; height: 6.5%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 14%, var(--c-dark) 17%); box-shadow: 0 2px 3px rgba(0, 0, 0, 0.25); }
+#stphone-root .sp-c-eye-l { left: 26%; }
+#stphone-root .sp-c-eye-r { right: 26%; }
+#stphone-root .sp-c-snout { left: 50%; top: 47%; width: 38%; height: 17%; margin-left: -19%; border-radius: 50%; background: radial-gradient(70% 70% at 40% 30%, #fff, var(--c-light)); box-shadow: 0 6px 12px rgba(0, 0, 0, 0.12), inset 0 -4px 8px rgba(0, 0, 0, 0.06); }
+#stphone-root .sp-c-nose { left: 50%; top: 49%; width: 14%; height: 6%; margin-left: -7%; border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%; background: radial-gradient(circle at 40% 30%, #6a5a55, var(--c-dark) 60%); box-shadow: 0 2px 3px rgba(0, 0, 0, 0.25); }
+#stphone-root .sp-c-mouth { left: 50%; top: 56%; width: 12%; height: 3.5%; margin-left: -6%; border: 2.5px solid var(--c-dark); border-top: 0; border-radius: 0 0 50% 50%; opacity: 0.8; }
+#stphone-root .sp-c-blush { top: 53%; width: 13%; height: 4.5%; border-radius: 50%; background: rgba(255, 140, 150, 0.5); filter: blur(2px); }
+#stphone-root .sp-c-blush-l { left: 13%; }
+#stphone-root .sp-c-blush-r { right: 13%; }
+#stphone-root .sp-c-belly { left: 50%; top: 68%; width: 58%; height: 26%; margin-left: -29%; border-radius: 50%; background: radial-gradient(70% 70% at 45% 35%, #fff, var(--c-light)); opacity: 0.85; box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.06); }
+#stphone-root .sp-c-patch, #stphone-root .sp-c-extra { display: none !important; }
+/* 垂耳小狗：一只眼睛有黑眼圈，奶咖色肚子 */
+#stphone-root .sp-char[data-char='dog'] .sp-c-patch-r { display: block !important; right: 18%; top: 36%; width: 22%; height: 16%; border-radius: 48% 52% 46% 54%; background: radial-gradient(circle at 40% 35%, #4a403c, #2a2321); transform: rotate(-12deg); }
+#stphone-root .sp-char[data-char='dog'] .sp-c-eye-r { z-index: 1; background: radial-gradient(circle at 35% 30%, #fff 0 14%, #0f0d0c 17%); }
+#stphone-root .sp-char[data-char='dog'] .sp-c-belly { background: radial-gradient(70% 70% at 45% 35%, #f3dfc0, #e2c08f); opacity: 1; }
+/* 熊猫：倒八字黑眼圈 */
+#stphone-root .sp-char[data-char='panda'] .sp-c-patch { display: block !important; top: 36%; width: 20%; height: 15%; border-radius: 50%; background: #262321; }
+#stphone-root .sp-char[data-char='panda'] .sp-c-patch-l { left: 20%; transform: rotate(28deg); }
+#stphone-root .sp-char[data-char='panda'] .sp-c-patch-r { right: 20%; transform: rotate(-28deg); }
+#stphone-root .sp-char[data-char='panda'] .sp-c-eye { z-index: 1; background: radial-gradient(circle at 40% 35%, #fff 0 18%, #111 22%); box-shadow: 0 0 0 2px #fff; transform: scale(0.75); }
+#stphone-root .sp-char[data-char='panda'] .sp-c-belly { display: none; }
+/* 小猫：粉鼻子和胡须 */
+#stphone-root .sp-char[data-char='cat'] .sp-c-nose { width: 9%; height: 4.5%; margin-left: -4.5%; border-radius: 50% 50% 50% 50% / 30% 30% 70% 70%; background: #e69aa6; }
+#stphone-root .sp-char[data-char='cat'] .sp-c-snout { width: 30%; margin-left: -15%; }
+#stphone-root .sp-char[data-char='cat'] .sp-c-extra { display: block !important; top: 50%; width: 20%; height: 9%; background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(60, 50, 50, 0.55) 7px 8.5px); }
+#stphone-root .sp-char[data-char='cat'] .sp-c-extra-l { left: 6%; transform: rotate(6deg); }
+#stphone-root .sp-char[data-char='cat'] .sp-c-extra-r { right: 6%; transform: rotate(-6deg); }
+/* 兔子：粉鼻子、两颗门牙 */
+#stphone-root .sp-char[data-char='bunny'] .sp-c-nose { width: 8%; height: 4%; margin-left: -4%; background: #eaa0ae; }
+#stphone-root .sp-char[data-char='bunny'] .sp-c-extra-l { display: block !important; left: 50%; top: 56.5%; width: 8%; height: 5%; margin-left: -4%; border-radius: 0 0 3px 3px; background: linear-gradient(90deg, #fff 0 47%, #ddd 47% 53%, #fff 53%); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
+#stphone-root .sp-char[data-char='bunny'] .sp-c-mouth { top: 54.5%; }
+/* 青蛙：眼睛在头顶（耳朵位置），大大的笑脸 */
+#stphone-root .sp-char[data-char='frog'] .sp-c-eye, #stphone-root .sp-char[data-char='frog'] .sp-c-snout, #stphone-root .sp-char[data-char='frog'] .sp-c-nose { display: none; }
+#stphone-root .sp-char[data-char='frog'] .sp-c-mouth { top: 46%; width: 44%; height: 9%; margin-left: -22%; border-width: 3px; }
+#stphone-root .sp-char[data-char='frog'] .sp-c-blush { top: 47%; }
+/* 小羊：浅咖色的脸 */
+#stphone-root .sp-char[data-char='sheep'] .sp-c-snout { top: 36%; width: 46%; height: 30%; margin-left: -23%; background: radial-gradient(70% 70% at 45% 30%, #f1e2cc, #d9c2a2); }
+#stphone-root .sp-char[data-char='sheep'] .sp-c-eye, #stphone-root .sp-char[data-char='sheep'] .sp-c-nose, #stphone-root .sp-char[data-char='sheep'] .sp-c-mouth, #stphone-root .sp-char[data-char='sheep'] .sp-c-blush { z-index: 1; }
+#stphone-root .sp-char[data-char='sheep'] .sp-c-eye { top: 43%; left: 35%; }
+#stphone-root .sp-char[data-char='sheep'] .sp-c-eye-r { left: auto; right: 35%; }
+#stphone-root .sp-char[data-char='sheep'] .sp-c-blush-l { left: 30%; top: 54%; }
+#stphone-root .sp-char[data-char='sheep'] .sp-c-blush-r { right: 30%; top: 54%; }
+
+/* ---------- 新的耳朵：垂耳、青蛙眼、羊角 ---------- */
+#stphone-root .sp-ears[data-ears='dog'] .sp-ear { border-radius: 46% 46% 50% 50% / 28% 28% 72% 72%; background-color: color-mix(in srgb, var(--sp-case-solid) 30%, #7b5848); }
+#stphone-root .sp-ears[data-ears='dog'] .sp-ear i { display: none; }
+#stphone-root .sp-ears[data-ears='frog'] .sp-ear { border-radius: 50%; }
+#stphone-root .sp-ears[data-ears='frog'] .sp-ear i { width: 66%; height: 66%; margin-top: -8%; border-radius: 50%; background: radial-gradient(circle at 50% 58%, #1b1b1b 0 30%, #fff 32%); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2); }
+#stphone-root .sp-ears[data-ears='sheep'] .sp-ear { border-radius: 50%; background-color: #d9c6a6; background-image: repeating-radial-gradient(circle at 46% 52%, rgba(255, 255, 255, 0.35) 0 3px, rgba(0, 0, 0, 0.08) 3px 7px) !important; filter: none !important; }
+#stphone-root .sp-ears[data-ears='sheep'] .sp-ear i { display: none; }
+#stphone-root .sp-ears[data-char='panda'] .sp-ear { background-color: #262321 !important; }
+#stphone-root .sp-ears[data-char='panda'] .sp-ear i { display: none; }
+
+/* ---------- 折叠动画：右半屏像书页一样合上 / 翻开 ---------- */
+#stphone-root.sp-folding .sp-case { transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1), height 0.5s; }
+#stphone-root.sp-folding .sp-screen { transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+#stphone-root.sp-folding .sp-ears { transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+#stphone-root.sp-folding .sp-screen::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 95;
+  width: 50%;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.12) 35%, rgba(255, 255, 255, 0.1));
+  transform-origin: left center;
+  pointer-events: none;
+}
+#stphone-root.sp-fold-in .sp-screen::after { animation: sp-fold-in 0.5s ease-in forwards; }
+#stphone-root.sp-fold-out .sp-screen::after { animation: sp-fold-out 0.5s ease-out forwards; }
+@keyframes sp-fold-in { from { transform: perspective(1200px) rotateY(0); opacity: 0.2; } to { transform: perspective(1200px) rotateY(-85deg); opacity: 1; } }
+@keyframes sp-fold-out { from { transform: perspective(1200px) rotateY(-85deg); opacity: 1; } to { transform: perspective(1200px) rotateY(0); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #stphone-root.sp-folding .sp-screen::after { animation: none; display: none; } }
+
+/* ---------- 素材库 ---------- */
+#stphone-root .sp-lib-sheet { max-height: 86%; display: flex; flex-direction: column; }
+#stphone-root .sp-lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; overflow-y: auto; padding: 4px 2px; }
+#stphone-root .sp-lib-sheet .sp-lib-grid { max-height: 320px; }
+#stphone-root .sp-lib-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border-radius: 12px; }
+#stphone-root .sp-lib-tile:hover { background: var(--sp-bg2); }
+#stphone-root .sp-lib-tile.sp-on { box-shadow: inset 0 0 0 2px var(--sp-accent); }
+#stphone-root .sp-lib-img { display: grid; place-items: center; width: 70px; height: 70px; border-radius: 10px; background: var(--sp-bg2) center / contain no-repeat; color: var(--sp-sub); box-shadow: inset 0 0 0 0.5px var(--sp-line); }
+#stphone-root .sp-lib-add .sp-lib-img { border: 1.5px dashed color-mix(in srgb, var(--sp-sub) 55%, transparent); box-shadow: none; }
+#stphone-root .sp-lib-name { max-width: 84px; overflow: hidden; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+#stphone-root .sp-lib-kind { font-size: 10px; color: var(--sp-sub); }
+#stphone-root .sp-lib-tabs, #stphone-root .sp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 10px; }
+#stphone-root .sp-chip { padding: 5px 11px; border-radius: 14px; background: var(--sp-bg2); color: var(--sp-text); font-size: 12.5px; }
+#stphone-root .sp-chip.sp-on { background: var(--sp-accent); color: var(--sp-on-accent, #fff); }
+#stphone-root .sp-meaning-head { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+#stphone-root .sp-meaning-img { flex: none; }
+#stphone-root .sp-st-meaning { flex: 1; font-size: 14px; }
+#stphone-root .sp-st-meaning.sp-warn { color: var(--sp-sub); font-size: 12.5px; }
+
+/* ---------- 装扮方案 ---------- */
+#stphone-root .sp-outfits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; }
+#stphone-root .sp-outfit { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#stphone-root .sp-outfit-prev { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; background-size: cover; color: var(--sp-sub); box-shadow: inset 0 0 0 0.5px var(--sp-line); }
+#stphone-root .sp-outfit-prev i { width: 54%; height: 70%; border-radius: 10px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), inset 0 0 0 3px rgba(255, 255, 255, 0.35); }
+#stphone-root .sp-outfit-prev em { position: absolute; bottom: 6px; padding: 0 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.85); color: #333; font-size: 10px; font-style: normal; }
+#stphone-root .sp-outfit-add .sp-outfit-prev { border: 1.5px dashed color-mix(in srgb, var(--sp-sub) 55%, transparent); box-shadow: none; }
+#stphone-root .sp-outfit-name { max-width: 100%; overflow: hidden; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- 让对方回复 ---------- */
+#stphone-root .sp-askbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; border-top: 0.5px solid var(--sp-line); background: var(--sp-bg); font-size: 12.5px; color: var(--sp-sub); }
+#stphone-root .sp-askbar .sp-mini-btn { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ===== 0.16 广场 ===== */
+#stphone-root .sp-sq-body { flex: 1; min-height: 0; padding: 0 0 72px; background: var(--sp-card); }
+#stphone-root .sp-sq-dm { height: auto; flex: 1; min-height: 0; }
+#stphone-root .sp-sq-tabbar .sp-tab { width: auto; flex: 1; position: relative; }
+#stphone-root .sp-sq-tabbar .sp-badge { position: absolute; top: -2px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #e5484d; color: #fff; font: 600 10px/16px -apple-system, sans-serif; font-style: normal; }
+#stphone-root .sp-sq-fab { position: absolute; right: 16px; bottom: 86px; width: 50px; height: 50px; border-radius: 50%; background: var(--sp-accent); color: var(--sp-on-accent, #fff); display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); z-index: 3; }
+#stphone-root .sp-sq-fab.sp-hidden { display: none; }
+#stphone-root .sp-sq-seg { display: flex; border-bottom: 1px solid var(--sp-line); position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--sp-card) 90%, transparent); backdrop-filter: blur(16px); }
+#stphone-root .sp-sq-seg button { flex: 1; padding: 11px 0 9px; font-size: 14px; color: var(--sp-sub); border-bottom: 2.5px solid transparent; }
+#stphone-root .sp-sq-seg button.sp-on { color: var(--sp-text); font-weight: 600; border-bottom-color: var(--sp-accent); }
+#stphone-root .sp-sq-post { display: block; padding: 10px 14px 6px; border-bottom: 1px solid var(--sp-line); cursor: pointer; text-align: left; }
+#stphone-root .sp-sq-post:hover { background: color-mix(in srgb, var(--sp-text) 3%, transparent); }
+#stphone-root .sp-sq-big { cursor: default; }
+#stphone-root .sp-sq-big .sp-sq-text { font-size: 16.5px; }
+#stphone-root .sp-sq-by { display: flex; align-items: center; gap: 5px; margin: 0 0 4px 30px; font-size: 12px; color: var(--sp-sub); font-weight: 500; }
+#stphone-root .sp-sq-row { display: flex; gap: 10px; align-items: flex-start; }
+#stphone-root .sp-sq-av { flex: none; border-radius: 50%; }
+#stphone-root .sp-sq-main { flex: 1; min-width: 0; }
+#stphone-root .sp-sq-head { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 14px; white-space: nowrap; }
+#stphone-root .sp-sq-name { overflow: hidden; text-overflow: ellipsis; color: var(--sp-text); }
+#stphone-root .sp-sq-handle, #stphone-root .sp-sq-time { color: var(--sp-sub); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-sq-time { flex: none; }
+#stphone-root .sp-sq-verified { display: inline-flex; color: #1d9bf0; flex: none; }
+#stphone-root .sp-sq-replying { font-size: 13px; color: var(--sp-sub); margin-top: 1px; }
+#stphone-root .sp-sq-replying b { color: var(--sp-accent); font-weight: 500; }
+#stphone-root .sp-sq-text { margin-top: 2px; font-size: 14.5px; line-height: 1.5; color: var(--sp-text); white-space: pre-wrap; word-break: break-word; }
+#stphone-root .sp-sq-tag { color: var(--sp-accent); display: inline; padding: 0; font: inherit; }
+#stphone-root .sp-sq-at { color: var(--sp-accent); font-weight: 500; }
+#stphone-root .sp-sq-transbtn { display: block; margin-top: 3px; font-size: 12.5px; color: var(--sp-accent); }
+#stphone-root .sp-sq-trans { margin-top: 4px; padding: 6px 9px; border-left: 2px solid var(--sp-accent); background: var(--sp-bg2); border-radius: 0 8px 8px 0; font-size: 13.5px; line-height: 1.5; color: var(--sp-text); white-space: pre-wrap; }
+#stphone-root .sp-sq-trans.sp-hidden { display: none; }
+#stphone-root .sp-sq-img { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 22px 14px; border-radius: 14px; border: 1px solid var(--sp-line); background: linear-gradient(135deg, var(--sp-bg2), var(--sp-bg)); color: var(--sp-sub); font-size: 13px; }
+#stphone-root .sp-sq-img-sm { padding: 8px 10px; margin-top: 6px; }
+#stphone-root .sp-sq-quote { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--sp-line); }
+#stphone-root .sp-sq-quote .sp-sq-head { font-size: 13px; gap: 5px; }
+#stphone-root .sp-sq-quote .sp-sq-text { font-size: 13.5px; }
+#stphone-root .sp-sq-gone { color: var(--sp-sub); font-size: 13px; }
+#stphone-root .sp-sq-acts { display: flex; justify-content: space-between; margin: 6px -6px 0; max-width: 360px; }
+#stphone-root .sp-sq-act { display: inline-flex; align-items: center; gap: 4px; min-width: 52px; padding: 4px 6px; border-radius: 16px; color: var(--sp-sub); font-size: 12.5px; }
+#stphone-root .sp-sq-act:hover { background: color-mix(in srgb, var(--sp-accent) 10%, transparent); color: var(--sp-accent); }
+#stphone-root .sp-sq-rt.sp-on { color: #00ba7c; }
+#stphone-root .sp-sq-like.sp-on { color: #f91880; }
+#stphone-root .sp-sq-like.sp-on svg { fill: currentColor; }
+#stphone-root .sp-sq-loading, #stphone-root .sp-sq-await { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; font-size: 13px; color: var(--sp-sub); border-bottom: 1px solid var(--sp-line); }
+#stphone-root .sp-sq-await { justify-content: space-between; padding: 10px 14px; background: var(--sp-bg2); }
+#stphone-root .sp-btn-small { padding: 5px 14px; border-radius: 16px; border: 1px solid var(--sp-line); font-size: 13px; font-weight: 600; color: var(--sp-text); background: var(--sp-card); display: inline-flex; align-items: center; gap: 4px; }
+#stphone-root .sp-typing-dots { display: inline-flex; gap: 3px; }
+#stphone-root .sp-typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: sp-dots 1s infinite ease-in-out; }
+#stphone-root .sp-typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+#stphone-root .sp-typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes sp-dots { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+#stphone-root .sp-sq-welcome { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 48px 28px; }
+#stphone-root .sp-sq-welcome h2 { margin: 0; font-size: 20px; color: var(--sp-text); }
+#stphone-root .sp-sq-welcome p { margin: 0 0 8px; color: var(--sp-sub); font-size: 13.5px; line-height: 1.6; }
+#stphone-root .sp-sq-logo { width: 72px; height: 72px; border-radius: 20px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #5c6bff, #2f2fb3); }
+#stphone-root .sp-sq-setup-av { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 4px auto 6px; font-size: 12px; color: var(--sp-accent); }
+#stphone-root .sp-sq-trends { list-style: none; margin: 0; padding: 0; }
+#stphone-root .sp-sq-trend { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--sp-line); }
+#stphone-root .sp-sq-rank { width: 20px; text-align: center; font-weight: 700; font-size: 15px; color: var(--sp-sub); flex: none; }
+#stphone-root .sp-sq-rank.sp-top { color: #ff6a00; }
+#stphone-root .sp-sq-trend-main { flex: 1; min-width: 0; }
+#stphone-root .sp-sq-trend-tag { font-size: 14.5px; font-weight: 600; color: var(--sp-text); display: flex; align-items: center; gap: 6px; }
+#stphone-root .sp-sq-hot { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: #ff6a00; color: #fff; }
+#stphone-root .sp-sq-heat { font-size: 12px; color: var(--sp-sub); flex: none; }
+#stphone-root .sp-sq-notices { list-style: none; margin: 0; padding: 0; }
+#stphone-root .sp-sq-notice { display: flex; gap: 10px; width: 100%; text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--sp-line); }
+#stphone-root .sp-sq-nicon { flex: none; width: 28px; display: flex; justify-content: flex-end; color: var(--sp-accent); }
+#stphone-root .sp-sq-n-like .sp-sq-nicon { color: #f91880; }
+#stphone-root .sp-sq-n-repost .sp-sq-nicon { color: #00ba7c; }
+#stphone-root .sp-sq-nmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--sp-text); }
+#stphone-root .sp-sq-nmain .sp-row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-sq-banner { height: 96px; }
+#stphone-root .sp-sq-pf-head { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 14px; margin-top: -36px; }
+#stphone-root .sp-sq-pf-av { border-radius: 50%; border: 4px solid var(--sp-card); background: var(--sp-card); }
+#stphone-root .sp-sq-pf-btns { display: flex; gap: 8px; }
+#stphone-root .sp-sq-follow { background: var(--sp-text); color: var(--sp-card); border-color: var(--sp-text); }
+#stphone-root .sp-sq-pf-name { padding: 8px 14px 0; font-size: 19px; font-weight: 700; color: var(--sp-text); display: flex; align-items: center; gap: 4px; }
+#stphone-root .sp-sq-profile > .sp-sq-handle { display: flex; align-items: center; gap: 6px; padding: 0 14px; }
+#stphone-root .sp-sq-tagchip { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--sp-bg2); color: var(--sp-sub); }
+#stphone-root .sp-sq-bio { padding: 8px 14px 0; font-size: 14px; line-height: 1.5; color: var(--sp-text); white-space: pre-wrap; }
+#stphone-root .sp-sq-pf-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 14px 0; font-size: 13px; color: var(--sp-sub); }
+#stphone-root .sp-sq-pf-meta span { display: inline-flex; align-items: center; gap: 3px; }
+#stphone-root .sp-sq-pf-counts { display: flex; gap: 16px; padding: 8px 14px 10px; font-size: 13.5px; color: var(--sp-sub); }
+#stphone-root .sp-sq-pf-counts b { color: var(--sp-text); }
+#stphone-root .sp-sq-more { display: block; margin: 12px auto; }
+#stphone-root .sp-sq-stats { display: flex; gap: 16px; padding: 10px 14px; border-bottom: 1px solid var(--sp-line); font-size: 13.5px; color: var(--sp-sub); }
+#stphone-root .sp-sq-stats b { color: var(--sp-text); }
+#stphone-root .sp-sq-replybar { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border-bottom: 1px solid var(--sp-line); color: var(--sp-sub); font-size: 14px; text-align: left; }
+#stphone-root .sp-sq-thread .sp-sq-post { border-bottom: none; position: relative; }
+#stphone-root .sp-sq-thread .sp-sq-post::before { content: ''; position: absolute; left: 33px; top: 54px; bottom: -6px; width: 2px; background: var(--sp-line); }
+#stphone-root .sp-sq-subreply { margin-left: 34px; border-left: 2px solid var(--sp-line); }
+#stphone-root .sp-sq-subreply .sp-sq-post { padding-left: 10px; }
+#stphone-root .sp-sq-section { padding: 10px 14px 4px; font-size: 13px; font-weight: 600; color: var(--sp-sub); }
+#stphone-root .sp-sq-topic-head { padding: 14px 14px 8px; }
+#stphone-root .sp-sq-topic-tag { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 700; color: var(--sp-text); }
+#stphone-root .sp-sq-join { margin: 0 14px 10px; }
+#stphone-root .sp-sq-dm-head { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; padding: 18px 20px 14px; text-align: center; }
+#stphone-root .sp-sq-dm-head b { font-size: 15px; color: var(--sp-text); }
+#stphone-root .sp-sq-dm .sp-sq-trans { font-size: 12.5px; margin-top: 6px; background: transparent; }
+
+/* ===== 0.17 广场：展开两栏、设置 ===== */
+#stphone-root .sp-sq-text { font-size: var(--sq-fs, 14.5px); }
+#stphone-root .sp-sq-big .sp-sq-text { font-size: calc(var(--sq-fs, 14.5px) + 2px); }
+#stphone-root .sp-sq.sp-two-col > .sp-sq-master { width: 420px; position: relative; }
+#stphone-root .sp-sq.sp-two-col > .sp-sq-master .sp-sq-fab { bottom: 86px; }
+#stphone-root .sp-sq .sp-detail > .sp-app-screen .sp-sq-fab { display: none; }
+#stphone-root .sp-sq-side { padding: 64px 14px 20px; background: var(--sp-bg); }
+#stphone-root .sp-sq-card { background: var(--sp-card); border-radius: 16px; padding: 12px 0 4px; margin-bottom: 14px; border: 0.5px solid var(--sp-line); }
+#stphone-root .sp-sq-card h3 { margin: 0 14px 6px; font-size: 17px; color: var(--sp-text); }
+#stphone-root .sp-sq-side-trend { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; padding: 8px 14px; }
+#stphone-root .sp-sq-side-trend:hover, #stphone-root .sp-sq-side-acc:hover { background: color-mix(in srgb, var(--sp-text) 4%, transparent); }
+#stphone-root .sp-sq-side-trend b { font-size: 14.5px; color: var(--sp-text); }
+#stphone-root .sp-sq-card-more { padding: 10px 14px; color: var(--sp-accent); font-size: 14px; }
+#stphone-root .sp-sq-side-acc { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; }
+#stphone-root .sp-sq-side-who { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
+#stphone-root .sp-sq-side-who span { display: flex; flex-direction: column; min-width: 0; }
+#stphone-root .sp-sq-side-who b { font-size: 14px; color: var(--sp-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-sq-side-who small { font-size: 12.5px; color: var(--sp-sub); }
+#stphone-root .sp-sq-side-foot { font-size: 12px; color: var(--sp-sub); text-align: center; }
+#stphone-root .sp-sq-more-btn { margin-left: auto; flex: none; color: var(--sp-sub); padding: 0 2px; border-radius: 10px; }
+#stphone-root .sp-sq-more-btn:hover { color: var(--sp-accent); }
+#stphone-root .sp-set-link { width: 100%; text-align: left; gap: 6px; }
+#stphone-root .sp-set-link .sp-cell-val { margin-left: auto; color: var(--sp-sub); font-size: 13px; }
+#stphone-root .sp-set-link svg { color: var(--sp-sub); flex: none; }
+#stphone-root .sp-sq-settings { padding-bottom: 30px; }
+#stphone-root .sp-sq-word-add { display: flex; gap: 8px; align-items: center; }
+#stphone-root .sp-sq-word-add .sp-btn-primary { width: auto; padding: 0 16px; flex: none; }
+#stphone-root .sp-sq-words { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#stphone-root .sp-sq-word { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 16px; background: var(--sp-card); border: 1px solid var(--sp-line); font-size: 13px; color: var(--sp-text); }
+#stphone-root .sp-sq-word button { color: var(--sp-sub); display: inline-flex; }
+
+/* ===== 0.17 展开（内屏）适配 ===== */
+/* 单栏页面在宽屏上居中，不会拉得太宽 */
+#stphone-root .sp-pane.sp-wide > .sp-app-screen:not(.sp-two-col) > .sp-app-body:not(.sp-wx) { padding-inline: max(14px, calc((100% - 640px) / 2)); }
+#stphone-root .sp-nav-text { padding: 6px 10px; font-size: 15px; font-weight: 600; color: var(--sp-accent); }
+/* 天气：左边现在和逐小时，右边 7 天 */
+#stphone-root .sp-pane.sp-wide .sp-wx { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 22px; align-content: start; padding-inline: 28px; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(1) { grid-column: 1; grid-row: 1; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(2) { grid-column: 1; grid-row: 2; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(3) { grid-column: 1; grid-row: 3; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(4) { grid-column: 2; grid-row: 1 / span 3; align-self: start; margin-top: 24px; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(5) { grid-column: 1 / span 2; }
+/* 日历：左边月历，右边当天安排 */
+#stphone-root .sp-cal-wide > .sp-master { width: 470px; }
+#stphone-root .sp-cal-wide .sp-cal-cell { height: 62px; }
+#stphone-root .sp-cal-wide .sp-cal-cell.sp-has-own .sp-cal-sub { color: var(--sp-accent); font-size: 10px; }
+#stphone-root .sp-cal-side { padding: 60px 18px 30px; background: var(--sp-bg); }
+#stphone-root .sp-cal-day { align-items: center; }
+#stphone-root .sp-cal-add { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 14px; background: color-mix(in srgb, var(--sp-accent) 12%, var(--sp-card)); color: var(--sp-accent); font-size: 12.5px; font-weight: 500; }
+#stphone-root button.sp-cal-none { display: block; width: 100%; }
+#stphone-root .sp-cal-item { width: 100%; text-align: left; }
+#stphone-root .sp-cal-item > svg { color: var(--sp-sub); flex: none; }
+#stphone-root .sp-cal-ic.sp-k-date { background: rgba(255, 79, 129, 0.12); color: #e0457b; }
+#stphone-root .sp-cal-ic.sp-k-exam { background: rgba(94, 92, 230, 0.12); color: #5e5ce6; }
+#stphone-root .sp-cal-ic.sp-k-work { background: rgba(120, 120, 128, 0.14); color: #6b6b72; }
+#stphone-root .sp-cal-ic.sp-k-activity { background: rgba(48, 176, 120, 0.13); color: #2a9d6a; }
+#stphone-root .sp-cal-edit { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; padding-bottom: 30px; }
+#stphone-root .sp-cal-title-in { font-size: 17px; font-weight: 600; }
+#stphone-root .sp-cal-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+#stphone-root .sp-cal-kinds .sp-chip { display: inline-flex; align-items: center; gap: 4px; }
+#stphone-root .sp-cal-edit .sp-set-row input[type='date'] { width: auto; }
+#stphone-root .sp-cal-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 14px; }
+#stphone-root .sp-cal-times.sp-hidden { display: none; }
+#stphone-root .sp-cal-people { display: flex; flex-wrap: wrap; gap: 8px; }
+#stphone-root .sp-cal-person { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 18px; background: var(--sp-card); border: 1px solid var(--sp-line); font-size: 13px; color: var(--sp-text); cursor: pointer; }
+/* 设置：左边目录 */
+#stphone-root .sp-set-wide > .sp-master { width: 220px; }
+#stphone-root .sp-set-index { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; overflow-y: auto; }
+#stphone-root .sp-set-index-item { text-align: left; padding: 9px 12px; border-radius: 10px; font-size: 14px; color: var(--sp-text); }
+#stphone-root .sp-set-index-item:hover { background: var(--sp-bg2); }
+#stphone-root .sp-set-index-item.sp-on { background: color-mix(in srgb, var(--sp-accent) 14%, transparent); color: var(--sp-accent); font-weight: 600; }
+#stphone-root .sp-set-wide .sp-detail > .sp-app-screen { padding-top: 54px; }
+#stphone-root .sp-set-wide .sp-detail .sp-settings { padding-inline: 24px; }
+#stphone-root .sp-cal-edit > * { flex: none; }
+#stphone-root .sp-pane.sp-wide .sp-wx-hours { overflow-x: auto; }
+#stphone-root .sp-set-wide > .sp-master { width: 250px; }

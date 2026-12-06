@@ -93,3 +93,27 @@ test('天气：同一天同一地点结果固定；正文写了天气以正文�
   assert.ok(w.hi >= w.lo && w.hi > 20);
   assert.equal(parts(m).wd, 3);
 });
+
+test('日历：自己添加活动——每周 / 每月重复、地点、参与的人、修改', () => {
+  const a = createArchive('i');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  const r = userAddCalendar(a, ctx(), 'c1', { title: '篮球训练', date: '2026-03-04', time: '17:00', end: '18:30', place: '体育馆', kind: 'activity', repeat: 'weekly', people: [lin.id] });
+  assert.ok(r.ok);
+  const on = (d: string) => itemsOn(a, chat, M(d), { real: false }).map(i => i.title);
+  assert.deepEqual(on('2026-03-04'), ['篮球训练']);
+  assert.deepEqual(on('2026-03-11'), ['篮球训练']);
+  assert.deepEqual(on('2026-03-12'), []);
+  assert.deepEqual(on('2026-02-25'), []); // 开始之前不重复
+  const it = itemsOn(a, chat, M('2026-03-18'), { real: false })[0]!;
+  assert.equal(it.place, '体育馆');
+  assert.equal(it.end, '18:30');
+  assert.deepEqual(it.people, [lin.id]);
+  // 修改：同一个 ID 覆盖
+  assert.ok(userAddCalendar(a, ctx(), 'c2', { item: it.id, title: '篮球赛', date: '2026-03-05', kind: 'activity', repeat: 'monthly' }).ok);
+  assert.deepEqual(on('2026-03-11'), []);
+  assert.deepEqual(on('2026-04-05'), ['篮球赛']);
+  assert.equal(userAddCalendar(a, ctx(), 'c3', { item: 'nope', title: 'x', date: '2026-03-05' }).ok, false);
+  // 正文注入带上地点和人
+  setClock(a, ctx(replySrc), { minutes: M('2026-04-04', '09:00'), source: 'story' });
+  assert.match(buildInjection(a, chat, { festivals: false }).text, /篮球赛/);
+});

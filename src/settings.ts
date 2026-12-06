@@ -7,6 +7,20 @@ export interface BubbleStyle {
   text: string;
 }
 
+/** 公仔壳背面造型 */
+export type CaseCharacter = 'none' | 'dog' | 'bear' | 'bunny' | 'cat' | 'panda' | 'frog' | 'sheep';
+
+export const CASE_CHARACTERS: { value: CaseCharacter; label: string; ears: Theme['caseEars'] }[] = [
+  { value: 'none', label: '无', ears: 'none' },
+  { value: 'dog', label: '垂耳小狗', ears: 'dog' },
+  { value: 'bear', label: '小熊', ears: 'bear' },
+  { value: 'bunny', label: '兔子', ears: 'bunny' },
+  { value: 'cat', label: '小猫', ears: 'cat' },
+  { value: 'panda', label: '熊猫', ears: 'bear' },
+  { value: 'frog', label: '青蛙', ears: 'frog' },
+  { value: 'sheep', label: '小羊', ears: 'sheep' },
+];
+
 /** 整套主题：决定界面底色、图标、启动按钮的风格 */
 export type Family = 'porcelain' | 'morandi' | 'noir';
 
@@ -19,7 +33,7 @@ export interface Theme {
   caseStyle: 'none' | 'solid' | 'frosted' | 'clear' | 'plush' | 'jelly' | 'leather' | 'fabric';
   /** 机身（金属边框与按键）颜色 */
   bodyColor: string;
-  caseEars: 'none' | 'bear' | 'cat' | 'bunny';
+  caseEars: 'none' | 'bear' | 'cat' | 'bunny' | 'dog' | 'frog' | 'sheep';
   /** 耳朵大小（1 = 流行毛绒壳的比例，直径约为手机宽度的 1/3） */
   earScale: number;
   /** 公仔大头：壳顶上一颗毛绒脑袋（形状跟耳朵类型走） */
@@ -32,6 +46,12 @@ export interface Theme {
   earImage: string | null;
   headImage: string | null;
   charmImage: string | null;
+  /** 壁纸图片（素材库），有它时代替渐变壁纸 */
+  wallpaperImage: string | null;
+  /** 手机背面：自己上传的整张壳背面照片 */
+  backImage: string | null;
+  /** 背面的公仔造型（毛绒 / 软胶等壳上画出来的立体公仔） */
+  caseCharacter: CaseCharacter;
   charm: 'none' | 'strap' | 'chain' | 'pearl' | 'star' | 'bear';
   charmColor: string;
   wallpaper: string;
@@ -101,9 +121,36 @@ export interface Settings {
   mvuWeatherPath: string;
   /** 日历显示现实节日（含农历） */
   festivals: boolean;
+  /** 装扮方案：保存下来的整套外观 */
+  outfits: { id: string; name: string; theme: Theme; created: number }[];
+  /** 收起成摆件时显示背面 */
+  decorBack: boolean;
+  /** 对方什么时候回复：auto 停顿后自动；manual 点按钮才回；story 等下一段正文后一起更新 */
+  replyMode: 'auto' | 'manual' | 'story';
+  /** 自动模式下停顿多少秒后请求回复 */
+  replyDelay: number;
+  /** 单个会话的回复方式（覆盖全局）：键为 聊天|人物或群 ID */
+  convReply: Record<string, 'auto' | 'manual' | 'story'>;
   /** 外观版本：旧版配色升级时整体换成新主题 */
   themeRev: number;
   theme: Theme;
+  /** 广场的显示与通知偏好（所有聊天通用） */
+  square: SquarePrefs;
+}
+
+export interface SquarePrefs {
+  /** 外语帖子直接显示翻译 */
+  autoTranslate: boolean;
+  /** 外国网友的比例 */
+  foreign: 'few' | 'some' | 'many';
+  /** 每次刷新的帖子数量 */
+  batch: 'small' | 'medium' | 'large';
+  /** 哪些通知要显示 */
+  notify: { like: boolean; repost: boolean; reply: boolean; quote: boolean; follow: boolean; dm: boolean };
+  /** 只显示我关注的人的通知 */
+  notifyFollowingOnly: boolean;
+  /** 帖子字号 */
+  fontSize: number;
 }
 
 export const FONTS: { label: string; value: string }[] = [
@@ -130,7 +177,8 @@ export const WALLPAPERS: { label: string; value: string }[] = [
   { label: '夜航', value: 'radial-gradient(100% 70% at 20% 0%, #1d2633 0%, #11151c 60%, #08090c 100%)' },
 ];
 
-export const BODY_COLORS = ['#d6d0c6', '#c9c4bd', '#b7aca2', '#8f8a84', '#3a332a', '#2b2b2d'];
+/** 机身颜色：前两个是 iPhone Duo 的官方配色（星光白、夜空） */
+export const BODY_COLORS = ['#e8e4dc', '#1f2b45', '#d6d0c6', '#c9c4bd', '#b7aca2', '#8f8a84', '#3a332a', '#2b2b2d'];
 
 export const CASE_COLORS = ['#ece7df', '#d8cfc4', '#c8b9ad', '#b9c1b5', '#aab3bd', '#3a3430', '#1b1b1d'];
 
@@ -219,6 +267,9 @@ export const DEFAULT_THEME: Theme = {
   earImage: null,
   headImage: null,
   charmImage: null,
+  wallpaperImage: null,
+  backImage: null,
+  caseCharacter: 'none',
   charm: 'none',
   charmColor: '#a8834f',
   wallpaper: WALLPAPERS[0]!.value,
@@ -271,8 +322,14 @@ export const DEFAULT_SETTINGS: Settings = {
   mvuPlacePath: '',
   mvuWeatherPath: '',
   festivals: true,
+  outfits: [],
+  decorBack: true,
+  replyMode: 'auto',
+  replyDelay: 6,
+  convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
+  square: { autoTranslate: false, foreign: 'some', batch: 'medium', notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 },
 };
 
 /** 把 #rrggbb + 透明度(0–100) 转成 rgba。 */
@@ -300,3 +357,14 @@ export const CHAT_PRESETS: { label: string; apply: Partial<Theme> }[] = [
 ];
 
 export const ACCENTS = ['#3d4b5c', '#7f8c7a', '#c8a86b', '#b98f8a', '#8a9bb0', '#0a84ff', '#07c160'];
+/** 内置装扮方案：一键换上整套（主题 + 手机壳 + 公仔） */
+export const OUTFIT_PRESETS: { name: string; theme: Partial<Theme> }[] = [
+  { name: '垂耳小狗', theme: { ...FAMILIES[0]!.apply, caseStyle: 'plush', caseColor: '#f4f1ea', caseThickness: 20, caseCharacter: 'dog', caseEars: 'dog', earScale: 1, plushHead: false, plushTail: false, charm: 'none' } },
+  { name: '奶油小熊', theme: { ...FAMILIES[0]!.apply, caseStyle: 'plush', caseColor: '#ead8c2', caseThickness: 20, caseCharacter: 'bear', caseEars: 'bear', earScale: 1, plushHead: false, plushTail: true, charm: 'none' } },
+  { name: '果冻兔', theme: { ...FAMILIES[1]!.apply, caseStyle: 'jelly', caseColor: '#f2c4cf', caseThickness: 18, caseCharacter: 'bunny', caseEars: 'bunny', earScale: 1, plushHead: false, plushTail: false, charm: 'none' } },
+  { name: '熊猫', theme: { ...FAMILIES[0]!.apply, caseStyle: 'plush', caseColor: '#f7f6f3', caseThickness: 20, caseCharacter: 'panda', caseEars: 'bear', earScale: 0.9, plushHead: false, plushTail: false, charm: 'none' } },
+  { name: '小青蛙', theme: { ...FAMILIES[1]!.apply, caseStyle: 'jelly', caseColor: '#b9d39a', caseThickness: 18, caseCharacter: 'frog', caseEars: 'frog', earScale: 1, plushHead: false, plushTail: false, charm: 'none' } },
+  { name: '小羊', theme: { ...FAMILIES[1]!.apply, caseStyle: 'plush', caseColor: '#f3ede2', caseThickness: 20, caseCharacter: 'sheep', caseEars: 'sheep', earScale: 1, plushHead: false, plushTail: true, charm: 'none' } },
+  { name: '灰猫', theme: { ...FAMILIES[1]!.apply, caseStyle: 'plush', caseColor: '#b8bcc4', caseThickness: 20, caseCharacter: 'cat', caseEars: 'cat', earScale: 1, plushHead: false, plushTail: true, charm: 'none' } },
+  { name: '黑金皮革', theme: { ...FAMILIES[2]!.apply, caseCharacter: 'none', caseEars: 'none', plushHead: false, plushTail: false } },
+];

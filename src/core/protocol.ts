@@ -9,7 +9,7 @@ export interface Proposal {
   actor?: string;
   to?: string;
   refers?: string;
-  content?: { text?: string; quote?: boolean; image?: string; voice?: string; location?: string; sticker?: string; share?: { title?: string; desc?: string } };
+  content?: { text?: string; quote?: boolean; image?: string; voice?: string; location?: string; sticker?: string; share?: { title?: string; desc?: string }; trans?: string };
   /** 红包：个数、玩法 normal | lucky */
   count?: number;
   mode?: 'normal' | 'lucky';
@@ -21,6 +21,15 @@ export interface Proposal {
   group?: string;
   name?: string;
   members?: string[];
+  /** 广场：新账号、热搜、语言、标签、引用的帖子、发帖时间（几分钟前）、初始热度 */
+  account?: { handle?: string; name?: string; bio?: string; lang?: string; region?: string; followers?: number; following?: number; verified?: boolean; person?: string; open?: boolean };
+  topics?: { tag?: string; heat?: number; desc?: string; story?: boolean }[];
+  lang?: string;
+  tags?: string[];
+  quote?: string;
+  ago?: number;
+  likes?: number;
+  reposts?: number;
   /** 回复的消息 / 评论事件 ID */
   replyTo?: string;
   /** 朋友圈动态 ID（即 moment.post 事件 ID） */
@@ -52,7 +61,7 @@ export interface ParsedUpdate {
 export type ParseResult = { ok: true; data: ParsedUpdate } | { ok: false; error: string };
 
 const TAG = 'stphone_update';
-export const MAX_PROPOSALS = 30;
+export const MAX_PROPOSALS = 60;
 
 /**
  * 从模型回复中取出最后一个完整的 <stphone_update> 块并解析。

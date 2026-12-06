@@ -52,9 +52,11 @@ const out = process.argv[2] || './shots/';
   const lin = await state().then(s => Object.values(s.people).find(x => x.name === '林澈').id);
   await p.click(L('.sp-row >> text=林澈'));
   await p.waitForTimeout(200);
-  p.once('filechooser', fc => fc.setFiles(path.join(__dirname, 'bg.png')));
   await p.on('dialog', d => d.accept());
   await p.click(L('.sp-prof-av'));
+  await p.waitForTimeout(200);
+  p.once('filechooser', fc => fc.setFiles(path.join(__dirname, 'bg.png')));
+  await p.click('#stphone-root .sp-lib-sheet .sp-lib-add');
   await p.waitForTimeout(800);
   await phoneShot('v6-profile');
 

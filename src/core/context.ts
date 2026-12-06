@@ -5,6 +5,7 @@ import { displayName } from './views.ts';
 import { recalledMap, redPacketStates, richLabel } from './wechat.ts';
 import { chatTimeLabel, parts, storyNow, timeline, timeStr, WEEKDAYS, type StoryTime } from './clock.ts';
 import { lunarOf, upcoming } from './calendar.ts';
+import { describeSquare, squareRelated, squareState, type SquareState } from './square.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -18,7 +19,8 @@ function contentOf(e: PhoneEvent): string {
   return richLabel(e.payload);
 }
 
-export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean; groupNames?: Map<string, string> } = {}): string {
+export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean; groupNames?: Map<string, string>; sq?: SquareState } = {}): string {
+  if (e.type.startsWith('sq.')) return opts.sq ? describeSquare(a, opts.sq, e, id => who(a, id)) : '';
   const unread = opts.read === false && e.actor !== 'user' ? '（{{user}} 尚未查看）' : '';
   const gname = (gid: unknown) => opts.groupNames?.get(String(gid)) ?? '群聊';
   switch (e.type) {
@@ -91,7 +93,9 @@ function upcomingLines(a: Archive, chat: ChatView, now: StoryTime, days: number,
   return upcoming(a, chat, now.minutes, days, { real }).map(u => {
     const p = parts(u.minutes);
     const when = u.inDays === 0 ? '今天' : u.inDays === 1 ? '明天' : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
-    return `${when}：${u.item.title}${u.item.time ? ` ${u.item.time}` : ''}${u.item.note ? `（${u.item.note}）` : ''}`;
+    const it = u.item;
+    const with_ = it.people?.length ? `，和 ${it.people.map(x => displayName(a, x)).join('、')}` : '';
+    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ''}` : ''}${it.place ? ` @${it.place}` : ''}${with_}${it.from === 'user' ? '（{{user}} 自己记的，别人不一定知道）' : ''}${it.note ? `（${it.note}）` : ''}`;
   });
 }
 
@@ -112,7 +116,9 @@ const HISTORY_PER_CONV = 4;
 export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: boolean } = {}): Injection {
   const groups = groupStates(a, chat);
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
-  const effective = a.events.filter(e => INJECT_TYPES.includes(e.type) && isEventEffective(a, e, chat));
+  const sq = squareState(a, chat);
+  // 广场只把和 {{user}} 有关的内容交给正文
+  const effective = a.events.filter(e => (INJECT_TYPES.includes(e.type) || squareRelated(a, sq, e)) && isEventEffective(a, e, chat));
   const fresh = effective.filter(e => !isCounted(e, chat)).slice(-MAX_NEW_IN_INJECTION);
   const freshIds = new Set(fresh.map(e => e.id));
   const convOf = (e: PhoneEvent) => (e.payload.group ? `grp_${String(e.payload.group)}` : `dm_${e.actor === 'user' ? String(e.payload.to) : e.actor}`);
@@ -124,7 +130,7 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     out.push(
       '【手机：本轮之前新发生的互动】',
       '以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。',
-      ...fresh.map(e => `- ${describeEvent(a, e, { read: isRead(e), groupNames })}`),
+      ...fresh.map(e => `- ${describeEvent(a, e, { read: isRead(e), groupNames, sq })}`),
     );
   }
   const history: string[] = [];
@@ -141,6 +147,7 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
     history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ''}」` : `给 ${who(a, p.to ?? '')}`}（已领 ${p.grabs.length}/${p.count}）`);
   }
+  if (a.sqMe?.name && sq.posts.size) history.push(`- {{user}} 在广场（公开社交平台）的网名是「${a.sqMe.name}」@${a.sqMe.handle}，粉丝 ${sq.followers.size}；${a.sqMe.public ? '认识 {{user}} 的人知道这个账号是 TA' : '路人和认识的人都不知道这个账号是 {{user}}，除非剧情里公开过'}${a.sqMe.locked ? '；帖子受保护，只有关注者能看到' : ''}`);
   if (history.length) out.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push('【手机日历：接下来 7 天】', ...soon.map(x => `- ${x}`));
@@ -288,6 +295,13 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     }
   }
 
+  // 最后一条是 {{user}} 发的会话：等待对方回应
+  const unanswered: string[] = [];
+  for (const conv of Object.values(a.convs)) {
+    const evs = a.events.filter(e => isEventEffective(a, e, chat) && ['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat'].includes(e.type) && (conv.kind === 'group' ? e.payload.group === conv.personId : !e.payload.group && (e.actor === conv.personId || e.payload.to === conv.personId)));
+    const last = evs.at(-1);
+    if (last?.actor === 'user') unanswered.push(conv.kind === 'group' ? `群「${groupNames.get(conv.personId) ?? ''}」` : `${displayName(a, conv.personId)}(${conv.personId})`);
+  }
   const pendingToNpc = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && t.from === 'user');
   const pendingRequests = friendRequests(a, chat).filter(r => r.status === 'pending' && r.from === 'user');
   const wallet = walletState(a, chat);
@@ -295,7 +309,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
 
   const task =
     input.mode === 'reply'
-      ? '任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。'
+      ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join('、')} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ''}`
       : input.mode === 'refresh'
         ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ''}」` : input.scopeMoments ? '朋友圈' : '全部会话'}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。`
         : input.scopeGroupId

@@ -71,7 +71,18 @@ export type EventType =
   /** 人物看了私聊但没回 */
   | 'dm.read'
   | 'calendar.add'
-  | 'calendar.remove';
+  | 'calendar.remove'
+  /** 广场（类似 Twitter） */
+  | 'sq.account'
+  | 'sq.post'
+  | 'sq.repost'
+  | 'sq.unrepost'
+  | 'sq.like'
+  | 'sq.unlike'
+  | 'sq.follow'
+  | 'sq.unfollow'
+  | 'sq.dm'
+  | 'sq.trend';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
@@ -185,6 +196,28 @@ export interface Archive {
   ops: Record<string, string>;
   /** {{user}} 在手机里的资料（头像、签名、朋友圈封面） */
   me?: MeProfile;
+  /** {{user}} 在广场上的网名账号 */
+  sqMe?: SqMe;
+}
+
+export interface SqMe {
+  handle: string;
+  name: string;
+  bio?: string;
+  avatar?: string;
+  /** 通知已读到的 seq */
+  seenSeq?: number;
+  /** 保护帖子：只有关注你的人能看到、互动 */
+  locked?: boolean;
+  /** 谁可以私信你 */
+  dmFrom?: 'all' | 'following' | 'none';
+  /** 认识的人知道这个账号是你 */
+  public?: boolean;
+  /** 静音（不看 TA 的帖子和通知）、屏蔽（TA 不能和你互动）的账号 */
+  muted?: string[];
+  blocked?: string[];
+  /** 静音词：含这些词的帖子不显示 */
+  mutedWords?: string[];
 }
 
 export interface MeProfile {

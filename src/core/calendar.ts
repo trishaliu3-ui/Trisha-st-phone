@@ -8,7 +8,10 @@ import { dayIndex, parts, toMinutes } from './clock.ts';
 import type { Proposal } from './protocol.ts';
 import type { Archive } from './types.ts';
 
-export type CalKind = 'plan' | 'anniversary' | 'festival' | 'birthday' | 'reminder';
+export type CalKind = 'plan' | 'anniversary' | 'festival' | 'birthday' | 'reminder' | 'activity' | 'date' | 'exam' | 'work';
+export type CalRepeat = 'none' | 'weekly' | 'monthly' | 'yearly';
+/** 玩家可以选的类型 */
+export const USER_KINDS: [CalKind, string][] = [['activity', '活动'], ['date', '约会'], ['plan', '安排'], ['exam', '考试'], ['work', '工作'], ['reminder', '提醒'], ['anniversary', '纪念日']];
 
 export interface CalItem {
   id: string;
@@ -16,9 +19,14 @@ export interface CalItem {
   /** YYYY-MM-DD；每年重复的为 MM-DD */
   date: string;
   time?: string;
+  /** 结束时间 HH:mm */
+  end?: string;
+  place?: string;
   note?: string;
   kind: CalKind;
   yearly: boolean;
+  /** 重复：每周 / 每月 / 每年（yearly 为旧字段，等同每年） */
+  repeat: CalRepeat;
   people?: string[];
   /** 来源：玩家添加 / 正文里约好的 / 节日 / 生日 */
   from: 'user' | 'story' | 'real' | 'world' | 'person';
@@ -129,9 +137,12 @@ export function calendarItems(a: Archive, chat: ChatView): CalItem[] {
       title: String(e.payload.title ?? ''),
       date: String(e.payload.date ?? ''),
       ...(e.payload.time ? { time: String(e.payload.time) } : {}),
+      ...(e.payload.end ? { end: String(e.payload.end) } : {}),
+      ...(e.payload.place ? { place: String(e.payload.place) } : {}),
       ...(e.payload.note ? { note: String(e.payload.note) } : {}),
       kind: (e.payload.kind as CalKind) ?? 'plan',
-      yearly: !!e.payload.yearly,
+      yearly: !!e.payload.yearly || e.payload.repeat === 'yearly',
+      repeat: (['weekly', 'monthly', 'yearly'].includes(String(e.payload.repeat)) ? e.payload.repeat : e.payload.yearly ? 'yearly' : 'none') as CalRepeat,
       ...(Array.isArray(e.payload.people) ? { people: (e.payload.people as string[]).filter(x => a.people[x]) } : {}),
       from: e.origin === 'user' ? (e.payload.kind === 'festival' ? 'world' : 'user') : 'story',
     });
@@ -145,14 +156,25 @@ export function itemsOn(a: Archive, chat: ChatView, minutes: number, opts: { rea
   const md = `${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
   const full = `${p.y}-${md}`;
   const out: CalItem[] = [];
-  if (opts.real) for (const f of realFestivals(minutes)) out.push({ id: `real:${f}`, title: f, date: full, kind: 'festival', yearly: true, from: 'real' });
+  if (opts.real) for (const f of realFestivals(minutes)) out.push({ id: `real:${f}`, title: f, date: full, kind: 'festival', yearly: true, repeat: 'yearly', from: 'real' });
   for (const person of Object.values(a.people)) {
-    if (person.birthday === md && !person.status) out.push({ id: `bd:${person.id}`, title: `${a.contacts[person.id]?.remark || person.name}的生日`, date: md, kind: 'birthday', yearly: true, people: [person.id], from: 'person' });
+    if (person.birthday === md && !person.status) out.push({ id: `bd:${person.id}`, title: `${a.contacts[person.id]?.remark || person.name}的生日`, date: md, kind: 'birthday', yearly: true, repeat: 'yearly', people: [person.id], from: 'person' });
   }
-  if (a.me?.birthday === md) out.push({ id: 'bd:user', title: '我的生日', date: md, kind: 'birthday', yearly: true, from: 'person' });
+  if (a.me?.birthday === md) out.push({ id: 'bd:user', title: '我的生日', date: md, kind: 'birthday', yearly: true, repeat: 'yearly', from: 'person' });
   for (const it of calendarItems(a, chat)) {
     const d = it.date.length === 5 ? it.date : it.date.slice(5);
-    if (it.yearly ? d === md : it.date === full) out.push(it);
+    if (it.repeat === 'yearly' || it.yearly) {
+      if (d === md) out.push(it);
+      continue;
+    }
+    if (it.repeat === 'weekly' || it.repeat === 'monthly') {
+      const start = toMinutes(it.date);
+      if (start === null || dayIndex(minutes) < dayIndex(start)) continue;
+      const sp = parts(start);
+      if (it.repeat === 'weekly' ? sp.wd === p.wd : sp.d === p.d) out.push(it);
+      continue;
+    }
+    if (it.date === full) out.push(it);
   }
   return out;
 }
@@ -168,18 +190,42 @@ export function upcoming(a: Archive, chat: ChatView, now: number, days: number, 
 const DATE_FULL = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MD = /^\d{2}-\d{2}$/;
 
-function cleanItem(input: { title?: string; date?: string; time?: string; note?: string; kind?: string; yearly?: boolean; people?: string[] }): Record<string, unknown> | string {
+export interface CalInput {
+  /** 修改已有日程时给出原 ID */
+  item?: string;
+  title?: string;
+  date?: string;
+  time?: string;
+  end?: string;
+  place?: string;
+  note?: string;
+  kind?: string;
+  yearly?: boolean;
+  repeat?: string;
+  people?: string[];
+}
+
+const HM = /^\d{1,2}:\d{2}$/;
+
+function cleanItem(input: CalInput): Record<string, unknown> | string {
   const title = String(input.title ?? '').trim().slice(0, 40);
   if (!title) return '请填写标题';
   const date = String(input.date ?? '').trim();
-  const yearly = !!input.yearly || DATE_MD.test(date);
+  const yearly = !!input.yearly || input.repeat === 'yearly' || DATE_MD.test(date);
+  const repeat = yearly ? 'yearly' : input.repeat === 'weekly' || input.repeat === 'monthly' ? input.repeat : 'none';
+  if (repeat !== 'none' && repeat !== 'yearly' && !DATE_FULL.test(date)) return '重复的日程需要完整的开始日期';
   if (!(DATE_FULL.test(date) && toMinutes(date) !== null) && !(yearly && (DATE_MD.test(date) || DATE_FULL.test(date)))) return '日期格式应为 YYYY-MM-DD';
-  const kind = ['plan', 'anniversary', 'festival', 'reminder'].includes(String(input.kind)) ? String(input.kind) : 'plan';
+  const kind = ['plan', 'anniversary', 'festival', 'reminder', 'activity', 'date', 'exam', 'work'].includes(String(input.kind)) ? String(input.kind) : 'plan';
+  const time = input.time && HM.test(input.time) ? input.time : '';
+  const end = time && input.end && HM.test(input.end) ? input.end : '';
   return {
-    item: newId('cal'),
+    item: input.item || newId('cal'),
     title,
     date: yearly && DATE_FULL.test(date) ? date.slice(5) : date,
-    ...(input.time && /^\d{1,2}:\d{2}$/.test(input.time) ? { time: input.time } : {}),
+    ...(time ? { time } : {}),
+    ...(end ? { end } : {}),
+    ...(input.place?.trim() ? { place: input.place.trim().slice(0, 40) } : {}),
+    ...(repeat === 'weekly' || repeat === 'monthly' ? { repeat } : {}),
     ...(input.note?.trim() ? { note: input.note.trim().slice(0, 120) } : {}),
     kind,
     ...(yearly ? { yearly: true } : {}),
@@ -188,8 +234,9 @@ function cleanItem(input: { title?: string; date?: string; time?: string; note?:
 }
 
 /** 玩家添加日程：不挂楼层（剧情回退不删除） */
-export function userAddCalendar(a: Archive, ctx: ApplyContext, opId: string, input: Parameters<typeof cleanItem>[0]): OpResult {
+export function userAddCalendar(a: Archive, ctx: ApplyContext, opId: string, input: CalInput): OpResult {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId]!, duplicate: true };
+  if (input.item && !calendarItems(a, ctx.chat).some(i => i.id === input.item)) return { ok: false, reason: '日程不存在' };
   const payload = cleanItem(input);
   if (typeof payload === 'string') return { ok: false, reason: payload };
   const e = pushEvent(a, { ...ctx, source: { ...ctx.source, anchor: null } }, { type: 'calendar.add', origin: 'user', actor: 'user', payload, opId });
@@ -206,7 +253,7 @@ export function userRemoveCalendar(a: Archive, ctx: ApplyContext, opId: string, 
 /** 正文里约好的事（“周六一起看比赛”）：模型换算成具体日期后提议 */
 export function applyCalendar(a: Archive, p: Proposal, ctx: ApplyContext, resolvePerson: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
   const people = (p.members ?? []).map(resolvePerson).filter((x): x is string => !!x && x !== 'failed');
-  const payload = cleanItem({ title: p.title ?? p.name ?? '', date: p.date ?? '', ...(p.time ? { time: p.time } : {}), ...(p.note ? { note: p.note } : {}), kind: 'plan', people });
+  const payload = cleanItem({ title: p.title ?? p.name ?? '', date: p.date ?? '', ...(p.time ? { time: p.time } : {}), ...(p.place ? { place: p.place } : {}), ...(p.note ? { note: p.note } : {}), kind: 'plan', people });
   if (typeof payload === 'string') return { outcome: 'rejected', reason: payload };
   const dup = calendarItems(a, ctx.chat).find(i => i.title === payload.title && i.date === payload.date);
   if (dup) return { outcome: 'noop', reason: '已经记在日历上了' };

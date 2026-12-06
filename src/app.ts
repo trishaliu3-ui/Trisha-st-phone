@@ -31,6 +31,9 @@ import { userEditPersona } from './core/persona.ts';
 import { parseStoryTime, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
 import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
+import { userSqDm, userSqFollow, userSqPost, userSqToggle, squareState, type SquareState } from './core/square.ts';
+import { buildSquarePrompt, type SquareMode } from './core/square-prompt.ts';
+import type { SqMe } from './core/types.ts';
 
 /** 模型生成的人物草稿（导入、生成、摇一摇共用） */
 export interface PersonDraft {
@@ -251,9 +254,12 @@ export class PhoneApp {
     const timePassed = TIME_WORDS.test(reply);
     this.sinceUpdate += 1;
     // 智能：正文提到手机、剧情时间明显推进，或隔了几轮没检查时，才请人物看看要不要主动发消息/发圈
-    if (mode === 'mention' && !mentioned) return;
-    if (mode === 'smart' && !mentioned && !timePassed && this.sinceUpdate < Math.max(1, this.settings.updateEvery)) return;
+    // 有“跟正文一起”等待回复的会话时，这一轮一定要更新
+    const waitingStory = [...this.awaiting.values()].some(sc => this.replyModeOf(sc) === 'story');
+    if (mode === 'mention' && !mentioned && !waitingStory) return;
+    if (mode === 'smart' && !mentioned && !timePassed && !waitingStory && this.sinceUpdate < Math.max(1, this.settings.updateEvery)) return;
     this.sinceUpdate = 0;
+    for (const [k, sc] of [...this.awaiting]) if (this.replyModeOf(sc) === 'story') this.awaiting.delete(k);
     const { user, char } = host.names();
     const source: EventSource = { kind: 'reply', requestId: newId('rq'), anchor };
     const res = await this.coord.submit({
@@ -304,7 +310,7 @@ export class PhoneApp {
 
   async send(personId: string, text: string, opId: string, kind: MsgKind = 'text', opts: SendOpts = {}): Promise<OpResult> {
     const r = await this.op((d, c) => userSendDm(d, c, opId, personId, text, kind, opts));
-    if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply({ personId });
+    if (r.ok && !r.duplicate ) this.scheduleReply({ personId });
     return r;
   }
 
@@ -314,19 +320,64 @@ export class PhoneApp {
   }
 
   /** 连续操作时合并：最后一次操作 1.5 秒后才请求对方回应。 */
+  /** 等待回复的会话（手动模式或“跟正文一起”模式下，玩家发了消息还没请求回复） */
+  awaiting = new Map<string, Scope>();
+
+  /** 这个会话的回复方式：会话单独设置 > 全局设置 */
+  replyModeOf(scope: Scope): 'auto' | 'manual' | 'story' {
+    const id = scope.personId ?? scope.groupId;
+    const own = id ? this.settings.convReply[`${host.chatKey()}|${id}`] : undefined;
+    if (own) return own;
+    if (!this.settings.autoReply) return 'manual';
+    return this.settings.replyMode;
+  }
+
+  setConvReplyMode(scope: Scope, mode: 'auto' | 'manual' | 'story' | null): void {
+    const id = scope.personId ?? scope.groupId;
+    if (!id) return;
+    const k = `${host.chatKey()}|${id}`;
+    if (mode) this.settings.convReply[k] = mode;
+    else delete this.settings.convReply[k];
+    host.saveSettings();
+    this.emit();
+  }
+
+  /**
+   * 玩家在手机上做了事之后，按回复方式请对方回应：
+   * 自动：停顿一会儿（可调）再请求，连着发几句会合并成一次；手动：等玩家点“让对方回复”；跟正文一起：等下一段正文后统一更新。
+   */
   private scheduleReply(scope: Scope): void {
     const key = PhoneApp.scopeKey(scope);
     const old = this.replyTimers.get(key);
     if (old) clearTimeout(old);
+    const mode = this.replyModeOf(scope);
+    if (mode !== 'auto') {
+      this.awaiting.set(key, scope);
+      this.emit();
+      return;
+    }
     if (!scope.moments) this.typing.add(key);
     this.emit();
     this.replyTimers.set(
       key,
-      setTimeout(() => {
-        this.replyTimers.delete(key);
-        void this.requestReply(scope);
-      }, 1500),
+      setTimeout(
+        () => {
+          this.replyTimers.delete(key);
+          void this.requestReply(scope);
+        },
+        Math.max(1, this.settings.replyDelay || 6) * 1000,
+      ),
     );
+  }
+
+  /** 手动模式：现在就请对方回复 */
+  replyNow(scope: Scope): void {
+    const key = PhoneApp.scopeKey(scope);
+    this.awaiting.delete(key);
+    const old = this.replyTimers.get(key);
+    if (old) clearTimeout(old);
+    this.replyTimers.delete(key);
+    void this.requestReply(scope);
   }
 
   private scopeInput(scope: Scope) {
@@ -384,7 +435,7 @@ export class PhoneApp {
 
   async groupSend(groupId: string, text: string, opId: string, kind: MsgKind = 'text', opts: SendOpts = {}): Promise<OpResult> {
     const r = await this.op((d, c) => userGroupSend(d, c, opId, groupId, text, kind, opts));
-    if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply({ groupId });
+    if (r.ok && !r.duplicate ) this.scheduleReply({ groupId });
     return r;
   }
 
@@ -403,7 +454,7 @@ export class PhoneApp {
   // ---------- 好友申请 ----------
   async sendFriendRequest(personId: string, greeting: string): Promise<OpResult> {
     const r = await this.op((d, c) => userSendFriendRequest(d, c, newId('op'), personId, greeting));
-    if (r.ok && this.settings.autoReply) this.scheduleReply({ personId });
+    if (r.ok ) this.scheduleReply({ personId });
     return r;
   }
 
@@ -434,7 +485,7 @@ export class PhoneApp {
   // ---------- 朋友圈 ----------
   async postMoment(text: string, image: string, visibility: 'all' | 'private'): Promise<OpResult> {
     const r = await this.op((d, c) => userPostMoment(d, c, newId('op'), text, image, visibility));
-    if (r.ok && visibility === 'all' && this.settings.autoReply) this.scheduleReply({ moments: true });
+    if (r.ok && visibility === 'all' ) this.scheduleReply({ moments: true });
     return r;
   }
 
@@ -444,7 +495,7 @@ export class PhoneApp {
 
   async comment(postId: string, text: string, replyTo?: string): Promise<OpResult> {
     const r = await this.op((d, c) => userComment(d, c, newId('op'), postId, text, replyTo));
-    if (r.ok && this.settings.autoReply) this.scheduleReply({ moments: true });
+    if (r.ok ) this.scheduleReply({ moments: true });
     return r;
   }
 
@@ -459,7 +510,7 @@ export class PhoneApp {
 
   async sendTransfer(personId: string, amount: string, note: string, opId: string): Promise<OpResult> {
     const r = await this.op((d, c) => userSendTransfer(d, c, opId, personId, amount, note));
-    if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply({ personId });
+    if (r.ok && !r.duplicate ) this.scheduleReply({ personId });
     return r;
   }
 
@@ -576,7 +627,7 @@ export class PhoneApp {
     const r = await this.op((d, c) => (where.group ? userGroupSend(d, c, opId, where.group, share.title, 'share', { share }) : userSendDm(d, c, opId, where.dm!, share.title || '分享', 'share', { share })));
     if (!r.ok) return r;
     if (note.trim()) await this.op((d, c) => (where.group ? userGroupSend(d, c, newId('op'), where.group, note, 'text') : userSendDm(d, c, newId('op'), where.dm!, note, 'text')));
-    if (this.settings.autoReply) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
     return r;
   }
 
@@ -635,18 +686,128 @@ export class PhoneApp {
 
   async pat(where: { dm?: string; group?: string }, target: string): Promise<OpResult> {
     const r = await this.op((d, c) => userPat(d, c, newId('op'), where, target));
-    if (r.ok && !r.duplicate && this.settings.autoReply && target !== 'user') this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    if (r.ok && !r.duplicate && target !== 'user') this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
     return r;
   }
 
   async sendRedPacket(where: { dm?: string; group?: string }, amount: string, count: number, mode: 'normal' | 'lucky', note: string, opId: string): Promise<OpResult> {
     const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count, mode, note));
-    if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    if (r.ok && !r.duplicate ) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
     return r;
   }
 
   grabRedPacket(packetId: string) {
     return this.op((d, c) => userGrabRedPacket(d, c, newId('op'), packetId));
+  }
+
+  // ---------- 广场 ----------
+  /** 正在生成的广场内容（键：模式+对象），界面显示加载中 */
+  sqBusy = new Set<string>();
+  /** 手动模式下，等玩家点“看看反应”的帖子 */
+  sqAwaiting = new Set<string>();
+
+  square(): SquareState {
+    return squareState(this.state!, host.chatView());
+  }
+
+  setSqMe(patch: Partial<SqMe>): Promise<OpResult> {
+    return this.op(d => {
+      const cur: SqMe = { handle: '', name: '', ...(d.sqMe ?? {}) };
+      const next: SqMe = { ...cur };
+      if (patch.name !== undefined) next.name = patch.name.trim().slice(0, 30);
+      if (patch.handle !== undefined) next.handle = patch.handle.trim().replace(/^@/, '').replace(/\s+/g, '_').slice(0, 24);
+      if (patch.bio !== undefined) next.bio = patch.bio.trim().slice(0, 120);
+      if (patch.avatar !== undefined) next.avatar = patch.avatar || undefined;
+      if (patch.seenSeq !== undefined) next.seenSeq = patch.seenSeq;
+      for (const k of ['locked', 'public'] as const) if (patch[k] !== undefined) next[k] = patch[k];
+      if (patch.dmFrom !== undefined) next.dmFrom = patch.dmFrom;
+      for (const k of ['muted', 'blocked', 'mutedWords'] as const) if (patch[k] !== undefined) next[k] = [...new Set(patch[k]!.map(x => x.trim()).filter(Boolean))].slice(0, 200);
+      if (!next.avatar) delete next.avatar;
+      if (!next.bio) delete next.bio;
+      if (!next.name) return { ok: false, reason: '网名不能为空' };
+      if (!next.handle) next.handle = `user${Math.random().toString(36).slice(2, 8)}`;
+      d.sqMe = next;
+      return { ok: true, eventId: 'sqme', duplicate: false };
+    });
+  }
+
+  markSqSeen(): void {
+    const top = this.square().notices[0];
+    if (top && (this.state?.sqMe?.seenSeq ?? 0) < top.seq) void this.setSqMe({ seenSeq: top.seq });
+  }
+
+  async sqPost(input: { text: string; image?: string; replyTo?: string; quote?: string }): Promise<OpResult> {
+    const r = await this.op((d, c) => userSqPost(d, c, newId('op'), input));
+    if (r.ok && !r.duplicate) this.sqAfterUser({ mode: 'react', post: r.eventId });
+    return r;
+  }
+
+  sqToggle(kind: 'like' | 'repost', postId: string): Promise<OpResult> {
+    return this.op((d, c) => userSqToggle(d, c, newId('op'), kind, postId));
+  }
+
+  sqFollow(account: string, follow: boolean): Promise<OpResult> {
+    return this.op((d, c) => userSqFollow(d, c, newId('op'), account, follow));
+  }
+
+  async sqDm(account: string, text: string): Promise<OpResult> {
+    const r = await this.op((d, c) => userSqDm(d, c, newId('op'), account, text));
+    if (r.ok && !r.duplicate) this.sqAfterUser({ mode: 'dm', account });
+    return r;
+  }
+
+  /** 玩家在广场上做了事之后，按回复方式决定什么时候生成别人的反应 */
+  private sqAfterUser(job: { mode: SquareMode; post?: string; account?: string }): void {
+    const key = `sq:${job.mode}:${job.post ?? job.account ?? ''}`;
+    const mode = this.settings.autoReply ? this.settings.replyMode : 'manual';
+    if (mode !== 'auto') {
+      if (job.post) this.sqAwaiting.add(job.post);
+      if (job.account) this.sqAwaiting.add(job.account);
+      this.emit();
+      return;
+    }
+    const old = this.replyTimers.get(key);
+    if (old) clearTimeout(old);
+    this.sqBusy.add(key);
+    this.emit();
+    this.replyTimers.set(
+      key,
+      setTimeout(
+        () => {
+          this.replyTimers.delete(key);
+          void this.sqGenerate(job.mode, job, true);
+        },
+        Math.max(1, this.settings.replyDelay || 6) * 1000,
+      ),
+    );
+  }
+
+  sqBusyKey(mode: SquareMode, target = ''): string {
+    return `sq:${mode}:${target}`;
+  }
+
+  /** 生成广场内容：首页、热搜、话题、账号主页、反应、私信回复 */
+  async sqGenerate(mode: SquareMode, opts: { tag?: string; account?: string; post?: string } = {}, quiet = false): Promise<void> {
+    if (!this.coord) return;
+    const target = opts.post ?? opts.account ?? opts.tag ?? '';
+    const key = this.sqBusyKey(mode, target);
+    if (opts.post) this.sqAwaiting.delete(opts.post);
+    if (opts.account) this.sqAwaiting.delete(opts.account);
+    this.sqBusy.add(key);
+    if (!quiet) this.setStatus({ kind: 'busy', text: '广场加载中…' });
+    else this.emit();
+    const { user, char } = host.names();
+    const chat: any[] = host.ctx().chat ?? [];
+    const sqInput = { mode, charName: char, userName: user, lore: host.loreExcerpt(), memory: host.memoryExcerpt(), recentStory: host.recentStory(chat.length), foreign: this.settings.square.foreign, batch: this.settings.square.batch, ...opts };
+    const res = await this.coord.submit({
+      input: { mode: 'phone_reply', charName: char, userName: user, lore: '', recentStory: [] },
+      source: { kind: mode === 'react' || mode === 'dm' ? 'phone_reply' : 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
+      prompt: (a, c) => buildSquarePrompt(a, c, sqInput),
+      key,
+    });
+    this.sqBusy.delete(key);
+    if (quiet && res.status === 'empty') return this.setStatus({ kind: 'idle' });
+    this.report(res, '广场');
   }
 
   // ---------- 我的资料 ----------

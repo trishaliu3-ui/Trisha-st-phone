@@ -55,6 +55,23 @@ export function decoGeometry(t: { caseEars: string; earScale: number; plushHead:
     const off = head ? head.w * 0.3 : cx - Wf * 0.22;
     out.earL = { x: cx - off - s / 2, y, w: s, h: s, rot: -12 };
     out.earR = { x: cx + off - s / 2, y, w: s, h: s, rot: 12 };
+  } else if (t.caseEars === 'dog') {
+    // 垂耳：从壳顶两角垂到两侧，大半露在壳外
+    const w = d * 0.62;
+    const hgt = d * 1.3;
+    out.earL = { x: -w * 0.62, y: -d * 0.12, w, h: hgt, rot: 14 };
+    out.earR = { x: W - w * 0.38, y: -d * 0.12, w, h: hgt, rot: -14 };
+  } else if (t.caseEars === 'frog') {
+    // 青蛙：两只鼓鼓的大眼睛顶在壳上
+    const e = d * 0.82;
+    const off = cx - Wf * 0.25;
+    out.earL = { x: cx - off - e / 2, y: -e * 0.66, w: e, h: e };
+    out.earR = { x: cx + off - e / 2, y: -e * 0.66, w: e, h: e };
+  } else if (t.caseEars === 'sheep') {
+    // 小羊：两侧卷卷的羊角
+    const e = d * 0.72;
+    out.earL = { x: -e * 0.3, y: -e * 0.38, w: e, h: e, rot: -10 };
+    out.earR = { x: W - e * 0.7, y: -e * 0.38, w: e, h: e, rot: 10 };
   } else if (t.caseEars === 'bunny') {
     const w = d * 0.46;
     const hgt = d * 1.45;
@@ -66,11 +83,6 @@ export function decoGeometry(t: { caseEars: string; earScale: number; plushHead:
   if (t.plushTail) {
     const tw = Wf * 0.2;
     out.tail = { x: W - tw * 0.2, y: H * 0.64, w: tw, h: tw };
-  }
-  if (t.plushPaws) {
-    const pw = Wf * 0.17;
-    out.pawL = { x: Wf * 0.05, y: H - pw * 0.42, w: pw, h: pw * 0.82 };
-    out.pawR = { x: W - Wf * 0.05 - pw, y: H - pw * 0.42, w: pw, h: pw * 0.82 };
   }
   const tops = [out.head?.y, out.earL?.y].filter((v): v is number => v !== undefined);
   out.protrude = Math.ceil(Math.max(0, ...tops.map(v => -v)));
@@ -194,6 +206,8 @@ export class Phone {
   private readonly earsEl: HTMLElement;
   /** 公仔爪子：在壳的前面，像抱着手机 */
   private readonly pawsEl: HTMLElement;
+  /** 手机背面（翻面后看到的） */
+  private backEl!: HTMLElement;
   private readonly foldBtn: HTMLButtonElement;
   private readonly rail: HTMLElement;
   private readonly sideBar: HTMLElement;
@@ -218,6 +232,8 @@ export class Phone {
   /** 正在创建的视图是否嵌在宽屏 App 的右栏里 */
   embedding = false;
   embedClose: (() => void) | null = null;
+  /** 右栏里还有上一页：显示返回按钮（返回上一页而不是清空右栏） */
+  embedBack = false;
   home!: ViewFactory;
   openAppearance?: () => void;
   personViewFactory?: (personId: string) => ViewFactory;
@@ -258,6 +274,7 @@ export class Phone {
       { class: 'sp-controls', role: 'toolbar', 'aria-label': '手机控制' },
       h('button', { class: 'sp-ctl', title: '收起（Alt+P）', 'aria-label': '收起', onclick: () => this.hide() }, icon('minus', 16)),
       this.foldBtn,
+      h('button', { class: 'sp-ctl', title: '翻面：看看手机背面和公仔壳', 'aria-label': '翻面', onclick: () => this.flip() }, icon('swap', 16)),
       h('button', { class: 'sp-ctl', title: '外观：颜色、手机壳、挂饰', 'aria-label': '外观设置', onclick: () => this.openAppearance?.() }, icon('palette', 16)),
       h('button', { class: 'sp-ctl', title: '复位位置和大小', 'aria-label': '复位', onclick: () => this.resetPosition() }, icon('reset', 16)),
     );
@@ -286,6 +303,7 @@ export class Phone {
       h('span', { class: 'sp-hinge sp-hinge-top' }),
       h('span', { class: 'sp-hinge sp-hinge-bottom' }),
       h('div', { class: 'sp-device' }, this.screen),
+      (this.backEl = h('div', { class: 'sp-back', 'aria-hidden': 'true' })),
     );
     this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
     this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '特蕾莎小手机' }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
@@ -354,7 +372,7 @@ export class Phone {
     const wasHidden = !this.root.classList.contains('sp-open') || this.root.classList.contains('sp-decor');
     this.settings.visible = true;
     saveSettings();
-    this.root.classList.remove('sp-decor');
+    this.root.classList.remove('sp-decor', 'sp-show-back');
     this.root.classList.add('sp-open');
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
@@ -369,6 +387,7 @@ export class Phone {
     if (this.decor) {
       this.ensureHome();
       this.root.classList.add('sp-open', 'sp-decor');
+      this.root.classList.toggle('sp-show-back', this.settings.decorBack);
       this.lock();
       this.layout();
     } else {
@@ -519,11 +538,85 @@ export class Phone {
     return this.active && this.paneVisible(this.active) ? this.active : this.mainPane;
   }
 
+  /** 合上 / 展开：右半屏像书页一样翻过来（或翻开），机身宽度跟着变 */
   toggleFold(): void {
-    this.settings.folded = !this.settings.folded;
+    const folding = !this.settings.folded;
+    this.root.classList.add('sp-folding', folding ? 'sp-fold-in' : 'sp-fold-out');
+    this.settings.folded = folding;
     saveSettings();
     this.syncFold(true);
-    this.toast(this.settings.folded ? '已合上' : '已展开');
+    clearTimeout(this.foldTimer);
+    this.foldTimer = setTimeout(() => this.root.classList.remove('sp-folding', 'sp-fold-in', 'sp-fold-out'), 560);
+  }
+
+  private foldTimer: ReturnType<typeof setTimeout> | undefined;
+  private flipTimer: ReturnType<typeof setTimeout> | undefined;
+
+  get showingBack(): boolean {
+    return this.root.classList.contains('sp-show-back');
+  }
+
+  /** 翻面：机身先转到侧面（压扁），换成另一面，再转回来 */
+  flip(toBack = !this.showingBack, done?: () => void): void {
+    if (toBack === this.showingBack) return done?.();
+    clearTimeout(this.flipTimer);
+    this.root.classList.add('sp-flip-out');
+    this.flipTimer = setTimeout(() => {
+      this.root.classList.toggle('sp-show-back', toBack);
+      this.root.classList.remove('sp-flip-out');
+      done?.();
+    }, 170);
+  }
+
+  /** 背面：机身玻璃 + 相机平台（左上角横向黑色平台，两颗镜头、闪光灯、麦克风）；装了壳就是壳的背面和开孔，公仔壳画出公仔 */
+  private renderBack(): void {
+    const t = this.settings.theme;
+    const cam = h(
+      'div',
+      { class: 'sp-cam' },
+      h('i', { class: 'sp-lens' }),
+      h('i', { class: 'sp-lens' }),
+      h('span', { class: 'sp-cam-side' }, h('i', { class: 'sp-flash' }), h('i', { class: 'sp-mic' })),
+    );
+    const ch = t.caseStyle !== 'none' ? (t.caseCharacter ?? 'none') : 'none';
+    const face =
+      ch === 'none'
+        ? null
+        : h(
+            'div',
+            { class: 'sp-char', dataset: { char: ch } },
+            h('i', { class: 'sp-c-belly' }),
+            h('i', { class: 'sp-c-patch sp-c-patch-l' }),
+            h('i', { class: 'sp-c-patch sp-c-patch-r' }),
+            h('i', { class: 'sp-c-eye sp-c-eye-l' }),
+            h('i', { class: 'sp-c-eye sp-c-eye-r' }),
+            h('i', { class: 'sp-c-blush sp-c-blush-l' }),
+            h('i', { class: 'sp-c-blush sp-c-blush-r' }),
+            h('i', { class: 'sp-c-snout' }),
+            h('i', { class: 'sp-c-nose' }),
+            h('i', { class: 'sp-c-mouth' }),
+            h('i', { class: 'sp-c-extra sp-c-extra-l' }),
+            h('i', { class: 'sp-c-extra sp-c-extra-r' }),
+          );
+    this.backEl.replaceChildren(
+      h('div', { class: 'sp-back-cover' }, h('span', { class: 'sp-back-time' })),
+      h('div', { class: 'sp-back-half' }, t.backImage ? h('div', { class: 'sp-back-img' }) : null, t.backImage ? null : face, t.backImage ? null : cam),
+    );
+    this.backEl.dataset.case = t.caseStyle;
+    this.backEl.classList.toggle('sp-has-char', ch !== 'none');
+    if (t.backImage)
+      void imageUrl(t.backImage).then(u => {
+        const el = this.backEl.querySelector<HTMLElement>('.sp-back-img');
+        if (u && el) el.style.backgroundImage = `url("${u}")`;
+      });
+    this.syncBackTime();
+  }
+
+  /** 展开时背面的外屏显示时间（像息屏显示） */
+  syncBackTime(text?: string): void {
+    const el = this.backEl?.querySelector('.sp-back-time');
+    if (!el) return;
+    el.textContent = text ?? this.statusBar.querySelector('.sp-time')?.textContent ?? '';
   }
 
   /** 按当前形态把各个 App 放到主窗口、侧边小窗或后台 */
@@ -537,6 +630,7 @@ export class Phone {
       const wide = this.paneWidth(p) >= WIDE;
       if (slot !== 'bg' && p.wide !== undefined && p.wide !== wide) this.relayoutPane(p);
       if (slot !== 'bg') p.wide = wide;
+      p.el.classList.toggle('sp-wide', wide && slot !== 'bg');
     }
     this.root.classList.toggle('sp-has-side', this.unfolded && !!this.sidePane);
     this.renderRail();
@@ -644,7 +738,10 @@ export class Phone {
 
   /** 视图顶栏的返回按钮；嵌在右栏时不显示 */
   backButton(pane: Pane): HTMLElement {
-    if (this.embedding) return h('span', { class: 'sp-nav-btn', 'aria-hidden': 'true' });
+    if (this.embedding) {
+      const close = this.embedClose;
+      return this.embedBack && close ? h('button', { class: 'sp-nav-btn', 'aria-label': '返回', title: '返回', onclick: () => close() }, icon('back')) : h('span', { class: 'sp-nav-btn', 'aria-hidden': 'true' });
+    }
     const root = pane.stack.length === 0;
     return h('button', { class: 'sp-nav-btn', 'aria-label': root ? '返回主屏幕' : '返回', title: root ? '回到主屏幕（App 留在后台）' : '返回', onclick: () => pane.pop() }, icon('back'));
   }
@@ -692,8 +789,9 @@ export class Phone {
     this.earsEl.dataset.ears = deco ? t.caseEars : 'none';
     this.earsEl.dataset.style = t.caseStyle;
     this.earsEl.classList.toggle('sp-has-head', !!t.plushHead);
-    this.pawsEl.dataset.ears = t.caseStyle !== 'none' && t.plushPaws ? 'paws' : 'none';
-    this.pawsEl.dataset.style = t.caseStyle;
+    this.pawsEl.dataset.ears = 'none';
+    this.earsEl.dataset.char = t.caseCharacter ?? 'none';
+    this.renderBack();
     this.root.classList.toggle('sp-dark', t.dark);
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';
@@ -722,6 +820,9 @@ export class Phone {
       else this.root.style.removeProperty(prop);
       if (cls) this.root.classList.toggle(cls, !!url);
     }
+    // 壁纸图片代替渐变壁纸
+    const wall = t.wallpaperImage ? await imageUrl(t.wallpaperImage) : null;
+    this.root.style.setProperty('--sp-wall', wall ? `center / cover no-repeat url("${wall}")` : t.wallpaper);
   }
 
   // ---------- 尺寸与位置 ----------
@@ -742,7 +843,12 @@ export class Phone {
     return decoGeometry(t, c.w, c.h, OUTER_W + 2 * (BEZEL + this.caseT()));
   }
 
+  /** 公仔装饰（耳朵、大头）往壳外长：不占手机的尺寸，只用来尽量让它们留在窗口里 */
   private earsH(): number {
+    return 0;
+  }
+
+  private protrude(): number {
     return this.deco().protrude;
   }
 
@@ -770,7 +876,8 @@ export class Phone {
   private clampPos(x: number, y: number): { x: number; y: number } {
     const s = this.scale();
     const { w, h: hh } = this.fitSize();
-    return { x: clamp(x, MARGIN, window.innerWidth - w * s - MARGIN), y: clamp(y, MARGIN, window.innerHeight - hh * s - MARGIN) };
+    const top = Math.min(MARGIN + this.protrude() * s, Math.max(MARGIN, window.innerHeight - hh * s - MARGIN));
+    return { x: clamp(x, MARGIN, window.innerWidth - w * s - MARGIN), y: clamp(y, top, window.innerHeight - hh * s - MARGIN) };
   }
 
   defaultPos(): { x: number; y: number } {
@@ -864,8 +971,12 @@ export class Phone {
       if (this.decor) {
         const moved = Math.hypot(e.clientX - s0.px, e.clientY - s0.py) > 5;
         if (!moved) {
-          this.show();
-          this.unlock();
+          const open = () => {
+            this.show();
+            this.unlock();
+          };
+          if (this.showingBack) this.flip(false, open);
+          else open();
           return;
         }
         this.settings.decorPos = { ...this.current };
@@ -1102,6 +1213,7 @@ export class Phone {
   setTime(text: string): void {
     const el = this.statusBar.querySelector('.sp-time');
     if (el && el.textContent !== text) el.textContent = text;
+    this.syncBackTime(text);
   }
 
   toast(text: string, ms = 2200): void {

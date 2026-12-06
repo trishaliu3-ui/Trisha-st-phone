@@ -6,6 +6,7 @@ import { cleanShare, richFromProposal, richPayload, voiceSeconds, type StickerDe
 import { applyEvolve } from './persona.ts';
 import { applyClock, dmReadState } from './clock.ts';
 import { applyCalendar } from './calendar.ts';
+import { applySquare, type SquareBatch } from './square.ts';
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -127,6 +128,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   const evolved = new Set<string>();
   const clockDone = { clock: false };
   const readDone = new Set<string>();
+  const sqBatch: SquareBatch = { refAccounts: new Map(), counts: {} };
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
     if (!key) return undefined;
@@ -303,6 +305,10 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       }
 
       default: {
+        if (type.startsWith('sq.')) {
+          const r = applySquare(a, p, ctx, sqBatch, ref);
+          return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+        }
         const r = applySocial(a, p, ctx, counters, resolvePerson, refGroups, ref);
         return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
       }
@@ -410,7 +416,7 @@ export function userCreatePerson(a: Archive, input: { name: string; summary: str
 export function userDeleteMessage(a: Archive, eventId: string): boolean {
   const e = a.events.find(x => x.id === eventId);
   if (!e || a.deletedEvents.includes(eventId)) return false;
-  const own = e.actor === 'user' && (e.type === 'moment.post' || e.type === 'moment.comment');
+  const own = e.actor === 'user' && (e.type === 'moment.post' || e.type === 'moment.comment' || e.type === 'sq.post');
   if (!own && !['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat'].includes(e.type)) return false;
   a.deletedEvents.push(eventId);
   return true;

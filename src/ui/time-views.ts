@@ -1,13 +1,14 @@
 /**
  * 日历、天气，以及手动设置剧情时间的弹窗。
  */
-import { calendarItems, itemsOn, lunarOf, upcoming, type CalItem } from '../core/calendar.ts';
+import { calendarItems, itemsOn, lunarOf, upcoming, USER_KINDS, type CalItem, type CalKind, type CalRepeat } from '../core/calendar.ts';
 import { dateStr, dayIndex, parts, storyNow, timeStr, toMinutes, WEEKDAYS, type StoryTime } from '../core/clock.ts';
 import type { Archive } from '../core/types.ts';
 import { forecast, weatherGlyph } from '../core/weather.ts';
-import { h, icon } from './dom.ts';
-import type { Phone, View } from './phone.ts';
-import { nav, sheet } from './social-views.ts';
+import { h, icon, switchEl } from './dom.ts';
+import { WIDE, type Phone, type View, type ViewFactory } from './phone.ts';
+import { nav, nn, pav, sheet } from './social-views.ts';
+import { split } from './split.ts';
 
 function now(phone: Phone): StoryTime {
   const s = phone.app.state;
@@ -37,41 +38,31 @@ export async function clockSheet(phone: Phone): Promise<void> {
   phone.toast(r.ok ? '剧情时间已更新' : r.reason);
 }
 
-const KIND_GLYPH: Record<CalItem['kind'], Parameters<typeof icon>[0]> = { plan: 'clock', anniversary: 'heart2', festival: 'star', birthday: 'cake', reminder: 'note' };
+const KIND_GLYPH: Record<CalItem['kind'], Parameters<typeof icon>[0]> = { plan: 'clock', anniversary: 'heart2', festival: 'star', birthday: 'cake', reminder: 'note', activity: 'sparkle', date: 'heart', exam: 'book', work: 'bag' };
 const FROM_LABEL: Record<CalItem['from'], string> = { user: '我添加的', story: '剧情里约好的', real: '节日', world: '世界书节日', person: '生日' };
+const REPEAT_LABEL: Record<CalRepeat, string> = { none: '', weekly: '每周', monthly: '每月', yearly: '每年' };
 
 // ---------- 日历 ----------
 
 export function calendarView(phone: Phone): View {
   const app = phone.app;
+  const pane = phone.creating;
+  const wide = pane.width >= WIDE;
   const body = h('div', { class: 'sp-app-body sp-cal' });
   let view: { y: number; m: number } | null = null;
   let selected: number | null = null;
-  const add = async () => {
-    const t = now(phone);
-    const v = await sheet(
-      phone,
-      '添加日程',
-      [
-        { label: '标题', placeholder: '例如：和林澈去看比赛' },
-        { label: '日期（年-月-日）', value: dateStr(parts(selected ?? t.minutes)) },
-        { label: '时间（可选）', placeholder: '14:00' },
-        { label: '备注（可选）' },
-      ],
-      '添加',
-      { label: '每年重复（纪念日）', key: 'yearly' },
-    );
-    if (!v) return;
-    const r = await app.addCalendar({ title: v[0] ?? '', date: v[1] ?? '', ...(v[2] ? { time: v[2] } : {}), ...(v[3] ? { note: v[3] } : {}), kind: v[4] ? 'anniversary' : 'plan', yearly: !!v[4] });
-    phone.toast(r.ok ? '已添加' : r.reason);
-    render();
-  };
-  const el = h(
+  const dayPanel = h('div', { class: 'sp-cal-daypanel' });
+  // 展开时：左边月历，右边选中那天的安排；新建 / 编辑也在右栏打开
+  const side = wide ? split(phone, pane, () => h('div', { class: 'sp-app-body sp-cal sp-cal-side' }, dayPanel)) : null;
+  const openEditor = (f: ViewFactory) => (side ? side.open(f, { replace: true }) : void pane.push(f));
+  const add = (date?: number) => openEditor(calEditView(null, date ?? selected ?? now(phone).minutes));
+  const master = h(
     'div',
-    { class: 'sp-app-screen' },
-    nav(phone, '日历', h('button', { class: 'sp-nav-btn', 'aria-label': '回到今天', title: '回到今天', onclick: () => ((view = null), (selected = null), render()) }, icon('calendar')), h('button', { class: 'sp-nav-btn', 'aria-label': '添加日程', onclick: () => void add() }, icon('plus'))),
+    { class: 'sp-master' },
+    nav(phone, '日历', h('button', { class: 'sp-nav-btn', 'aria-label': '回到今天', title: '回到今天', onclick: () => ((view = null), (selected = null), render()) }, icon('calendar')), h('button', { class: 'sp-nav-btn', 'aria-label': '添加日程', title: '添加日程', onclick: () => add() }, icon('plus'))),
     body,
   );
+  const el = h('div', { class: `sp-app-screen${wide ? ' sp-two-col sp-cal-wide' : ''}` }, master, side?.el ?? null);
 
   const render = () => {
     const s = app.state as Archive | null;
@@ -93,15 +84,25 @@ export function calendarView(phone: Phone): View {
       const items = itemsOn(s, chat, m, opts);
       const l = lunarOf(m);
       const fest = items.find(i => i.kind === 'festival' || i.kind === 'birthday');
-      const sub = fest ? fest.title : l ? (l.dayNum === 1 ? l.month : l.day) : '';
+      const own = items.filter(i => i.kind !== 'festival' && i.kind !== 'birthday');
+      const sub = wide && own[0] ? own[0].title : fest ? fest.title : l ? (l.dayNum === 1 ? l.month : l.day) : '';
       const isToday = dayIndex(m) === today;
       const isSel = dayIndex(m) === dayIndex(sel);
       cells.push(
         h(
           'button',
-          { class: `sp-cal-cell${isToday ? ' sp-today' : ''}${isSel ? ' sp-sel' : ''}${fest ? ' sp-fest' : ''}`, onclick: () => ((selected = m), render()) },
+          {
+            class: `sp-cal-cell${isToday ? ' sp-today' : ''}${isSel ? ' sp-sel' : ''}${fest ? ' sp-fest' : ''}${wide && own[0] ? ' sp-has-own' : ''}`,
+            title: '点一下查看，双击添加日程',
+            onclick: () => {
+              selected = m;
+              render();
+              side?.clear();
+            },
+            ondblclick: () => add(m),
+          },
           h('span', { class: 'sp-cal-num' }, String(d)),
-          h('span', { class: 'sp-cal-sub' }, sub.length > 4 ? sub.slice(0, 4) : sub),
+          h('span', { class: 'sp-cal-sub' }, sub.length > (wide ? 6 : 4) ? sub.slice(0, wide ? 6 : 4) : sub),
           items.some(i => i.kind !== 'festival') ? h('i', { class: 'sp-cal-dot' }) : null,
         ),
       );
@@ -109,53 +110,173 @@ export function calendarView(phone: Phone): View {
     const sp = parts(sel);
     const sl = lunarOf(sel);
     const dayItems = itemsOn(s, chat, sel, opts);
-    const userIds = new Set(calendarItems(s, chat).map(i => i.id));
+    const editable = new Set(calendarItems(s, chat).map(i => i.id));
+    const who = (ids?: string[]) => (ids?.length ? `和 ${ids.map(x => s.contacts[x]?.remark || s.people[x]?.name || '').filter(Boolean).join('、')}` : '');
     const itemRow = (it: CalItem, when?: string) =>
       h(
         'li',
         null,
         h(
-          'div',
-          { class: 'sp-row sp-row-compact sp-cal-item' },
-          h('span', { class: `sp-cal-ic sp-k-${it.kind}` }, icon(KIND_GLYPH[it.kind], 16)),
-          h('div', { class: 'sp-row-main' }, h('div', { class: 'sp-row-name' }, it.title), h('div', { class: 'sp-row-sub' }, [when, it.time, FROM_LABEL[it.from], it.note].filter(Boolean).join(' · '))),
-          userIds.has(it.id)
-            ? h('button', { class: 'sp-mini-btn sp-danger', onclick: async () => confirm(`删除「${it.title}」？`) && (phone.toast((await app.removeCalendar(it.id)).ok ? '已删除' : '删除失败'), render()) }, '删除')
-            : null,
+          'button',
+          { class: 'sp-row sp-row-compact sp-cal-item', onclick: () => (editable.has(it.id) ? openEditor(calEditView(it.id, sel)) : phone.toast(it.from === 'real' ? '节日不能修改' : it.from === 'person' ? '生日在人物资料里改' : '这条不能修改')) },
+          h('span', { class: `sp-cal-ic sp-k-${it.kind}` }, icon(KIND_GLYPH[it.kind] ?? 'clock', 16)),
+          h(
+            'div',
+            { class: 'sp-row-main' },
+            h('div', { class: 'sp-row-name' }, it.title),
+            h('div', { class: 'sp-row-sub' }, [when, it.time ? `${it.time}${it.end ? `–${it.end}` : ''}` : '', it.place ? `@${it.place}` : '', who(it.people), REPEAT_LABEL[it.repeat], FROM_LABEL[it.from], it.note].filter(Boolean).join(' · ')),
+          ),
+          editable.has(it.id) ? icon('chevron', 14) : null,
         ),
       );
     const soon = upcoming(s, chat, t.minutes, 30, opts).filter(u => u.inDays > 0 || dayIndex(sel) !== today).slice(0, 12);
-    const parts_: (HTMLElement | null)[] = [
-        t.source === 'real'
-          ? h('button', { class: 'sp-cal-warn', onclick: () => void clockSheet(phone).then(render) }, '还不知道剧情时间，暂时按现实日期显示。点这里设置剧情时间')
-          : null,
-        h(
-          'div',
-          { class: 'sp-cal-head' },
-          h('button', { class: 'sp-nav-btn', 'aria-label': '上个月', onclick: () => ((view = view!.m === 1 ? { y: view!.y - 1, m: 12 } : { y: view!.y, m: view!.m - 1 }), render()) }, icon('back', 18)),
-          h('div', { class: 'sp-cal-title' }, `${view.y}年${view.m}月`, t.label ? h('small', null, t.label) : null),
-          h('button', { class: 'sp-nav-btn sp-flip', 'aria-label': '下个月', onclick: () => ((view = view!.m === 12 ? { y: view!.y + 1, m: 1 } : { y: view!.y, m: view!.m + 1 }), render()) }, icon('chevron', 18)),
-        ),
-        h('div', { class: 'sp-cal-week' }, ['日', '一', '二', '三', '四', '五', '六'].map(x => h('span', null, x))),
-        h('div', { class: 'sp-cal-grid' }, cells),
-        h('div', { class: 'sp-cal-day' }, `${sp.m}月${sp.d}日 ${WEEKDAYS[sp.wd]}`, sl ? h('span', null, `农历${sl.month}${sl.day}`) : null),
-        dayItems.length ? h('ul', { class: 'sp-list sp-rounded' }, dayItems.map(i => itemRow(i))) : h('div', { class: 'sp-cal-none' }, '这天没有安排'),
-        soon.length ? h('div', { class: 'sp-section-title' }, '接下来') : null,
-        soon.length
-          ? h(
-              'ul',
-              { class: 'sp-list sp-rounded' },
-              soon.map(u => {
-                const p = parts(u.minutes);
-                return itemRow(u.item, u.inDays === 0 ? '今天' : u.inDays === 1 ? '明天' : `${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}（${u.inDays} 天后）`);
-              }),
-            )
-          : null,
-      ];
-    body.replaceChildren(...parts_.filter((x): x is HTMLElement => !!x));
+    const top = [
+      t.source === 'real' ? h('button', { class: 'sp-cal-warn', onclick: () => void clockSheet(phone).then(render) }, '还不知道剧情时间，暂时按现实日期显示。点这里设置剧情时间') : null,
+      h(
+        'div',
+        { class: 'sp-cal-head' },
+        h('button', { class: 'sp-nav-btn', 'aria-label': '上个月', onclick: () => ((view = view!.m === 1 ? { y: view!.y - 1, m: 12 } : { y: view!.y, m: view!.m - 1 }), render()) }, icon('back', 18)),
+        h('div', { class: 'sp-cal-title' }, `${view.y}年${view.m}月`, t.label ? h('small', null, t.label) : null),
+        h('button', { class: 'sp-nav-btn sp-flip', 'aria-label': '下个月', onclick: () => ((view = view!.m === 12 ? { y: view!.y + 1, m: 1 } : { y: view!.y, m: view!.m + 1 }), render()) }, icon('chevron', 18)),
+      ),
+      h('div', { class: 'sp-cal-week' }, ['日', '一', '二', '三', '四', '五', '六'].map(x => h('span', null, x))),
+      h('div', { class: 'sp-cal-grid' }, cells),
+    ];
+    const day = [
+      h('div', { class: 'sp-cal-day' }, `${sp.m}月${sp.d}日 ${WEEKDAYS[sp.wd]}`, sl ? h('span', null, `农历${sl.month}${sl.day}`) : null, h('button', { class: 'sp-cal-add', onclick: () => add(sel) }, icon('plus', 14), '添加')),
+      dayItems.length ? h('ul', { class: 'sp-list sp-rounded' }, dayItems.map(i => itemRow(i))) : h('button', { class: 'sp-cal-none', onclick: () => add(sel) }, '这天没有安排，点这里添加'),
+      soon.length ? h('div', { class: 'sp-section-title' }, '接下来') : null,
+      soon.length
+        ? h(
+            'ul',
+            { class: 'sp-list sp-rounded' },
+            soon.map(u => {
+              const p = parts(u.minutes);
+              return itemRow(u.item, u.inDays === 0 ? '今天' : u.inDays === 1 ? '明天' : `${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}（${u.inDays} 天后）`);
+            }),
+          )
+        : null,
+    ];
+    if (wide) {
+      body.replaceChildren(...nn(...top));
+      dayPanel.replaceChildren(...nn(...day));
+    } else body.replaceChildren(...nn(...top, ...day));
   };
   render();
-  return { el, update: render };
+  return {
+    el,
+    update: () => {
+      render();
+      side?.update();
+    },
+    destroy: () => side?.destroy(),
+    ...(side ? { showDetail: (f: ViewFactory) => side.open(f) } : {}),
+  };
+}
+
+/** 新建 / 编辑日程 */
+function calEditView(itemId: string | null, date: number): ViewFactory {
+  return (phone: Phone): View => {
+    const app = phone.app;
+    const back = phone.backFn(phone.creating);
+    const s = app.state as Archive;
+    const it = itemId ? calendarItems(s, app.chat()).find(i => i.id === itemId) : undefined;
+    let kind: CalKind = it?.kind ?? 'activity';
+    const people = new Set(it?.people ?? []);
+    const dp = parts(date);
+    const fullDate = it ? (it.date.length === 5 ? `${dp.y}-${it.date}` : it.date) : dateStr(dp);
+    const title = h('input', { class: 'sp-field sp-cal-title-in', placeholder: '标题，例如：和林澈去看比赛', value: it?.title ?? '' }) as HTMLInputElement;
+    const dateIn = h('input', { class: 'sp-field', type: 'date', value: fullDate }) as HTMLInputElement;
+    const allDay = !it?.time;
+    const timeIn = h('input', { class: 'sp-field', type: 'time', value: it?.time ?? '19:00' }) as HTMLInputElement;
+    const endIn = h('input', { class: 'sp-field', type: 'time', value: it?.end ?? '' }) as HTMLInputElement;
+    const timeRow = h('div', { class: `sp-cal-times${allDay ? ' sp-hidden' : ''}` }, h('label', { class: 'sp-label' }, '开始', timeIn), h('label', { class: 'sp-label' }, '结束（可选）', endIn));
+    let isAllDay = allDay;
+    const place = h('input', { class: 'sp-field', placeholder: '例如：市体育馆', value: it?.place ?? '' }) as HTMLInputElement;
+    const note = h('textarea', { class: 'sp-field', rows: 2, placeholder: '备注（可选）', value: it?.note ?? '' }) as HTMLTextAreaElement;
+    const repeat = h('select', { class: 'sp-set-select' }, (['none', 'weekly', 'monthly', 'yearly'] as CalRepeat[]).map(r => h('option', { value: r, selected: (it?.repeat ?? 'none') === r }, r === 'none' ? '不重复' : REPEAT_LABEL[r]))) as HTMLSelectElement;
+    const tell = h('input', { type: 'checkbox', class: 'sp-check' }) as HTMLInputElement;
+    const kinds = h('div', { class: 'sp-cal-kinds' });
+    const drawKinds = () =>
+      kinds.replaceChildren(
+        ...USER_KINDS.map(([k, l]) =>
+          h('button', { class: `sp-chip${k === kind ? ' sp-on' : ''}`, onclick: () => ((kind = k), k === 'anniversary' && (repeat.value = 'yearly'), drawKinds()) }, icon(KIND_GLYPH[k], 13), l),
+        ),
+      );
+    drawKinds();
+    const contacts = Object.values(s.people).filter(p => s.contacts[p.id] && !p.status);
+    const peopleList = h(
+      'div',
+      { class: 'sp-cal-people' },
+      contacts.length
+        ? contacts.map(p =>
+            h(
+              'label',
+              { class: 'sp-cal-person' },
+              h('input', { type: 'checkbox', class: 'sp-check', checked: people.has(p.id), onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? people.add(p.id) : people.delete(p.id)) }),
+              pav(s, p.id, 26),
+              h('span', null, s.contacts[p.id]?.remark || p.name),
+            ),
+          )
+        : h('div', { class: 'sp-hint' }, '还没有联系人'),
+    );
+    const save = async () => {
+      const input = {
+        ...(it ? { item: it.id } : {}),
+        title: title.value,
+        date: dateIn.value,
+        ...(isAllDay ? {} : { time: timeIn.value, end: endIn.value }),
+        place: place.value,
+        note: note.value,
+        kind,
+        repeat: repeat.value,
+        people: [...people],
+      };
+      const r = await app.addCalendar(input);
+      if (!r.ok) return phone.toast(r.reason);
+      if (tell.checked && people.size) {
+        const p = parts(toMinutes(dateIn.value) ?? date);
+        const desc = [`${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}${isAllDay ? '' : ` ${timeIn.value}${endIn.value ? `–${endIn.value}` : ''}`}`, place.value ? `地点：${place.value}` : '', note.value].filter(Boolean).join('\n');
+        for (const pid of people) await app.sendShare({ dm: pid }, { source: 'calendar', title: title.value.trim(), desc });
+        phone.toast(`已保存，并发给了 ${people.size} 个人`);
+      } else phone.toast(it ? '已保存' : '已添加');
+      back();
+    };
+    const el = h(
+      'div',
+      { class: 'sp-app-screen' },
+      nav(phone, it ? '编辑日程' : '新建日程', h('button', { class: 'sp-nav-text', onclick: () => void save() }, it ? '保存' : '添加')),
+      h(
+        'div',
+        { class: 'sp-app-body sp-form sp-cal-edit' },
+        title,
+        kinds,
+        h('div', { class: 'sp-set-group' }, h('label', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '日期'), dateIn), h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '全天'), switchEl(allDay, v => ((isAllDay = v), timeRow.classList.toggle('sp-hidden', v)))), timeRow, h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '重复'), repeat)),
+        h('label', { class: 'sp-label' }, '地点', place),
+        h('div', { class: 'sp-label' }, '和谁一起'),
+        peopleList,
+        h('label', { class: 'sp-check-row' }, tell, '保存后把日程发给选中的人（对方会看到并可能回复）'),
+        note,
+        h('p', { class: 'sp-hint' }, '自己添加的日程不会随剧情回退消失。只有发给对方或在正文里提到，人物才知道这件事。'),
+        it
+          ? h(
+              'button',
+              {
+                class: 'sp-cell sp-danger',
+                onclick: async () => {
+                  if (!confirm(`删除「${it.title}」？`)) return;
+                  phone.toast((await app.removeCalendar(it.id)).ok ? '已删除' : '删除失败');
+                  back();
+                },
+              },
+              '删除日程',
+            )
+          : null,
+      ),
+    );
+    setTimeout(() => !it && title.focus(), 0);
+    return { el };
+  };
 }
 
 // ---------- 天气 ----------
