@@ -10,6 +10,7 @@ const out = process.argv[2] || './shots/';
   p.on('dialog', d => d.accept());
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';
   const L = s => `${M} ${s}`;
   const shot = n => p.locator('#stphone-root').screenshot({ path: out + n + '.png' });
@@ -62,7 +63,7 @@ const out = process.argv[2] || './shots/';
   await shot('s3-api-list');
   // 消息设置：一键样式
   await homeBtn();
-  await p.click(L('.sp-dock [data-app="messages"]')); await p.waitForTimeout(200);
+  await p.click(L('[data-app="messages"]')); await p.waitForTimeout(200);
   await p.click(L('.sp-tab:nth-child(4)')); await p.waitForTimeout(150);
   await p.click(L('.sp-cell >> text=消息设置')); await p.waitForTimeout(250);
   await p.evaluate(sel => { const b = document.querySelector(sel + ' .sp-app-body'); const t = b.querySelector('.sp-preset-grid'); b.scrollTop = t.offsetTop - 160; }, M);

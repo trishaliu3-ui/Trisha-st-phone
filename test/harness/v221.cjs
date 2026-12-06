@@ -9,6 +9,7 @@ const out = process.argv[2] || './shots/';
   p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';
   const L = s => `${M} ${s}`;
   await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
