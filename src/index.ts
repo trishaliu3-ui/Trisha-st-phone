@@ -2,7 +2,11 @@ import { PhoneApp } from './app.ts';
 import { totalUnread } from './core/views.ts';
 import * as host from './host/st.ts';
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts';
-import { appMeta, appRoot, homeView, lockView, openConversation, openMoments, personView } from './ui/apps.ts';
+import { appMeta, appRoot, homeView, lockView, meViewFactory, openConversation, openMoments, personView } from './ui/apps.ts';
+import { DEFAULT_THEME } from './settings.ts';
+import { imageUrl } from './ui/assets.ts';
+import { setImageLoader } from './ui/dom.ts';
+import { richLabel } from './core/wechat.ts';
 import { formatMoney, groupStates } from './core/social.ts';
 import { settingsView } from './ui/settings-view.ts';
 import { isEventEffective } from './core/archive.ts';
@@ -20,11 +24,22 @@ function init(): void {
   window.__stphone?.destroy(); // 重新加载时清理旧实例，避免监听器重复
   const c = host.ctx();
   const settings = host.getSettings<Settings>(DEFAULT_SETTINGS);
+  // 0.10 起换成整套主题：旧版的配色整体换新，保留玩家上传的图片和挂饰
+  if ((settings.themeRev ?? 0) < 2) {
+    const old = settings.theme;
+    settings.theme = { ...structuredClone(DEFAULT_THEME), chatBgImage: old.chatBgImage, mineImage: old.mineImage, otherImage: old.otherImage, charm: old.charm, caseEars: old.caseEars, font: old.font };
+    settings.themeRev = 2;
+    settings.scale = 0;
+    settings.pos = null;
+    host.saveSettings();
+  }
+  setImageLoader(imageUrl);
   const app = new PhoneApp(settings);
   const phone = new Phone(app, settings);
   phone.home = homeView;
   phone.lockView = lockView;
   phone.personViewFactory = personView;
+  phone.meViewFactory = meViewFactory;
   phone.appMeta = appMeta;
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
@@ -43,7 +58,7 @@ function init(): void {
       return;
     }
     const view = app.chat();
-    const types = ['dm.send', 'group.send', 'transfer.send', 'moment.comment', 'moment.like'];
+    const types = ['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat', 'moment.comment', 'moment.like'];
     const incoming = s.events.filter(e => types.includes(e.type) && e.actor !== 'user' && isEventEffective(s, e, view));
     if (!seen || seenKey !== app.store.chatKey) {
       seen = new Set(incoming.map(e => e.id));
@@ -57,7 +72,8 @@ function init(): void {
     const myPosts = new Set(s.events.filter(e => e.type === 'moment.post' && e.actor === 'user').map(e => e.id));
     const show = fresh.filter(e => {
       if (e.type.startsWith('moment.')) return myPosts.has(String(e.payload.post)) && !phone.isConvOpen('moments');
-      const key = e.type === 'group.send' ? String(e.payload.group) : e.actor;
+      if (e.type === 'pat' && e.payload.target !== 'user') return false;
+      const key = e.payload.group ? String(e.payload.group) : e.actor;
       return !s.contacts[e.actor]?.muted && !phone.isConvOpen(key);
     });
     const last = show.at(-1);
@@ -68,8 +84,15 @@ function init(): void {
       phone.notify(displayName(s, last.actor), text + more, () => openMoments(phone), '朋友圈');
       return;
     }
-    const isGroup = last.type === 'group.send';
-    const body = last.type === 'transfer.send' ? `[转账] ${formatMoney(Number(last.payload.amount))}` : last.payload.kind === 'image' ? '[图片]' : String(last.payload.text ?? '');
+    const isGroup = !!last.payload.group;
+    const body =
+      last.type === 'transfer.send'
+        ? `[转账] ${formatMoney(Number(last.payload.amount))}`
+        : last.type === 'redpacket.send'
+          ? `[红包] ${String(last.payload.note ?? '')}`
+          : last.type === 'pat'
+            ? '拍了拍你'
+            : richLabel(last.payload, false);
     const title = isGroup ? (groups.get(String(last.payload.group))?.name ?? '群聊') : displayName(s, last.actor);
     const text = isGroup ? `${displayName(s, last.actor)}：${body}` : body;
     phone.notify(title, text + more, () => openConversation(phone, isGroup ? String(last.payload.group) : last.actor, isGroup));

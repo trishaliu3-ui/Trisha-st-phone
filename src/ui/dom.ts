@@ -85,18 +85,34 @@ export const ICONS = {
   fold: ['M7 5h10v14H7z', 'M12 5v14'],
   smile: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8', 'M9 9.5h.01', 'M15 9.5h.01'],
   quote: ['M9 7H5v6h4l-2 4', 'M19 7h-4v6h4l-2 4'],
+  redpacket: ['M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M5 8.5c4 3 10 3 14 0', 'M12 10.5v.01'],
+  mic: ['M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z', 'M5.5 11a6.5 6.5 0 0 0 13 0', 'M12 17.5V21'],
+  location: ['M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z', 'M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'],
+  shake: ['M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M3.5 8.5c-1 2-1 5 0 7', 'M20.5 8.5c1 2 1 5 0 7', 'M11 18h2'],
+  copy: ['M9 9h10v11H9z', 'M5 15V4h10'],
+  trash: ['M4 7h16', 'M9 7V4h6v3', 'M6.5 7l1 13h9l1-13'],
+  hand: ['M8 13V6a1.5 1.5 0 0 1 3 0v5', 'M11 11V4.5a1.5 1.5 0 0 1 3 0V11', 'M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L3.8 14a1.5 1.5 0 0 1 2.4-1.8L8 14'],
+  sparkle: ['M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z', 'M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z'],
+  import: ['M5 4h9l5 5v11H5z', 'M14 4v5h5', 'M12 11v6', 'M9.5 14.5L12 17l2.5-2.5'],
+  camera: ['M4 8h3l2-3h6l2 3h3v11H4z', 'M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
+  keyboard: ['M3 6h18v12H3z', 'M7 10h.01', 'M11 10h.01', 'M15 10h.01', 'M8 14h8'],
+  edit: ['M4 20h4L19 9l-4-4L4 16z', 'M13.5 6.5l4 4'],
+  wave: ['M6 10v4', 'M10 7v10', 'M14 9v6', 'M18 11v2'],
+  userplus: ['M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M3 20c1.3-3.6 4-5.5 7-5.5 1.6 0 3 .5 4.2 1.4', 'M18 14v6', 'M15 17h6'],
+  chevron: ['M9 6l6 6-6 6'],
+  resize: ['M20 10v10H10', 'M20 20L13 13'],
 } as const;
 
 /** 由名字生成稳定的头像底色。 */
 const AVATAR_PALETTE: [string, string][] = [
-  ['#ffb199', '#ff7a7a'],
-  ['#ffd27a', '#ff9f43'],
-  ['#9be7c4', '#3cc48d'],
-  ['#8fd3fe', '#4a9df8'],
-  ['#b9b4ff', '#7c6cf2'],
-  ['#ffaad8', '#f0679f'],
-  ['#a6e3e9', '#4fb3bf'],
-  ['#d7c4a8', '#a88b67'],
+  ['#dcbcab', '#b98f80'],
+  ['#dccba6', '#b9a57c'],
+  ['#b9c8b4', '#8fa18b'],
+  ['#b3c0cf', '#8597ab'],
+  ['#c7b9d0', '#9d8ca9'],
+  ['#dab5ba', '#b48a92'],
+  ['#adc5c7', '#7f9fa2'],
+  ['#cdbfac', '#a69580'],
 ];
 
 function seedIndex(seed: string): number {
@@ -110,10 +126,17 @@ export function avatarColor(seed: string): string {
   return AVATAR_PALETTE[seedIndex(seed)]![1];
 }
 
-/** 柔和渐变头像：首字白色，圆角方形（与 iOS 图标同一种圆角） */
-export function avatar(name: string, size = 40): HTMLElement {
+/** 头像图片地址的缓存：同一张图在列表里反复出现时只读一次素材库 */
+const urlCache = new Map<string, Promise<string | null>>();
+let imageLoader: ((id: string) => Promise<string | null>) | null = null;
+export function setImageLoader(fn: (id: string) => Promise<string | null>): void {
+  imageLoader = fn;
+}
+
+/** 头像：有上传的图片用图片，否则是名字首字 + 柔和渐变；圆角方形（与 iOS 图标同一种圆角） */
+export function avatar(name: string, size = 40, img?: string | null): HTMLElement {
   const [a, b] = AVATAR_PALETTE[seedIndex(name)]!;
-  return h(
+  const el = h(
     'div',
     {
       class: 'sp-avatar',
@@ -121,8 +144,34 @@ export function avatar(name: string, size = 40): HTMLElement {
     },
     Array.from(name)[0] ?? '?',
   );
+  if (img && imageLoader) {
+    let p = urlCache.get(img);
+    if (!p) {
+      p = imageLoader(img);
+      urlCache.set(img, p);
+    }
+    void p.then(url => {
+      if (!url) return;
+      el.textContent = '';
+      el.classList.add('sp-avatar-img');
+      el.style.background = `center / cover no-repeat url("${url}")`;
+    });
+  }
+  return el;
 }
 
 export function clamp(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), Math.max(lo, hi));
+}
+
+/** iOS 风格开关（自绘按钮，不受酒馆主题样式影响） */
+export function switchEl(on: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const b = h('button', { class: 'sp-switch', role: 'switch', 'aria-checked': String(on) });
+  b.addEventListener('click', e => {
+    e.preventDefault();
+    on = !on;
+    b.setAttribute('aria-checked', String(on));
+    onChange(on);
+  });
+  return b;
 }

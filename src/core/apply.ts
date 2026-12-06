@@ -1,7 +1,8 @@
 import { isEventEffective, newId, type ChatView } from './archive.ts';
 import type { Proposal } from './protocol.ts';
 import { applySocial, groupStates } from './social.ts';
-import type { Archive, Contact, Conversation, EventSource, EventStatus, PhoneEvent, Person } from './types.ts';
+import type { Archive, Contact, Conversation, EventSource, EventStatus, MsgKind, PersonSource, PhoneEvent, Person } from './types.ts';
+import { richFromProposal, richPayload, voiceSeconds, type StickerDef } from './wechat.ts';
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -28,6 +29,8 @@ export interface ApplyContext {
   userInput?: string;
   limits: Limits;
   now: number;
+  /** 可用的表情（含义 → 素材），模型按含义发表情时匹配 */
+  stickers?: StickerDef[];
 }
 
 export type Outcome = 'committed' | 'needs_info' | 'rejected' | 'referenced' | 'noop';
@@ -200,9 +203,9 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
           }
           return done('needs_info', { reason: '提到了过去发送的消息，但找不到对应记录' });
         }
-        const image = String(p.content?.image ?? '').trim();
-        const text = (image || String(p.content?.text ?? '')).trim();
-        if (!text) return done('needs_info', { reason: p.missing || '缺少消息内容' });
+        const rich = richFromProposal(p.content, ctx.stickers);
+        const text = rich?.text ?? '';
+        if (!rich || !text) return done('needs_info', { reason: p.missing || '缺少消息内容' });
         if (text.length > MAX_TEXT) return done('rejected', { reason: `消息超过 ${MAX_TEXT} 字` });
         if (messages >= ctx.limits.maxMessages) return done('rejected', { reason: '超过本轮消息上限' });
 
@@ -247,7 +250,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
           type: 'dm.send',
           origin: actor === 'user' ? 'extracted' : p.origin === 'extracted' ? 'extracted' : 'npc_initiative',
           actor,
-          payload: { ...(actor === 'user' ? { to: personId } : { to: 'user' }), text, ...(image ? { kind: 'image' } : {}) },
+          payload: { ...(actor === 'user' ? { to: personId } : { to: 'user' }), ...richPayload(rich), ...(dmReply(a, p.replyTo, personId) ? { replyTo: p.replyTo } : {}) },
         });
         if (actor === 'user') conv.readSeq = ev.seq;
         messages += 1;
@@ -264,11 +267,34 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   return results;
 }
 
+/** 私聊引用：只能引用同一私聊里的消息 */
+function dmReply(a: Archive, id: string | undefined, personId: string): boolean {
+  if (!id) return false;
+  const e = a.events.find(x => x.id === id);
+  return !!e && e.type === 'dm.send' && (e.actor === personId || e.payload.to === personId);
+}
+
 // ---------- 玩家按钮操作（不经模型） ----------
+
+/** 玩家发送的消息附加信息 */
+export interface SendOpts {
+  replyTo?: string;
+  sticker?: string;
+}
+
+export function sendPayload(text: string, kind: MsgKind, opts: SendOpts = {}): Record<string, unknown> {
+  return {
+    text,
+    ...(kind !== 'text' ? { kind } : {}),
+    ...(kind === 'voice' ? { duration: voiceSeconds(text) } : {}),
+    ...(kind === 'sticker' && opts.sticker ? { sticker: opts.sticker } : {}),
+    ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+  };
+}
 
 export type OpResult = { ok: true; eventId: string; duplicate: boolean } | { ok: false; reason: string };
 
-export function userSendDm(a: Archive, ctx: ApplyContext, opId: string, personId: string, rawText: string, kind: 'text' | 'image' = 'text'): OpResult {
+export function userSendDm(a: Archive, ctx: ApplyContext, opId: string, personId: string, rawText: string, kind: MsgKind = 'text', opts: SendOpts = {}): OpResult {
   const existing = a.ops[opId];
   if (existing) return { ok: true, eventId: existing, duplicate: true };
   const text = rawText.trim();
@@ -280,7 +306,7 @@ export function userSendDm(a: Archive, ctx: ApplyContext, opId: string, personId
   if (contact.blocked) return { ok: false, reason: '你已在本 App 中拉黑对方' };
   const conv = ensureDmConv(a, personId);
   conv.hidden = false;
-  const ev = pushEvent(a, ctx, { type: 'dm.send', origin: 'user', actor: 'user', payload: { to: personId, text, ...(kind === 'image' ? { kind } : {}) }, opId });
+  const ev = pushEvent(a, ctx, { type: 'dm.send', origin: 'user', actor: 'user', payload: { to: personId, ...sendPayload(text, kind, { ...opts, ...(dmReply(a, opts.replyTo, personId) ? {} : { replyTo: undefined }) }) }, opId });
   conv.readSeq = ev.seq;
   return { ok: true, eventId: ev.id, duplicate: false };
 }
@@ -314,15 +340,16 @@ export function userAddContact(a: Archive, ctx: ApplyContext, opId: string, pers
 }
 
 /** 手动创建人物：属于玩家明确设定，不挂楼层，重新生成不会删除。 */
-export function userCreatePerson(a: Archive, input: { name: string; summary: string; speechStyle?: string; aliases?: string[] }): Person | string {
+export function userCreatePerson(a: Archive, input: { name: string; summary: string; speechStyle?: string; aliases?: string[]; source?: PersonSource; signature?: string }): Person | string {
   const name = input.name.trim();
   if (!name || name.length > MAX_NAME) return '名称为空或过长';
   const person: Person = {
     id: newId('p'),
     name,
     aliases: (input.aliases ?? []).map(s => s.trim()).filter(Boolean).slice(0, 8),
-    source: 'manual',
+    source: input.source ?? 'manual',
     summary: input.summary.trim().slice(0, 300),
+    ...(input.signature?.trim() ? { signature: input.signature.trim().slice(0, 60) } : {}),
     ...(input.speechStyle ? { speechStyle: input.speechStyle.trim().slice(0, 300) } : {}),
     anchor: null,
   };
@@ -335,7 +362,7 @@ export function userDeleteMessage(a: Archive, eventId: string): boolean {
   const e = a.events.find(x => x.id === eventId);
   if (!e || a.deletedEvents.includes(eventId)) return false;
   const own = e.actor === 'user' && (e.type === 'moment.post' || e.type === 'moment.comment');
-  if (!own && !['dm.send', 'group.send', 'transfer.send'].includes(e.type)) return false;
+  if (!own && !['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat'].includes(e.type)) return false;
   a.deletedEvents.push(eventId);
   return true;
 }
@@ -437,9 +464,22 @@ export function ensureCharacterPerson(a: Archive, name: string, summary: string)
   return person;
 }
 
-export function userUpdatePerson(a: Archive, personId: string, patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean }): boolean {
+export function userUpdatePerson(
+  a: Archive,
+  personId: string,
+  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null },
+): boolean {
   const p = a.people[personId];
   if (!p) return false;
+  if (patch.name !== undefined && patch.name.trim() && patch.name.trim().length <= MAX_NAME && patch.name.trim() !== p.name) {
+    if (!p.aliases.includes(p.name)) p.aliases = [...p.aliases, p.name].slice(-8);
+    p.name = patch.name.trim();
+  }
+  if (patch.signature !== undefined) p.signature = patch.signature.trim().slice(0, 60);
+  if (patch.avatar !== undefined) {
+    if (patch.avatar) p.avatar = patch.avatar;
+    else delete p.avatar;
+  }
   if (patch.summary !== undefined) p.summary = patch.summary.trim().slice(0, 300);
   if (patch.speechStyle !== undefined) p.speechStyle = patch.speechStyle.trim().slice(0, 300);
   const c = a.contacts[personId];

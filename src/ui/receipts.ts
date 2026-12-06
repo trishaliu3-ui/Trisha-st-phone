@@ -5,9 +5,10 @@ import type { PhoneEvent } from '../core/types.ts';
 import { displayName } from '../core/views.ts';
 import * as host from '../host/st.ts';
 import { avatarColor, h } from './dom.ts';
+import { richLabel } from '../core/wechat.ts';
 
 const HOST_CLASS = 'stphone-receipt-host';
-const TYPES = ['dm.send', 'group.send', 'transfer.send', 'moment.post'];
+const TYPES = ['dm.send', 'group.send', 'transfer.send', 'moment.post', 'redpacket.send'];
 
 /**
  * 正文里的只读手机卡片：内容直接取自正式事件，不含任何按钮、输入框或链接。
@@ -39,7 +40,7 @@ export function renderReceipts(app: PhoneApp, enabled: boolean): void {
     if (!events.length) continue;
     const byConv = new Map<string, PhoneEvent[]>();
     for (const e of events) {
-      const key = e.type === 'group.send' ? `g:${String(e.payload.group)}` : e.type === 'moment.post' ? `m:${e.id}` : `d:${e.actor === 'user' ? String(e.payload.to) : e.actor}`;
+      const key = e.payload.group ? `g:${String(e.payload.group)}` : e.type === 'moment.post' ? `m:${e.id}` : `d:${e.actor === 'user' ? String(e.payload.to) : e.actor}`;
       byConv.set(key, [...(byConv.get(key) ?? []), e]);
     }
     const cards = [...byConv].map(([key, evs]) => {
@@ -54,10 +55,12 @@ export function renderReceipts(app: PhoneApp, enabled: boolean): void {
           const t = transfers.get(String(e.payload.transfer));
           const st = e.status === 'needs_info' ? '待确认' : !t ? '' : t.status === 'pending' ? '待领取' : t.status === 'accepted' ? '已收款' : '已退还';
           content = h('div', { class: 'spr-transfer' }, h('b', null, formatMoney(Number(e.payload.amount))), h('span', null, `转账 · ${st}`));
+        } else if (e.type === 'redpacket.send') {
+          content = h('div', { class: 'spr-transfer spr-packet' }, h('b', null, String(e.payload.note ?? '红包')), h('span', null, '红包'));
         } else if (e.type === 'moment.post') {
           content = h('div', { class: 'spr-bubble' }, String(e.payload.text ?? ''), e.payload.image ? `\n[图片：${String(e.payload.image)}]` : '');
         } else {
-          content = h('div', { class: 'spr-bubble' }, e.payload.kind === 'image' ? `[图片：${String(e.payload.text ?? '')}]` : String(e.payload.text ?? ''));
+          content = h('div', { class: 'spr-bubble' }, richLabel(e.payload));
         }
         return h(
           'div',

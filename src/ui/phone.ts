@@ -18,8 +18,10 @@ export const INNER_W = 888;
 export const RAIL_W = 68;
 /** 展开时侧边小窗的宽度 */
 export const SIDE_W = 360;
-const BEZEL = 6;
+const BEZEL = 5;
 const MARGIN = 8;
+/** 自动大小时手机占窗口高度的比例（不挡住正文） */
+const AUTO_HEIGHT = 0.64;
 /** 挂饰在壳下方占用的高度 */
 const CHARM_H = 150;
 /** 壳耳朵高出壳顶的高度 */
@@ -142,6 +144,7 @@ export class Phone {
   private readonly rail: HTMLElement;
   private readonly sideBar: HTMLElement;
   private readonly launcher: HTMLElement;
+  private readonly resizeEl: HTMLElement;
   private readonly badge: HTMLElement;
   private readonly outerBanner: HTMLElement;
   /** 正在运行的 App（含主屏幕），按打开顺序 */
@@ -164,6 +167,8 @@ export class Phone {
   home!: ViewFactory;
   openAppearance?: () => void;
   personViewFactory?: (personId: string) => ViewFactory;
+  /** 我的资料页 */
+  meViewFactory?: ViewFactory;
   lockView!: (phone: Phone, unlock: () => void) => HTMLElement;
 
   constructor(
@@ -216,15 +221,17 @@ export class Phone {
       h('span', { class: 'sp-hinge sp-hinge-bottom' }),
       h('div', { class: 'sp-device' }, this.screen),
     );
-    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.caseEl, this.charmEl, controls);
+    this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
+    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.caseEl, this.charmEl, controls, this.resizeEl);
 
     this.badge = h('span', { class: 'sp-badge' });
-    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '小手机（Alt+P）', 'aria-label': '打开小手机' }, h('span', { class: 'sp-launcher-icon' }), this.badge);
+    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '小手机（Alt+P）', 'aria-label': '打开小手机' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
     this.outerBanner = h('button', { id: 'stphone-banner', class: 'stphone sp-hidden' });
 
     document.body.append(this.root, this.launcher, this.outerBanner);
     this.applyTheme();
     this.setupDrag();
+    this.setupResize();
     this.setupLauncher();
     const onResize = () => this.layout();
     window.addEventListener('resize', onResize);
@@ -573,6 +580,9 @@ export class Phone {
     this.caseEl.dataset.style = t.caseStyle;
     this.caseEl.dataset.ears = t.caseStyle === 'none' ? 'none' : t.caseEars;
     this.root.classList.toggle('sp-dark', t.dark);
+    this.root.dataset.family = t.family ?? 'porcelain';
+    this.launcher.dataset.family = t.family ?? 'porcelain';
+    this.outerBanner.dataset.family = t.family ?? 'porcelain';
     this.charmEl.replaceChildren();
     if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));
     this.root.classList.toggle('sp-has-charm', t.charm !== 'none');
@@ -619,7 +629,7 @@ export class Phone {
 
   scale(): number {
     const { h: nh, w: nw } = this.naturalSize();
-    const fit = Math.min((window.innerHeight - 2 * MARGIN) / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
+    const fit = Math.min((window.innerHeight * AUTO_HEIGHT) / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
     const s = this.settings.scale > 0 ? this.settings.scale : fit;
     return clamp(s, 0.35, 1.2);
   }
@@ -634,7 +644,7 @@ export class Phone {
   defaultPos(): { x: number; y: number } {
     const s = this.scale();
     const { w, h: hh } = this.naturalSize();
-    return this.clampPos(window.innerWidth - w * s - 24, (window.innerHeight - hh * s) / 2);
+    return this.clampPos(window.innerWidth - w * s - 28, window.innerHeight - hh * s - 28);
   }
 
   layout(): void {
@@ -644,6 +654,8 @@ export class Phone {
     this.caseEl.style.height = `${c.h}px`;
     this.caseEl.style.top = `${this.earsH()}px`;
     this.charmEl.style.top = `${this.earsH() + c.h - 14}px`;
+    this.resizeEl.style.left = `${c.w - 10}px`;
+    this.resizeEl.style.top = `${this.earsH() + c.h - 10}px`;
     this.root.style.width = `${n.w}px`;
     this.root.style.height = `${n.h}px`;
     const s = this.scale();
@@ -706,6 +718,44 @@ export class Phone {
     });
   }
 
+  /** 右下角拖角调整大小：按指针到手机左上角的距离换算缩放 */
+  private setupResize(): void {
+    let id: number | null = null;
+    this.resizeEl.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      id = e.pointerId;
+      // 以左上角为锚点缩放，拖角跟着指针走
+      this.settings.pos = { ...this.current };
+      this.resizeEl.setPointerCapture(e.pointerId);
+      this.root.classList.add('sp-resizing');
+    });
+    this.resizeEl.addEventListener('pointermove', e => {
+      if (id !== e.pointerId) return;
+      const c = this.caseSize();
+      const sx = (e.clientX - this.current.x) / c.w;
+      const sy = (e.clientY - this.current.y) / (this.earsH() + c.h);
+      const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.naturalSize().h, (window.innerWidth - this.current.x - MARGIN) / this.naturalSize().w);
+      this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
+      this.layout();
+    });
+    const end = (e: PointerEvent) => {
+      if (id !== e.pointerId) return;
+      id = null;
+      this.root.classList.remove('sp-resizing');
+      this.settings.pos = { ...this.current };
+      saveSettings();
+    };
+    this.resizeEl.addEventListener('pointerup', end);
+    this.resizeEl.addEventListener('pointercancel', end);
+    this.resizeEl.addEventListener('dblclick', () => {
+      this.settings.scale = 0;
+      saveSettings();
+      this.layout();
+    });
+  }
+
   // ---------- 收起时的小按钮 ----------
   private setupLauncher(): void {
     let start: { px: number; py: number; x: number; y: number; moved: boolean } | null = null;
@@ -734,11 +784,11 @@ export class Phone {
   }
 
   private clampLauncher(x: number, y: number) {
-    return { x: clamp(x, MARGIN, window.innerWidth - 52 - MARGIN), y: clamp(y, MARGIN, window.innerHeight - 52 - MARGIN) };
+    return { x: clamp(x, MARGIN, window.innerWidth - 46 - MARGIN), y: clamp(y, MARGIN, window.innerHeight - 46 - MARGIN) };
   }
 
   private placeLauncher(): void {
-    const p = this.settings.launcherPos ?? { x: window.innerWidth - 52 - 20, y: window.innerHeight - 52 - 120 };
+    const p = this.settings.launcherPos ?? { x: window.innerWidth - 46 - 20, y: window.innerHeight - 46 - 120 };
     const c = this.clampLauncher(p.x, p.y);
     this.launcher.style.left = `${c.x}px`;
     this.launcher.style.top = `${c.y}px`;

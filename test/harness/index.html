@@ -20,7 +20,8 @@ const state = persisted || {
 window.mock = state;
 window.SillyTavern = { getContext: () => ({
   chat: state.chat, chatMetadata: state.chatMetadata, chatId: 'chat1', characterId: 0, groupId: null,
-  characters: [{name:'林澈', avatar:'linche.png'}], name1:'小雨', name2:'林澈',
+  characters: [{name:'青川高中', avatar:'qc.png', data:{description:'多人卡。青川高中的日常。主要人物：林澈、许宁、周屿。', extensions:{world:'青川'}}}], name1:'小雨', name2:'青川高中',
+  async loadWorldInfo(name){ return name==='青川' ? {entries:{0:{comment:'林澈',key:['林澈'],content:'林澈：高二（3）班，话少，冷淡但细心，篮球队。和小雨是同桌。'},1:{comment:'许宁',key:['许宁','学姐'],content:'许宁：高三，学生会副会长，温柔干练。'},2:{comment:'周屿',key:['周屿'],content:'周屿：林澈的发小，话痨，爱开玩笑。'},3:{comment:'青川高中',key:['学校'],content:'青川高中：江南小城的重点中学。'}}} : null; },
   eventSource, eventTypes, extensionSettings: state.extensionSettings,
   saveSettingsDebounced(){ localStorage.setItem('harness', JSON.stringify(state)); }, getRequestHeaders(){return {'Content-Type':'application/json'}},
   async saveMetadata(){ window.saved = JSON.parse(JSON.stringify(state.chatMetadata)); localStorage.setItem('harness', JSON.stringify(state)); },

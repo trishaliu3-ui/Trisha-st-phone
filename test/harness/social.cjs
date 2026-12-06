@@ -38,7 +38,8 @@ const out = process.argv[2] || './shots/';
   await toRoot();
   await p.click(L('.sp-tab:nth-child(2)'));
   await p.click(L('button[aria-label="添加联系人"]'));
-  await p.click(L('.sp-cell-primary'));
+  await p.fill(L('input[placeholder^="姓名"]'), '林澈');
+  await p.click(L('.sp-btn-primary >> text=创建'));
   await p.waitForTimeout(200);
   await p.click(L('button[aria-label="添加联系人"]'));
   await p.fill(L('input[placeholder^="姓名"]'), '苏晚');
@@ -106,7 +107,7 @@ const out = process.argv[2] || './shots/';
   await shot('s2-transfer');
 
   // 点开林澈的转账卡片收款
-  await p.click(L('.sp-transfer.sp-tf-other'));
+  await p.click(L('.sp-other .sp-transfer'));
   await p.waitForTimeout(300);
   await shot('s2b-detail');
   await p.click(L('.sp-tf-actions .sp-btn-green'));
@@ -183,7 +184,7 @@ const out = process.argv[2] || './shots/';
   await p.click(L('.sp-row >> text=林澈'));
   await p.waitForTimeout(300);
   await shot('d1-dark-chat');
-  await p.click(L('.sp-transfer.sp-tf-mine'));
+  await p.click(L('.sp-mine .sp-transfer'));
   await p.waitForTimeout(200);
   await shot('d2-dark-detail');
   await p.click(L('.sp-nav .sp-nav-btn'));

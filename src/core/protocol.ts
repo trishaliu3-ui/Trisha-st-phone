@@ -9,7 +9,14 @@ export interface Proposal {
   actor?: string;
   to?: string;
   refers?: string;
-  content?: { text?: string; quote?: boolean; image?: string };
+  content?: { text?: string; quote?: boolean; image?: string; voice?: string; location?: string; sticker?: string };
+  /** 红包：个数、玩法 normal | lucky */
+  count?: number;
+  mode?: 'normal' | 'lucky';
+  /** 被回应的红包 ID */
+  packet?: string;
+  /** 拍一拍的对象 */
+  target?: string;
   /** 群聊 ID，或新建群时的 "$ref" */
   group?: string;
   name?: string;
@@ -25,7 +32,7 @@ export interface Proposal {
   /** 被回应的转账 ID */
   transfer?: string;
   action?: 'accept' | 'return';
-  person?: { name?: string; summary?: string; aliases?: string[] };
+  person?: { name?: string; summary?: string; aliases?: string[]; speechStyle?: string };
   missing?: string;
   basis?: string;
 }

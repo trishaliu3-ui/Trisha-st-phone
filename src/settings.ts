@@ -7,7 +7,11 @@ export interface BubbleStyle {
   text: string;
 }
 
+/** 整套主题：决定界面底色、图标、启动按钮的风格 */
+export type Family = 'porcelain' | 'morandi' | 'noir';
+
 export interface Theme {
+  family: Family;
   caseColor: string;
   caseTransparency: number;
   /** 壳厚度 px */
@@ -73,6 +77,10 @@ export interface Settings {
   injectDepth: number;
   verifySave: boolean;
   receipts: boolean;
+  /** 玩家上传的表情：图片在本机素材库，含义发给模型 */
+  stickers: { id: string; meaning: string }[];
+  /** 外观版本：旧版配色升级时整体换成新主题 */
+  themeRev: number;
   theme: Theme;
 }
 
@@ -89,36 +97,111 @@ export const FONTS: { label: string; value: string }[] = [
 ];
 
 export const WALLPAPERS: { label: string; value: string }[] = [
-  { label: '晨雾', value: 'linear-gradient(160deg, #a8c0ff 0%, #f6d5f7 100%)' },
-  { label: '奶白', value: 'linear-gradient(160deg, #fdfbfb 0%, #ebedee 100%)' },
-  { label: '莫兰迪', value: 'linear-gradient(160deg, #c9b8a8 0%, #8e9aaf 100%)' },
-  { label: '暮色', value: 'linear-gradient(160deg, #2c3e50 0%, #4ca1af 100%)' },
-  { label: '深夜', value: 'linear-gradient(160deg, #0f2027 0%, #203a43 50%, #2c5364 100%)' },
+  { label: '白瓷', value: 'radial-gradient(120% 80% at 15% 0%, #ffffff 0%, #f4f1eb 45%, #e6e0d5 100%)' },
+  { label: '宣纸', value: 'radial-gradient(100% 70% at 80% 10%, #fbf8f2 0%, #efe9dd 60%, #e2d9c8 100%)' },
+  { label: '雾灰', value: 'linear-gradient(170deg, #eceeef 0%, #d9dcdf 55%, #c7ccd1 100%)' },
+  { label: '莫兰迪', value: 'linear-gradient(165deg, #dcd2c8 0%, #c5cbc1 52%, #a9b4be 100%)' },
+  { label: '豆沙', value: 'linear-gradient(165deg, #e6d3cc 0%, #cdb4ad 55%, #b3a1a6 100%)' },
+  { label: '青瓷', value: 'linear-gradient(165deg, #e3ebe5 0%, #c3d3cb 55%, #9fb5ae 100%)' },
+  { label: '暮山', value: 'linear-gradient(170deg, #b9bfc9 0%, #8e95a3 55%, #5f6675 100%)' },
+  { label: '黑金', value: 'radial-gradient(90% 60% at 75% 8%, #2c251a 0%, #141314 55%, #0a0a0b 100%)' },
+  { label: '夜航', value: 'radial-gradient(100% 70% at 20% 0%, #1d2633 0%, #11151c 60%, #08090c 100%)' },
 ];
 
-export const BODY_COLORS = ['#d8d2c8', '#2c2c2e', '#e9e4f5', '#cfe0f2', '#f3d9d9', '#c9d6c2'];
+export const BODY_COLORS = ['#d6d0c6', '#c9c4bd', '#b7aca2', '#8f8a84', '#3a332a', '#2b2b2d'];
 
-export const CASE_COLORS = ['#f4efe9', '#e8d5d0', '#c7d3c0', '#b8c5d6', '#2b2b2e', '#d9c3e6'];
+export const CASE_COLORS = ['#ece7df', '#d8cfc4', '#c8b9ad', '#b9c1b5', '#aab3bd', '#3a3430', '#1b1b1d'];
+
+/** 三套整体主题：选中后一并换掉壁纸、配色、气泡、手机壳 */
+export const FAMILIES: { id: Family; label: string; desc: string; swatch: [string, string, string]; apply: Partial<Theme> }[] = [
+  {
+    id: 'porcelain',
+    label: '白瓷极简',
+    desc: '暖白底，墨蓝点缀，干净克制',
+    swatch: ['#f4f1eb', '#3d4b5c', '#a8834f'],
+    apply: {
+      family: 'porcelain',
+      dark: false,
+      wallpaper: WALLPAPERS[0]!.value,
+      accent: '#3d4b5c',
+      money: '#a8834f',
+      mine: { bg: '#3d4b5c', transparency: 0, text: '#ffffff' },
+      other: { bg: '#ffffff', transparency: 0, text: '#1f2328' },
+      chatBgColor: '#f4f2ee',
+      caseStyle: 'solid',
+      caseColor: '#ece7df',
+      caseTransparency: 0,
+      caseThickness: 7,
+      bodyColor: '#d6d0c6',
+      charmColor: '#a8834f',
+    },
+  },
+  {
+    id: 'morandi',
+    label: '莫兰迪',
+    desc: '低饱和灰调，柔和安静',
+    swatch: ['#dcd2c8', '#8e9a88', '#b08a64'],
+    apply: {
+      family: 'morandi',
+      dark: false,
+      wallpaper: WALLPAPERS[3]!.value,
+      accent: '#7f8c7a',
+      money: '#b08a64',
+      mine: { bg: '#8e9a88', transparency: 0, text: '#ffffff' },
+      other: { bg: '#f7f4ef', transparency: 0, text: '#3b3733' },
+      chatBgColor: '#ebe6df',
+      caseStyle: 'frosted',
+      caseColor: '#c8b9ad',
+      caseTransparency: 0,
+      caseThickness: 8,
+      bodyColor: '#b7aca2',
+      charmColor: '#b08a64',
+    },
+  },
+  {
+    id: 'noir',
+    label: '黑金',
+    desc: '深黑底，香槟金细线',
+    swatch: ['#121112', '#c8a86b', '#ece6da'],
+    apply: {
+      family: 'noir',
+      dark: true,
+      wallpaper: WALLPAPERS[7]!.value,
+      accent: '#c8a86b',
+      money: '#d6b77a',
+      mine: { bg: '#c8a86b', transparency: 0, text: '#17130c' },
+      other: { bg: '#1f1f22', transparency: 0, text: '#ece6da' },
+      chatBgColor: '#0e0e10',
+      caseStyle: 'solid',
+      caseColor: '#1b1b1d',
+      caseTransparency: 0,
+      caseThickness: 7,
+      bodyColor: '#3a332a',
+      charmColor: '#c8a86b',
+    },
+  },
+];
 
 export const DEFAULT_THEME: Theme = {
-  caseColor: '#f4efe9',
+  family: 'porcelain',
+  caseColor: '#ece7df',
   caseTransparency: 0,
-  caseThickness: 12,
+  caseThickness: 7,
   caseStyle: 'solid',
-  bodyColor: '#d8d2c8',
+  bodyColor: '#d6d0c6',
   caseEars: 'none',
   charm: 'none',
-  charmColor: '#ff8fab',
+  charmColor: '#a8834f',
   wallpaper: WALLPAPERS[0]!.value,
-  mine: { bg: '#34c759', transparency: 0, text: '#ffffff' },
-  other: { bg: '#e9e9eb', transparency: 0, text: '#111111' },
+  mine: { bg: '#3d4b5c', transparency: 0, text: '#ffffff' },
+  other: { bg: '#ffffff', transparency: 0, text: '#1f2328' },
   bubbleRadius: 18,
   bubbleFontSize: 15,
   bubbleMaxWidth: 72,
   bubblePadding: 9,
   font: FONTS[0]!.value,
   dark: false,
-  chatBgColor: '#ffffff',
+  chatBgColor: '#f4f2ee',
   chatBgTransparency: 0,
   chatBgImage: null,
   chatBgDim: 0,
@@ -127,8 +210,8 @@ export const DEFAULT_THEME: Theme = {
   bubbleSlice: 16,
   bubbleImageRepeat: false,
   showAvatars: false,
-  accent: '#007aff',
-  money: '#ff9500',
+  accent: '#3d4b5c',
+  money: '#a8834f',
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -151,6 +234,8 @@ export const DEFAULT_SETTINGS: Settings = {
   injectDepth: 1,
   verifySave: true,
   receipts: true,
+  stickers: [],
+  themeRev: 2,
   theme: DEFAULT_THEME,
 };
 
@@ -162,16 +247,20 @@ export function rgba(hex: string, transparency: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-/** 气泡与聊天背景的预设样式 */
+/** 气泡与聊天背景的一键样式（只换聊天相关的颜色和形状，不换整套主题） */
 export const CHAT_PRESETS: { label: string; apply: Partial<Theme> }[] = [
-  {
-    label: 'iOS 风格',
-    apply: { mine: { bg: '#34c759', transparency: 0, text: '#ffffff' }, other: { bg: '#e9e9eb', transparency: 0, text: '#111111' }, bubbleRadius: 18, chatBgColor: '#ffffff', showAvatars: false, accent: '#007aff', money: '#ff9500' },
-  },
-  {
-    label: '常见聊天软件风格',
-    apply: { mine: { bg: '#95ec69', transparency: 0, text: '#111111' }, other: { bg: '#ffffff', transparency: 0, text: '#111111' }, bubbleRadius: 6, chatBgColor: '#ededed', showAvatars: true, accent: '#07c160', money: '#fa9d3b' },
-  },
+  { label: '墨蓝', apply: { mine: { bg: '#3d4b5c', transparency: 0, text: '#ffffff' }, other: { bg: '#ffffff', transparency: 0, text: '#1f2328' }, bubbleRadius: 18, chatBgColor: '#f4f2ee', showAvatars: false } },
+  { label: '苹果蓝', apply: { mine: { bg: '#0a84ff', transparency: 0, text: '#ffffff' }, other: { bg: '#e9e9eb', transparency: 0, text: '#111111' }, bubbleRadius: 18, chatBgColor: '#ffffff', showAvatars: false } },
+  { label: '经典绿', apply: { mine: { bg: '#95ec69', transparency: 0, text: '#111111' }, other: { bg: '#ffffff', transparency: 0, text: '#111111' }, bubbleRadius: 6, chatBgColor: '#ededed', showAvatars: true } },
+  { label: '鼠尾草', apply: { mine: { bg: '#8e9a88', transparency: 0, text: '#ffffff' }, other: { bg: '#f7f4ef', transparency: 0, text: '#3b3733' }, bubbleRadius: 16, chatBgColor: '#ebe6df', showAvatars: true } },
+  { label: '豆沙', apply: { mine: { bg: '#b98f8a', transparency: 0, text: '#ffffff' }, other: { bg: '#faf6f3', transparency: 0, text: '#433836' }, bubbleRadius: 20, chatBgColor: '#efe5e1', showAvatars: true } },
+  { label: '雾蓝', apply: { mine: { bg: '#8a9bb0', transparency: 0, text: '#ffffff' }, other: { bg: '#f5f6f8', transparency: 0, text: '#2f3640' }, bubbleRadius: 14, chatBgColor: '#e7eaee', showAvatars: false } },
+  { label: '奶茶', apply: { mine: { bg: '#d9c3a5', transparency: 0, text: '#3d2f22' }, other: { bg: '#fffaf3', transparency: 0, text: '#4a3f35' }, bubbleRadius: 22, chatBgColor: '#f3ebe0', showAvatars: true } },
+  { label: '樱粉', apply: { mine: { bg: '#f2b8c6', transparency: 0, text: '#4a2630' }, other: { bg: '#ffffff', transparency: 0, text: '#3a2b30' }, bubbleRadius: 22, chatBgColor: '#fbf0f2', showAvatars: true } },
+  { label: '黑金', apply: { mine: { bg: '#c8a86b', transparency: 0, text: '#17130c' }, other: { bg: '#1f1f22', transparency: 0, text: '#ece6da' }, bubbleRadius: 16, chatBgColor: '#0e0e10', showAvatars: false } },
+  { label: '夜间', apply: { mine: { bg: '#3a3a3c', transparency: 0, text: '#ffffff' }, other: { bg: '#1c1c1e', transparency: 0, text: '#e5e5ea' }, bubbleRadius: 18, chatBgColor: '#000000', showAvatars: false } },
+  { label: '玻璃', apply: { mine: { bg: '#ffffff', transparency: 35, text: '#1f2328' }, other: { bg: '#ffffff', transparency: 60, text: '#1f2328' }, bubbleRadius: 20, chatBgTransparency: 100, showAvatars: false } },
+  { label: '方正', apply: { mine: { bg: '#2f3640', transparency: 0, text: '#ffffff' }, other: { bg: '#ffffff', transparency: 0, text: '#2f3640' }, bubbleRadius: 4, chatBgColor: '#f1f1f1', showAvatars: true } },
 ];
 
-export const ACCENTS = ['#007aff', '#34c759', '#07c160', '#ff2d55', '#af52de', '#ff9500', '#5856d6'];
+export const ACCENTS = ['#3d4b5c', '#7f8c7a', '#c8a86b', '#b98f8a', '#8a9bb0', '#0a84ff', '#07c160'];

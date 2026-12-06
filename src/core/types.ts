@@ -57,10 +57,16 @@ export type EventType =
   | 'transfer.accept'
   | 'transfer.return'
   | 'wallet.init'
-  | 'wallet.adjust';
+  | 'wallet.adjust'
+  /** 撤回消息（剧情内的动作，对方可能已经看到） */
+  | 'msg.recall'
+  /** 拍一拍 */
+  | 'pat'
+  | 'redpacket.send'
+  | 'redpacket.grab';
 
-/** 消息内容类型：图片只保存文字描述 */
-export type MsgKind = 'text' | 'image';
+/** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
+export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker';
 
 export interface PhoneEvent {
   id: string;
@@ -92,6 +98,10 @@ export interface Person {
   /** 一句人物设定 */
   summary: string;
   speechStyle?: string;
+  /** 个性签名 */
+  signature?: string;
+  /** 头像：本机素材 ID（图片存在浏览器里，不发给模型） */
+  avatar?: string;
   /** 自动生成的人物所属的楼层；手动创建的人物为空，不随重新生成删除 */
   anchor?: Anchor | null;
 }
@@ -147,4 +157,14 @@ export interface Archive {
   revokedEvents: string[];
   /** opId → 事件 ID，防止重复提交 */
   ops: Record<string, string>;
+  /** {{user}} 在手机里的资料（头像、签名、朋友圈封面） */
+  me?: MeProfile;
+}
+
+export interface MeProfile {
+  avatar?: string;
+  signature?: string;
+  cover?: string;
+  /** 手机里显示的昵称；空 = 用酒馆的用户名 */
+  nickname?: string;
 }

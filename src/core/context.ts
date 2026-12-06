@@ -2,18 +2,18 @@ import { isCounted, isEventEffective, type ChatView } from './archive.ts';
 import { formatMoney, friendRequests, groupStates, momentStates, transferStates, walletState } from './social.ts';
 import { PROTOCOL_VERSION, type Anchor, type Archive, type PhoneEvent } from './types.ts';
 import { displayName } from './views.ts';
+import { recalledMap, redPacketStates, richLabel } from './wechat.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
-const INJECT_TYPES = ['dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add'];
+const INJECT_TYPES = ['dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab'];
 
 function who(a: Archive, id: string): string {
   return id === 'user' ? '{{user}}' : displayName(a, id);
 }
 
 function contentOf(e: PhoneEvent): string {
-  const t = String(e.payload.text ?? '');
-  return e.payload.kind === 'image' ? `[图片：${t}]` : t;
+  return richLabel(e.payload);
 }
 
 export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean; groupNames?: Map<string, string> } = {}): string {
@@ -52,6 +52,21 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `${who(a, e.actor)} ${e.payload.action === 'accept' ? '通过了' : '没有通过'}好友申请`;
     case 'contact.add':
       return `{{user}} 和 ${who(a, String(e.payload.personId))} 成为了联系人`;
+    case 'msg.recall': {
+      const t = a.events.find(x => x.id === e.payload.target);
+      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}；对方可能已经看到）` : ''}`;
+    }
+    case 'pat': {
+      const t = String(e.payload.target);
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : '在私聊里';
+      return `${who(a, e.actor)} ${where}拍了拍${t === e.actor ? '自己' : who(a, t)}`;
+    }
+    case 'redpacket.send': {
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === 'lucky' ? '拼手气' : '普通'}红包（${Number(e.payload.count ?? 1)} 个）` : `给 ${who(a, String(e.payload.to))} 发了红包`;
+      return `${who(a, e.actor)} ${where}，共 ${formatMoney(Number(e.payload.amount))}「${String(e.payload.note ?? '')}」${unread}`;
+    }
+    case 'redpacket.grab':
+      return `${who(a, e.actor)} 领取了红包`;
     default:
       return '';
   }
@@ -77,7 +92,8 @@ export function buildInjection(a: Archive, chat: ChatView): Injection {
   const effective = a.events.filter(e => INJECT_TYPES.includes(e.type) && isEventEffective(a, e, chat));
   const fresh = effective.filter(e => !isCounted(e, chat)).slice(-MAX_NEW_IN_INJECTION);
   const freshIds = new Set(fresh.map(e => e.id));
-  const convOf = (e: PhoneEvent) => (e.type === 'group.send' ? `grp_${String(e.payload.group)}` : `dm_${e.actor === 'user' ? String(e.payload.to) : e.actor}`);
+  const convOf = (e: PhoneEvent) => (e.payload.group ? `grp_${String(e.payload.group)}` : `dm_${e.actor === 'user' ? String(e.payload.to) : e.actor}`);
+  const recalled = recalledMap(a, chat);
   const isRead = (e: PhoneEvent) => e.seq <= (a.convs[convOf(e)]?.readSeq ?? 0);
 
   const parts: string[] = [];
@@ -92,12 +108,16 @@ export function buildInjection(a: Archive, chat: ChatView): Injection {
   for (const conv of Object.values(a.convs)) {
     const msgs = effective
       // 本地删除的消息不再作为历史原文注入；尚未计入的仍作为“已发生的事”交给正文一次
-      .filter(e => (e.type === 'dm.send' || e.type === 'group.send') && !freshIds.has(e.id) && !a.deletedEvents.includes(e.id) && e.seq > conv.clearedSeq && convOf(e) === conv.id)
+      .filter(e => (e.type === 'dm.send' || e.type === 'group.send') && !freshIds.has(e.id) && !a.deletedEvents.includes(e.id) && !recalled.has(e.id) && e.seq > conv.clearedSeq && convOf(e) === conv.id)
       .slice(-HISTORY_PER_CONV);
     history.push(...msgs.map(e => `- ${describeEvent(a, e, { groupNames })}`));
   }
   const pending = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && !freshIds.has(t.eventId));
   history.push(...pending.map(t => `- 仍待领取的转账：${who(a, t.from)} → ${who(a, t.to)} ${formatMoney(t.amount)}`));
+  for (const p of redPacketStates(a, chat).values()) {
+    if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
+    history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ''}」` : `给 ${who(a, p.to ?? '')}`}（已领 ${p.grabs.length}/${p.count}）`);
+  }
   if (history.length) parts.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
   return { text: parts.join('\n'), newEventIds: fresh.map(e => e.id) };
 }
@@ -132,6 +152,8 @@ export interface UpdateInput {
   scopePersonId?: string;
   scopeGroupId?: string;
   scopeMoments?: boolean;
+  /** 可用表情的含义 */
+  stickers?: string[];
 }
 
 const RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
@@ -151,6 +173,9 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
 12. 群成员可以按人设退群（group.leave，basis 写原因），但不要随意让人退群。
 9. 没有合理的新内容就返回空数组。不是每个人每轮都要说话。图片只用文字描述，写在 content.image。
 10. 只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容。
+13. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
+14. 红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。
+15. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -168,7 +193,13 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
   {"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]},
   {"ref":"f1","type":"contact.respond","origin":"npc_initiative","actor":"<人物ID>","action":"accept"},
   {"ref":"f2","type":"contact.request","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"打招呼的话"}},
-  {"ref":"x1","type":"group.leave","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","basis":"原因"}
+  {"ref":"x1","type":"group.leave","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","basis":"原因"},
+  {"ref":"v1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"voice":"语音里说的话"}},
+  {"ref":"s1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"sticker":"表情含义"}},
+  {"ref":"h1","type":"redpacket.send","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","amount":20,"count":3,"mode":"lucky","note":"祝福语","basis":"原因"},
+  {"ref":"h2","type":"redpacket.grab","origin":"npc_initiative","actor":"<人物ID>","packet":"<红包ID>"},
+  {"ref":"y1","type":"pat","origin":"npc_initiative","actor":"<人物ID>","target":"user"},
+  {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
 
@@ -187,7 +218,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     if (conv.kind === 'group') continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events
-      .filter(e => (e.type === 'dm.send' || e.type === 'transfer.send') && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId))
+      .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
       .slice(-8);
     if (!msgs.length) continue;
     recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
@@ -198,8 +229,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
     groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
-    const msgs = a.events.filter(e => e.type === 'group.send' && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
-    for (const e of msgs) groupLines.push(`  [${e.id}] ${who(a, e.actor)}：${contentOf(e)}`);
+    const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    for (const e of msgs) groupLines.push(`  [${e.id}] ${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
   }
 
   const momentLines: string[] = [];
@@ -215,6 +246,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const pendingToNpc = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && t.from === 'user');
   const pendingRequests = friendRequests(a, chat).filter(r => r.status === 'pending' && r.from === 'user');
   const wallet = walletState(a, chat);
+  const openPackets = [...redPacketStates(a, chat).values()].filter(p => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
 
   const task =
     input.mode === 'reply'
@@ -239,6 +271,13 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (pendingToNpc.length) sections.push(`【{{user}} 发出、对方尚未领取的转账】\n${pendingToNpc.map(t => `转账 ${t.id}｜给 ${displayName(a, t.to)}(${t.to})｜${formatMoney(t.amount, wallet.currency)}${t.note ? `｜备注：${t.note}` : ''}`).join('\n')}`);
   if (pendingRequests.length)
     sections.push(`【{{user}} 发出、对方尚未回应的好友申请】\n${pendingRequests.map(r => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ? `｜附言：${r.greeting}` : ''}`).join('\n')}`);
+  if (openPackets.length)
+    sections.push(
+      `【还没领完的红包】\n${openPackets
+        .map(p => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ''}」` : `发给 ${who(a, p.to ?? '')}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map(g => who(a, g.actor)).join('、')}）` : ''}`)
+        .join('\n')}`,
+    );
+  if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】\n${input.stickers.join('、')}`);
   sections.push(`【最近剧情】\n${input.recentStory.map(m => `${m.speaker}：${m.text}`).join('\n') || '（无）'}`);
   if (input.mode === 'reply') sections.push(`【本轮玩家输入】\n${input.userInput ?? '（无）'}`, `【本轮正文回复】\n${input.replyText ?? ''}`);
   sections.push(task);

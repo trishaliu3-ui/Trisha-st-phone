@@ -1,9 +1,9 @@
 import { saveSettings } from '../host/st.ts';
-import { ACCENTS, BODY_COLORS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FONTS, WALLPAPERS, type BubbleStyle } from '../settings.ts';
+import { ACCENTS, BODY_COLORS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, WALLPAPERS, type BubbleStyle } from '../settings.ts';
 import { colorWheel } from './colorwheel.ts';
 import { imageUrl, pickImage } from './assets.ts';
 import { CHARMS } from './charms.ts';
-import { h, icon } from './dom.ts';
+import { h, icon, switchEl } from './dom.ts';
 import type { Phone, View } from './phone.ts';
 
 export function settingsView(phone: Phone): View {
@@ -18,12 +18,15 @@ export function settingsView(phone: Phone): View {
 
   const section = (title: string, ...rows: HTMLElement[]) => h('section', { class: 'sp-set-section' }, h('div', { class: 'sp-section-title' }, title), h('div', { class: 'sp-set-group' }, rows));
   const row = (label: string, control: HTMLElement, note?: string) =>
-    h('label', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, label, note ? h('small', null, note) : null), control);
+    h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, label, note ? h('small', null, note) : null), control);
 
   const slider = (min: number, max: number, step: number, get: () => number, set: (v: number) => void, unit = '') => {
     const out = h('output', { class: 'sp-set-val' }, `${get()}${unit}`);
     const input = h('input', { type: 'range', min, max, step, value: String(get()) }) as HTMLInputElement;
+    const fill = () => input.style.setProperty('--p', `${((Number(input.value) - min) / (max - min)) * 100}%`);
+    fill();
     input.addEventListener('input', () => {
+      fill();
       set(Number(input.value));
       out.textContent = `${input.value}${unit}`;
       changed();
@@ -85,14 +88,11 @@ export function settingsView(phone: Phone): View {
       panel,
     );
   };
-  const toggle = (get: () => boolean, set: (v: boolean) => void) => {
-    const input = h('input', { type: 'checkbox', class: 'sp-switch', checked: get() }) as HTMLInputElement;
-    input.addEventListener('change', () => {
-      set(input.checked);
+  const toggle = (get: () => boolean, set: (v: boolean) => void) =>
+    switchEl(get(), v => {
+      set(v);
       changed();
     });
-    return input;
-  };
   const select = <T extends string>(options: { label: string; value: T }[], get: () => T, set: (v: T) => void) => {
     const el = h('select', { class: 'sp-set-select' }, options.map(o => h('option', { value: o.value, selected: o.value === get() }, o.label))) as HTMLSelectElement;
     el.addEventListener('change', () => {
@@ -173,7 +173,33 @@ export function settingsView(phone: Phone): View {
 
   const body = h('div', { class: 'sp-app-body sp-settings' });
   const refresh = () => {
+    const themeCards = h(
+      'div',
+      { class: 'sp-theme-cards' },
+      FAMILIES.map(f =>
+        h(
+          'button',
+          {
+            class: `sp-theme-card${t.family === f.id ? ' sp-on' : ''}`,
+            'aria-pressed': String(t.family === f.id),
+            onclick: () => {
+              Object.assign(t, structuredClone(f.apply));
+              changed();
+              refresh();
+            },
+          },
+          h(
+            'span',
+            { class: 'sp-theme-prev', style: { backgroundImage: String(f.apply.wallpaper) } },
+            h('span', { class: 'sp-theme-mini', dataset: { family: f.id } }, h('i'), h('i'), h('i'), h('i')),
+          ),
+          h('span', { class: 'sp-theme-name' }, f.label),
+          h('span', { class: 'sp-theme-desc' }, f.desc),
+        ),
+      ),
+    );
     body.replaceChildren(
+      section('主题', h('div', { class: 'sp-set-row sp-set-block' }, themeCards), h('p', { class: 'sp-set-note' }, '主题会一起换掉图标、配色、气泡、壁纸、手机壳和收起按钮；之后仍可在下面单独调整。')),
       section(
         '整体风格',
         row('深色模式', toggle(() => t.dark, v => (t.dark = v))),
@@ -244,13 +270,23 @@ export function settingsView(phone: Phone): View {
         '聊天气泡',
         h(
           'div',
-          { class: 'sp-set-row' },
+          { class: 'sp-set-row sp-set-block' },
           h('span', { class: 'sp-set-label' }, '一键样式'),
           h(
-            'span',
-            { class: 'sp-color-ctl' },
+            'div',
+            { class: 'sp-preset-grid' },
             CHAT_PRESETS.map(p =>
-              h('button', { class: 'sp-mini-btn', onclick: (e: Event) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) }, p.label),
+              h(
+                'button',
+                { class: 'sp-preset', title: p.label, onclick: (e: Event) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
+                h(
+                  'span',
+                  { class: 'sp-preset-prev', style: { background: p.apply.chatBgColor ?? 'var(--sp-bg2)' } },
+                  h('i', { style: { background: p.apply.other?.bg ?? '#fff', borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
+                  h('i', { style: { background: p.apply.mine?.bg ?? '#000', borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
+                ),
+                h('span', null, p.label),
+              ),
             ),
           ),
         ),
@@ -275,7 +311,7 @@ export function settingsView(phone: Phone): View {
       section(
         '位置与大小',
         row('自动适配窗口', toggle(() => s.scale === 0, v => (s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100))),
-        row('缩放', slider(40, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%')),
+        row('缩放', slider(35, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%'), '也可以拖手机右下角的小角来调'),
         h('button', { class: 'sp-cell', onclick: () => phone.resetPosition() }, icon('reset', 18), ' 复位位置和大小'),
       ),
       section(

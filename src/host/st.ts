@@ -208,3 +208,98 @@ function deepMerge<T>(base: T, over: any): T {
   }
   return out;
 }
+
+// ---------- 世界书 ----------
+
+export interface LoreEntry {
+  book: string;
+  title: string;
+  keys: string[];
+  content: string;
+}
+
+function entriesOf(book: string, data: any): LoreEntry[] {
+  const raw = data?.entries;
+  const list: any[] = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? Object.values(raw) : [];
+  return list
+    .filter(e => e && !e.disable && e.enabled !== false && String(e.content ?? '').trim())
+    .map(e => ({
+      book,
+      title: String(e.comment ?? e.name ?? ''),
+      keys: (Array.isArray(e.key) ? e.key : Array.isArray(e.keys) ? e.keys : []).map(String),
+      content: String(e.content ?? ''),
+    }));
+}
+
+/** 当前聊天相关的角色卡（单人聊天为当前角色，群聊为所有成员） */
+function currentCharacters(): any[] {
+  const c = ctx();
+  if (c.groupId) {
+    const g = (c.groups ?? []).find((x: any) => x.id === c.groupId);
+    const members: string[] = g?.members ?? [];
+    return (c.characters ?? []).filter((ch: any) => members.includes(ch.avatar));
+  }
+  const ch = c.characters?.[c.characterId];
+  return ch ? [ch] : [];
+}
+
+/**
+ * 读取与当前聊天有关的世界书条目：角色卡内嵌世界书、角色绑定的主世界书和附加世界书、聊天世界书。
+ * 读不到的来源跳过（不同版本的酒馆和酒馆助手接口略有差异）。
+ */
+export async function loreEntries(): Promise<LoreEntry[]> {
+  const c = ctx();
+  const out: LoreEntry[] = [];
+  const names = new Set<string>();
+  for (const ch of currentCharacters()) {
+    const embedded = ch?.data?.character_book;
+    if (embedded) out.push(...entriesOf(embedded.name || `${ch.name} 内嵌世界书`, embedded));
+    const primary = ch?.data?.extensions?.world;
+    if (primary) names.add(String(primary));
+  }
+  const chatBook = c.chatMetadata?.world_info;
+  if (chatBook) names.add(String(chatBook));
+  try {
+    const th = (globalThis as any).TavernHelper;
+    const r = th?.getCharWorldbookNames?.('current');
+    if (r?.primary) names.add(String(r.primary));
+    for (const n of r?.additional ?? []) names.add(String(n));
+  } catch {
+    /* 没装酒馆助手或接口不同 */
+  }
+  for (const name of names) {
+    // 内嵌世界书导入后通常和主世界书是同一本，避免重复
+    try {
+      const data = await c.loadWorldInfo?.(name);
+      if (data) out.push(...entriesOf(name, data));
+    } catch (e) {
+      console.warn('[stphone] 读取世界书失败', name, e);
+    }
+  }
+  const seen = new Set<string>();
+  return out.filter(e => {
+    const k = `${e.title}|${e.content.slice(0, 80)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** 角色卡全文字段（导入人物用，比 loreExcerpt 更完整） */
+export function characterCards(limitEach = 3000): { name: string; text: string }[] {
+  return currentCharacters().map((ch: any) => {
+    const d = ch?.data ?? ch;
+    const text = [d.description && `【描述】${d.description}`, d.personality && `【性格】${d.personality}`, d.scenario && `【场景】${d.scenario}`, d.first_mes && `【开场白】${d.first_mes}`]
+      .filter(Boolean)
+      .join('\n');
+    return { name: String(ch.name ?? ''), text: text.length > limitEach ? `${text.slice(0, limitEach)}…` : text };
+  });
+}
+
+export function personaText(): string {
+  try {
+    return String(ctx().getCharacterCardFields?.()?.persona ?? '');
+  } catch {
+    return '';
+  }
+}

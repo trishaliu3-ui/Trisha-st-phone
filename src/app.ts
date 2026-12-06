@@ -23,6 +23,51 @@ import { Store } from './core/store.ts';
 import type { Archive, EventSource, Person } from './core/types.ts';
 import * as host from './host/st.ts';
 import type { Settings } from './settings.ts';
+import { allStickers } from './stickers.ts';
+import { userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
+import type { MeProfile, MsgKind, PersonSource } from './core/types.ts';
+import type { SendOpts } from './core/apply.ts';
+
+/** 模型生成的人物草稿（导入、生成、摇一摇共用） */
+export interface PersonDraft {
+  name: string;
+  summary: string;
+  speechStyle: string;
+  signature: string;
+  /** 与 {{user}} 的关系（只作参考，不写成既定事实） */
+  relation?: string;
+  /** 摇一摇：距离 */
+  distance?: string;
+}
+
+function toDraft(j: any): PersonDraft | null {
+  const name = String(j?.name ?? '').trim().slice(0, 40);
+  if (!name) return null;
+  return {
+    name,
+    summary: String(j.summary ?? '').trim().slice(0, 160),
+    speechStyle: String(j.speechStyle ?? '').trim().slice(0, 80),
+    signature: String(j.signature ?? '').trim().slice(0, 40),
+    ...(j.relation ? { relation: String(j.relation).slice(0, 60) } : {}),
+    ...(j.distance ? { distance: String(j.distance).slice(0, 20) } : {}),
+  };
+}
+
+/** 从模型输出里取第一个 JSON（对象或数组） */
+function parseJson(raw: string): any {
+  const t = raw.replace(/```(?:json)?/gi, '');
+  const a = t.indexOf('[');
+  const o = t.indexOf('{');
+  const start = a >= 0 && (o < 0 || a < o) ? a : o;
+  if (start < 0) return null;
+  const end = t.lastIndexOf(t[start] === '[' ? ']' : '}');
+  if (end <= start) return null;
+  try {
+    return JSON.parse(t.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
 import {
   userAdjustWallet,
   userComment,
@@ -132,7 +177,7 @@ export class PhoneApp {
     }
     const store = new Store(host.chatKey(), res.archive, host.makePersister({ verify: () => this.settings.verifySave }), () => host.chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS });
+    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings) });
     coord.onBusyChange = n => this.setStatus(n > 0 ? { kind: 'busy', text: '手机更新中…' } : this.status.kind === 'busy' ? { kind: 'idle' } : this.status);
     this.coord = coord;
     this.unsub = store.subscribe(() => this.emit());
@@ -224,8 +269,8 @@ export class PhoneApp {
     }
   }
 
-  async send(personId: string, text: string, opId: string, kind: 'text' | 'image' = 'text'): Promise<OpResult> {
-    const r = await this.op((d, c) => userSendDm(d, c, opId, personId, text, kind));
+  async send(personId: string, text: string, opId: string, kind: MsgKind = 'text', opts: SendOpts = {}): Promise<OpResult> {
+    const r = await this.op((d, c) => userSendDm(d, c, opId, personId, text, kind, opts));
     if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply({ personId });
     return r;
   }
@@ -300,8 +345,8 @@ export class PhoneApp {
     return this.op((d, c) => userCreateGroup(d, c, newId('op'), name, members));
   }
 
-  async groupSend(groupId: string, text: string, opId: string, kind: 'text' | 'image' = 'text', replyTo?: string): Promise<OpResult> {
-    const r = await this.op((d, c) => userGroupSend(d, c, opId, groupId, text, kind, replyTo));
+  async groupSend(groupId: string, text: string, opId: string, kind: MsgKind = 'text', opts: SendOpts = {}): Promise<OpResult> {
+    const r = await this.op((d, c) => userGroupSend(d, c, opId, groupId, text, kind, opts));
     if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply({ groupId });
     return r;
   }
@@ -424,7 +469,7 @@ export class PhoneApp {
     return this.op((d, c) => userAddContact(d, c, newId('op'), personId));
   }
 
-  async createPerson(input: { name: string; summary: string; speechStyle?: string; remark?: string; addContact: boolean }): Promise<OpResult> {
+  async createPerson(input: { name: string; summary: string; speechStyle?: string; remark?: string; signature?: string; source?: PersonSource; addContact: boolean }): Promise<OpResult> {
     return this.op((d, c) => {
       const p = userCreatePerson(d, input);
       if (typeof p === 'string') return { ok: false, reason: p };
@@ -485,6 +530,143 @@ export class PhoneApp {
     } catch (e) {
       return { ok: false, needsRollback: false, reason: (e as Error).message };
     }
+  }
+
+  // ---------- 聊天细节：撤回、拍一拍、红包 ----------
+  recall(eventId: string) {
+    return this.op((d, c) => userRecall(d, c, newId('op'), eventId));
+  }
+
+  async pat(where: { dm?: string; group?: string }, target: string): Promise<OpResult> {
+    const r = await this.op((d, c) => userPat(d, c, newId('op'), where, target));
+    if (r.ok && !r.duplicate && this.settings.autoReply && target !== 'user') this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    return r;
+  }
+
+  async sendRedPacket(where: { dm?: string; group?: string }, amount: string, count: number, mode: 'normal' | 'lucky', note: string, opId: string): Promise<OpResult> {
+    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count, mode, note));
+    if (r.ok && !r.duplicate && this.settings.autoReply) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    return r;
+  }
+
+  grabRedPacket(packetId: string) {
+    return this.op((d, c) => userGrabRedPacket(d, c, newId('op'), packetId));
+  }
+
+  // ---------- 我的资料 ----------
+  setMe(patch: Partial<MeProfile>): Promise<OpResult> {
+    return this.op(d => {
+      const me: MeProfile = { ...(d.me ?? {}) };
+      for (const [k, v] of Object.entries(patch) as [keyof MeProfile, string | undefined][]) {
+        if (v) me[k] = k === 'signature' ? v.trim().slice(0, 60) : k === 'nickname' ? v.trim().slice(0, 40) : v;
+        else delete me[k];
+      }
+      d.me = me;
+      return { ok: true, eventId: 'me', duplicate: false };
+    });
+  }
+
+  // ---------- 人物：导入、生成、摇一摇 ----------
+  private async askJson(system: string, user: string): Promise<any | string> {
+    try {
+      const raw = await host.generateQuiet({ system, user });
+      const j = parseJson(raw);
+      return j ?? '没有得到可用的结果，可以再试一次';
+    } catch (e) {
+      return `请求失败：${(e as Error).message || '已中止'}`;
+    }
+  }
+
+  private knownNames(): string {
+    const s = this.state;
+    return s ? Object.values(s.people).map(p => p.name).join('、') || '（无）' : '（无）';
+  }
+
+  /**
+   * 从角色卡和世界书里找出具体人物（不是卡名或世界名）。
+   * 返回草稿列表，由玩家勾选后再导入。
+   */
+  async extractCharacters(): Promise<{ list: PersonDraft[]; books: number } | string> {
+    const { user } = host.names();
+    const cards = host.characterCards();
+    let entries: host.LoreEntry[] = [];
+    try {
+      entries = await host.loreEntries();
+    } catch (e) {
+      console.warn('[stphone] 读取世界书失败', e);
+    }
+    const budget = 14000;
+    let lore = '';
+    for (const e of entries) {
+      const piece = `《${e.book}》${e.title ? `【${e.title}】` : ''}${e.keys.length ? `（关键词：${e.keys.slice(0, 6).join('、')}）` : ''}\n${e.content.slice(0, 1500)}\n\n`;
+      if (lore.length + piece.length > budget) break;
+      lore += piece;
+    }
+    if (!cards.some(c => c.text) && !lore) return '当前角色卡和世界书里没有可读取的内容';
+    const system = `你在整理角色扮演里出现的具体人物，用来建立{{user}}手机里的通讯录。
+规则：
+1. 只列出有名有姓（或有固定称呼）的具体人物。角色卡的名字可能是作品名、世界名或“多人卡”的标题，不是人名时不要列出它。
+2. 不要列出 {{user}} 本人（{{user}} 的名字是「${user}」）。
+3. 资料里没写的内容不要编造；summary 用资料里的身份、性格概括（不超过 60 字），speechStyle 写说话特点（资料没有就留空），signature 写一句符合人设的个性签名（可以留空），relation 写资料里明确的与 {{user}} 的关系（没有就留空）。
+4. 已经在通讯录里的人不要重复：${this.knownNames()}
+只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":""}]，最多 20 人。`.replaceAll('{{user}}', user);
+    const prompt = [
+      ...cards.map(c => `【角色卡「${c.name}」】\n${c.text}`),
+      lore ? `【世界书】\n${lore}` : '',
+      host.personaText() ? `【{{user}} 人设】\n${host.personaText()}`.replaceAll('{{user}}', user) : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const j = await this.askJson(system, prompt);
+    if (typeof j === 'string') return j;
+    const arr = Array.isArray(j) ? j : Array.isArray(j?.people) ? j.people : [];
+    const names = new Set(Object.values(this.state?.people ?? {}).map(p => p.name));
+    const list = arr.map(toDraft).filter((x: PersonDraft | null): x is PersonDraft => !!x && x.name !== user && !names.has(x.name));
+    return { list, books: new Set(entries.map(e => e.book)).size };
+  }
+
+  /** 按提示生成符合世界观的新人物（不写成与 {{user}} 已有的关系） */
+  async generatePeople(hint: string, count = 1): Promise<PersonDraft[] | string> {
+    const { user } = host.names();
+    const n = Math.max(1, Math.min(5, count));
+    const system = `你在为角色扮演生成${n}个新的配角（NPC），会出现在{{user}}的手机通讯录里。
+要求：符合下面的世界观和时代背景；名字自然、不与已有人物重名（已有：${this.knownNames()}）；不要编造与{{user}}的共同经历或确定关系。
+只输出 JSON 数组：[{"name":"姓名","summary":"身份与性格（不超过60字）","speechStyle":"说话习惯（不超过30字）","signature":"个性签名（不超过20字）"}]`.replaceAll('{{user}}', user);
+    const prompt = `【世界观与角色设定摘录】\n${host.loreExcerpt(2500) || '（无）'}\n\n【玩家的要求】\n${hint.trim() || '随意，符合世界观即可'}`;
+    const j = await this.askJson(system, prompt);
+    if (typeof j === 'string') return j;
+    const arr = Array.isArray(j) ? j : [j];
+    const list = arr.map(toDraft).filter((x: PersonDraft | null): x is PersonDraft => !!x);
+    return list.length ? list.slice(0, n) : '没有得到可用的结果，可以再试一次';
+  }
+
+  /** 摇一摇：一个此刻也在摇手机的陌生人 */
+  async shake(): Promise<PersonDraft | string> {
+    const { user } = host.names();
+    const system = `你在模拟手机“摇一摇”：找到一个此刻也在摇手机、离{{user}}不远的陌生人。
+要求：符合世界观、时代和{{user}}当前所在场景；是陌生人，不是已有人物（已有：${this.knownNames()}）；不编造与{{user}}的过往。
+只输出 JSON：{"name":"昵称或名字","summary":"一眼能看出的身份与性格（不超过50字）","speechStyle":"说话习惯（不超过30字）","signature":"个性签名（不超过20字）","distance":"距离，如 320米"}`.replaceAll('{{user}}', user);
+    const story = host
+      .recentStory((host.ctx().chat ?? []).length, 3, 400)
+      .map(m => `${m.speaker}：${m.text}`)
+      .join('\n');
+    const j = await this.askJson(system, `【世界观摘录】\n${host.loreExcerpt(1500) || '（无）'}\n\n【最近剧情】\n${story || '（无）'}`);
+    if (typeof j === 'string') return j;
+    return toDraft(Array.isArray(j) ? j[0] : j) ?? '没有摇到人，再试一次吧';
+  }
+
+  /** 批量导入人物：直接加为联系人，或只记为“认识的人” */
+  async importPeople(list: PersonDraft[], source: PersonSource, addContact: boolean): Promise<OpResult> {
+    return this.op((d, c) => {
+      let last = '';
+      for (const p of list) {
+        const person = userCreatePerson(d, { name: p.name, summary: p.summary, speechStyle: p.speechStyle, signature: p.signature, source });
+        if (typeof person === 'string') continue;
+        last = person.id;
+        if (addContact) userAddContact(d, c, newId('op'), person.id);
+      }
+      return last ? { ok: true, eventId: last, duplicate: false } : { ok: false, reason: '没有可导入的人物' };
+    });
   }
 
   people(): Person[] {

@@ -1,11 +1,13 @@
 import { formatMoney, friendRequests, walletState } from '../core/social.ts';
 import { convList, displayName, totalUnread } from '../core/views.ts';
 import * as host from '../host/st.ts';
-import { avatar, h, icon } from './dom.ts';
+import type { PersonDraft } from '../app.ts';
+import { imageUrl, pickImage } from './assets.ts';
+import { avatar, h, icon, switchEl } from './dom.ts';
 import { WIDE, type AppMeta, type Phone, type View, type ViewFactory } from './phone.ts';
 import type { Person } from '../core/types.ts';
 import { settingsView } from './settings-view.ts';
-import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, sheet, walletView } from './social-views.ts';
+import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
 
 // ---------- 主屏幕 ----------
@@ -43,8 +45,11 @@ const APPS: AppDef[] = [
   { id: 'dating', name: '约会', glyph: 'heart', colors: ['#ff8fb1', '#ff4f81'], stage: '第四阶段', plan: '可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。', optional: 'dating' },
 ];
 
-function appIconEl(a: AppDef, size = 30): HTMLElement {
-  return h('span', { class: 'sp-app-icon', style: { background: `linear-gradient(160deg, ${a.colors[0]}, ${a.colors[1]})`, color: a.id === 'calendar' ? '#ff3b30' : '#fff' } }, icon(a.glyph, size));
+/** App 图标：底色和线条颜色由整套主题（白瓷 / 莫兰迪 / 黑金）决定 */
+function appIconEl(a: AppDef, size = 28): HTMLElement {
+  const svg = icon(a.glyph, size);
+  svg.setAttribute('stroke-width', '1.5');
+  return h('span', { class: 'sp-app-icon', dataset: { app: a.id } }, svg);
 }
 
 /** 应用栏需要的名称和图标 */
@@ -108,7 +113,7 @@ export function homeView(phone: Phone): View {
     grid.replaceChildren(...apps.filter(a => !a.dock).map(a => appIcon(a, false)));
     dock.replaceChildren(...apps.filter(a => a.dock).map(a => appIcon(a, true)));
   };
-  const el = h('div', { class: 'sp-home' }, h('div', { class: 'sp-home-widget' }, h('div', { class: 'sp-widget-title' }, '小手机'), notice), grid, dock);
+  const el = h('div', { class: 'sp-home' }, notice, grid, dock);
   const update = () => {
     renderIcons();
     const app = phone.app;
@@ -118,15 +123,30 @@ export function homeView(phone: Phone): View {
       b.textContent = unread ? String(unread) : '';
       b.classList.toggle('sp-hidden', !unread);
     }
-    notice.textContent = app.loadError ? `存档无法读取：${app.loadError}` : !s ? '先打开一个聊天' : unread ? `${unread} 条未读消息` : '没有新消息';
+    // 只在需要注意时出现，平时不占位置
+    const msg = app.loadError ? `存档无法读取：${app.loadError}` : !s ? '先在酒馆里打开一个聊天' : '';
+    notice.textContent = msg;
+    notice.className = msg ? 'sp-home-notice' : 'sp-hidden';
   };
   update();
-  return { el, update, dark: true };
+  return {
+    el,
+    update,
+    // 状态栏文字颜色跟壁纸深浅走
+    get dark() {
+      return phone.settings.theme.family === 'noir' || phone.settings.theme.dark;
+    },
+  };
 }
 
 // ---------- 消息 App ----------
 
 type Tab = 'chats' | 'contacts' | 'discover' | 'me';
+
+/** 分组列表里的一行：左侧线条图标、文字、右侧附加内容和箭头 */
+function cellRow(glyph: Glyph, text: string, onclick: () => void, extra?: Node | null): HTMLElement {
+  return h('button', { class: 'sp-cell sp-cell-row', onclick }, h('span', { class: 'sp-cell-ic' }, icon(glyph, 18)), h('span', { class: 'sp-cell-text' }, text), extra ?? null, h('span', { class: 'sp-chev' }, icon('chevron', 15)));
+}
 const TABS: { id: Tab; name: string; glyph: Glyph }[] = [
   { id: 'chats', name: '消息', glyph: 'chat' },
   { id: 'contacts', name: '通讯录', glyph: 'person' },
@@ -230,7 +250,7 @@ function messagesApp(initial: Tab) {
                     h(
                       'button',
                       { class: `sp-row${selected === c.key ? ' sp-selected' : ''}`, onclick: () => open(c.group ? groupChatView(c.key) : chatView(c.key)) },
-                      c.group ? groupAvatar(c.group.members.map(m => s.people[m]?.name ?? '?')) : avatar(c.person?.name ?? '?', 46),
+                      c.group ? groupAvatar(c.group.members.map(m => s.people[m]?.name ?? '?')) : pav(s, c.key, 46),
                       h(
                         'div',
                         { class: 'sp-row-main' },
@@ -257,7 +277,7 @@ function messagesApp(initial: Tab) {
             h(
               'button',
               { class: `sp-row${selected === p.id ? ' sp-selected' : ''}`, onclick: () => open(personView(p.id)) },
-              avatar(p.name, 44),
+              pav(s, p.id, 44),
               h('div', { class: 'sp-row-main' }, h('div', { class: 'sp-row-top' }, h('span', { class: 'sp-row-name' }, displayName(s, p.id)), extra ?? null), h('div', { class: 'sp-row-sub' }, sub)),
             ),
           );
@@ -266,54 +286,46 @@ function messagesApp(initial: Tab) {
         const others = Object.values(s.people).filter(p => !s.contacts[p.id]).sort(sortByName);
         const incoming = friendRequests(s, app.chat()).filter(r => r.status === 'pending' && r.to === 'user').length;
         body.replaceChildren(
-          ...[h(
-            'div',
-            { class: 'sp-cells sp-grouped' },
+          ...nn(
             h(
-              'button',
-              { class: 'sp-cell sp-cell-row', onclick: () => open(friendRequestsView) },
-              h('span', { class: 'sp-cell-ic', style: { background: 'linear-gradient(160deg,#ffc27a,#ff8a3d)' } }, icon('person', 18)),
-              h('span', { class: 'sp-cell-text' }, '新的朋友'),
-              incoming ? h('span', { class: 'sp-unread' }, String(incoming)) : null,
-              h('span', { class: 'sp-chev' }, '›'),
+              'div',
+              { class: 'sp-cells sp-grouped' },
+              cellRow('userplus', '新的朋友', () => open(friendRequestsView), incoming ? h('span', { class: 'sp-unread' }, String(incoming)) : null),
+              cellRow('import', '从角色卡和世界书导入', () => open(importView)),
+              cellRow('sparkle', '生成新人物', () => open(generateView)),
             ),
+            contacts.length
+              ? h('ul', { class: 'sp-list' }, contacts.map(p => contactRow(p, p.signature || p.summary, s.contacts[p.id]?.blocked ? h('span', { class: 'sp-tag-warn' }, '已拉黑') : null)))
+              : h('div', { class: 'sp-empty' }, '通讯录是空的。可以从角色卡和世界书导入人物，或生成新人物。'),
+            others.length
+              ? h(
+                  'div',
+                  null,
+                  h('div', { class: 'sp-section-title sp-pad' }, '认识的人（还不是联系人）'),
+                  h('ul', { class: 'sp-list' }, others.map(p => contactRow(p, p.source === 'story' ? `剧情中出现 · ${p.summary}` : p.summary))),
+                )
+              : null,
           ),
-          contacts.length
-            ? h('ul', { class: 'sp-list' }, contacts.map(p => contactRow(p, p.summary, s.contacts[p.id]?.blocked ? h('span', { class: 'sp-tag-warn' }, '已拉黑') : null)))
-            : h('div', { class: 'sp-empty' }, '通讯录是空的。点右上角 + 添加当前角色，或创建新人物。'),
-          others.length
-            ? h(
-                'div',
-                null,
-                h('div', { class: 'sp-section-title sp-pad' }, '认识的人（还不是联系人）'),
-                h('ul', { class: 'sp-list' }, others.map(p => contactRow(p, p.source === 'story' || p.source === 'generated' ? `剧情中出现 · ${p.summary}` : p.summary))),
-              )
-            : null].filter((x): x is HTMLDivElement => !!x),
         );
       } else if (tab === 'discover') {
         const fresh = newMomentsCount(s, app.chat());
         body.replaceChildren(
-          h(
-            'div',
-            { class: 'sp-cells sp-grouped' },
-            h('button', { class: 'sp-cell sp-cell-row', onclick: () => pane.push(momentsView) }, h('span', { class: 'sp-cell-ic', style: { background: 'linear-gradient(160deg,#7be495,#2fb35a)' } }, icon('moments', 18)), h('span', { class: 'sp-cell-text' }, '朋友圈'), fresh ? h('span', { class: 'sp-dot' }) : null, h('span', { class: 'sp-chev' }, '›')),
-          ),
+          h('div', { class: 'sp-cells sp-grouped' }, cellRow('moments', '朋友圈', () => pane.push(momentsView), fresh ? h('span', { class: 'sp-dot' }) : null)),
+          h('div', { class: 'sp-cells sp-grouped' }, cellRow('shake', '摇一摇', () => open(shakeView))),
         );
       } else {
-        const { user } = host.names();
         const w = walletState(s, app.chat());
+        const me = s.me ?? {};
         body.replaceChildren(
-          h('div', { class: 'sp-me sp-me-row' }, avatar(user, 64), h('div', null, h('div', { class: 'sp-me-name' }, user), h('div', { class: 'sp-row-sub' }, '手机主人'))),
           h(
-            'div',
-            { class: 'sp-cells sp-grouped' },
-            h('button', { class: 'sp-cell sp-cell-row', onclick: () => open(walletView) }, h('span', { class: 'sp-cell-ic', style: { background: 'linear-gradient(160deg,#5ee07a,#1fb34f)' } }, icon('wallet', 18)), h('span', { class: 'sp-cell-text' }, '服务 · 钱包'), h('span', { class: 'sp-cell-val' }, w.initialized ? formatMoney(w.balance, w.currency) : '未设置'), h('span', { class: 'sp-chev' }, '›')),
+            'button',
+            { class: 'sp-me sp-me-row', onclick: () => open(meView) },
+            pav(s, 'user', 64),
+            h('div', { class: 'sp-me-text' }, h('div', { class: 'sp-me-name' }, me.nickname || host.names().user), h('div', { class: 'sp-row-sub' }, me.signature || '设置头像、签名和朋友圈封面')),
+            h('span', { class: 'sp-chev' }, icon('chevron', 16)),
           ),
-          h(
-            'div',
-            { class: 'sp-cells sp-grouped' },
-            h('button', { class: 'sp-cell sp-cell-row', onclick: () => open(settingsView) }, h('span', { class: 'sp-cell-ic', style: { background: 'linear-gradient(160deg,#c4c9d0,#7d858f)' } }, icon('gear', 18)), h('span', { class: 'sp-cell-text' }, '外观与设置'), h('span', { class: 'sp-chev' }, '›')),
-          ),
+          h('div', { class: 'sp-cells sp-grouped' }, cellRow('wallet', '服务 · 钱包', () => open(walletView), h('span', { class: 'sp-cell-val' }, w.initialized ? formatMoney(w.balance, w.currency) : '未设置'))),
+          h('div', { class: 'sp-cells sp-grouped' }, cellRow('palette', '外观与设置', () => open(settingsView))),
         );
       }
     };
@@ -336,13 +348,206 @@ function messagesApp(initial: Tab) {
   };
 }
 
-// ---------- 添加联系人 / 人物资料 ----------
+// ---------- 添加联系人 / 导入 / 生成 / 摇一摇 ----------
+
+/** 选择“加为联系人 / 只记为认识的人”的分段控件 */
+function addModeSeg(init: 'contact' | 'known', onChange: (v: 'contact' | 'known') => void): HTMLElement {
+  let mode = init;
+  const seg = h('div', { class: 'sp-seg', role: 'radiogroup' });
+  const render = () =>
+    seg.replaceChildren(
+      ...(
+        [
+          ['contact', '加为联系人'],
+          ['known', '只记为认识的人'],
+        ] as const
+      ).map(([v, label]) => h('button', { class: `sp-seg-btn${mode === v ? ' sp-on' : ''}`, role: 'radio', 'aria-checked': String(mode === v), onclick: () => ((mode = v), onChange(v), render()) }, label)),
+    );
+  render();
+  return seg;
+}
+
+/** 可勾选的人物草稿列表（导入和生成共用）；editable 时可以直接改名字和设定 */
+function draftList(drafts: PersonDraft[], picks: Set<number>, editable: boolean): HTMLElement {
+  return h(
+    'ul',
+    { class: 'sp-list sp-rounded sp-drafts' },
+    drafts.map((d, i) => {
+      const check = h('input', { type: 'checkbox', class: 'sp-check', checked: picks.has(i), 'aria-label': `选择 ${d.name}` }) as HTMLInputElement;
+      check.addEventListener('change', () => (check.checked ? picks.add(i) : picks.delete(i)));
+      const main = editable
+        ? h(
+            'div',
+            { class: 'sp-row-main sp-draft-edit' },
+            h('input', { class: 'sp-field sp-field-sm', value: d.name, 'aria-label': '名字', oninput: (e: Event) => (d.name = (e.target as HTMLInputElement).value) }),
+            h('textarea', { class: 'sp-field sp-field-sm', rows: 2, value: d.summary, 'aria-label': '人物设定', oninput: (e: Event) => (d.summary = (e.target as HTMLTextAreaElement).value) }),
+            h('input', { class: 'sp-field sp-field-sm', value: d.speechStyle, placeholder: '说话习惯', 'aria-label': '说话习惯', oninput: (e: Event) => (d.speechStyle = (e.target as HTMLInputElement).value) }),
+          )
+        : h(
+            'div',
+            { class: 'sp-row-main' },
+            h('div', { class: 'sp-row-name' }, d.name),
+            h('div', { class: 'sp-row-sub sp-wrap' }, d.summary || '（资料里没有更多介绍）'),
+            d.relation ? h('div', { class: 'sp-draft-rel' }, `与你：${d.relation}`) : null,
+          );
+      return h('li', null, h('label', { class: 'sp-row sp-row-top-align' }, check, avatar(d.name || '?', 40), main));
+    }),
+  );
+}
+
+function importControls(phone: Phone, getDrafts: () => PersonDraft[], picks: Set<number>, source: 'worldbook' | 'generated', done: () => void): HTMLElement[] {
+  let mode: 'contact' | 'known' = 'contact';
+  const btn = h('button', { class: 'sp-btn-primary' }, '添加所选') as HTMLButtonElement;
+  btn.addEventListener('click', async () => {
+    const list = getDrafts().filter((_, i) => picks.has(i)).filter(d => d.name.trim());
+    if (!list.length) return phone.toast('先勾选要添加的人');
+    btn.disabled = true;
+    const r = await phone.app.importPeople(list, source, mode === 'contact');
+    btn.disabled = false;
+    phone.toast(r.ok ? `已添加 ${list.length} 人` : r.reason);
+    if (r.ok) done();
+  });
+  return [h('div', { class: 'sp-section-title' }, '添加方式'), addModeSeg(mode, v => (mode = v)), btn];
+}
+
+function importView(phone: Phone): View {
+  const pane = phone.creating;
+  const back = phone.backFn(pane);
+  const app = phone.app;
+  const body = h('div', { class: 'sp-app-body sp-form' });
+  const el = h('div', { class: 'sp-app-screen' }, h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '导入人物'), h('div', { class: 'sp-nav-right' })), body);
+  let drafts: PersonDraft[] = [];
+  const picks = new Set<number>();
+  const run = async () => {
+    body.replaceChildren(h('div', { class: 'sp-loading' }, h('span', { class: 'sp-spinner' }), '正在阅读角色卡和世界书…'));
+    const r = await app.extractCharacters();
+    if (typeof r === 'string') {
+      body.replaceChildren(h('div', { class: 'sp-empty' }, r), h('button', { class: 'sp-btn-primary', onclick: () => void run() }, '重试'));
+      return;
+    }
+    drafts = r.list;
+    picks.clear();
+    drafts.forEach((_, i) => picks.add(i));
+    body.replaceChildren(
+      ...nn(
+        h('p', { class: 'sp-hint' }, `从角色卡${r.books ? `和 ${r.books} 本世界书` : ''}里找到 ${drafts.length} 位人物。已经在通讯录里的不会重复列出。`),
+        drafts.length ? draftList(drafts, picks, false) : h('div', { class: 'sp-empty' }, '没有找到新的具体人物。可以手动创建，或用“生成新人物”。'),
+        ...(drafts.length ? importControls(phone, () => drafts, picks, 'worldbook', back) : []),
+        h('button', { class: 'sp-btn-plain sp-block', onclick: () => void run() }, '重新读取'),
+      ),
+    );
+  };
+  body.replaceChildren(
+    h('p', { class: 'sp-hint' }, '会读取当前角色卡（群聊时为所有成员）、角色绑定的世界书和聊天世界书，让模型从中找出具体人物的名字和设定，你勾选后再添加。会调用一次模型。'),
+    h('button', { class: 'sp-btn-primary', onclick: () => void run() }, '开始读取'),
+  );
+  return { el };
+}
+
+function generateView(phone: Phone): View {
+  const pane = phone.creating;
+  const back = phone.backFn(pane);
+  const app = phone.app;
+  const hint = h('textarea', { class: 'sp-field', rows: 3, placeholder: '想要什么样的人？例如：同社团的学妹，活泼，有点粘人；或者：楼下便利店的夜班店员' }) as HTMLTextAreaElement;
+  let count = 1;
+  const seg = h('div', { class: 'sp-seg' });
+  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map(n => h('button', { class: `sp-seg-btn${count === n ? ' sp-on' : ''}`, onclick: () => ((count = n), renderSeg()) }, `${n} 人`)));
+  renderSeg();
+  const results = h('div');
+  let drafts: PersonDraft[] = [];
+  const picks = new Set<number>();
+  const gen = h('button', { class: 'sp-btn-primary' }, '生成') as HTMLButtonElement;
+  gen.addEventListener('click', async () => {
+    gen.disabled = true;
+    gen.textContent = '生成中…';
+    const r = await app.generatePeople(hint.value, count);
+    gen.disabled = false;
+    gen.textContent = '重新生成';
+    if (typeof r === 'string') return phone.toast(r);
+    drafts = r;
+    picks.clear();
+    drafts.forEach((_, i) => picks.add(i));
+    results.replaceChildren(h('div', { class: 'sp-section-title' }, '生成结果（可以直接修改）'), draftList(drafts, picks, true), ...importControls(phone, () => drafts, picks, 'generated', back));
+  });
+  const el = h(
+    'div',
+    { class: 'sp-app-screen' },
+    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '生成新人物'), h('div', { class: 'sp-nav-right' })),
+    h(
+      'div',
+      { class: 'sp-app-body sp-form' },
+      h('div', { class: 'sp-section-title' }, '描述'),
+      hint,
+      h('div', { class: 'sp-section-title' }, '数量'),
+      seg,
+      gen,
+      h('p', { class: 'sp-hint' }, '按当前世界观生成，不会编造和你的共同经历。也可以点右上角 + 完全手动创建。'),
+      results,
+    ),
+  );
+  return { el };
+}
+
+function shakeView(phone: Phone): View {
+  const pane = phone.creating;
+  const app = phone.app;
+  const result = h('div', { class: 'sp-shake-result' });
+  const phoneIc = h('div', { class: 'sp-shake-ic' }, icon('shake', 64));
+  const btn = h('button', { class: 'sp-btn-primary sp-shake-btn' }, '摇一摇') as HTMLButtonElement;
+  let found: PersonDraft | null = null;
+  const shake = async () => {
+    btn.disabled = true;
+    result.replaceChildren(h('div', { class: 'sp-loading' }, h('span', { class: 'sp-spinner' }), '正在搜寻同一时刻摇晃手机的人…'));
+    phoneIc.classList.remove('sp-shaking');
+    void phoneIc.offsetWidth;
+    phoneIc.classList.add('sp-shaking');
+    const r = await app.shake();
+    btn.disabled = false;
+    btn.textContent = '再摇一次';
+    if (typeof r === 'string') return result.replaceChildren(h('div', { class: 'sp-empty' }, r));
+    found = r;
+    result.replaceChildren(
+      h(
+        'div',
+        { class: 'sp-shake-card' },
+        avatar(r.name, 52),
+        h('div', { class: 'sp-row-main' }, h('div', { class: 'sp-row-top' }, h('span', { class: 'sp-row-name' }, r.name), r.distance ? h('span', { class: 'sp-shake-dist' }, r.distance) : null), h('div', { class: 'sp-row-sub sp-wrap' }, r.signature || r.summary)),
+      ),
+      h('p', { class: 'sp-hint' }, r.summary),
+      h(
+        'button',
+        {
+          class: 'sp-btn-primary',
+          onclick: async () => {
+            if (!found) return;
+            const v = await sheet(phone, `向 ${found.name} 打招呼`, [{ label: '打招呼的话', placeholder: '你好，刚刚也在摇手机吗？' }], '发送');
+            if (!v) return;
+            const c = await app.createPerson({ name: found.name, summary: found.summary, speechStyle: found.speechStyle, signature: found.signature, source: 'generated', addContact: false });
+            if (!c.ok) return phone.toast(c.reason);
+            const q = await app.sendFriendRequest(c.eventId, v[0] || '你好');
+            phone.toast(q.ok ? '已打招呼，等对方通过' : q.reason);
+            found = null;
+            result.replaceChildren();
+          },
+        },
+        '打招呼',
+      ),
+    );
+  };
+  btn.addEventListener('click', () => void shake());
+  const el = h(
+    'div',
+    { class: 'sp-app-screen sp-shake' },
+    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '摇一摇'), h('div', { class: 'sp-nav-right' })),
+    h('div', { class: 'sp-app-body sp-form sp-shake-body' }, phoneIc, btn, result, h('p', { class: 'sp-hint sp-center' }, '会按当前场景找一个附近的陌生人，调用一次模型。打招呼后对方会按人设决定是否通过。')),
+  );
+  return { el };
+}
 
 function addContactView(phone: Phone): View {
   const pane = phone.creating;
   const back = phone.backFn(pane);
   const app = phone.app;
-  const { char } = host.names();
   const name = h('input', { class: 'sp-field', placeholder: '姓名或称呼（必填）', maxlength: 40 }) as HTMLInputElement;
   const summary = h('textarea', { class: 'sp-field', rows: 3, placeholder: '一句人物设定，例如：大学室友，嘴硬心软，学医' }) as HTMLTextAreaElement;
   const style = h('textarea', { class: 'sp-field', rows: 2, placeholder: '说话习惯（可选），例如：短句、冷幽默、少表情' }) as HTMLTextAreaElement;
@@ -364,7 +569,7 @@ function addContactView(phone: Phone): View {
   renderSeg();
   greeting.classList.add('sp-hidden');
 
-  const aiBtn = h('button', { class: 'sp-mini-btn', title: '根据已填的名字或一句设定，让 AI 补全人物资料（会调用一次模型）' }, '✦ AI 补全') as HTMLButtonElement;
+  const aiBtn = h('button', { class: 'sp-mini-btn', title: '根据已填的名字或一句设定，让 AI 补全人物资料（会调用一次模型）' }, 'AI 补全') as HTMLButtonElement;
   aiBtn.addEventListener('click', async () => {
     const seed = [name.value.trim(), summary.value.trim()].filter(Boolean).join('，');
     if (!seed) return phone.toast('先写个名字或一句设定');
@@ -372,7 +577,7 @@ function addContactView(phone: Phone): View {
     aiBtn.textContent = '补全中…';
     const r = await app.completePerson(seed);
     aiBtn.disabled = false;
-    aiBtn.textContent = '✦ AI 补全';
+    aiBtn.textContent = 'AI 补全';
     if (typeof r === 'string') return phone.toast(r);
     if (!name.value.trim()) name.value = r.name;
     summary.value = r.summary || summary.value;
@@ -380,11 +585,6 @@ function addContactView(phone: Phone): View {
     phone.toast('已补全，可以再修改');
   });
 
-  const submitChar = async () => {
-    const r = await app.addCharacterContact(mode, greeting.value);
-    phone.toast(r.ok ? (mode === 'direct' ? `已添加 ${char}` : '好友申请已发送') : r.reason);
-    if (r.ok) back();
-  };
   const submitNew = async () => {
     if (!name.value.trim()) return phone.toast('请填写姓名');
     const base = { name: name.value, summary: summary.value, ...(style.value.trim() ? { speechStyle: style.value } : {}), ...(remark.value.trim() ? { remark: remark.value } : {}) };
@@ -404,19 +604,19 @@ function addContactView(phone: Phone): View {
   const el = h(
     'div',
     { class: 'sp-app-screen' },
-    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '添加联系人'), h('div', { class: 'sp-nav-right' })),
+    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '创建人物'), h('div', { class: 'sp-nav-right' })),
     h(
       'div',
       { class: 'sp-app-body sp-form' },
-      h('div', { class: 'sp-section-title' }, '添加方式'),
-      modeSeg,
-      greeting,
-      char ? h('button', { class: 'sp-cell sp-cell-primary', onclick: () => void submitChar() }, `${mode === 'direct' ? '添加' : '申请添加'}当前角色：${char}`) : null,
-      h('div', { class: 'sp-section-title sp-row-between' }, h('span', null, '或者创建新人物'), aiBtn),
+      h('div', { class: 'sp-cells sp-grouped sp-flush' }, cellRow('import', '从角色卡和世界书导入', () => pane.push(importView)), cellRow('sparkle', '生成新人物', () => pane.push(generateView))),
+      h('div', { class: 'sp-section-title sp-row-between' }, h('span', null, '手动创建'), aiBtn),
       name,
       summary,
       style,
       remark,
+      h('div', { class: 'sp-section-title' }, '添加方式'),
+      modeSeg,
+      greeting,
       h('p', { class: 'sp-hint' }, '可以只写名字或一句设定，点“AI 补全”生成资料后再改。不清楚的关系和经历留空，插件不会自动编成既定事实。'),
       h('button', { class: 'sp-btn-primary', onclick: () => void submitNew() }, '创建'),
     ),
@@ -460,7 +660,7 @@ function friendRequestsView(phone: Phone): View {
                 h(
                   'div',
                   { class: 'sp-row' },
-                  avatar(p?.name ?? '?', 44),
+                  h('button', { class: 'sp-avbtn', 'aria-label': '查看资料', onclick: () => phone.creating.push(personView(other)) }, pav(s, other, 44)),
                   h('div', { class: 'sp-row-main' }, h('div', { class: 'sp-row-name' }, p?.name ?? '未知'), h('div', { class: 'sp-row-sub' }, r.greeting || (r.from === 'user' ? '你发出的申请' : '请求添加你为好友'))),
                   status,
                 ),
@@ -474,77 +674,121 @@ function friendRequestsView(phone: Phone): View {
   return { el, update: render };
 }
 
+// ---------- 资料卡 ----------
+
+/** 头像按钮：点开选择上传 / 更换 / 移除 */
+function avatarEditor(phone: Phone, current: () => HTMLElement, hasImage: () => boolean, set: (id: string | null) => Promise<unknown>): HTMLElement {
+  const box = h('button', { class: 'sp-prof-av', 'aria-label': '更换头像', title: '更换头像' });
+  const render = () => box.replaceChildren(current(), h('span', { class: 'sp-prof-cam' }, icon('camera', 14)));
+  box.addEventListener('click', async () => {
+    if (hasImage() && !confirm('更换头像？\n（点“取消”可以选择移除当前头像）')) {
+      if (confirm('移除当前头像，恢复默认？')) {
+        await set(null);
+        render();
+      }
+      return;
+    }
+    try {
+      const id = await pickImage();
+      if (!id) return;
+      await set(id);
+      render();
+    } catch (e) {
+      phone.toast((e as Error).message);
+    }
+  });
+  render();
+  return box;
+}
+
+const SOURCE_LABEL: Record<Person['source'], string> = { manual: '手动创建', worldbook: '世界书', character: '角色卡', story: '剧情中出现', generated: '模型生成' };
+
 export function personView(personId: string) {
   return (phone: Phone): View => {
     const pane = phone.creating;
     const app = phone.app;
-    const body = h('div', { class: 'sp-app-body sp-form' });
-    const el = h(
-      'div',
-      { class: 'sp-app-screen' },
-      h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '联系人资料'), h('div', { class: 'sp-nav-right' })),
-      body,
-    );
+    const body = h('div', { class: 'sp-app-body sp-profile' });
+    const el = h('div', { class: 'sp-app-screen' }, h('header', { class: 'sp-nav sp-nav-plain' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }), h('div', { class: 'sp-nav-right' })), body);
     const render = () => {
       const s = app.state;
       const p = s?.people[personId];
       if (!s || !p) return body.replaceChildren(h('div', { class: 'sp-empty' }, '人物不存在'));
       const c = s.contacts[personId];
-      const remark = h('input', { class: 'sp-field', value: c?.remark ?? '', placeholder: '备注名', maxlength: 40 }) as HTMLInputElement;
-      const summary = h('textarea', { class: 'sp-field', rows: 3, value: p.summary }) as HTMLTextAreaElement;
+      const nameIn = h('input', { class: 'sp-inline-field', value: p.name, maxlength: 40, 'aria-label': '名字' }) as HTMLInputElement;
+      const remark = h('input', { class: 'sp-inline-field', value: c?.remark ?? '', placeholder: '未设置', maxlength: 40, 'aria-label': '备注名' }) as HTMLInputElement;
+      const sign = h('input', { class: 'sp-inline-field', value: p.signature ?? '', placeholder: '未设置', maxlength: 60, 'aria-label': '个性签名' }) as HTMLInputElement;
+      const summary = h('textarea', { class: 'sp-field', rows: 3, value: p.summary, placeholder: '身份、性格、和你的关系（只写确定的）' }) as HTMLTextAreaElement;
       const style = h('textarea', { class: 'sp-field', rows: 2, value: p.speechStyle ?? '', placeholder: '说话习惯（可选）' }) as HTMLTextAreaElement;
-      const sourceLabel = { manual: '手动创建', worldbook: '世界书', character: '当前角色卡', story: '剧情中出现', generated: '模型生成' }[p.source];
+      const save = async () => {
+        const r = await app.updatePerson(personId, { name: nameIn.value, remark: remark.value, signature: sign.value, summary: summary.value, speechStyle: style.value });
+        phone.toast(r.ok ? '已保存' : r.reason);
+        render();
+      };
+      const inline = (label: string, input: HTMLElement) => h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, label), input);
+      const pending = c ? undefined : friendRequests(s, app.chat()).find(r => r.status === 'pending' && (r.to === personId || r.from === personId));
       body.replaceChildren(
-        ...[
-        h('div', { class: 'sp-me' }, avatar(p.name, 72), h('div', { class: 'sp-me-name' }, p.name), h('div', { class: 'sp-row-sub' }, `来源：${sourceLabel}`)),
-        h('label', { class: 'sp-label' }, '备注名', remark),
-        h('label', { class: 'sp-label' }, '人物设定', summary),
-        h('label', { class: 'sp-label' }, '说话习惯', style),
-        h(
-          'button',
-          {
-            class: 'sp-btn-primary',
-            onclick: async () => {
-              const r = await app.updatePerson(personId, { remark: remark.value, summary: summary.value, speechStyle: style.value });
-              phone.toast(r.ok ? '已保存' : r.reason);
-            },
-          },
-          '保存',
-        ),
-        c
-          ? h(
+        ...nn(
+          h(
+            'div',
+            { class: 'sp-prof-head' },
+            avatarEditor(
+              phone,
+              () => pav(app.state ?? s, personId, 72),
+              () => !!app.state?.people[personId]?.avatar,
+              id => app.updatePerson(personId, { avatar: id }),
+            ),
+            h(
               'div',
-              { class: 'sp-cells' },
-              h('button', { class: 'sp-cell', onclick: () => phone.openDetail(pane, chatView(personId)) }, '发消息'),
-              h('button', { class: 'sp-cell', onclick: async () => (await app.updatePerson(personId, { pinned: !c.pinned }), render()) }, c.pinned ? '取消置顶' : '置顶会话'),
-              h('button', { class: 'sp-cell', onclick: async () => (await app.updatePerson(personId, { muted: !c.muted }), render()) }, c.muted ? '关闭免打扰' : '消息免打扰'),
-              h('button', { class: 'sp-cell sp-danger', onclick: async () => (await app.setBlocked(personId, !c.blocked), render()) }, c.blocked ? '解除拉黑' : '拉黑（只在本 App）'),
-            )
-          : (() => {
-              const pending = friendRequests(s, app.chat()).find(r => r.status === 'pending' && (r.to === personId || r.from === personId));
-              if (pending)
-                return h('p', { class: 'sp-hint sp-center sp-mt' }, pending.from === 'user' ? '好友申请已发送，等待对方验证' : '对方向你发了好友申请，可以在“新的朋友”里处理');
-              return h(
+              { class: 'sp-prof-text' },
+              h('div', { class: 'sp-prof-name' }, displayName(s, personId)),
+              c?.remark ? h('div', { class: 'sp-prof-sub' }, `名字：${p.name}`) : null,
+              h('div', { class: 'sp-prof-sub' }, p.signature || '这个人很懒，什么都没写'),
+              h('span', { class: 'sp-prof-tag' }, SOURCE_LABEL[p.source] ?? ''),
+            ),
+          ),
+          c
+            ? h(
                 'div',
-                { class: 'sp-cells sp-mt' },
-                h('button', { class: 'sp-cell', onclick: async () => (phone.toast((await app.addContact(personId)).ok ? '已添加为联系人' : '添加失败'), render()) }, '直接加为联系人（已经认识）'),
-                h(
-                  'button',
-                  {
-                    class: 'sp-cell',
-                    onclick: async () => {
-                      const v = await sheet(phone, '发送好友申请', [{ label: '申请附言（可以留空）', placeholder: '例如：我是今天坐你旁边的' }], '发送');
-                      if (!v) return;
-                      const g = v[0] ?? '';
-                      phone.toast((await app.sendFriendRequest(personId, g)).ok ? '好友申请已发送' : '发送失败');
-                      render();
+                { class: 'sp-prof-actions' },
+                h('button', { class: 'sp-prof-act', onclick: () => phone.openDetail(pane, chatView(personId)) }, icon('chat', 20), '发消息'),
+                h('button', { class: 'sp-prof-act', onclick: async () => phone.toast((await app.pat({ dm: personId }, personId)).ok ? `你拍了拍「${displayName(s, personId)}」` : '对方不是可聊天的联系人') }, icon('hand', 20), '拍一拍'),
+                h('button', { class: 'sp-prof-act', onclick: () => pane.push(transferView(personId)) }, icon('wallet', 20), '转账'),
+              )
+            : null,
+          h('div', { class: 'sp-section-title sp-pad' }, '资料'),
+          h('div', { class: 'sp-cells sp-grouped' }, inline('名字', nameIn), c ? inline('备注', remark) : null, inline('签名', sign)),
+          h('div', { class: 'sp-section-title sp-pad' }, '人设（会提供给模型）'),
+          h('div', { class: 'sp-pad' }, summary, style),
+          h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: () => void save() }, '保存资料')),
+          c
+            ? h(
+                'div',
+                { class: 'sp-cells sp-grouped sp-mt' },
+                h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '置顶聊天'), switchEl(c.pinned, v => void app.updatePerson(personId, { pinned: v }))),
+                h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '消息免打扰'), switchEl(c.muted, v => void app.updatePerson(personId, { muted: v }))),
+                h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: async () => (await app.setBlocked(personId, !c.blocked), render()) }, h('span', { class: 'sp-cell-text' }, c.blocked ? '解除拉黑' : '拉黑（只在本 App）')),
+              )
+            : pending
+              ? h('p', { class: 'sp-hint sp-center sp-mt' }, pending.from === 'user' ? '好友申请已发送，等待对方验证' : '对方向你发了好友申请，可以在“新的朋友”里处理')
+              : h(
+                  'div',
+                  { class: 'sp-cells sp-grouped sp-mt' },
+                  h('button', { class: 'sp-cell sp-cell-row', onclick: async () => (phone.toast((await app.addContact(personId)).ok ? '已添加为联系人' : '添加失败'), render()) }, h('span', { class: 'sp-cell-text sp-accent' }, '直接加为联系人（已经认识）')),
+                  h(
+                    'button',
+                    {
+                      class: 'sp-cell sp-cell-row',
+                      onclick: async () => {
+                        const v = await sheet(phone, '发送好友申请', [{ label: '申请附言（可以留空）', placeholder: '例如：我是今天坐你旁边的' }], '发送');
+                        if (!v) return;
+                        phone.toast((await app.sendFriendRequest(personId, v[0] ?? '')).ok ? '好友申请已发送' : '发送失败');
+                        render();
+                      },
                     },
-                  },
-                  '发送好友申请',
+                    h('span', { class: 'sp-cell-text sp-accent' }, '发送好友申请'),
+                  ),
                 ),
-              );
-            })(),
-        ].filter((x): x is NonNullable<typeof x> => !!x),
+        ),
       );
     };
     render();
@@ -552,6 +796,67 @@ export function personView(personId: string) {
     return { el, personId };
   };
 }
+
+/** 我的资料：头像、昵称、签名、朋友圈封面（存在这个聊天里） */
+function meView(phone: Phone): View {
+  const pane = phone.creating;
+  const app = phone.app;
+  const body = h('div', { class: 'sp-app-body sp-profile' });
+  const el = h('div', { class: 'sp-app-screen' }, h('header', { class: 'sp-nav sp-nav-plain' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '个人资料'), h('div', { class: 'sp-nav-right' })), body);
+  const render = () => {
+    const s = app.state;
+    if (!s) return body.replaceChildren(h('div', { class: 'sp-empty' }, '先在酒馆里打开一个聊天'));
+    const me = s.me ?? {};
+    const nick = h('input', { class: 'sp-inline-field', value: me.nickname ?? '', placeholder: host.names().user, maxlength: 40, 'aria-label': '昵称' }) as HTMLInputElement;
+    const sign = h('input', { class: 'sp-inline-field', value: me.signature ?? '', placeholder: '未设置', maxlength: 60, 'aria-label': '个性签名' }) as HTMLInputElement;
+    const cover = h('span', { class: 'sp-thumb sp-thumb-wide' });
+    void imageUrl(me.cover).then(u => u && (cover.style.backgroundImage = `url("${u}")`));
+    body.replaceChildren(
+      h(
+        'div',
+        { class: 'sp-prof-head' },
+        avatarEditor(
+          phone,
+          () => pav(app.state ?? s, 'user', 72),
+          () => !!app.state?.me?.avatar,
+          id => app.setMe({ avatar: id ?? undefined }),
+        ),
+        h('div', { class: 'sp-prof-text' }, h('div', { class: 'sp-prof-name' }, me.nickname || host.names().user), h('div', { class: 'sp-prof-sub' }, me.signature || '还没有签名')),
+      ),
+      h('div', { class: 'sp-cells sp-grouped' }, h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '昵称'), nick), h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '签名'), sign)),
+      h(
+        'div',
+        { class: 'sp-cells sp-grouped' },
+        h(
+          'button',
+          {
+            class: 'sp-cell sp-cell-row',
+            onclick: async () => {
+              try {
+                const id = await pickImage();
+                if (id) await app.setMe({ cover: id });
+                render();
+              } catch (e) {
+                phone.toast((e as Error).message);
+              }
+            },
+          },
+          h('span', { class: 'sp-cell-text' }, '朋友圈封面'),
+          me.cover ? cover : h('span', { class: 'sp-cell-val' }, '未设置'),
+          h('span', { class: 'sp-chev' }, icon('chevron', 15)),
+        ),
+        me.cover ? h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: async () => (await app.setMe({ cover: undefined }), render()) }, h('span', { class: 'sp-cell-text' }, '移除封面')) : null,
+      ),
+      h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: async () => (phone.toast((await app.setMe({ nickname: nick.value, signature: sign.value })).ok ? '已保存' : '保存失败'), render()) }, '保存')),
+      h('p', { class: 'sp-hint sp-pad' }, '头像和封面图片只保存在这台设备的浏览器里，不会发给模型。昵称为空时使用酒馆里的用户名。'),
+    );
+  };
+  render();
+  return { el };
+}
+
+export const meViewFactory = meView;
+
 
 // ---------- 锁屏 ----------
 

@@ -2,6 +2,7 @@ import { anchorKey, projectArchive, type ChatView } from './archive.ts';
 import type { Archive } from './types.ts';
 import { applyProposals, DEFAULT_LIMITS, type Limits, type ProposalResult } from './apply.ts';
 import { buildUpdatePrompt, type UpdateInput } from './context.ts';
+import type { StickerDef } from './wechat.ts';
 import { parseUpdate, repairInstruction } from './protocol.ts';
 import { CommitError, type Store } from './store.ts';
 import type { EventSource } from './types.ts';
@@ -28,6 +29,8 @@ export interface CoordinatorOptions {
   repairAttempts?: number;
   refreshCooldownMs?: number;
   now?: () => number;
+  /** 当前可用的表情（模型按含义发表情时匹配） */
+  stickers?: () => StickerDef[];
 }
 
 /**
@@ -42,6 +45,7 @@ export class Coordinator {
   private readonly repairAttempts: number;
   private readonly cooldown: number;
   private readonly now: () => number;
+  private readonly stickers: () => StickerDef[];
   busy = 0;
   onBusyChange?: (busy: number) => void;
 
@@ -55,6 +59,7 @@ export class Coordinator {
     this.repairAttempts = opts.repairAttempts ?? 1;
     this.cooldown = opts.refreshCooldownMs ?? 15_000;
     this.now = opts.now ?? Date.now;
+    this.stickers = opts.stickers ?? (() => []);
   }
 
   static scopeOf(input: { scopePersonId?: string; scopeGroupId?: string; scopeMoments?: boolean }): string {
@@ -101,7 +106,7 @@ export class Coordinator {
 
   private async run(spec: JobSpec): Promise<JobResult> {
     const ticket = this.store.ticket();
-    const prompt = buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), spec.input);
+    const prompt = buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), { ...spec.input, stickers: spec.input.stickers ?? [...new Set(this.stickers().map(s => s.meaning))] });
     let raw: string;
     try {
       raw = await this.gen.generate(prompt);
@@ -129,6 +134,7 @@ export class Coordinator {
           ...(spec.input.userInput !== undefined ? { userInput: spec.input.userInput } : {}),
           limits: this.limits,
           now: this.now(),
+          stickers: this.stickers(),
         });
         const changed = r.some(x => x.outcome === 'committed' || x.outcome === 'needs_info');
         return { changed, value: r };

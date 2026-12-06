@@ -6,7 +6,9 @@
 import { isEventEffective, newId, type ChatView } from './archive.ts';
 import { ensureDmConv, MAX_NAME, MAX_TEXT, normalizeForQuote, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import type { Proposal } from './protocol.ts';
-import type { Archive, Conversation, PhoneEvent } from './types.ts';
+import type { Archive, Conversation, MsgKind, PhoneEvent } from './types.ts';
+import { sendPayload, type SendOpts } from './apply.ts';
+import { applyWechat, redPacketStates, richFromProposal, richPayload } from './wechat.ts';
 
 // ---------- 推导状态 ----------
 
@@ -149,6 +151,29 @@ export function walletState(a: Archive, chat: ChatView): WalletState {
       w.ledger.push({ seq: t.seq, label: `收到 ${name(t.from)} 的转账`, delta: t.amount, status: 'done' });
     }
   }
+  for (const p of redPacketStates(a, chat).values()) {
+    const name = (pid: string) => a.people[pid]?.name ?? '对方';
+    if (p.from === 'user') {
+      const taken = p.grabs.filter(g => g.actor !== 'user').reduce((n, g) => n + g.amount, 0);
+      const mineBack = p.grabs.filter(g => g.actor === 'user').reduce((n, g) => n + g.amount, 0);
+      const left = p.total - taken - mineBack;
+      const where = p.to ? `给 ${name(p.to)}` : '群红包';
+      if (taken) {
+        w.balance -= taken;
+        w.ledger.push({ seq: p.seq, label: `发红包（${where}，已领 ${p.grabs.length}/${p.count}）`, delta: -taken, status: 'done' });
+      }
+      if (left) {
+        w.frozen += left;
+        w.ledger.push({ seq: p.seq, label: `发红包（${where}，未领完）`, delta: -left, status: 'frozen' });
+      }
+    } else {
+      const g = p.grabs.find(x => x.actor === 'user');
+      if (g) {
+        w.balance += g.amount;
+        w.ledger.push({ seq: g.seq, label: `领取 ${name(p.from)} 的红包`, delta: g.amount, status: 'done' });
+      }
+    }
+  }
   w.available = w.balance - w.frozen;
   w.ledger.sort((x, y) => y.seq - x.seq);
   return w;
@@ -274,9 +299,9 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       const g = gid ? groupStates(a, ctx.chat).get(gid) : undefined;
       if (!g) return { outcome: 'rejected', reason: '群聊不存在' };
       if (!g.userIn) return { outcome: 'rejected', reason: '{{user}} 已不在这个群里，收不到新消息' };
-      const image = String(p.content?.image ?? '').trim();
-      const text = (image || String(p.content?.text ?? '')).trim();
-      if (!text) return { outcome: 'needs_info', reason: p.missing || '缺少消息内容' };
+      const rich = richFromProposal(p.content, ctx.stickers);
+      const text = rich?.text ?? '';
+      if (!rich || !text) return { outcome: 'needs_info', reason: p.missing || '缺少消息内容' };
       if (text.length > MAX_TEXT) return { outcome: 'rejected', reason: `消息超过 ${MAX_TEXT} 字` };
       if (counters.messages() >= ctx.limits.maxMessages) return { outcome: 'rejected', reason: '超过本轮消息上限' };
       let actor: string;
@@ -295,7 +320,7 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
         actor = pid;
       }
       const replyTo = p.replyTo && a.events.some(e => e.id === p.replyTo && e.type === 'group.send' && e.payload.group === gid) ? p.replyTo : undefined;
-      const ev = pushEvent(a, ctx, { type: 'group.send', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, text, ...(image ? { kind: 'image' } : {}), ...(replyTo ? { replyTo } : {}) } });
+      const ev = pushEvent(a, ctx, { type: 'group.send', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, ...richPayload(rich), ...(replyTo ? { replyTo } : {}) } });
       const conv = ensureGroupConv(a, gid!);
       conv.hidden = false;
       if (actor === 'user') conv.readSeq = ev.seq;
@@ -414,8 +439,10 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       return { outcome: 'committed', eventId: ev.id };
     }
 
-    default:
-      return { outcome: 'rejected', reason: `不支持的事件类型「${type}」` };
+    default: {
+      const r = applyWechat(a, p, ctx, counters, resolvePerson, resolveGroup);
+      return r ?? { outcome: 'rejected', reason: `不支持的事件类型「${type}」` };
+    }
   }
 }
 
@@ -436,7 +463,7 @@ export function userCreateGroup(a: Archive, ctx: ApplyContext, opId: string, nam
   return ok(e);
 }
 
-export function userGroupSend(a: Archive, ctx: ApplyContext, opId: string, groupId: string, rawText: string, kind: 'text' | 'image' = 'text', replyTo?: string): OpResult {
+export function userGroupSend(a: Archive, ctx: ApplyContext, opId: string, groupId: string, rawText: string, kind: MsgKind = 'text', opts: SendOpts = {}): OpResult {
   const d = dup(a, opId);
   if (d) return d;
   const g = groupStates(a, ctx.chat).get(groupId);
@@ -444,7 +471,7 @@ export function userGroupSend(a: Archive, ctx: ApplyContext, opId: string, group
   if (!g.userIn) return { ok: false, reason: '你已退出这个群' };
   const text = rawText.trim();
   if (!text || text.length > MAX_TEXT) return { ok: false, reason: '消息为空或过长' };
-  const e = pushEvent(a, ctx, { type: 'group.send', origin: 'user', actor: 'user', payload: { group: groupId, text, ...(kind === 'image' ? { kind } : {}), ...(replyTo ? { replyTo } : {}) }, opId });
+  const e = pushEvent(a, ctx, { type: 'group.send', origin: 'user', actor: 'user', payload: { group: groupId, ...sendPayload(text, kind, opts) }, opId });
   const conv = ensureGroupConv(a, groupId);
   conv.hidden = false;
   conv.readSeq = e.seq;

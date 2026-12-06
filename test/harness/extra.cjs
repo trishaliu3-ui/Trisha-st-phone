@@ -53,7 +53,8 @@ const out = process.argv[2] || './shots/';
 
   // 当前角色直接添加 + 一个剧情人物（非联系人）
   await p.click(L('button[aria-label="添加联系人"]'));
-  await p.click(L('.sp-cell-primary'));
+  await p.fill(L('input[placeholder^="姓名"]'), '林澈');
+  await p.click(L('.sp-btn-primary >> text=创建'));
   await p.waitForTimeout(200);
   await p.evaluate(async () => {
     const es = window.SillyTavern.getContext().eventSource;
