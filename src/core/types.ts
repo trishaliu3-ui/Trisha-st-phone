@@ -63,10 +63,26 @@ export type EventType =
   /** 拍一拍 */
   | 'pat'
   | 'redpacket.send'
-  | 'redpacket.grab';
+  | 'redpacket.grab'
+  /** 人设随剧情变化 */
+  | 'person.evolve';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
-export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker';
+export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
+
+/** 分享卡片：朋友圈动态、链接/文章、聊天记录，以及以后其他 App 的内容 */
+export interface ShareContent {
+  /** 来源：moment / link / chat，或其他 App 的 ID */
+  source: string;
+  title: string;
+  desc: string;
+  /** 原作者（朋友圈动态） */
+  author?: string;
+  /** 原始内容 ID（动态 ID 等） */
+  ref?: string;
+  /** 聊天记录：每条“说话人：内容” */
+  items?: { name: string; text: string }[];
+}
 
 export interface PhoneEvent {
   id: string;

@@ -1,3 +1,4 @@
+import { applyPersonas } from './persona.ts';
 import { ARCHIVE_VERSION, type Anchor, type Archive, type PhoneEvent } from './types.ts';
 
 export function newId(prefix: string): string {
@@ -129,12 +130,12 @@ function inactiveKeys(a: Archive, chat: ChatView): { people: string[]; contacts:
 /** 只读视图：去掉当前分支里不存在的人物和联系人（浅拷贝，不修改原存档）。 */
 export function projectArchive(a: Archive, chat: ChatView): Archive {
   const off = inactiveKeys(a, chat);
-  if (!off.people.length && !off.contacts.length) return a;
+  if (!off.people.length && !off.contacts.length) return applyPersonas(a, chat);
   const people = { ...a.people };
   const contacts = { ...a.contacts };
   for (const k of off.people) delete people[k];
   for (const k of off.contacts) delete contacts[k];
-  return { ...a, people, contacts };
+  return applyPersonas({ ...a, people, contacts }, chat);
 }
 
 export interface Hidden {

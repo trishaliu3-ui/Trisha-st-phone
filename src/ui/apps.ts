@@ -5,7 +5,8 @@ import type { PersonDraft } from '../app.ts';
 import { imageUrl, pickImage } from './assets.ts';
 import { avatar, h, icon, switchEl } from './dom.ts';
 import { WIDE, type AppMeta, type Phone, type View, type ViewFactory } from './phone.ts';
-import type { Person } from '../core/types.ts';
+import type { Archive, Person } from '../core/types.ts';
+import { personaHistory } from '../core/persona.ts';
 import { settingsView } from './settings-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
@@ -701,6 +702,39 @@ function avatarEditor(phone: Phone, current: () => HTMLElement, hasImage: () => 
   return box;
 }
 
+/** 人设变化记录：随剧情的自动变化和手动修改，可以单独撤销 */
+function historyBlock(phone: Phone, personId: string, rerender: () => void): HTMLElement | null {
+  const app = phone.app;
+  const s = app.state;
+  if (!s) return null;
+  const list = personaHistory(s as Archive, app.chat(), personId);
+  if (!list.length) return null;
+  const diff = (a: string, b: string) => (a === b ? null : h('div', { class: 'sp-hist-diff' }, h('del', null, a || '（空）'), h('span', null, '→'), h('ins', null, b || '（空）')));
+  return h(
+    'div',
+    null,
+    h('div', { class: 'sp-section-title sp-pad' }, `人设变化记录（${list.length}）`),
+    h(
+      'ul',
+      { class: 'sp-list sp-rounded sp-hist' },
+      list.map(c =>
+        h(
+          'li',
+          null,
+          h(
+            'div',
+            { class: 'sp-hist-item' },
+            h('div', { class: 'sp-hist-head' }, h('span', { class: 'sp-prof-tag' }, c.origin === 'user' ? '手动修改' : '随剧情变化'), h('span', { class: 'sp-hist-basis' }, c.basis), h('button', { class: 'sp-mini-btn', onclick: async () => { if (!confirm('撤销这次人设变化？会恢复到变化之前的人设。')) return; const r = await app.revoke(c.eventId, true); phone.toast(r.ok ? '已撤销' : (r.reason ?? '撤销失败')); rerender(); } }, '撤销')),
+            diff(c.before.summary, c.after.summary),
+            diff(c.before.speechStyle, c.after.speechStyle),
+          ),
+        ),
+      ),
+    ),
+    h('p', { class: 'sp-hint sp-pad' }, '随剧情的变化跟着楼层走：重新生成或回退到变化之前，人设会自动恢复。'),
+  );
+}
+
 const SOURCE_LABEL: Record<Person['source'], string> = { manual: '手动创建', worldbook: '世界书', character: '角色卡', story: '剧情中出现', generated: '模型生成' };
 
 export function personView(personId: string) {
@@ -760,6 +794,7 @@ export function personView(personId: string) {
           h('div', { class: 'sp-section-title sp-pad' }, '人设（会提供给模型）'),
           h('div', { class: 'sp-pad' }, summary, style),
           h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: () => void save() }, '保存资料')),
+          historyBlock(phone, personId, render),
           c
             ? h(
                 'div',

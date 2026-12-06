@@ -85,7 +85,7 @@ export function sheet(
 }
 
 export { chatView, groupChatView } from './chat-view.ts';
-import { groupChatView } from './chat-view.ts';
+import { groupChatView, openShare } from './chat-view.ts';
 
 /** 人物（或 {{user}}）的头像：有上传图片用图片 */
 export function pav(s: Readonly<Archive>, id: string, size = 40): HTMLElement {
@@ -492,6 +492,17 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
     actionMenu.append(
       h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void app.toggleLike(m.id)) }, icon('heart2', 15), liked ? '取消' : '赞'),
       h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), openComment(m)) }, icon('comment', 15), '评论'),
+      h(
+        'button',
+        {
+          onclick: () => {
+            actionMenu.classList.add('sp-hidden');
+            openShare(phone, { source: 'moment', title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ''].filter(Boolean).join('\n'), author: name(m.actor), ref: m.id });
+          },
+        },
+        icon('share', 15),
+        '分享',
+      ),
       m.actor === 'user'
         ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), confirm('删除这条动态？只从你的手机移除。') && void app.deleteMessage(m.id)) }, icon('close', 13), '删除')
         : '',

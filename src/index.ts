@@ -58,7 +58,7 @@ function init(): void {
       return;
     }
     const view = app.chat();
-    const types = ['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat', 'moment.comment', 'moment.like'];
+    const types = ['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat', 'moment.comment', 'moment.like', 'person.evolve'];
     const incoming = s.events.filter(e => types.includes(e.type) && e.actor !== 'user' && isEventEffective(s, e, view));
     if (!seen || seenKey !== app.store.chatKey) {
       seen = new Set(incoming.map(e => e.id));
@@ -71,6 +71,7 @@ function init(): void {
     // 朋友圈只提醒别人对“我的动态”的回应
     const myPosts = new Set(s.events.filter(e => e.type === 'moment.post' && e.actor === 'user').map(e => e.id));
     const show = fresh.filter(e => {
+      if (e.type === 'person.evolve') return true;
       if (e.type.startsWith('moment.')) return myPosts.has(String(e.payload.post)) && !phone.isConvOpen('moments');
       if (e.type === 'pat' && e.payload.target !== 'user') return false;
       const key = e.payload.group ? String(e.payload.group) : e.actor;
@@ -79,6 +80,11 @@ function init(): void {
     const last = show.at(-1);
     if (!settings.banners || !last) return;
     const more = show.length > 1 ? `（共 ${show.length} 条新通知）` : '';
+    if (last.type === 'person.evolve') {
+      const pid = String(last.payload.person);
+      phone.notify(displayName(s, pid), `人设有了变化：${String(last.payload.basis ?? '')}`, () => phone.openApp('messages', appRoot('messages')!).push(personView(pid)), '通讯录');
+      return;
+    }
     if (last.type.startsWith('moment.')) {
       const text = last.type === 'moment.like' ? '赞了你的动态' : `评论：${String(last.payload.text ?? '')}`;
       phone.notify(displayName(s, last.actor), text + more, () => openMoments(phone), '朋友圈');

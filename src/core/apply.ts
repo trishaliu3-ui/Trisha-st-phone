@@ -1,8 +1,9 @@
 import { isEventEffective, newId, type ChatView } from './archive.ts';
 import type { Proposal } from './protocol.ts';
 import { applySocial, groupStates } from './social.ts';
-import type { Archive, Contact, Conversation, EventSource, EventStatus, MsgKind, PersonSource, PhoneEvent, Person } from './types.ts';
-import { richFromProposal, richPayload, voiceSeconds, type StickerDef } from './wechat.ts';
+import type { Archive, Contact, Conversation, EventSource, EventStatus, MsgKind, PersonSource, PhoneEvent, Person, ShareContent } from './types.ts';
+import { cleanShare, richFromProposal, richPayload, voiceSeconds, type StickerDef } from './wechat.ts';
+import { applyEvolve } from './persona.ts';
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -121,6 +122,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   const counters = { messages: () => messages, addMessage: () => void (messages += 1), posts: 0, interactions: 0 };
   /** 本批内 ref → 新建群 ID */
   const refGroups = new Map<string, string>();
+  const evolved = new Set<string>();
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
     if (!key) return undefined;
@@ -257,6 +259,11 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
         return done('committed', { eventId: ev.id });
       }
 
+      case 'person.evolve': {
+        const r = applyEvolve(a, p, ctx, resolvePerson, evolved);
+        return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      }
+
       default: {
         const r = applySocial(a, p, ctx, counters, resolvePerson, refGroups, ref);
         return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
@@ -280,6 +287,7 @@ function dmReply(a: Archive, id: string | undefined, personId: string): boolean 
 export interface SendOpts {
   replyTo?: string;
   sticker?: string;
+  share?: ShareContent;
 }
 
 export function sendPayload(text: string, kind: MsgKind, opts: SendOpts = {}): Record<string, unknown> {
@@ -288,6 +296,7 @@ export function sendPayload(text: string, kind: MsgKind, opts: SendOpts = {}): R
     ...(kind !== 'text' ? { kind } : {}),
     ...(kind === 'voice' ? { duration: voiceSeconds(text) } : {}),
     ...(kind === 'sticker' && opts.sticker ? { sticker: opts.sticker } : {}),
+    ...(kind === 'share' && opts.share ? { share: cleanShare(opts.share) } : {}),
     ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
   };
 }

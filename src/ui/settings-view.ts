@@ -217,17 +217,22 @@ export function settingsView(phone: Phone): View {
           select(
             [
               { label: '不装壳', value: 'none' as const },
-              { label: '纯色', value: 'solid' as const },
-              { label: '磨砂', value: 'frosted' as const },
+              { label: '液态硅胶', value: 'solid' as const },
+              { label: '磨砂硬壳', value: 'frosted' as const },
               { label: '透明壳', value: 'clear' as const },
+              { label: '皮革', value: 'leather' as const },
+              { label: '布纹', value: 'fabric' as const },
               { label: '毛绒大壳', value: 'plush' as const },
-              { label: '软胶大壳', value: 'jelly' as const },
+              { label: '软胶卡通壳', value: 'jelly' as const },
             ],
             () => t.caseStyle,
             v => {
               t.caseStyle = v;
               // 大壳默认更厚
-              if ((v === 'plush' || v === 'jelly') && t.caseThickness < 22) t.caseThickness = 26;
+              if ((v === 'plush' || v === 'jelly') && t.caseThickness < 18) t.caseThickness = 20;
+              if (v !== 'plush' && v !== 'jelly' && t.caseThickness > 16) t.caseThickness = 10;
+              if (v === 'clear' && t.caseTransparency < 40) t.caseTransparency = 70;
+              if (v !== 'clear' && t.caseTransparency === 70) t.caseTransparency = 0;
               refresh();
             },
           ),
@@ -237,7 +242,7 @@ export function settingsView(phone: Phone): View {
           : [
               colorRow('壳的颜色', () => t.caseColor, v => (t.caseColor = v), CASE_COLORS),
               row('透明度', slider(0, 100, 1, () => t.caseTransparency, v => (t.caseTransparency = v), '%'), '0% 不透明，100% 全透明'),
-              row('厚度', slider(4, 36, 1, () => t.caseThickness, v => (t.caseThickness = v), 'px')),
+              row('厚度', slider(4, 30, 1, () => t.caseThickness, v => (t.caseThickness = v), 'px')),
               row(
                 '耳朵',
                 select(

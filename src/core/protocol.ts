@@ -9,7 +9,7 @@ export interface Proposal {
   actor?: string;
   to?: string;
   refers?: string;
-  content?: { text?: string; quote?: boolean; image?: string; voice?: string; location?: string; sticker?: string };
+  content?: { text?: string; quote?: boolean; image?: string; voice?: string; location?: string; sticker?: string; share?: { title?: string; desc?: string } };
   /** 红包：个数、玩法 normal | lucky */
   count?: number;
   mode?: 'normal' | 'lucky';

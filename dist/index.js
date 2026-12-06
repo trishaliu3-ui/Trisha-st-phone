@@ -1,114 +1,25 @@
-// src/core/types.ts
-var ARCHIVE_VERSION = 1;
-var PROTOCOL_VERSION = 1;
-
-// src/core/archive.ts
-function newId(prefix) {
-  const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}_${rand.replace(/-/g, "").slice(0, 16)}`;
-}
-function createArchive(integrity2) {
+// src/core/wechat.ts
+var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录" };
+function cleanShare(sh) {
+  if (!sh) return null;
+  const title = String(sh.title ?? "").trim().slice(0, 80);
+  const desc = String(sh.desc ?? "").trim().slice(0, 600);
+  const items = Array.isArray(sh.items) ? sh.items.slice(0, 30).map((i) => ({ name: String(i?.name ?? "").slice(0, 40), text: String(i?.text ?? "").slice(0, 300) })) : void 0;
+  if (!title && !desc && !items?.length) return null;
   return {
-    v: ARCHIVE_VERSION,
-    archiveId: newId("arc"),
-    boundIntegrity: integrity2,
-    lineage: [],
-    epoch: 1,
-    rev: 0,
-    seq: 0,
-    people: {},
-    contacts: {},
-    convs: {},
-    events: [],
-    deletedEvents: [],
-    revokedEvents: [],
-    ops: {}
+    source: String(sh.source ?? "link").slice(0, 20),
+    title: title || (items?.length ? "聊天记录" : desc.slice(0, 20)),
+    desc,
+    ...sh.author ? { author: String(sh.author).slice(0, 40) } : {},
+    ...sh.ref ? { ref: String(sh.ref).slice(0, 60) } : {},
+    ...items?.length ? { items } : {}
   };
 }
-function cloneArchive(a) {
-  return structuredClone(a);
+function shareLabel(sh) {
+  const src = SHARE_SOURCES[sh.source] ?? sh.source;
+  if (sh.items?.length) return `[分享·${src}「${sh.title}」：${sh.items.map((i) => `${i.name}：${i.text}`).join(" / ")}]`;
+  return `[分享·${src}${sh.author ? `（${sh.author}）` : ""}「${sh.title}」${sh.desc ? `：${sh.desc}` : ""}]`;
 }
-function anchorKey(a) {
-  return a.swipe === void 0 ? a.mid : `${a.mid}#${a.swipe}`;
-}
-function isAnchorActive(anchor, chat) {
-  if (!anchor) return true;
-  const msg = chat.messages.find((m) => m.mid === anchor.mid);
-  if (!msg) return false;
-  return anchor.swipe === void 0 || anchor.swipe === msg.swipe;
-}
-function isEventEffective(a, e, chat) {
-  return e.status === "committed" && !a.revokedEvents.includes(e.id) && isAnchorActive(e.source.anchor, chat);
-}
-function isCounted(e, chat) {
-  return !!e.countedBy && isAnchorActive(e.countedBy, chat);
-}
-function loadArchive(raw, integrity2) {
-  if (raw === void 0 || raw === null) return { kind: "fresh", archive: createArchive(integrity2) };
-  if (typeof raw !== "object") return { kind: "unsupported", reason: "存档格式无法识别" };
-  const a = raw;
-  if (typeof a.v !== "number" || a.v > ARCHIVE_VERSION) {
-    return { kind: "unsupported", reason: `存档版本 ${String(a.v)} 高于插件支持的版本 ${ARCHIVE_VERSION}，请更新插件` };
-  }
-  const migrated = migrate(cloneArchive(a));
-  if (migrated.boundIntegrity === integrity2) return { kind: "same", archive: migrated };
-  if (!migrated.boundIntegrity && integrity2) {
-    migrated.boundIntegrity = integrity2;
-    return { kind: "same", archive: migrated };
-  }
-  const forked = cloneArchive(migrated);
-  forked.lineage = [...migrated.lineage, { parentArchiveId: migrated.archiveId, forkedAt: Date.now() }];
-  forked.archiveId = newId("arc");
-  forked.boundIntegrity = integrity2;
-  forked.epoch = migrated.epoch + 1;
-  return { kind: "forked", archive: forked };
-}
-function migrate(a) {
-  a.deletedEvents ??= [];
-  a.revokedEvents ??= [];
-  a.ops ??= {};
-  a.lineage ??= [];
-  return a;
-}
-function inactiveKeys(a, chat) {
-  const people = Object.values(a.people).filter((p) => !isAnchorActive(p.anchor, chat)).map((p) => p.id);
-  const byId = new Map(a.events.map((e) => [e.id, e]));
-  const contacts = Object.values(a.contacts).filter((c) => {
-    if (people.includes(c.personId)) return true;
-    if (!c.eventId) return false;
-    const e = byId.get(c.eventId);
-    return !e || !isEventEffective(a, e, chat);
-  }).map((c) => c.personId);
-  return { people, contacts };
-}
-function projectArchive(a, chat) {
-  const off = inactiveKeys(a, chat);
-  if (!off.people.length && !off.contacts.length) return a;
-  const people = { ...a.people };
-  const contacts = { ...a.contacts };
-  for (const k of off.people) delete people[k];
-  for (const k of off.contacts) delete contacts[k];
-  return { ...a, people, contacts };
-}
-function hideInactive(a, chat) {
-  const off = inactiveKeys(a, chat);
-  const hidden = { people: {}, contacts: {} };
-  for (const k of off.people) {
-    hidden.people[k] = a.people[k];
-    delete a.people[k];
-  }
-  for (const k of off.contacts) {
-    hidden.contacts[k] = a.contacts[k];
-    delete a.contacts[k];
-  }
-  return hidden;
-}
-function restoreHidden(a, hidden) {
-  for (const [k, v] of Object.entries(hidden.people)) if (!a.people[k]) a.people[k] = v;
-  for (const [k, v] of Object.entries(hidden.contacts)) if (!a.contacts[k]) a.contacts[k] = v;
-}
-
-// src/core/wechat.ts
 function voiceSeconds(text) {
   return Math.max(1, Math.min(60, Math.round(Array.from(text).length / 4)));
 }
@@ -126,6 +37,8 @@ function richFromProposal(c, stickers = []) {
   if (voice) return { kind: "voice", text: voice.slice(0, MAX_TEXT), duration: voiceSeconds(voice) };
   const loc = pick(c.location);
   if (loc) return { kind: "location", text: loc.slice(0, 80) };
+  const sh = cleanShare(c.share ? { ...c.share, source: "link" } : void 0);
+  if (sh) return { kind: "share", text: sh.title, share: sh };
   const st = pick(c.sticker);
   if (st) {
     const hit = matchSticker(st, stickers);
@@ -139,7 +52,8 @@ function richPayload(r) {
     text: r.text,
     ...r.kind !== "text" ? { kind: r.kind } : {},
     ...r.duration ? { duration: r.duration } : {},
-    ...r.sticker ? { sticker: r.sticker } : {}
+    ...r.sticker ? { sticker: r.sticker } : {},
+    ...r.share ? { share: r.share } : {}
   };
 }
 function richLabel(payload, forModel = true) {
@@ -153,6 +67,10 @@ function richLabel(payload, forModel = true) {
       return `[位置：${t}]`;
     case "sticker":
       return forModel ? `[表情：${t}]` : "[表情]";
+    case "share": {
+      const sh = payload.share;
+      return sh ? forModel ? shareLabel(sh) : `[${SHARE_SOURCES[sh.source] ?? "分享"}] ${sh.title}` : t;
+    }
     default:
       return t;
   }
@@ -922,6 +840,7 @@ function applyProposals(a, proposals, ctx2) {
   let newPeople = 0;
   const counters = { messages: () => messages, addMessage: () => void (messages += 1), posts: 0, interactions: 0 };
   const refGroups = /* @__PURE__ */ new Map();
+  const evolved = /* @__PURE__ */ new Set();
   const resolvePerson = (key) => {
     if (!key) return void 0;
     if (key.startsWith("$")) {
@@ -1045,6 +964,10 @@ function applyProposals(a, proposals, ctx2) {
         messages += 1;
         return done("committed", { eventId: ev.id });
       }
+      case "person.evolve": {
+        const r = applyEvolve(a, p, ctx2, resolvePerson, evolved);
+        return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
+      }
       default: {
         const r = applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref);
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
@@ -1064,6 +987,7 @@ function sendPayload(text, kind, opts = {}) {
     ...kind !== "text" ? { kind } : {},
     ...kind === "voice" ? { duration: voiceSeconds(text) } : {},
     ...kind === "sticker" && opts.sticker ? { sticker: opts.sticker } : {},
+    ...kind === "share" && opts.share ? { share: cleanShare(opts.share) } : {},
     ...opts.replyTo ? { replyTo: opts.replyTo } : {}
   };
 }
@@ -1231,9 +1155,190 @@ function userUpdatePerson(a, personId, patch) {
   return true;
 }
 
+// src/core/persona.ts
+var MAX_PERSONA = 300;
+var MAX_STYLE = 120;
+function evolveEvents(a, chat, personId) {
+  return a.events.filter((e) => e.type === "person.evolve" && (!personId || e.payload.person === personId) && isEventEffective(a, e, chat));
+}
+function personaOf(a, chat, personId) {
+  const p = a.people[personId];
+  let cur = { summary: p?.summary ?? "", speechStyle: p?.speechStyle ?? "" };
+  for (const e of evolveEvents(a, chat, personId)) {
+    cur = {
+      summary: typeof e.payload.summary === "string" ? e.payload.summary : cur.summary,
+      speechStyle: typeof e.payload.speechStyle === "string" ? e.payload.speechStyle : cur.speechStyle
+    };
+  }
+  return cur;
+}
+function applyPersonas(a, chat) {
+  const evs = evolveEvents(a, chat);
+  if (!evs.length) return a;
+  const people = { ...a.people };
+  for (const id of new Set(evs.map((e) => String(e.payload.person)))) {
+    const p = people[id];
+    if (!p) continue;
+    const cur = personaOf(a, chat, id);
+    people[id] = { ...p, summary: cur.summary, ...cur.speechStyle ? { speechStyle: cur.speechStyle } : {} };
+  }
+  return { ...a, people };
+}
+function personaHistory(a, chat, personId) {
+  return evolveEvents(a, chat, personId).map((e) => {
+    const before = e.payload.before ?? { summary: "", speechStyle: "" };
+    return {
+      eventId: e.id,
+      seq: e.seq,
+      origin: e.origin,
+      basis: String(e.payload.basis ?? ""),
+      before,
+      after: { summary: typeof e.payload.summary === "string" ? e.payload.summary : before.summary, speechStyle: typeof e.payload.speechStyle === "string" ? e.payload.speechStyle : before.speechStyle },
+      anchored: !!e.source.anchor
+    };
+  }).reverse();
+}
+function userEditPersona(a, ctx2, opId, personId, next) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  if (!a.people[personId]) return { ok: false, reason: "人物不存在" };
+  const before = personaOf(a, ctx2.chat, personId);
+  const summary = next.summary === void 0 ? before.summary : next.summary.trim().slice(0, MAX_PERSONA);
+  const speechStyle = next.speechStyle === void 0 ? before.speechStyle : next.speechStyle.trim().slice(0, MAX_STYLE);
+  if (summary === before.summary && speechStyle === before.speechStyle) return { ok: false, reason: "没有变化" };
+  const e = pushEvent(a, { ...ctx2, source: { ...ctx2.source, anchor: null } }, { type: "person.evolve", origin: "user", actor: "user", payload: { person: personId, summary, speechStyle, before, basis: "手动修改" }, opId });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function applyEvolve(a, p, ctx2, resolvePerson, done) {
+  const pid = resolvePerson(p.actor ?? p.to);
+  if (!pid || pid === "failed") return { outcome: "rejected", reason: "人物不存在" };
+  if (done.has(pid)) return { outcome: "rejected", reason: "同一批里已经更新过这个人" };
+  if (done.size >= 2) return { outcome: "rejected", reason: "超过本轮人设变化上限" };
+  const basis = String(p.basis ?? "").trim();
+  if (!basis) return { outcome: "rejected", reason: "人设变化需要写明剧情依据" };
+  const before = personaOf(a, ctx2.chat, pid);
+  const s = p.person?.summary;
+  const st = p.person?.speechStyle;
+  const summary = typeof s === "string" && s.trim() ? s.trim().slice(0, MAX_PERSONA) : before.summary;
+  const speechStyle = typeof st === "string" && st.trim() ? st.trim().slice(0, MAX_STYLE) : before.speechStyle;
+  if (summary === before.summary && speechStyle === before.speechStyle) return { outcome: "noop", reason: "人设没有变化" };
+  done.add(pid);
+  const e = pushEvent(a, ctx2, { type: "person.evolve", origin: p.origin === "extracted" ? "extracted" : "npc_initiative", actor: pid, payload: { person: pid, summary, speechStyle, before, basis: basis.slice(0, 120) } });
+  return { outcome: "committed", eventId: e.id };
+}
+
+// src/core/types.ts
+var ARCHIVE_VERSION = 1;
+var PROTOCOL_VERSION = 1;
+
+// src/core/archive.ts
+function newId(prefix) {
+  const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}_${rand.replace(/-/g, "").slice(0, 16)}`;
+}
+function createArchive(integrity2) {
+  return {
+    v: ARCHIVE_VERSION,
+    archiveId: newId("arc"),
+    boundIntegrity: integrity2,
+    lineage: [],
+    epoch: 1,
+    rev: 0,
+    seq: 0,
+    people: {},
+    contacts: {},
+    convs: {},
+    events: [],
+    deletedEvents: [],
+    revokedEvents: [],
+    ops: {}
+  };
+}
+function cloneArchive(a) {
+  return structuredClone(a);
+}
+function anchorKey(a) {
+  return a.swipe === void 0 ? a.mid : `${a.mid}#${a.swipe}`;
+}
+function isAnchorActive(anchor, chat) {
+  if (!anchor) return true;
+  const msg = chat.messages.find((m) => m.mid === anchor.mid);
+  if (!msg) return false;
+  return anchor.swipe === void 0 || anchor.swipe === msg.swipe;
+}
+function isEventEffective(a, e, chat) {
+  return e.status === "committed" && !a.revokedEvents.includes(e.id) && isAnchorActive(e.source.anchor, chat);
+}
+function isCounted(e, chat) {
+  return !!e.countedBy && isAnchorActive(e.countedBy, chat);
+}
+function loadArchive(raw, integrity2) {
+  if (raw === void 0 || raw === null) return { kind: "fresh", archive: createArchive(integrity2) };
+  if (typeof raw !== "object") return { kind: "unsupported", reason: "存档格式无法识别" };
+  const a = raw;
+  if (typeof a.v !== "number" || a.v > ARCHIVE_VERSION) {
+    return { kind: "unsupported", reason: `存档版本 ${String(a.v)} 高于插件支持的版本 ${ARCHIVE_VERSION}，请更新插件` };
+  }
+  const migrated = migrate(cloneArchive(a));
+  if (migrated.boundIntegrity === integrity2) return { kind: "same", archive: migrated };
+  if (!migrated.boundIntegrity && integrity2) {
+    migrated.boundIntegrity = integrity2;
+    return { kind: "same", archive: migrated };
+  }
+  const forked = cloneArchive(migrated);
+  forked.lineage = [...migrated.lineage, { parentArchiveId: migrated.archiveId, forkedAt: Date.now() }];
+  forked.archiveId = newId("arc");
+  forked.boundIntegrity = integrity2;
+  forked.epoch = migrated.epoch + 1;
+  return { kind: "forked", archive: forked };
+}
+function migrate(a) {
+  a.deletedEvents ??= [];
+  a.revokedEvents ??= [];
+  a.ops ??= {};
+  a.lineage ??= [];
+  return a;
+}
+function inactiveKeys(a, chat) {
+  const people = Object.values(a.people).filter((p) => !isAnchorActive(p.anchor, chat)).map((p) => p.id);
+  const byId = new Map(a.events.map((e) => [e.id, e]));
+  const contacts = Object.values(a.contacts).filter((c) => {
+    if (people.includes(c.personId)) return true;
+    if (!c.eventId) return false;
+    const e = byId.get(c.eventId);
+    return !e || !isEventEffective(a, e, chat);
+  }).map((c) => c.personId);
+  return { people, contacts };
+}
+function projectArchive(a, chat) {
+  const off = inactiveKeys(a, chat);
+  if (!off.people.length && !off.contacts.length) return applyPersonas(a, chat);
+  const people = { ...a.people };
+  const contacts = { ...a.contacts };
+  for (const k of off.people) delete people[k];
+  for (const k of off.contacts) delete contacts[k];
+  return applyPersonas({ ...a, people, contacts }, chat);
+}
+function hideInactive(a, chat) {
+  const off = inactiveKeys(a, chat);
+  const hidden = { people: {}, contacts: {} };
+  for (const k of off.people) {
+    hidden.people[k] = a.people[k];
+    delete a.people[k];
+  }
+  for (const k of off.contacts) {
+    hidden.contacts[k] = a.contacts[k];
+    delete a.contacts[k];
+  }
+  return hidden;
+}
+function restoreHidden(a, hidden) {
+  for (const [k, v] of Object.entries(hidden.people)) if (!a.people[k]) a.people[k] = v;
+  for (const [k, v] of Object.entries(hidden.contacts)) if (!a.contacts[k]) a.contacts[k] = v;
+}
+
 // src/core/views.ts
 function isPlainMessage(m) {
-  return ["text", "image", "voice", "location", "sticker"].includes(m.kind) && !m.recalled;
+  return ["text", "image", "voice", "location", "sticker", "share"].includes(m.kind) && !m.recalled;
 }
 function anchorOk(e, chat) {
   const a = e.source.anchor;
@@ -1251,6 +1356,7 @@ function preview(m, cur = "¥") {
   if (m.kind === "voice") return `[语音] ${m.duration ?? 1}″`;
   if (m.kind === "location") return `[位置] ${m.text}`;
   if (m.kind === "sticker") return "[表情]";
+  if (m.kind === "share") return `[分享] ${m.share?.title ?? m.text}`;
   if (m.kind === "redpacket") return `[红包] ${m.packet?.note ?? m.text}`;
   if (m.kind === "transfer") return `[转账] ${cur}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
   return m.text;
@@ -1314,7 +1420,8 @@ function convMessages(a, chat, convId) {
       const k = String(e.payload.kind ?? "text");
       out.push({
         ...base,
-        kind: ["image", "voice", "location", "sticker"].includes(k) ? k : "text",
+        kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
+        ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
         text: String(e.payload.text ?? ""),
         ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
         ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
@@ -1482,6 +1589,8 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
 13. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
 14. 红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。
 15. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
+16. 人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。
+17. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再按自己的性格和与{{user}}的关系回应——可以吐槽、夸、追问、联想到自己、不感兴趣只回一个表情，或者干脆不回；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -1505,6 +1614,8 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
   {"ref":"h1","type":"redpacket.send","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","amount":20,"count":3,"mode":"lucky","note":"祝福语","basis":"原因"},
   {"ref":"h2","type":"redpacket.grab","origin":"npc_initiative","actor":"<人物ID>","packet":"<红包ID>"},
   {"ref":"y1","type":"pat","origin":"npc_initiative","actor":"<人物ID>","target":"user"},
+  {"ref":"e1","type":"person.evolve","origin":"npc_initiative","actor":"<人物ID>","person":{"summary":"新的完整人设","speechStyle":"新的说话习惯（可省略）"},"basis":"剧情依据"},
+  {"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
@@ -1550,6 +1661,8 @@ function buildUpdatePrompt(a, chat, input) {
   const sections = [
     `【角色与世界设定摘录】
 ${input.lore || "（无）"}`,
+    ...input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】
+${input.memory}`] : [],
     `【人物列表】
 ${people.length ? people.join("\n") : "（暂无人物）"}`,
     `【私聊记录（最近）】
@@ -2021,6 +2134,26 @@ function personaText() {
     return "";
   }
 }
+function memoryExcerpt(limit = 3e3, each = 1500) {
+  let prompts = {};
+  try {
+    prompts = ctx().extensionPrompts ?? {};
+  } catch {
+    return "";
+  }
+  const parts = [];
+  let total = 0;
+  for (const [key, p] of Object.entries(prompts)) {
+    if (key === INJECT_KEY) continue;
+    const v = String(p?.value ?? "").trim();
+    if (!v) continue;
+    const piece = v.length > each ? `${v.slice(0, each)}…` : v;
+    if (total + piece.length > limit) break;
+    parts.push(piece);
+    total += piece.length;
+  }
+  return parts.join("\n---\n");
+}
 
 // src/stickers.ts
 var BUILTIN_STICKERS = [
@@ -2206,6 +2339,7 @@ ${reply}`);
         charName: char,
         userName: user,
         lore: loreExcerpt(),
+        memory: memoryExcerpt(),
         recentStory: recentStory(index),
         replyText: reply,
         ...userInput !== void 0 ? { userInput } : {}
@@ -2279,7 +2413,15 @@ ${reply}`);
     if (!scope.moments) this.typing.add(key);
     this.emit();
     const res = await this.coord.submit({
-      input: { mode: "phone_reply", charName: char, userName: user, lore: loreExcerpt(), recentStory: recentStory(chat.length), ...this.scopeInput(scope) },
+      input: {
+        mode: "phone_reply",
+        charName: char,
+        userName: user,
+        lore: loreExcerpt(),
+        memory: memoryExcerpt(),
+        recentStory: recentStory(chat.length),
+        ...this.scopeInput(scope)
+      },
       source: { kind: "phone_reply", requestId: newId("rq"), anchor: opsAnchor() }
     });
     this.typing.delete(key);
@@ -2294,7 +2436,15 @@ ${reply}`);
     if (key) this.typing.add(key);
     this.setStatus({ kind: "busy", text: "刷新中…" });
     const res = await this.coord.submit({
-      input: { mode: "refresh", charName: char, userName: user, lore: loreExcerpt(), recentStory: recentStory(chat.length), ...this.scopeInput(scope) },
+      input: {
+        mode: "refresh",
+        charName: char,
+        userName: user,
+        lore: loreExcerpt(),
+        memory: memoryExcerpt(),
+        recentStory: recentStory(chat.length),
+        ...this.scopeInput(scope)
+      },
       source: { kind: "refresh", requestId: newId("rq"), anchor: opsAnchor() }
     });
     if (key) this.typing.delete(key);
@@ -2425,8 +2575,26 @@ ${seed}`;
       return r;
     });
   }
+  /** 改资料。人设和说话习惯的修改记成一条“手动修改”的人设变化，和剧情里的变化放在同一条时间线上 */
   async updatePerson(personId, patch) {
-    return this.op((d) => userUpdatePerson(d, personId, patch) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: "人物不存在" });
+    const { summary, speechStyle, ...rest } = patch;
+    return this.op((d, c) => {
+      if (!userUpdatePerson(d, personId, rest)) return { ok: false, reason: "人物不存在" };
+      if (summary !== void 0 || speechStyle !== void 0) {
+        const r = userEditPersona(d, c, newId("op"), personId, { ...summary !== void 0 ? { summary } : {}, ...speechStyle !== void 0 ? { speechStyle } : {} });
+        if (!r.ok && r.reason !== "没有变化") return r;
+      }
+      return { ok: true, eventId: personId, duplicate: false };
+    });
+  }
+  /** 分享到私聊或群聊：先发分享卡片，再发附言（可选），然后请对方回应 */
+  async sendShare(where, share, note = "") {
+    const opId = newId("op");
+    const r = await this.op((d, c) => where.group ? userGroupSend(d, c, opId, where.group, share.title, "share", { share }) : userSendDm(d, c, opId, where.dm, share.title || "分享", "share", { share }));
+    if (!r.ok) return r;
+    if (note.trim()) await this.op((d, c) => where.group ? userGroupSend(d, c, newId("op"), where.group, note, "text") : userSendDm(d, c, newId("op"), where.dm, note, "text"));
+    if (this.settings.autoReply) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
+    return r;
   }
   readTimer;
   readPending = /* @__PURE__ */ new Set();
@@ -2650,7 +2818,7 @@ var FAMILIES = [
       caseStyle: "solid",
       caseColor: "#ece7df",
       caseTransparency: 0,
-      caseThickness: 7,
+      caseThickness: 10,
       bodyColor: "#d6d0c6",
       charmColor: "#a8834f"
     }
@@ -2669,10 +2837,10 @@ var FAMILIES = [
       mine: { bg: "#8e9a88", transparency: 0, text: "#ffffff" },
       other: { bg: "#f7f4ef", transparency: 0, text: "#3b3733" },
       chatBgColor: "#ebe6df",
-      caseStyle: "frosted",
+      caseStyle: "fabric",
       caseColor: "#c8b9ad",
       caseTransparency: 0,
-      caseThickness: 8,
+      caseThickness: 10,
       bodyColor: "#b7aca2",
       charmColor: "#b08a64"
     }
@@ -2691,10 +2859,10 @@ var FAMILIES = [
       mine: { bg: "#c8a86b", transparency: 0, text: "#17130c" },
       other: { bg: "#1f1f22", transparency: 0, text: "#ece6da" },
       chatBgColor: "#0e0e10",
-      caseStyle: "solid",
-      caseColor: "#1b1b1d",
+      caseStyle: "leather",
+      caseColor: "#1d1b1a",
       caseTransparency: 0,
-      caseThickness: 7,
+      caseThickness: 10,
       bodyColor: "#3a332a",
       charmColor: "#c8a86b"
     }
@@ -2704,7 +2872,7 @@ var DEFAULT_THEME = {
   family: "porcelain",
   caseColor: "#ece7df",
   caseTransparency: 0,
-  caseThickness: 7,
+  caseThickness: 10,
   caseStyle: "solid",
   bodyColor: "#d6d0c6",
   caseEars: "none",
@@ -2956,7 +3124,11 @@ var ICONS = {
   wave: ["M6 10v4", "M10 7v10", "M14 9v6", "M18 11v2"],
   userplus: ["M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M3 20c1.3-3.6 4-5.5 7-5.5 1.6 0 3 .5 4.2 1.4", "M18 14v6", "M15 17h6"],
   chevron: ["M9 6l6 6-6 6"],
-  resize: ["M20 10v10H10", "M20 20L13 13"]
+  resize: ["M20 10v10H10", "M20 20L13 13"],
+  link: ["M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"],
+  forward: ["M14 5l6 6-6 6", "M20 11H10a6 6 0 0 0-6 6v2"],
+  share: ["M12 4v11", "M8 8l4-4 4 4", "M5 13v6h14v-6"],
+  history: ["M3 12a9 9 0 1 0 3-6.7", "M3 4v4h4", "M12 8v4l3 2"]
 };
 var AVATAR_PALETTE = [
   ["#dcbcab", "#b98f80"],
@@ -3105,7 +3277,7 @@ var BEZEL = 5;
 var MARGIN = 8;
 var AUTO_HEIGHT = 0.64;
 var CHARM_H = 150;
-var EARS_H = 26;
+var EARS_H = { bear: 34, cat: 32, bunny: 50 };
 var WIDE = 640;
 var Pane = class {
   constructor(phone, appId) {
@@ -3206,10 +3378,13 @@ var Phone = class {
     );
     const power = h("button", { class: "sp-side sp-power", title: "收起手机（Alt+P）", "aria-label": "收起手机", onclick: () => this.hide() });
     this.charmEl = h("div", { class: "sp-charm", "aria-hidden": "true" });
+    this.earsEl = h("span", { class: "sp-ears", "aria-hidden": "true" }, h("span", { class: "sp-ear sp-ear-l" }, h("i")), h("span", { class: "sp-ear sp-ear-r" }, h("i")));
     this.caseEl = h(
       "div",
       { class: "sp-case", title: "拖动手机壳移动；双击复位" },
-      h("span", { class: "sp-ears", "aria-hidden": "true" }),
+      h("span", { class: "sp-case-stitch", "aria-hidden": "true" }),
+      h("span", { class: "sp-case-fur", "aria-hidden": "true" }),
+      h("span", { class: "sp-lanyard", "aria-hidden": "true" }),
       h("span", { class: "sp-side sp-action" }),
       h("span", { class: "sp-side sp-vol1" }),
       h("span", { class: "sp-side sp-vol2" }),
@@ -3219,10 +3394,33 @@ var Phone = class {
       h("div", { class: "sp-device" }, this.screen)
     );
     this.resizeEl = h("div", { class: "sp-resize", title: "拖动调整大小；双击恢复自动大小", "aria-label": "调整大小" }, icon("resize", 14));
-    this.root = h("div", { id: "stphone-root", class: "stphone", role: "dialog", "aria-label": "小手机" }, this.caseEl, this.charmEl, controls, this.resizeEl);
+    this.root = h("div", { id: "stphone-root", class: "stphone", role: "dialog", "aria-label": "小手机" }, this.charmEl, this.earsEl, this.caseEl, controls, this.resizeEl);
     this.badge = h("span", { class: "sp-badge" });
     this.launcher = h("button", { id: "stphone-launcher", class: "stphone", title: "小手机（Alt+P）", "aria-label": "打开小手机" }, h("span", { class: "sp-launcher-icon" }, h("i")), this.badge);
     this.outerBanner = h("button", { id: "stphone-banner", class: "stphone sp-hidden" });
+    const NS2 = "http://www.w3.org/2000/svg";
+    const defs = document.createElementNS(NS2, "svg");
+    defs.setAttribute("width", "0");
+    defs.setAttribute("height", "0");
+    defs.setAttribute("aria-hidden", "true");
+    defs.style.position = "absolute";
+    const filter = document.createElementNS(NS2, "filter");
+    filter.id = "sp-fuzz";
+    for (const [k, v] of [["x", "-5%"], ["y", "-5%"], ["width", "110%"], ["height", "110%"]]) filter.setAttribute(k, v);
+    const turb = document.createElementNS(NS2, "feTurbulence");
+    turb.setAttribute("type", "fractalNoise");
+    turb.setAttribute("baseFrequency", "0.9");
+    turb.setAttribute("numOctaves", "2");
+    turb.setAttribute("result", "t");
+    const disp = document.createElementNS(NS2, "feDisplacementMap");
+    disp.setAttribute("in", "SourceGraphic");
+    disp.setAttribute("in2", "t");
+    disp.setAttribute("scale", "5");
+    disp.setAttribute("xChannelSelector", "R");
+    disp.setAttribute("yChannelSelector", "G");
+    filter.append(turb, disp);
+    defs.append(filter);
+    this.root.append(defs);
     document.body.append(this.root, this.launcher, this.outerBanner);
     this.applyTheme();
     this.setupDrag();
@@ -3250,6 +3448,8 @@ var Phone = class {
   bannerEl;
   lockEl;
   charmEl;
+  /** 壳耳朵：放在壳的后面，下半截被壳挡住，看起来像从壳上长出来 */
+  earsEl;
   foldBtn;
   rail;
   sideBar;
@@ -3581,6 +3781,8 @@ var Phone = class {
     void this.applyImages();
     this.caseEl.dataset.style = t.caseStyle;
     this.caseEl.dataset.ears = t.caseStyle === "none" ? "none" : t.caseEars;
+    this.earsEl.dataset.ears = this.caseEl.dataset.ears;
+    this.earsEl.dataset.style = t.caseStyle;
     this.root.classList.toggle("sp-dark", t.dark);
     this.root.dataset.family = t.family ?? "porcelain";
     this.launcher.dataset.family = t.family ?? "porcelain";
@@ -3616,15 +3818,20 @@ var Phone = class {
     return this.settings.theme.caseStyle === "none" ? 4 : this.settings.theme.caseThickness;
   }
   earsH() {
-    return this.settings.theme.caseEars !== "none" && this.settings.theme.caseStyle !== "none" ? EARS_H : 0;
+    return this.settings.theme.caseEars !== "none" && this.settings.theme.caseStyle !== "none" ? EARS_H[this.settings.theme.caseEars] ?? 0 : 0;
   }
   /** 整个手机（含耳朵和挂饰）占用的大小 */
+  /** 决定缩放和位置的大小：机身加耳朵。挂饰挂在外面，不影响手机大小，也可以垂出窗口 */
+  fitSize() {
+    const c = this.caseSize();
+    return { w: c.w, h: this.earsH() + c.h };
+  }
   naturalSize() {
     const c = this.caseSize();
     return { w: c.w, h: this.earsH() + c.h + (this.settings.theme.charm !== "none" ? CHARM_H : 0) };
   }
   scale() {
-    const { h: nh, w: nw } = this.naturalSize();
+    const { h: nh, w: nw } = this.fitSize();
     const fit = Math.min(window.innerHeight * AUTO_HEIGHT / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
     const s = this.settings.scale > 0 ? this.settings.scale : fit;
     return clamp(s, 0.35, 1.2);
@@ -3632,12 +3839,12 @@ var Phone = class {
   /** 把手机限制在窗口内；窗口比手机还小时保证左上角（拖动区域）可见。 */
   clampPos(x, y) {
     const s = this.scale();
-    const { w, h: hh } = this.naturalSize();
+    const { w, h: hh } = this.fitSize();
     return { x: clamp(x, MARGIN, window.innerWidth - w * s - MARGIN), y: clamp(y, MARGIN, window.innerHeight - hh * s - MARGIN) };
   }
   defaultPos() {
     const s = this.scale();
-    const { w, h: hh } = this.naturalSize();
+    const { w, h: hh } = this.fitSize();
     return this.clampPos(window.innerWidth - w * s - 28, window.innerHeight - hh * s - 28);
   }
   layout() {
@@ -3646,6 +3853,8 @@ var Phone = class {
     this.caseEl.style.width = `${c.w}px`;
     this.caseEl.style.height = `${c.h}px`;
     this.caseEl.style.top = `${this.earsH()}px`;
+    this.earsEl.style.top = `${this.earsH()}px`;
+    this.earsEl.style.width = `${c.w}px`;
     this.charmEl.style.top = `${this.earsH() + c.h - 14}px`;
     this.resizeEl.style.left = `${c.w - 10}px`;
     this.resizeEl.style.top = `${this.earsH() + c.h - 10}px`;
@@ -3672,7 +3881,7 @@ var Phone = class {
       const el2 = t;
       if (!el2) return false;
       if (el2.closest("button, input, textarea, select, a, [contenteditable], .sp-lock")) return false;
-      return el2 === this.caseEl || el2.classList.contains("sp-device") || el2.classList.contains("sp-side") || el2.classList.contains("sp-ears") || !!el2.closest(".sp-statusbar, .sp-charm");
+      return el2 === this.caseEl || el2.classList.contains("sp-device") || el2.classList.contains("sp-side") || !!el2.closest(".sp-ears") || !!el2.closest(".sp-statusbar, .sp-charm");
     };
     const down = (e) => {
       if (e.button !== 0 || !isHandle(e.target)) return;
@@ -3724,7 +3933,7 @@ var Phone = class {
       const c = this.caseSize();
       const sx = (e.clientX - this.current.x) / c.w;
       const sy = (e.clientY - this.current.y) / (this.earsH() + c.h);
-      const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.naturalSize().h, (window.innerWidth - this.current.x - MARGIN) / this.naturalSize().w);
+      const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.fitSize().h, (window.innerWidth - this.current.x - MARGIN) / this.fitSize().w);
       this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
       this.layout();
     });
@@ -4230,16 +4439,21 @@ function settingsView(phone) {
           select(
             [
               { label: "不装壳", value: "none" },
-              { label: "纯色", value: "solid" },
-              { label: "磨砂", value: "frosted" },
+              { label: "液态硅胶", value: "solid" },
+              { label: "磨砂硬壳", value: "frosted" },
               { label: "透明壳", value: "clear" },
+              { label: "皮革", value: "leather" },
+              { label: "布纹", value: "fabric" },
               { label: "毛绒大壳", value: "plush" },
-              { label: "软胶大壳", value: "jelly" }
+              { label: "软胶卡通壳", value: "jelly" }
             ],
             () => t.caseStyle,
             (v) => {
               t.caseStyle = v;
-              if ((v === "plush" || v === "jelly") && t.caseThickness < 22) t.caseThickness = 26;
+              if ((v === "plush" || v === "jelly") && t.caseThickness < 18) t.caseThickness = 20;
+              if (v !== "plush" && v !== "jelly" && t.caseThickness > 16) t.caseThickness = 10;
+              if (v === "clear" && t.caseTransparency < 40) t.caseTransparency = 70;
+              if (v !== "clear" && t.caseTransparency === 70) t.caseTransparency = 0;
               refresh();
             }
           )
@@ -4247,7 +4461,7 @@ function settingsView(phone) {
         ...t.caseStyle === "none" ? [] : [
           colorRow("壳的颜色", () => t.caseColor, (v) => t.caseColor = v, CASE_COLORS),
           row("透明度", slider(0, 100, 1, () => t.caseTransparency, (v) => t.caseTransparency = v, "%"), "0% 不透明，100% 全透明"),
-          row("厚度", slider(4, 36, 1, () => t.caseThickness, (v) => t.caseThickness = v, "px")),
+          row("厚度", slider(4, 30, 1, () => t.caseThickness, (v) => t.caseThickness = v, "px")),
           row(
             "耳朵",
             select(
@@ -4508,11 +4722,31 @@ function convView(ref) {
       toolBtn("location", "位置", () => void sendLocation()),
       toolBtn("redpacket", "红包", () => pane.push(redPacketComposeView(where))),
       isGroup ? null : toolBtn("wallet", "转账", () => pane.push(transferView(ref.id))),
+      toolBtn("link", "链接", () => void shareLink()),
       toolBtn("hand", "拍一拍", () => void patSomeone())
     );
     const stickerPanel = h("div", { class: "sp-sticker-panel sp-hidden" });
     const wrap = h("div", { class: "sp-msgs-wrap sp-chat-bg" }, list, newPill);
     const composer = h("div", { class: "sp-composer" }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
+    let selecting = null;
+    const selectBar = h("div", { class: "sp-selectbar sp-hidden" });
+    const renderSelectBar = () => {
+      selectBar.classList.toggle("sp-hidden", !selecting);
+      composer.classList.toggle("sp-hidden", !!selecting);
+      if (!selecting) return;
+      selectBar.replaceChildren(
+        h("button", { class: "sp-btn-plain", onclick: () => exitSelect() }, "取消"),
+        h("span", { class: "sp-selectbar-n" }, `已选 ${selecting.size} 条`),
+        h("button", { class: "sp-mini-btn sp-solid", disabled: !selecting.size, onclick: () => forwardSelected() }, "合并转发")
+      );
+    };
+    const exitSelect = () => {
+      selecting = null;
+      el2.classList.remove("sp-selecting");
+      rendered.clear();
+      renderSelectBar();
+      update();
+    };
     const el2 = h(
       "div",
       { class: "sp-app-screen sp-chat" },
@@ -4523,6 +4757,7 @@ function convView(ref) {
       note,
       replyBar,
       composer,
+      selectBar,
       tools,
       stickerPanel
     );
@@ -4678,6 +4913,10 @@ function convView(ref) {
       } else if (m.kind === "location") {
         body = locationEl(m);
         flat = true;
+      } else if (m.kind === "share" && m.share) {
+        const sh = m.share;
+        body = shareCard(sh, () => pane.push(shareDetailView(sh)));
+        flat = true;
       } else if (m.kind === "voice") {
         body = voiceEl(m);
       } else {
@@ -4690,9 +4929,17 @@ function convView(ref) {
         );
       }
       onLongPress(body, () => msgMenu(m, body));
+      const selectable = !!selecting && isPlainMessage(m) && m.status === "committed";
+      const check = selectable ? h("input", { type: "checkbox", class: "sp-msg-check", checked: selecting.has(m.eventId), "aria-label": "选择这条消息" }) : null;
+      check?.addEventListener("change", () => {
+        if (check.checked) selecting.add(m.eventId);
+        else selecting.delete(m.eventId);
+        renderSelectBar();
+      });
       const node = h(
         "div",
         { class: `sp-msg ${m.mine ? "sp-mine" : "sp-other"}${pending ? " sp-pending" : ""}${isGroup ? " sp-ingroup" : ""}${flat ? " sp-flat" : ""}${runCls}`, dataset: { id: m.eventId } },
+        check,
         avatars && !m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
         h("div", { class: "sp-msg-col" }, firstOfRun && isGroup && !m.mine ? h("div", { class: "sp-msg-name" }, displayName(s, m.actor)) : null, body, extra),
         avatars && m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, "user") : null) : null
@@ -4724,7 +4971,21 @@ function convView(ref) {
             );
           }
         });
+      if (plain) items.push({ label: "转发", glyph: "forward", run: () => forwardOne(m) });
       if (plain) items.push({ label: "引用", glyph: "quote", run: () => setReply(m) });
+      if (plain)
+        items.push({
+          label: "多选",
+          glyph: "check",
+          run: () => {
+            selecting = /* @__PURE__ */ new Set([m.eventId]);
+            el2.classList.add("sp-selecting");
+            togglePanel(null);
+            rendered.clear();
+            renderSelectBar();
+            update();
+          }
+        });
       if (plain && m.mine)
         items.push({
           label: "撤回",
@@ -4910,6 +5171,51 @@ function convView(ref) {
         pane.push(redPacketDetailView(packetId));
       });
     };
+    const shareLink = async () => {
+      const v = await sheet(
+        phone,
+        "分享链接 / 文章",
+        [
+          { label: "标题", placeholder: "例如：一首歌、一篇文章、一个视频的名字" },
+          { label: "内容摘要（对方“看到”的就是这些）", placeholder: "写下文章要点、歌词大意、视频讲了什么……", multiline: true },
+          { label: "附言（可选）", placeholder: "你看这个！" }
+        ],
+        "发送"
+      );
+      if (!v || !(v[0]?.trim() || v[1]?.trim())) return;
+      const r = await app.sendShare(where, { source: "link", title: v[0]?.trim() || v[1].trim().slice(0, 20), desc: v[1]?.trim() ?? "" }, v[2] ?? "");
+      if (!r.ok) phone.toast(r.reason);
+      else scrollBottom(true);
+    };
+    const chatTitle = () => {
+      const s = app.state;
+      return isGroup ? `${groupStates(s, app.chat()).get(ref.id)?.name ?? "群聊"}的聊天记录` : `我和${displayName(s, ref.id)}的聊天记录`;
+    };
+    const itemOf = (m) => {
+      const s = app.state;
+      const t = m.kind === "text" ? m.text : m.kind === "image" ? `[图片：${m.text}]` : m.kind === "voice" ? `[语音：${m.text}]` : m.kind === "location" ? `[位置：${m.text}]` : m.kind === "sticker" ? `[表情：${m.text}]` : `[分享：${m.share?.title ?? m.text}]`;
+      return { name: m.mine ? s.me?.nickname || names().user : displayName(s, m.actor), text: t };
+    };
+    const forwardOne = (m) => {
+      pane.push(
+        shareTargetView("转发给", async (target, note2) => {
+          const opId = newId("op");
+          const opts = { ...m.sticker ? { sticker: m.sticker } : {}, ...m.share ? { share: m.share } : {} };
+          const kind = m.kind;
+          const r = target.group ? await app.groupSend(target.group, m.text, opId, kind, opts) : await app.send(target.dm, m.text, opId, kind, opts);
+          if (r.ok && note2.trim()) await (target.group ? app.groupSend(target.group, note2, newId("op")) : app.send(target.dm, note2, newId("op")));
+          return r;
+        })
+      );
+    };
+    const forwardSelected = () => {
+      const s = app.state;
+      if (!s || !selecting?.size) return;
+      const msgs = convMessages(s, app.chat(), convId).filter((m) => selecting.has(m.eventId));
+      const share = { source: "chat", title: chatTitle(), desc: "", items: msgs.map(itemOf) };
+      exitSelect();
+      openShare(phone, share);
+    };
     const togglePanel = (which) => {
       const want = which && (which === "tools" ? tools : stickerPanel).classList.contains("sp-hidden") ? which : null;
       tools.classList.toggle("sp-hidden", want !== "tools");
@@ -5015,7 +5321,7 @@ function convView(ref) {
       for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute("disabled", !!blockedText);
       typing.classList.toggle("sp-hidden", !app.typing.has(ref.id));
       const msgs = convMessages(s, app.chat(), convId);
-      const sig = (m) => `${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}`;
+      const sig = (m) => `${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : "-"}`;
       const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
       const same = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same) {
@@ -5039,6 +5345,75 @@ function convView(ref) {
     });
     return { el: el2, update, detail: true, personId: ref.id };
   };
+}
+function shareCard(sh, onOpen) {
+  const src = SHARE_SOURCES[sh.source] ?? sh.source;
+  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : "link";
+  const lines = sh.items?.length ? sh.items.slice(0, 3).map((i) => `${i.name}：${i.text}`) : [sh.desc];
+  return h(
+    "button",
+    { class: "sp-share", onclick: onOpen, "aria-label": `分享：${sh.title}` },
+    h("div", { class: "sp-share-title" }, sh.title),
+    h("div", { class: "sp-share-body" }, h("div", { class: "sp-share-desc" }, lines.filter(Boolean).join("\n")), sh.items?.length ? null : h("span", { class: "sp-share-ic" }, icon(glyph, 20))),
+    h("div", { class: "sp-share-foot" }, sh.author ? `${src} · ${sh.author}` : src)
+  );
+}
+function shareDetailView(sh) {
+  return (phone) => {
+    const src = SHARE_SOURCES[sh.source] ?? sh.source;
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, src),
+      h(
+        "div",
+        { class: "sp-app-body sp-form sp-share-detail" },
+        h("h2", { class: "sp-share-h" }, sh.title),
+        sh.author ? h("div", { class: "sp-hint" }, `来自 ${sh.author}`) : null,
+        sh.items?.length ? h("ul", { class: "sp-list sp-rounded" }, sh.items.map((i) => h("li", null, h("div", { class: "sp-row sp-row-compact sp-row-top-align" }, avatar(i.name, 32), h("div", { class: "sp-row-main" }, h("div", { class: "sp-row-sub" }, i.name), h("div", { class: "sp-wrap" }, i.text)))))) : h("p", { class: "sp-share-text" }, sh.desc || "（没有更多内容）"),
+        h("button", { class: "sp-btn-primary", onclick: () => openShare(phone, sh) }, "转发给朋友")
+      )
+    );
+    return { el: el2 };
+  };
+}
+function shareTargetView(title, send) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const body = h("div", { class: "sp-app-body" });
+    const pick = async (where, name) => {
+      const v = await sheet(phone, `发送给 ${name}`, [{ label: "附言（可选）", placeholder: "说点什么" }], "发送");
+      if (!v) return;
+      const r = await send(where, v[0] ?? "");
+      if (!r.ok) return phone.toast(r.reason ?? "发送失败");
+      phone.toast("已发送");
+      back();
+    };
+    if (!s) body.append(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    else {
+      const convs = convList(s, app.chat()).filter((c) => c.group ? c.group.userIn : c.person && s.contacts[c.person.id] && !s.contacts[c.person.id].blocked);
+      const inConv = new Set(convs.filter((c) => !c.group).map((c) => c.key));
+      const others = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !inConv.has(p.id));
+      const row = (av, name, onclick) => h("li", null, h("button", { class: "sp-row sp-row-compact", onclick }, av, h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, name))));
+      body.append(
+        ...nn(
+          convs.length ? h("div", { class: "sp-section-title sp-pad" }, "最近聊天") : null,
+          convs.length ? h("ul", { class: "sp-list" }, convs.map((c) => row(c.group ? groupAvatar(c.group.members.map((m) => s.people[m]?.name ?? "?"), 40) : pav(s, c.key, 40), c.title, () => void pick(c.group ? { group: c.key } : { dm: c.key }, c.title)))) : null,
+          others.length ? h("div", { class: "sp-section-title sp-pad" }, "联系人") : null,
+          others.length ? h("ul", { class: "sp-list" }, others.map((p) => row(pav(s, p.id, 40), displayName(s, p.id), () => void pick({ dm: p.id }, displayName(s, p.id))))) : null,
+          !convs.length && !others.length ? h("div", { class: "sp-empty" }, "还没有可以分享的联系人") : null
+        )
+      );
+    }
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, title), body);
+    return { el: el2 };
+  };
+}
+function openShare(phone, share) {
+  phone.activePane.push(shareTargetView("分享给", (where, note) => phone.app.sendShare(where, share, note)));
 }
 function pickPerson(phone, title, people) {
   return new Promise((resolve) => {
@@ -5630,6 +6005,17 @@ function momentsBody(phone, rootEl) {
     actionMenu.append(
       h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.toggleLike(m.id)) }, icon("heart2", 15), liked ? "取消" : "赞"),
       h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), openComment(m)) }, icon("comment", 15), "评论"),
+      h(
+        "button",
+        {
+          onclick: () => {
+            actionMenu.classList.add("sp-hidden");
+            openShare(phone, { source: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), author: name(m.actor), ref: m.id });
+          }
+        },
+        icon("share", 15),
+        "分享"
+      ),
       m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), confirm("删除这条动态？只从你的手机移除。") && void app.deleteMessage(m.id)) }, icon("close", 13), "删除") : ""
     );
     return h(
@@ -6350,6 +6736,42 @@ function avatarEditor(phone, current, hasImage, set) {
   render();
   return box;
 }
+function historyBlock(phone, personId, rerender) {
+  const app = phone.app;
+  const s = app.state;
+  if (!s) return null;
+  const list = personaHistory(s, app.chat(), personId);
+  if (!list.length) return null;
+  const diff = (a, b) => a === b ? null : h("div", { class: "sp-hist-diff" }, h("del", null, a || "（空）"), h("span", null, "→"), h("ins", null, b || "（空）"));
+  return h(
+    "div",
+    null,
+    h("div", { class: "sp-section-title sp-pad" }, `人设变化记录（${list.length}）`),
+    h(
+      "ul",
+      { class: "sp-list sp-rounded sp-hist" },
+      list.map(
+        (c) => h(
+          "li",
+          null,
+          h(
+            "div",
+            { class: "sp-hist-item" },
+            h("div", { class: "sp-hist-head" }, h("span", { class: "sp-prof-tag" }, c.origin === "user" ? "手动修改" : "随剧情变化"), h("span", { class: "sp-hist-basis" }, c.basis), h("button", { class: "sp-mini-btn", onclick: async () => {
+              if (!confirm("撤销这次人设变化？会恢复到变化之前的人设。")) return;
+              const r = await app.revoke(c.eventId, true);
+              phone.toast(r.ok ? "已撤销" : r.reason ?? "撤销失败");
+              rerender();
+            } }, "撤销")),
+            diff(c.before.summary, c.after.summary),
+            diff(c.before.speechStyle, c.after.speechStyle)
+          )
+        )
+      )
+    ),
+    h("p", { class: "sp-hint sp-pad" }, "随剧情的变化跟着楼层走：重新生成或回退到变化之前，人设会自动恢复。")
+  );
+}
 var SOURCE_LABEL = { manual: "手动创建", worldbook: "世界书", character: "角色卡", story: "剧情中出现", generated: "模型生成" };
 function personView(personId) {
   return (phone) => {
@@ -6406,6 +6828,7 @@ function personView(personId) {
           h("div", { class: "sp-section-title sp-pad" }, "人设（会提供给模型）"),
           h("div", { class: "sp-pad" }, summary, style),
           h("div", { class: "sp-pad" }, h("button", { class: "sp-btn-primary", onclick: () => void save() }, "保存资料")),
+          historyBlock(phone, personId, render),
           c ? h(
             "div",
             { class: "sp-cells sp-grouped sp-mt" },
@@ -6645,7 +7068,7 @@ function init() {
       return;
     }
     const view = app.chat();
-    const types = ["dm.send", "group.send", "transfer.send", "redpacket.send", "pat", "moment.comment", "moment.like"];
+    const types = ["dm.send", "group.send", "transfer.send", "redpacket.send", "pat", "moment.comment", "moment.like", "person.evolve"];
     const incoming = s.events.filter((e) => types.includes(e.type) && e.actor !== "user" && isEventEffective(s, e, view));
     if (!seen || seenKey2 !== app.store.chatKey) {
       seen = new Set(incoming.map((e) => e.id));
@@ -6657,6 +7080,7 @@ function init() {
     const groups = groupStates(s, view);
     const myPosts = new Set(s.events.filter((e) => e.type === "moment.post" && e.actor === "user").map((e) => e.id));
     const show = fresh.filter((e) => {
+      if (e.type === "person.evolve") return true;
       if (e.type.startsWith("moment.")) return myPosts.has(String(e.payload.post)) && !phone.isConvOpen("moments");
       if (e.type === "pat" && e.payload.target !== "user") return false;
       const key = e.payload.group ? String(e.payload.group) : e.actor;
@@ -6665,6 +7089,11 @@ function init() {
     const last = show.at(-1);
     if (!settings.banners || !last) return;
     const more = show.length > 1 ? `（共 ${show.length} 条新通知）` : "";
+    if (last.type === "person.evolve") {
+      const pid = String(last.payload.person);
+      phone.notify(displayName(s, pid), `人设有了变化：${String(last.payload.basis ?? "")}`, () => phone.openApp("messages", appRoot("messages")).push(personView(pid)), "通讯录");
+      return;
+    }
     if (last.type.startsWith("moment.")) {
       const text2 = last.type === "moment.like" ? "赞了你的动态" : `评论：${String(last.payload.text ?? "")}`;
       phone.notify(displayName(s, last.actor), text2 + more, () => openMoments(phone), "朋友圈");

@@ -24,8 +24,8 @@ const MARGIN = 8;
 const AUTO_HEIGHT = 0.64;
 /** 挂饰在壳下方占用的高度 */
 const CHARM_H = 150;
-/** 壳耳朵高出壳顶的高度 */
-const EARS_H = 26;
+/** 壳耳朵高出壳顶的高度（按耳朵形状） */
+const EARS_H: Record<string, number> = { bear: 34, cat: 32, bunny: 50 };
 
 export interface View {
   el: HTMLElement;
@@ -140,6 +140,8 @@ export class Phone {
   private readonly bannerEl: HTMLElement;
   private readonly lockEl: HTMLElement;
   private readonly charmEl: HTMLElement;
+  /** 壳耳朵：放在壳的后面，下半截被壳挡住，看起来像从壳上长出来 */
+  private readonly earsEl: HTMLElement;
   private readonly foldBtn: HTMLButtonElement;
   private readonly rail: HTMLElement;
   private readonly sideBar: HTMLElement;
@@ -209,10 +211,13 @@ export class Phone {
     );
     const power = h('button', { class: 'sp-side sp-power', title: '收起手机（Alt+P）', 'aria-label': '收起手机', onclick: () => this.hide() });
     this.charmEl = h('div', { class: 'sp-charm', 'aria-hidden': 'true' });
+    this.earsEl = h('span', { class: 'sp-ears', 'aria-hidden': 'true' }, h('span', { class: 'sp-ear sp-ear-l' }, h('i')), h('span', { class: 'sp-ear sp-ear-r' }, h('i')));
     this.caseEl = h(
       'div',
       { class: 'sp-case', title: '拖动手机壳移动；双击复位' },
-      h('span', { class: 'sp-ears', 'aria-hidden': 'true' }),
+      h('span', { class: 'sp-case-stitch', 'aria-hidden': 'true' }),
+      h('span', { class: 'sp-case-fur', 'aria-hidden': 'true' }),
+      h('span', { class: 'sp-lanyard', 'aria-hidden': 'true' }),
       h('span', { class: 'sp-side sp-action' }),
       h('span', { class: 'sp-side sp-vol1' }),
       h('span', { class: 'sp-side sp-vol2' }),
@@ -222,12 +227,36 @@ export class Phone {
       h('div', { class: 'sp-device' }, this.screen),
     );
     this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
-    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.caseEl, this.charmEl, controls, this.resizeEl);
+    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.charmEl, this.earsEl, this.caseEl, controls, this.resizeEl);
 
     this.badge = h('span', { class: 'sp-badge' });
     this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '小手机（Alt+P）', 'aria-label': '打开小手机' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
     this.outerBanner = h('button', { id: 'stphone-banner', class: 'stphone sp-hidden' });
 
+    // 毛绒壳边缘的“毛茸茸”扰动滤镜
+    const NS = 'http://www.w3.org/2000/svg';
+    const defs = document.createElementNS(NS, 'svg');
+    defs.setAttribute('width', '0');
+    defs.setAttribute('height', '0');
+    defs.setAttribute('aria-hidden', 'true');
+    defs.style.position = 'absolute';
+    const filter = document.createElementNS(NS, 'filter');
+    filter.id = 'sp-fuzz';
+    for (const [k, v] of [['x', '-5%'], ['y', '-5%'], ['width', '110%'], ['height', '110%']]) filter.setAttribute(k!, v!);
+    const turb = document.createElementNS(NS, 'feTurbulence');
+    turb.setAttribute('type', 'fractalNoise');
+    turb.setAttribute('baseFrequency', '0.9');
+    turb.setAttribute('numOctaves', '2');
+    turb.setAttribute('result', 't');
+    const disp = document.createElementNS(NS, 'feDisplacementMap');
+    disp.setAttribute('in', 'SourceGraphic');
+    disp.setAttribute('in2', 't');
+    disp.setAttribute('scale', '5');
+    disp.setAttribute('xChannelSelector', 'R');
+    disp.setAttribute('yChannelSelector', 'G');
+    filter.append(turb, disp);
+    defs.append(filter);
+    this.root.append(defs);
     document.body.append(this.root, this.launcher, this.outerBanner);
     this.applyTheme();
     this.setupDrag();
@@ -579,6 +608,8 @@ export class Phone {
     void this.applyImages();
     this.caseEl.dataset.style = t.caseStyle;
     this.caseEl.dataset.ears = t.caseStyle === 'none' ? 'none' : t.caseEars;
+    this.earsEl.dataset.ears = this.caseEl.dataset.ears;
+    this.earsEl.dataset.style = t.caseStyle;
     this.root.classList.toggle('sp-dark', t.dark);
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';
@@ -618,17 +649,23 @@ export class Phone {
   }
 
   private earsH(): number {
-    return this.settings.theme.caseEars !== 'none' && this.settings.theme.caseStyle !== 'none' ? EARS_H : 0;
+    return this.settings.theme.caseEars !== 'none' && this.settings.theme.caseStyle !== 'none' ? (EARS_H[this.settings.theme.caseEars] ?? 0) : 0;
   }
 
   /** 整个手机（含耳朵和挂饰）占用的大小 */
+  /** 决定缩放和位置的大小：机身加耳朵。挂饰挂在外面，不影响手机大小，也可以垂出窗口 */
+  private fitSize(): { w: number; h: number } {
+    const c = this.caseSize();
+    return { w: c.w, h: this.earsH() + c.h };
+  }
+
   private naturalSize(): { w: number; h: number } {
     const c = this.caseSize();
     return { w: c.w, h: this.earsH() + c.h + (this.settings.theme.charm !== 'none' ? CHARM_H : 0) };
   }
 
   scale(): number {
-    const { h: nh, w: nw } = this.naturalSize();
+    const { h: nh, w: nw } = this.fitSize();
     const fit = Math.min((window.innerHeight * AUTO_HEIGHT) / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
     const s = this.settings.scale > 0 ? this.settings.scale : fit;
     return clamp(s, 0.35, 1.2);
@@ -637,13 +674,13 @@ export class Phone {
   /** 把手机限制在窗口内；窗口比手机还小时保证左上角（拖动区域）可见。 */
   private clampPos(x: number, y: number): { x: number; y: number } {
     const s = this.scale();
-    const { w, h: hh } = this.naturalSize();
+    const { w, h: hh } = this.fitSize();
     return { x: clamp(x, MARGIN, window.innerWidth - w * s - MARGIN), y: clamp(y, MARGIN, window.innerHeight - hh * s - MARGIN) };
   }
 
   defaultPos(): { x: number; y: number } {
     const s = this.scale();
-    const { w, h: hh } = this.naturalSize();
+    const { w, h: hh } = this.fitSize();
     return this.clampPos(window.innerWidth - w * s - 28, window.innerHeight - hh * s - 28);
   }
 
@@ -653,6 +690,8 @@ export class Phone {
     this.caseEl.style.width = `${c.w}px`;
     this.caseEl.style.height = `${c.h}px`;
     this.caseEl.style.top = `${this.earsH()}px`;
+    this.earsEl.style.top = `${this.earsH()}px`;
+    this.earsEl.style.width = `${c.w}px`;
     this.charmEl.style.top = `${this.earsH() + c.h - 14}px`;
     this.resizeEl.style.left = `${c.w - 10}px`;
     this.resizeEl.style.top = `${this.earsH() + c.h - 10}px`;
@@ -681,7 +720,7 @@ export class Phone {
       const el = t as HTMLElement | null;
       if (!el) return false;
       if (el.closest('button, input, textarea, select, a, [contenteditable], .sp-lock')) return false;
-      return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || el.classList.contains('sp-ears') || !!el.closest('.sp-statusbar, .sp-charm');
+      return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || !!el.closest('.sp-ears') || !!el.closest('.sp-statusbar, .sp-charm');
     };
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || !isHandle(e.target)) return;
@@ -736,7 +775,7 @@ export class Phone {
       const c = this.caseSize();
       const sx = (e.clientX - this.current.x) / c.w;
       const sy = (e.clientY - this.current.y) / (this.earsH() + c.h);
-      const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.naturalSize().h, (window.innerWidth - this.current.x - MARGIN) / this.naturalSize().w);
+      const max = Math.min((window.innerHeight - this.current.y - MARGIN) / this.fitSize().h, (window.innerWidth - this.current.x - MARGIN) / this.fitSize().w);
       this.settings.scale = Math.round(clamp(Math.max(sx, sy), 0.35, Math.min(1.2, Math.max(0.35, max))) * 100) / 100;
       this.layout();
     });

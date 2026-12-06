@@ -6,7 +6,7 @@ import { isEventEffective, newId, type ChatView } from './archive.ts';
 import { ensureDmConv, MAX_TEXT, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import type { Proposal } from './protocol.ts';
 import { ensureGroupConv, formatMoney, groupStates, parseAmount, walletState } from './social.ts';
-import type { Archive, MsgKind, PhoneEvent } from './types.ts';
+import type { Archive, MsgKind, PhoneEvent, ShareContent } from './types.ts';
 
 // ---------- 富消息 ----------
 
@@ -17,6 +17,33 @@ export interface RichContent {
   duration?: number;
   /** 表情：素材引用（内置 b:xxx 或本机素材 ID） */
   sticker?: string;
+  share?: ShareContent;
+}
+
+export const SHARE_SOURCES: Record<string, string> = { moment: '朋友圈', link: '链接', chat: '聊天记录' };
+
+/** 整理分享内容：截断过长字段，聊天记录最多 30 条 */
+export function cleanShare(sh: Partial<ShareContent> | undefined): ShareContent | null {
+  if (!sh) return null;
+  const title = String(sh.title ?? '').trim().slice(0, 80);
+  const desc = String(sh.desc ?? '').trim().slice(0, 600);
+  const items = Array.isArray(sh.items) ? sh.items.slice(0, 30).map(i => ({ name: String(i?.name ?? '').slice(0, 40), text: String(i?.text ?? '').slice(0, 300) })) : undefined;
+  if (!title && !desc && !items?.length) return null;
+  return {
+    source: String(sh.source ?? 'link').slice(0, 20),
+    title: title || (items?.length ? '聊天记录' : desc.slice(0, 20)),
+    desc,
+    ...(sh.author ? { author: String(sh.author).slice(0, 40) } : {}),
+    ...(sh.ref ? { ref: String(sh.ref).slice(0, 60) } : {}),
+    ...(items?.length ? { items } : {}),
+  };
+}
+
+/** 分享内容给模型看的文字 */
+export function shareLabel(sh: ShareContent): string {
+  const src = SHARE_SOURCES[sh.source] ?? sh.source;
+  if (sh.items?.length) return `[分享·${src}「${sh.title}」：${sh.items.map(i => `${i.name}：${i.text}`).join(' / ')}]`;
+  return `[分享·${src}${sh.author ? `（${sh.author}）` : ''}「${sh.title}」${sh.desc ? `：${sh.desc}` : ''}]`;
 }
 
 /** 表情库条目：含义是给模型看的，图片只在本机显示 */
@@ -47,6 +74,8 @@ export function richFromProposal(c: Proposal['content'], stickers: StickerDef[] 
   if (voice) return { kind: 'voice', text: voice.slice(0, MAX_TEXT), duration: voiceSeconds(voice) };
   const loc = pick(c.location);
   if (loc) return { kind: 'location', text: loc.slice(0, 80) };
+  const sh = cleanShare(c.share ? { ...c.share, source: 'link' } : undefined);
+  if (sh) return { kind: 'share', text: sh.title, share: sh };
   const st = pick(c.sticker);
   if (st) {
     const hit = matchSticker(st, stickers);
@@ -63,6 +92,7 @@ export function richPayload(r: RichContent): Record<string, unknown> {
     ...(r.kind !== 'text' ? { kind: r.kind } : {}),
     ...(r.duration ? { duration: r.duration } : {}),
     ...(r.sticker ? { sticker: r.sticker } : {}),
+    ...(r.share ? { share: r.share } : {}),
   };
 }
 
@@ -78,6 +108,10 @@ export function richLabel(payload: Record<string, unknown>, forModel = true): st
       return `[位置：${t}]`;
     case 'sticker':
       return forModel ? `[表情：${t}]` : '[表情]';
+    case 'share': {
+      const sh = payload.share as ShareContent | undefined;
+      return sh ? (forModel ? shareLabel(sh) : `[${SHARE_SOURCES[sh.source] ?? '分享'}] ${sh.title}`) : t;
+    }
     default:
       return t;
   }

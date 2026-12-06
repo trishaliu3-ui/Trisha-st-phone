@@ -25,7 +25,8 @@ import * as host from './host/st.ts';
 import type { Settings } from './settings.ts';
 import { allStickers } from './stickers.ts';
 import { userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
-import type { MeProfile, MsgKind, PersonSource } from './core/types.ts';
+import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
+import { userEditPersona } from './core/persona.ts';
 import type { SendOpts } from './core/apply.ts';
 
 /** 模型生成的人物草稿（导入、生成、摇一摇共用） */
@@ -231,6 +232,7 @@ export class PhoneApp {
         charName: char,
         userName: user,
         lore: host.loreExcerpt(),
+        memory: host.memoryExcerpt(),
         recentStory: host.recentStory(index),
         replyText: reply,
         ...(userInput !== undefined ? { userInput } : {}),
@@ -312,7 +314,8 @@ export class PhoneApp {
     if (!scope.moments) this.typing.add(key);
     this.emit();
     const res = await this.coord.submit({
-      input: { mode: 'phone_reply', charName: char, userName: user, lore: host.loreExcerpt(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
+      input: { mode: 'phone_reply', charName: char, userName: user, lore: host.loreExcerpt(),
+        memory: host.memoryExcerpt(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
       source: { kind: 'phone_reply', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     this.typing.delete(key);
@@ -329,7 +332,8 @@ export class PhoneApp {
     if (key) this.typing.add(key);
     this.setStatus({ kind: 'busy', text: '刷新中…' });
     const res = await this.coord.submit({
-      input: { mode: 'refresh', charName: char, userName: user, lore: host.loreExcerpt(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
+      input: { mode: 'refresh', charName: char, userName: user, lore: host.loreExcerpt(),
+        memory: host.memoryExcerpt(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
       source: { kind: 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     if (key) this.typing.delete(key);
@@ -480,8 +484,27 @@ export class PhoneApp {
     });
   }
 
+  /** 改资料。人设和说话习惯的修改记成一条“手动修改”的人设变化，和剧情里的变化放在同一条时间线上 */
   async updatePerson(personId: string, patch: Parameters<typeof userUpdatePerson>[2]): Promise<OpResult> {
-    return this.op(d => (userUpdatePerson(d, personId, patch) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: '人物不存在' }));
+    const { summary, speechStyle, ...rest } = patch;
+    return this.op((d, c) => {
+      if (!userUpdatePerson(d, personId, rest)) return { ok: false, reason: '人物不存在' };
+      if (summary !== undefined || speechStyle !== undefined) {
+        const r = userEditPersona(d, c, newId('op'), personId, { ...(summary !== undefined ? { summary } : {}), ...(speechStyle !== undefined ? { speechStyle } : {}) });
+        if (!r.ok && r.reason !== '没有变化') return r;
+      }
+      return { ok: true, eventId: personId, duplicate: false };
+    });
+  }
+
+  /** 分享到私聊或群聊：先发分享卡片，再发附言（可选），然后请对方回应 */
+  async sendShare(where: { dm?: string; group?: string }, share: ShareContent, note = ''): Promise<OpResult> {
+    const opId = newId('op');
+    const r = await this.op((d, c) => (where.group ? userGroupSend(d, c, opId, where.group, share.title, 'share', { share }) : userSendDm(d, c, opId, where.dm!, share.title || '分享', 'share', { share })));
+    if (!r.ok) return r;
+    if (note.trim()) await this.op((d, c) => (where.group ? userGroupSend(d, c, newId('op'), where.group, note, 'text') : userSendDm(d, c, newId('op'), where.dm!, note, 'text')));
+    if (this.settings.autoReply) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    return r;
   }
 
   private readTimer: ReturnType<typeof setTimeout> | undefined;

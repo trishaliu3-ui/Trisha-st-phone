@@ -1,6 +1,6 @@
 import { isEventEffective, type ChatView } from './archive.ts';
 import { groupStates, transferStates, type GroupState, type TransferState } from './social.ts';
-import type { Archive, Conversation, PhoneEvent, Person } from './types.ts';
+import type { Archive, Conversation, PhoneEvent, Person, ShareContent } from './types.ts';
 import { recalledMap, redPacketStates, richLabel, type RedPacketState } from './wechat.ts';
 
 export interface DisplayMessage {
@@ -10,7 +10,8 @@ export interface DisplayMessage {
   /** 发送者：'user' 或人物 ID */
   actor: string;
   text: string;
-  kind: 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'transfer' | 'redpacket' | 'system';
+  kind: 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share' | 'transfer' | 'redpacket' | 'system';
+  share?: ShareContent;
   /** 撤回后的提示（这条消息以系统提示显示） */
   recalled?: boolean;
   /** 被撤回的原文（只有自己撤回的能“重新编辑”） */
@@ -28,7 +29,7 @@ export interface DisplayMessage {
 
 /** 能被引用、撤回、复制的普通消息 */
 export function isPlainMessage(m: DisplayMessage): boolean {
-  return ['text', 'image', 'voice', 'location', 'sticker'].includes(m.kind) && !m.recalled;
+  return ['text', 'image', 'voice', 'location', 'sticker', 'share'].includes(m.kind) && !m.recalled;
 }
 
 export interface ConvSummary {
@@ -61,6 +62,7 @@ function preview(m: DisplayMessage, cur = '¥'): string {
   if (m.kind === 'voice') return `[语音] ${m.duration ?? 1}″`;
   if (m.kind === 'location') return `[位置] ${m.text}`;
   if (m.kind === 'sticker') return '[表情]';
+  if (m.kind === 'share') return `[分享] ${m.share?.title ?? m.text}`;
   if (m.kind === 'redpacket') return `[红包] ${m.packet?.note ?? m.text}`;
   if (m.kind === 'transfer') return `[转账] ${cur}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
   return m.text;
@@ -136,7 +138,8 @@ export function convMessages(a: Archive, chat: ChatView, convId: string): Displa
       const k = String(e.payload.kind ?? 'text');
       out.push({
         ...base,
-        kind: (['image', 'voice', 'location', 'sticker'].includes(k) ? k : 'text') as DisplayMessage['kind'],
+        kind: (['image', 'voice', 'location', 'sticker', 'share'].includes(k) ? k : 'text') as DisplayMessage['kind'],
+        ...(k === 'share' && e.payload.share ? { share: e.payload.share as ShareContent } : {}),
         text: String(e.payload.text ?? ''),
         ...(e.payload.duration ? { duration: Number(e.payload.duration) } : {}),
         ...(e.payload.sticker ? { sticker: String(e.payload.sticker) } : {}),

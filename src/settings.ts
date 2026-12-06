@@ -16,7 +16,7 @@ export interface Theme {
   caseTransparency: number;
   /** 壳厚度 px */
   caseThickness: number;
-  caseStyle: 'none' | 'solid' | 'frosted' | 'clear' | 'plush' | 'jelly';
+  caseStyle: 'none' | 'solid' | 'frosted' | 'clear' | 'plush' | 'jelly' | 'leather' | 'fabric';
   /** 机身（金属边框与按键）颜色 */
   bodyColor: string;
   caseEars: 'none' | 'bear' | 'cat' | 'bunny';
@@ -131,7 +131,7 @@ export const FAMILIES: { id: Family; label: string; desc: string; swatch: [strin
       caseStyle: 'solid',
       caseColor: '#ece7df',
       caseTransparency: 0,
-      caseThickness: 7,
+      caseThickness: 10,
       bodyColor: '#d6d0c6',
       charmColor: '#a8834f',
     },
@@ -150,10 +150,10 @@ export const FAMILIES: { id: Family; label: string; desc: string; swatch: [strin
       mine: { bg: '#8e9a88', transparency: 0, text: '#ffffff' },
       other: { bg: '#f7f4ef', transparency: 0, text: '#3b3733' },
       chatBgColor: '#ebe6df',
-      caseStyle: 'frosted',
+      caseStyle: 'fabric',
       caseColor: '#c8b9ad',
       caseTransparency: 0,
-      caseThickness: 8,
+      caseThickness: 10,
       bodyColor: '#b7aca2',
       charmColor: '#b08a64',
     },
@@ -172,10 +172,10 @@ export const FAMILIES: { id: Family; label: string; desc: string; swatch: [strin
       mine: { bg: '#c8a86b', transparency: 0, text: '#17130c' },
       other: { bg: '#1f1f22', transparency: 0, text: '#ece6da' },
       chatBgColor: '#0e0e10',
-      caseStyle: 'solid',
-      caseColor: '#1b1b1d',
+      caseStyle: 'leather',
+      caseColor: '#1d1b1a',
       caseTransparency: 0,
-      caseThickness: 7,
+      caseThickness: 10,
       bodyColor: '#3a332a',
       charmColor: '#c8a86b',
     },
@@ -186,7 +186,7 @@ export const DEFAULT_THEME: Theme = {
   family: 'porcelain',
   caseColor: '#ece7df',
   caseTransparency: 0,
-  caseThickness: 7,
+  caseThickness: 10,
   caseStyle: 'solid',
   bodyColor: '#d6d0c6',
   caseEars: 'none',

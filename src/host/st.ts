@@ -303,3 +303,28 @@ export function personaText(): string {
     return '';
   }
 }
+
+/**
+ * 其他插件（剧情总结、长期记忆、向量记忆、作者注释等）注入给正文的内容。
+ * 酒馆把所有扩展注入都放在 extensionPrompts 里，这里统一读取，不需要逐个适配插件。
+ */
+export function memoryExcerpt(limit = 3000, each = 1500): string {
+  let prompts: Record<string, any> = {};
+  try {
+    prompts = ctx().extensionPrompts ?? {};
+  } catch {
+    return '';
+  }
+  const parts: string[] = [];
+  let total = 0;
+  for (const [key, p] of Object.entries(prompts)) {
+    if (key === INJECT_KEY) continue;
+    const v = String(p?.value ?? '').trim();
+    if (!v) continue;
+    const piece = v.length > each ? `${v.slice(0, each)}…` : v;
+    if (total + piece.length > limit) break;
+    parts.push(piece);
+    total += piece.length;
+  }
+  return parts.join('\n---\n');
+}

@@ -4,16 +4,16 @@
 import { newId } from '../core/archive.ts';
 import { dmConvId } from '../core/apply.ts';
 import { formatMoney, groupConvId, groupStates, walletState } from '../core/social.ts';
-import { convMessages, displayName, isPlainMessage, type DisplayMessage } from '../core/views.ts';
-import { grabBlocker, redPacketStates } from '../core/wechat.ts';
-import type { Archive, MsgKind } from '../core/types.ts';
+import { convList, convMessages, displayName, isPlainMessage, type DisplayMessage } from '../core/views.ts';
+import { grabBlocker, redPacketStates, SHARE_SOURCES } from '../core/wechat.ts';
+import type { Archive, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
 import { builtinGlyph, BUILTIN_STICKERS } from '../stickers.ts';
 import { imageUrl, pickImage } from './assets.ts';
-import { h, icon } from './dom.ts';
+import { avatar, h, icon } from './dom.ts';
 import type { Pane, Phone, View } from './phone.ts';
-import { groupInfoView, nav, nn, pav, sheet, transferDetailView, transferView } from './social-views.ts';
+import { groupAvatar, groupInfoView, nav, nn, pav, sheet, transferDetailView, transferView } from './social-views.ts';
 
 const draftKey = (key: string) => `stphone:draft:${host.chatKey()}:${key}`;
 function loadDraft(key: string): string {
@@ -162,11 +162,32 @@ function convView(ref: ConvRef) {
       toolBtn('location', '位置', () => void sendLocation()),
       toolBtn('redpacket', '红包', () => pane.push(redPacketComposeView(where))),
       isGroup ? null : toolBtn('wallet', '转账', () => pane.push(transferView(ref.id))),
+      toolBtn('link', '链接', () => void shareLink()),
       toolBtn('hand', '拍一拍', () => void patSomeone()),
     );
     const stickerPanel = h('div', { class: 'sp-sticker-panel sp-hidden' });
     const wrap = h('div', { class: 'sp-msgs-wrap sp-chat-bg' }, list, newPill);
     const composer = h('div', { class: 'sp-composer' }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
+    /** 多选（合并转发）状态 */
+    let selecting: Set<string> | null = null;
+    const selectBar = h('div', { class: 'sp-selectbar sp-hidden' });
+    const renderSelectBar = () => {
+      selectBar.classList.toggle('sp-hidden', !selecting);
+      composer.classList.toggle('sp-hidden', !!selecting);
+      if (!selecting) return;
+      selectBar.replaceChildren(
+        h('button', { class: 'sp-btn-plain', onclick: () => exitSelect() }, '取消'),
+        h('span', { class: 'sp-selectbar-n' }, `已选 ${selecting.size} 条`),
+        h('button', { class: 'sp-mini-btn sp-solid', disabled: !selecting.size, onclick: () => forwardSelected() }, '合并转发'),
+      );
+    };
+    const exitSelect = () => {
+      selecting = null;
+      el.classList.remove('sp-selecting');
+      rendered.clear();
+      renderSelectBar();
+      update();
+    };
     const el = h(
       'div',
       { class: 'sp-app-screen sp-chat' },
@@ -177,6 +198,7 @@ function convView(ref: ConvRef) {
       note,
       replyBar,
       composer,
+      selectBar,
       tools,
       stickerPanel,
     );
@@ -360,6 +382,10 @@ function convView(ref: ConvRef) {
       } else if (m.kind === 'location') {
         body = locationEl(m);
         flat = true;
+      } else if (m.kind === 'share' && m.share) {
+        const sh = m.share;
+        body = shareCard(sh, () => pane.push(shareDetailView(sh)));
+        flat = true;
       } else if (m.kind === 'voice') {
         body = voiceEl(m);
       } else {
@@ -372,9 +398,17 @@ function convView(ref: ConvRef) {
         );
       }
       onLongPress(body, () => msgMenu(m, body));
+      const selectable = !!selecting && isPlainMessage(m) && m.status === 'committed';
+      const check = selectable ? (h('input', { type: 'checkbox', class: 'sp-msg-check', checked: selecting!.has(m.eventId), 'aria-label': '选择这条消息' }) as HTMLInputElement) : null;
+      check?.addEventListener('change', () => {
+        if (check.checked) selecting!.add(m.eventId);
+        else selecting!.delete(m.eventId);
+        renderSelectBar();
+      });
       const node = h(
         'div',
         { class: `sp-msg ${m.mine ? 'sp-mine' : 'sp-other'}${pending ? ' sp-pending' : ''}${isGroup ? ' sp-ingroup' : ''}${flat ? ' sp-flat' : ''}${runCls}`, dataset: { id: m.eventId } },
+        check,
         avatars && !m.mine ? h('div', { class: 'sp-msg-av' }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
         h('div', { class: 'sp-msg-col' }, firstOfRun && isGroup && !m.mine ? h('div', { class: 'sp-msg-name' }, displayName(s, m.actor)) : null, body, extra),
         avatars && m.mine ? h('div', { class: 'sp-msg-av' }, firstOfRun ? avatarBtn(s, 'user') : null) : null,
@@ -408,7 +442,21 @@ function convView(ref: ConvRef) {
             );
           },
         });
+      if (plain) items.push({ label: '转发', glyph: 'forward', run: () => forwardOne(m) });
       if (plain) items.push({ label: '引用', glyph: 'quote', run: () => setReply(m) });
+      if (plain)
+        items.push({
+          label: '多选',
+          glyph: 'check',
+          run: () => {
+            selecting = new Set([m.eventId]);
+            el.classList.add('sp-selecting');
+            togglePanel(null);
+            rendered.clear();
+            renderSelectBar();
+            update();
+          },
+        });
       if (plain && m.mine)
         items.push({
           label: '撤回',
@@ -612,6 +660,56 @@ function convView(ref: ConvRef) {
       });
     };
 
+    // ---------- 分享与转发 ----------
+    const shareLink = async () => {
+      const v = await sheet(
+        phone,
+        '分享链接 / 文章',
+        [
+          { label: '标题', placeholder: '例如：一首歌、一篇文章、一个视频的名字' },
+          { label: '内容摘要（对方“看到”的就是这些）', placeholder: '写下文章要点、歌词大意、视频讲了什么……', multiline: true },
+          { label: '附言（可选）', placeholder: '你看这个！' },
+        ],
+        '发送',
+      );
+      if (!v || !(v[0]?.trim() || v[1]?.trim())) return;
+      const r = await app.sendShare(where, { source: 'link', title: v[0]?.trim() || v[1]!.trim().slice(0, 20), desc: v[1]?.trim() ?? '' }, v[2] ?? '');
+      if (!r.ok) phone.toast(r.reason);
+      else scrollBottom(true);
+    };
+
+    const chatTitle = () => {
+      const s = app.state!;
+      return isGroup ? `${groupStates(s, app.chat()).get(ref.id)?.name ?? '群聊'}的聊天记录` : `我和${displayName(s, ref.id)}的聊天记录`;
+    };
+    const itemOf = (m: DisplayMessage) => {
+      const s = app.state!;
+      const t = m.kind === 'text' ? m.text : m.kind === 'image' ? `[图片：${m.text}]` : m.kind === 'voice' ? `[语音：${m.text}]` : m.kind === 'location' ? `[位置：${m.text}]` : m.kind === 'sticker' ? `[表情：${m.text}]` : `[分享：${m.share?.title ?? m.text}]`;
+      return { name: m.mine ? s.me?.nickname || host.names().user : displayName(s, m.actor), text: t };
+    };
+
+    const forwardOne = (m: DisplayMessage) => {
+      pane.push(
+        shareTargetView('转发给', async (target, note) => {
+          const opId = newId('op');
+          const opts = { ...(m.sticker ? { sticker: m.sticker } : {}), ...(m.share ? { share: m.share } : {}) };
+          const kind = m.kind as MsgKind;
+          const r = target.group ? await app.groupSend(target.group, m.text, opId, kind, opts) : await app.send(target.dm!, m.text, opId, kind, opts);
+          if (r.ok && note.trim()) await (target.group ? app.groupSend(target.group, note, newId('op')) : app.send(target.dm!, note, newId('op')));
+          return r;
+        }),
+      );
+    };
+
+    const forwardSelected = () => {
+      const s = app.state;
+      if (!s || !selecting?.size) return;
+      const msgs = convMessages(s, app.chat(), convId).filter(m => selecting!.has(m.eventId));
+      const share = { source: 'chat', title: chatTitle(), desc: '', items: msgs.map(itemOf) };
+      exitSelect();
+      openShare(phone, share);
+    };
+
     // ---------- 面板 ----------
     const togglePanel = (which: 'tools' | 'stickers' | null) => {
       const want = which && (which === 'tools' ? tools : stickerPanel).classList.contains('sp-hidden') ? which : null;
@@ -721,7 +819,7 @@ function convView(ref: ConvRef) {
       for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute('disabled', !!blockedText);
       typing.classList.toggle('sp-hidden', !app.typing.has(ref.id));
       const msgs = convMessages(s, app.chat(), convId);
-      const sig = (m: DisplayMessage) => `${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}`;
+      const sig = (m: DisplayMessage) => `${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : '-'}`;
       const next = new Map(msgs.map(m => [m.eventId, sig(m)]));
       const same = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same) {
@@ -745,6 +843,86 @@ function convView(ref: ConvRef) {
     });
     return { el, update, detail: true, personId: ref.id };
   };
+}
+
+// ---------- 分享 ----------
+
+/** 聊天里的分享卡片 */
+export function shareCard(sh: ShareContent, onOpen: () => void): HTMLElement {
+  const src = SHARE_SOURCES[sh.source] ?? sh.source;
+  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : 'link';
+  const lines = sh.items?.length ? sh.items.slice(0, 3).map(i => `${i.name}：${i.text}`) : [sh.desc];
+  return h(
+    'button',
+    { class: 'sp-share', onclick: onOpen, 'aria-label': `分享：${sh.title}` },
+    h('div', { class: 'sp-share-title' }, sh.title),
+    h('div', { class: 'sp-share-body' }, h('div', { class: 'sp-share-desc' }, lines.filter(Boolean).join('\n')), sh.items?.length ? null : h('span', { class: 'sp-share-ic' }, icon(glyph, 20))),
+    h('div', { class: 'sp-share-foot' }, sh.author ? `${src} · ${sh.author}` : src),
+  );
+}
+
+export function shareDetailView(sh: ShareContent) {
+  return (phone: Phone): View => {
+    const src = SHARE_SOURCES[sh.source] ?? sh.source;
+    const el = h(
+      'div',
+      { class: 'sp-app-screen' },
+      nav(phone, src),
+      h(
+        'div',
+        { class: 'sp-app-body sp-form sp-share-detail' },
+        h('h2', { class: 'sp-share-h' }, sh.title),
+        sh.author ? h('div', { class: 'sp-hint' }, `来自 ${sh.author}`) : null,
+        sh.items?.length
+          ? h('ul', { class: 'sp-list sp-rounded' }, sh.items.map(i => h('li', null, h('div', { class: 'sp-row sp-row-compact sp-row-top-align' }, avatar(i.name, 32), h('div', { class: 'sp-row-main' }, h('div', { class: 'sp-row-sub' }, i.name), h('div', { class: 'sp-wrap' }, i.text))))))
+          : h('p', { class: 'sp-share-text' }, sh.desc || '（没有更多内容）'),
+        h('button', { class: 'sp-btn-primary', onclick: () => openShare(phone, sh) }, '转发给朋友'),
+      ),
+    );
+    return { el };
+  };
+}
+
+/** 选择分享 / 转发的去处：最近会话 + 其他联系人；选中后可以写附言 */
+export function shareTargetView(title: string, send: (where: { dm?: string; group?: string }, note: string) => Promise<{ ok: boolean; reason?: string }>) {
+  return (phone: Phone): View => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const body = h('div', { class: 'sp-app-body' });
+    const pick = async (where: { dm?: string; group?: string }, name: string) => {
+      const v = await sheet(phone, `发送给 ${name}`, [{ label: '附言（可选）', placeholder: '说点什么' }], '发送');
+      if (!v) return;
+      const r = await send(where, v[0] ?? '');
+      if (!r.ok) return phone.toast(r.reason ?? '发送失败');
+      phone.toast('已发送');
+      back();
+    };
+    if (!s) body.append(h('div', { class: 'sp-empty' }, '先在酒馆里打开一个聊天'));
+    else {
+      const convs = convList(s, app.chat()).filter(c => (c.group ? c.group.userIn : c.person && s.contacts[c.person.id] && !s.contacts[c.person.id]!.blocked));
+      const inConv = new Set(convs.filter(c => !c.group).map(c => c.key));
+      const others = Object.values(s.people).filter(p => s.contacts[p.id] && !s.contacts[p.id]!.blocked && !inConv.has(p.id));
+      const row = (av: HTMLElement, name: string, onclick: () => void) => h('li', null, h('button', { class: 'sp-row sp-row-compact', onclick }, av, h('div', { class: 'sp-row-main' }, h('span', { class: 'sp-row-name' }, name))));
+      body.append(
+        ...nn(
+        convs.length ? h('div', { class: 'sp-section-title sp-pad' }, '最近聊天') : null,
+        convs.length ? h('ul', { class: 'sp-list' }, convs.map(c => row(c.group ? groupAvatar(c.group.members.map(m => s.people[m]?.name ?? '?'), 40) : pav(s, c.key, 40), c.title, () => void pick(c.group ? { group: c.key } : { dm: c.key }, c.title)))) : null,
+        others.length ? h('div', { class: 'sp-section-title sp-pad' }, '联系人') : null,
+        others.length ? h('ul', { class: 'sp-list' }, others.map(p => row(pav(s, p.id, 40), displayName(s, p.id), () => void pick({ dm: p.id }, displayName(s, p.id))))) : null,
+        !convs.length && !others.length ? h('div', { class: 'sp-empty' }, '还没有可以分享的联系人') : null,
+        ),
+      );
+    }
+    const el = h('div', { class: 'sp-app-screen' }, nav(phone, title), body);
+    return { el };
+  };
+}
+
+/** 任何 App 都可以调用：把内容分享到私聊或群聊（会显示选择会话的页面） */
+export function openShare(phone: Phone, share: ShareContent): void {
+  phone.activePane.push(shareTargetView('分享给', (where, note) => phone.app.sendShare(where, share, note)));
 }
 
 /** 选一个人（拍一拍、@ 等） */
