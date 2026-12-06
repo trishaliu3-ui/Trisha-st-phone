@@ -186,24 +186,46 @@ export function homeView(phone: Phone): View {
     renderIcons(true);
     phone.app.emit();
   };
-  let drag: { el: HTMLElement; x: number; y: number; moved: boolean; id: number } | null = null;
+  // 拖动：被拖的图标留在原位变淡当占位，另做一个跟着指针走的“影子”；整个主屏幕（格子和 Dock）都能放
+  let drag: { el: HTMLElement; x: number; y: number; moved: boolean; id: number; ghost?: HTMLElement; ox: number; oy: number } | null = null;
   let justDragged = false;
+  let lastSwap = 0;
+  const scaleOf = () => {
+    const r = el.getBoundingClientRect();
+    return el.offsetWidth ? r.width / el.offsetWidth : 1;
+  };
+  const begin = (b: HTMLElement, e: PointerEvent) => {
+    const r = b.getBoundingClientRect();
+    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, ox: e.clientX - r.left, oy: e.clientY - r.top };
+  };
+  const placeGhost = (e: PointerEvent) => {
+    if (!drag?.ghost) return;
+    const k = scaleOf();
+    const hr = el.getBoundingClientRect();
+    drag.ghost.style.left = `${(e.clientX - drag.ox - hr.left) / k}px`;
+    drag.ghost.style.top = `${(e.clientY - drag.oy - hr.top) / k}px`;
+  };
   const onDown = (e: PointerEvent) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('.sp-app');
-    if (!b || e.button !== 0) return;
+    if (!b || e.button !== 0 || !el.contains(b)) return;
     if (!editing) {
-      // 长按进入编辑
+      // 长按进入编辑，不松手就可以直接拖
+      let fired = false;
       const t = setTimeout(() => {
+        fired = true;
         setEditing(true);
         justDragged = true;
-      }, 500);
-      const cancel = () => (clearTimeout(t), window.removeEventListener('pointerup', cancel), window.removeEventListener('pointermove', move));
+        begin(b, e);
+        cleanup();
+      }, 450);
+      const cleanup = () => (window.removeEventListener('pointerup', cancel), window.removeEventListener('pointermove', move));
+      const cancel = () => (fired || clearTimeout(t), cleanup());
       const move = (m: PointerEvent) => Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8 && cancel();
       window.addEventListener('pointerup', cancel);
       window.addEventListener('pointermove', move);
       return;
     }
-    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    begin(b, e);
   };
   const onMove = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -211,21 +233,38 @@ export function homeView(phone: Phone): View {
     if (!drag.moved) {
       drag.moved = true;
       drag.el.classList.add('sp-dragging');
+      const g = drag.el.cloneNode(true) as HTMLElement;
+      g.classList.remove('sp-dragging');
+      g.classList.add('sp-app-ghost');
+      g.removeAttribute('data-app');
+      g.style.width = `${drag.el.offsetWidth}px`;
+      el.append(g);
+      drag.ghost = g;
       try {
-        drag.el.setPointerCapture(e.pointerId);
+        el.setPointerCapture(e.pointerId);
       } catch {
         /* 忽略 */
       }
     }
     e.preventDefault();
+    placeGhost(e);
     const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    const target = under?.closest<HTMLElement>('.sp-app');
+    const target = under?.closest<HTMLElement>('.sp-app[data-app]');
     const zone = under?.closest<HTMLElement>('.sp-dock, .sp-grid');
+    const now = Date.now();
     if (target && target !== drag.el && el.contains(target)) {
+      if (now - lastSwap < 120) return; // 换位后图标会挪动，稍等一下免得来回抖
       const r = target.getBoundingClientRect();
-      const after = e.clientX > r.left + r.width / 2;
-      target.parentElement!.insertBefore(drag.el, after ? target.nextSibling : target);
-    } else if (zone && el.contains(zone) && !target && drag.el.parentElement !== zone) zone.append(drag.el);
+      const after = target.parentElement === drag.el.parentElement && target.compareDocumentPosition(drag.el) & Node.DOCUMENT_POSITION_PRECEDING ? e.clientX > r.left + r.width * 0.3 : e.clientX > r.left + r.width * 0.7;
+      const ref = after ? target.nextSibling : target;
+      if (ref !== drag.el && drag.el.nextSibling !== ref) {
+        target.parentElement!.insertBefore(drag.el, ref);
+        lastSwap = now;
+      }
+    } else if (zone && el.contains(zone) && !target && drag.el.parentElement !== zone) {
+      zone.append(drag.el);
+      lastSwap = now;
+    }
     // Dock 最多 5 个：多出来的挤回格子最前面
     while (dock.querySelectorAll('.sp-app').length > 5) {
       const extra = [...dock.querySelectorAll<HTMLElement>('.sp-app')].find(x => x !== drag!.el)!;
@@ -236,6 +275,12 @@ export function homeView(phone: Phone): View {
     if (!drag || e.pointerId !== drag.id) return;
     const moved = drag.moved;
     drag.el.classList.remove('sp-dragging');
+    drag.ghost?.remove();
+    try {
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    } catch {
+      /* 忽略 */
+    }
     drag = null;
     if (moved) {
       justDragged = true;

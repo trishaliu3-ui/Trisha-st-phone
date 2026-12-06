@@ -292,7 +292,7 @@ export class Phone {
     this.pawsEl = h('span', { class: 'sp-ears sp-front', 'aria-hidden': 'true' }, h('span', { class: 'sp-paw sp-paw-l' }, h('i'), h('i'), h('i')), h('span', { class: 'sp-paw sp-paw-r' }, h('i'), h('i'), h('i')));
     this.caseEl = h(
       'div',
-      { class: 'sp-case', title: '拖动手机壳移动；双击复位' },
+      { class: 'sp-case' },
       h('span', { class: 'sp-case-stitch', 'aria-hidden': 'true' }),
       h('span', { class: 'sp-case-fur', 'aria-hidden': 'true' }),
       h('span', { class: 'sp-lanyard', 'aria-hidden': 'true' }),
@@ -999,8 +999,14 @@ export class Phone {
       if (!el) return false;
       if (this.decor) return !el.closest('.sp-resize'); // 摆件：整只手机都可以拖，点一下打开
       if (el.closest('button, input, textarea, select, a, [contenteditable], .sp-lock')) return false;
-      return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || !!el.closest('.sp-ears') || !!el.closest('.sp-statusbar, .sp-charm');
+      return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || !!el.closest('.sp-ears') || !!el.closest('.sp-statusbar, .sp-charm, .sp-back');
     };
+    // 提示只在真正能拖的地方出现：title 放在外壳上会被屏幕里所有元素继承（商品、消息上都会冒出来）
+    const HINT = '拖动手机壳移动；双击复位';
+    this.root.addEventListener('mouseover', e => {
+      const want = !this.decor && isHandle(e.target) ? HINT : '';
+      if (this.caseEl.title !== want) this.caseEl.title = want;
+    });
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || !isHandle(e.target)) return;
       start = { px: e.clientX, py: e.clientY, x: this.current.x, y: this.current.y, id: e.pointerId };

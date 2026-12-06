@@ -5978,7 +5978,7 @@ var Phone = class {
     this.pawsEl = h("span", { class: "sp-ears sp-front", "aria-hidden": "true" }, h("span", { class: "sp-paw sp-paw-l" }, h("i"), h("i"), h("i")), h("span", { class: "sp-paw sp-paw-r" }, h("i"), h("i"), h("i")));
     this.caseEl = h(
       "div",
-      { class: "sp-case", title: "拖动手机壳移动；双击复位" },
+      { class: "sp-case" },
       h("span", { class: "sp-case-stitch", "aria-hidden": "true" }),
       h("span", { class: "sp-case-fur", "aria-hidden": "true" }),
       h("span", { class: "sp-lanyard", "aria-hidden": "true" }),
@@ -6668,8 +6668,13 @@ var Phone = class {
       if (!el2) return false;
       if (this.decor) return !el2.closest(".sp-resize");
       if (el2.closest("button, input, textarea, select, a, [contenteditable], .sp-lock")) return false;
-      return el2 === this.caseEl || el2.classList.contains("sp-device") || el2.classList.contains("sp-side") || !!el2.closest(".sp-ears") || !!el2.closest(".sp-statusbar, .sp-charm");
+      return el2 === this.caseEl || el2.classList.contains("sp-device") || el2.classList.contains("sp-side") || !!el2.closest(".sp-ears") || !!el2.closest(".sp-statusbar, .sp-charm, .sp-back");
     };
+    const HINT = "拖动手机壳移动；双击复位";
+    this.root.addEventListener("mouseover", (e) => {
+      const want = !this.decor && isHandle(e.target) ? HINT : "";
+      if (this.caseEl.title !== want) this.caseEl.title = want;
+    });
     const down = (e) => {
       if (e.button !== 0 || !isHandle(e.target)) return;
       start2 = { px: e.clientX, py: e.clientY, x: this.current.x, y: this.current.y, id: e.pointerId };
@@ -13469,21 +13474,42 @@ function homeView(phone) {
   };
   let drag = null;
   let justDragged = false;
+  let lastSwap = 0;
+  const scaleOf = () => {
+    const r = el2.getBoundingClientRect();
+    return el2.offsetWidth ? r.width / el2.offsetWidth : 1;
+  };
+  const begin = (b, e) => {
+    const r = b.getBoundingClientRect();
+    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, ox: e.clientX - r.left, oy: e.clientY - r.top };
+  };
+  const placeGhost = (e) => {
+    if (!drag?.ghost) return;
+    const k = scaleOf();
+    const hr = el2.getBoundingClientRect();
+    drag.ghost.style.left = `${(e.clientX - drag.ox - hr.left) / k}px`;
+    drag.ghost.style.top = `${(e.clientY - drag.oy - hr.top) / k}px`;
+  };
   const onDown = (e) => {
     const b = e.target.closest(".sp-app");
-    if (!b || e.button !== 0) return;
+    if (!b || e.button !== 0 || !el2.contains(b)) return;
     if (!editing) {
+      let fired = false;
       const t = setTimeout(() => {
+        fired = true;
         setEditing(true);
         justDragged = true;
-      }, 500);
-      const cancel = () => (clearTimeout(t), window.removeEventListener("pointerup", cancel), window.removeEventListener("pointermove", move));
+        begin(b, e);
+        cleanup();
+      }, 450);
+      const cleanup = () => (window.removeEventListener("pointerup", cancel), window.removeEventListener("pointermove", move));
+      const cancel = () => (fired || clearTimeout(t), cleanup());
       const move = (m) => Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8 && cancel();
       window.addEventListener("pointerup", cancel);
       window.addEventListener("pointermove", move);
       return;
     }
-    drag = { el: b, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    begin(b, e);
   };
   const onMove = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -13491,20 +13517,37 @@ function homeView(phone) {
     if (!drag.moved) {
       drag.moved = true;
       drag.el.classList.add("sp-dragging");
+      const g = drag.el.cloneNode(true);
+      g.classList.remove("sp-dragging");
+      g.classList.add("sp-app-ghost");
+      g.removeAttribute("data-app");
+      g.style.width = `${drag.el.offsetWidth}px`;
+      el2.append(g);
+      drag.ghost = g;
       try {
-        drag.el.setPointerCapture(e.pointerId);
+        el2.setPointerCapture(e.pointerId);
       } catch {
       }
     }
     e.preventDefault();
+    placeGhost(e);
     const under = document.elementFromPoint(e.clientX, e.clientY);
-    const target = under?.closest(".sp-app");
+    const target = under?.closest(".sp-app[data-app]");
     const zone = under?.closest(".sp-dock, .sp-grid");
+    const now2 = Date.now();
     if (target && target !== drag.el && el2.contains(target)) {
+      if (now2 - lastSwap < 120) return;
       const r = target.getBoundingClientRect();
-      const after = e.clientX > r.left + r.width / 2;
-      target.parentElement.insertBefore(drag.el, after ? target.nextSibling : target);
-    } else if (zone && el2.contains(zone) && !target && drag.el.parentElement !== zone) zone.append(drag.el);
+      const after = target.parentElement === drag.el.parentElement && target.compareDocumentPosition(drag.el) & Node.DOCUMENT_POSITION_PRECEDING ? e.clientX > r.left + r.width * 0.3 : e.clientX > r.left + r.width * 0.7;
+      const ref = after ? target.nextSibling : target;
+      if (ref !== drag.el && drag.el.nextSibling !== ref) {
+        target.parentElement.insertBefore(drag.el, ref);
+        lastSwap = now2;
+      }
+    } else if (zone && el2.contains(zone) && !target && drag.el.parentElement !== zone) {
+      zone.append(drag.el);
+      lastSwap = now2;
+    }
     while (dock.querySelectorAll(".sp-app").length > 5) {
       const extra = [...dock.querySelectorAll(".sp-app")].find((x) => x !== drag.el);
       grid2.prepend(extra);
@@ -13514,6 +13557,11 @@ function homeView(phone) {
     if (!drag || e.pointerId !== drag.id) return;
     const moved = drag.moved;
     drag.el.classList.remove("sp-dragging");
+    drag.ghost?.remove();
+    try {
+      if (el2.hasPointerCapture(e.pointerId)) el2.releasePointerCapture(e.pointerId);
+    } catch {
+    }
     drag = null;
     if (moved) {
       justDragged = true;

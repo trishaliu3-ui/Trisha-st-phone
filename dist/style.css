@@ -9257,10 +9257,24 @@
 }
 #stphone-root .sp-editing .sp-app.sp-dragging {
   animation: none;
-  opacity: 0.55;
-  transform: scale(1.12);
-  z-index: 3;
+  opacity: 0.25;
   cursor: grabbing;
+}
+#stphone-root .sp-app-ghost {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  animation: none !important;
+  transform: scale(1.12);
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.28));
+  transition: none;
+}
+#stphone-root .sp-app-ghost .sp-app-name {
+  display: none;
+}
+#stphone-root .sp-editing .sp-grid,
+#stphone-root .sp-editing .sp-dock {
+  touch-action: none;
 }
 #stphone-root .sp-editing .sp-widgets {
   opacity: 0.5;

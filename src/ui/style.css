@@ -2466,7 +2466,10 @@
 #stphone-root .sp-editing .sp-home-done { display: block; }
 #stphone-root .sp-editing .sp-app { animation: sp-jiggle 0.32s ease-in-out infinite alternate; touch-action: none; cursor: grab; }
 #stphone-root .sp-editing .sp-app:nth-child(2n) { animation-delay: -0.16s; }
-#stphone-root .sp-editing .sp-app.sp-dragging { animation: none; opacity: 0.55; transform: scale(1.12); z-index: 3; cursor: grabbing; }
+#stphone-root .sp-editing .sp-app.sp-dragging { animation: none; opacity: 0.25; cursor: grabbing; }
+#stphone-root .sp-app-ghost { position: absolute; z-index: 30; pointer-events: none; animation: none !important; transform: scale(1.12); filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.28)); transition: none; }
+#stphone-root .sp-app-ghost .sp-app-name { display: none; }
+#stphone-root .sp-editing .sp-grid, #stphone-root .sp-editing .sp-dock { touch-action: none; }
 #stphone-root .sp-editing .sp-widgets { opacity: 0.5; pointer-events: none; }
 @keyframes sp-jiggle { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
 @media (prefers-reduced-motion: reduce) { #stphone-root .sp-editing .sp-app { animation: none; } }
