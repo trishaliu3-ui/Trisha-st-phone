@@ -87,7 +87,9 @@ export type EventType =
   | 'shop.item'
   | 'shop.order'
   | 'shop.refund'
-  | 'shop.review';
+  | 'shop.review'
+  /** 人物给 {{user}} 买的东西 */
+  | 'shop.gift';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
@@ -205,6 +207,35 @@ export interface Archive {
   sqMe?: SqMe;
   /** 商店里不算剧情的东西：购物车、收货地址、已提醒过送达的订单 */
   shop?: ShopLocal;
+  /** 备忘录（只在你的手机里，别人不知道，除非你分享） */
+  notes?: MemoNote[];
+  /** 收藏（保存当时的内容快照） */
+  favs?: Fav[];
+}
+
+export interface MemoNote {
+  id: string;
+  title: string;
+  text: string;
+  pinned?: boolean;
+  created: number;
+  updated: number;
+}
+
+export type FavKind = 'msg' | 'moment' | 'square' | 'shop' | 'book' | 'photo' | 'note' | 'link';
+
+export interface Fav {
+  id: string;
+  kind: FavKind;
+  title: string;
+  desc: string;
+  /** 原内容 ID（消息、帖子、商品、书） */
+  ref?: string;
+  /** 来自谁 */
+  from?: string;
+  /** 图片素材 ID（照片收藏） */
+  image?: string;
+  at: number;
 }
 
 export interface ShopLocal {

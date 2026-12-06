@@ -210,9 +210,10 @@ function postEl(c: Ctx, p: SqPost, opts: { by?: string; big?: boolean; noReplyTa
               onclick: (e: Event) => {
                 e.stopPropagation();
                 const copy = { label: '复制文字', glyph: 'copy' as const, run: () => void navigator.clipboard?.writeText([p.text, p.trans ?? ''].filter(Boolean).join('\n')).then(() => c.phone.toast('已复制'), () => c.phone.toast('复制失败')) };
+                const fav = { label: '收藏', glyph: 'star' as const, run: () => void app.addFav({ kind: 'square', title: `${sqName(c.s, c.st, p.author)} @${sqHandle(c.s, c.st, p.author)}`, desc: [p.text, p.trans ? `（翻译：${p.trans}）` : '', p.image ? `[图片：${p.image}]` : ''].filter(Boolean).join('\n'), ref: p.id }).then(r => c.phone.toast(r.ok ? '已收藏' : r.reason)) };
                 if (p.author === 'user')
-                  accountMenu(c, e.currentTarget as HTMLElement, 'user', [copy, { label: '删除', glyph: 'trash', danger: true, run: () => confirm('删除这条帖子？只从你的手机上移除，已经看到的人可能还记得。') && void app.deleteMessage(p.id) }]);
-                else accountMenu(c, e.currentTarget as HTMLElement, p.author, [copy]);
+                  accountMenu(c, e.currentTarget as HTMLElement, 'user', [copy, fav, { label: '删除', glyph: 'trash', danger: true, run: () => confirm('删除这条帖子？只从你的手机上移除，已经看到的人可能还记得。') && void app.deleteMessage(p.id) }]);
+                else accountMenu(c, e.currentTarget as HTMLElement, p.author, [copy, fav]);
               },
             },
             icon('more', 16),

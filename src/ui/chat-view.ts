@@ -450,6 +450,19 @@ function convView(ref: ConvRef) {
         });
       if (plain) items.push({ label: '转发', glyph: 'forward', run: () => forwardOne(m) });
       if (plain) items.push({ label: '引用', glyph: 'quote', run: () => setReply(m) });
+      if (plain && m.kind !== 'sticker')
+        items.push({
+          label: '收藏',
+          glyph: 'star',
+          run: () => {
+            const s = app.state!;
+            const who = m.mine ? '我' : displayName(s, m.actor);
+            const f = m.share
+              ? { kind: 'link' as const, title: m.share.title, desc: m.share.desc, from: who, ref: m.eventId }
+              : { kind: (m.kind === 'image' ? 'photo' : 'msg') as 'photo' | 'msg', title: `${who}${m.kind === 'image' ? '发的图片' : m.kind === 'voice' ? '的语音' : m.kind === 'location' ? '的位置' : '的消息'}`, desc: m.text, from: who, ref: m.eventId };
+            void app.addFav(f).then(r => phone.toast(r.ok ? '已收藏' : r.reason));
+          },
+        });
       if (plain)
         items.push({
           label: '多选',
@@ -891,7 +904,7 @@ function convView(ref: ConvRef) {
 /** 聊天里的分享卡片 */
 export function shareCard(sh: ShareContent, onOpen: () => void): HTMLElement {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : sh.source === 'shop' ? 'bag' : 'link';
+  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : sh.source === 'shop' ? 'bag' : sh.source === 'book' ? 'book' : sh.source === 'note' ? 'note' : sh.source === 'photo' ? 'photo' : sh.source === 'fav' ? 'star' : 'link';
   const lines = sh.items?.length ? sh.items.slice(0, 3).map(i => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     'button',

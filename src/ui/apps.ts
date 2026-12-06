@@ -18,6 +18,8 @@ import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, new
 export { chatView } from './social-views.ts';
 import { squareApp } from './square-app.ts';
 import { shopApp } from './shop-app.ts';
+import { readerApp } from './reader-app.ts';
+import { favsApp, notesApp, photosApp, searchApp } from './tools-apps.ts';
 
 // ---------- 主屏幕 ----------
 
@@ -46,11 +48,11 @@ const APPS: AppDef[] = [
   { id: 'wallet', name: '钱包', glyph: 'wallet', colors: ['#3a3a3c', '#111'], root: () => walletView },
   { id: 'calendar', name: '日历', glyph: 'calendar', colors: ['#ffffff', '#ececec'], root: () => calendarView },
   { id: 'weather', name: '天气', glyph: 'weather', colors: ['#7ec8ff', '#3d8bfd'], root: () => weatherView },
-  { id: 'photos', name: '相册', glyph: 'photo', colors: ['#ffd36e', '#ff9f43'], stage: '第四阶段', plan: '保存聊天和动态里的图片描述，以及纪念时刻。' },
-  { id: 'favorites', name: '收藏', glyph: 'star', colors: ['#ffb86c', '#f7743b'], stage: '第四阶段', plan: '收藏重要消息、礼物和纪念事件。' },
-  { id: 'notes', name: '备忘录', glyph: 'note', colors: ['#fff3a0', '#ffd43b'], stage: '第四阶段', plan: '手动记录，随时查看。' },
-  { id: 'diary', name: '日记', glyph: 'book', colors: ['#c3a6ff', '#8e6cf0'], stage: '第四阶段', plan: '按需生成日记并可以修改。' },
-  { id: 'search', name: '搜索', glyph: 'search', colors: ['#9aa5b1', '#5f6b78'], stage: '第四阶段', plan: '一次搜索联系人、消息、动态、账单、订单和日程。' },
+  { id: 'reader', name: '阅读', glyph: 'book', colors: ['#f6d7a7', '#c98b4b'], root: () => readerApp },
+  { id: 'photos', name: '相册', glyph: 'photo', colors: ['#ffd36e', '#ff9f43'], root: () => photosApp },
+  { id: 'favorites', name: '收藏', glyph: 'star', colors: ['#ffb86c', '#f7743b'], root: () => favsApp },
+  { id: 'notes', name: '备忘录', glyph: 'note', colors: ['#fff3a0', '#ffd43b'], root: () => notesApp },
+  { id: 'search', name: '搜索', glyph: 'search', colors: ['#9aa5b1', '#5f6b78'], root: () => searchApp },
   { id: 'dating', name: '约会', glyph: 'heart', colors: ['#ff8fb1', '#ff4f81'], stage: '第四阶段', plan: '可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。', optional: 'dating' },
 ];
 

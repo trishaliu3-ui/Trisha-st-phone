@@ -136,6 +136,19 @@ export interface Settings {
   theme: Theme;
   /** 广场的显示与通知偏好（所有聊天通用） */
   square: SquarePrefs;
+  /** 阅读器：护眼配色、字号、行距、暖色滤镜、翻页方式 */
+  reader: ReaderPrefs;
+}
+
+export interface ReaderPrefs {
+  theme: 'white' | 'paper' | 'green' | 'gray' | 'night';
+  fontSize: number;
+  lineHeight: number;
+  /** 暖色护眼滤镜强度 0–60 */
+  warm: number;
+  font: 'serif' | 'sans' | 'kai';
+  /** 点屏幕左右两侧翻页 */
+  tap: boolean;
 }
 
 export interface SquarePrefs {
@@ -329,6 +342,7 @@ export const DEFAULT_SETTINGS: Settings = {
   convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
+  reader: { theme: 'paper', fontSize: 18, lineHeight: 1.9, warm: 0, font: 'serif', tap: true },
   square: { autoTranslate: false, foreign: 'some', batch: 'medium', notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 },
 };
 

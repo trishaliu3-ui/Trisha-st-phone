@@ -307,7 +307,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
 
       default: {
         if (type.startsWith('shop.')) {
-          const r = applyShop(a, p, ctx, sqBatch.counts);
+          const r = applyShop(a, p, ctx, sqBatch.counts, resolvePerson);
           return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
         }
         if (type.startsWith('sq.')) {

@@ -33,7 +33,7 @@ import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
 import { userSqDm, userSqFollow, userSqPost, userSqToggle, squareState, type SquareState } from './core/square.ts';
 import { buildSquarePrompt, type SquareMode } from './core/square-prompt.ts';
-import type { SqMe } from './core/types.ts';
+import type { Fav, SqMe } from './core/types.ts';
 import { cartAdd, cartOf, describeOrder, shopState, userOrder, userRefund, userReview, type ShopState } from './core/shop.ts';
 import { buildShopPrompt, type ShopMode } from './core/shop-prompt.ts';
 import { walletState } from './core/social.ts';
@@ -923,11 +923,15 @@ export class PhoneApp {
     const st = shopState(s, host.chatView());
     const done = new Set(s.shop?.notified ?? []);
     const fresh = st.orders.filter(o => o.to !== 'user' && o.stage === 'delivered' && !o.refunded && !done.has(o.id) && this.state!.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
-    if (!fresh.length) return;
+    // 别人送你的东西到了：提醒一下
+    const got = st.received.filter(g => g.stage === 'delivered' && !done.has(g.id) && st.now - (g.at + g.span) < 3 * 1440);
+    if (!fresh.length && !got.length) return;
     await this.local(d => {
       cartOf(d);
-      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id)])].slice(-200);
+      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id), ...got.map(g => g.id)])].slice(-200);
     });
+    if (got.length) this.setStatus({ kind: 'info', text: got.length === 1 ? `${got[0]!.anonymous ? '有人' : (s.people[got[0]!.from]?.name ?? '有人')}送你的「${got[0]!.name}」到了，去商店 → 订单 → 收到的礼物 看看` : `${got.length} 份别人送你的礼物到了` });
+    if (!fresh.length) return;
     for (const o of fresh) {
       const scope = { personId: o.to };
       const mode = this.replyModeOf(scope);
@@ -940,6 +944,45 @@ export class PhoneApp {
       setTimeout(() => void this.requestReply(scope, { giftArrived: text }), Math.max(1, this.settings.replyDelay || 6) * 1000);
     }
     this.setStatus({ kind: 'info', text: `${fresh.length} 份礼物已送达` });
+  }
+
+  // ---------- 收藏、备忘录（不算剧情，存在这个聊天的存档里） ----------
+  addFav(f: Omit<Fav, 'id' | 'at'>): Promise<OpResult> {
+    return this.op(d => {
+      d.favs ??= [];
+      if (f.ref && d.favs.some(x => x.kind === f.kind && x.ref === f.ref && x.desc === f.desc)) return { ok: false, reason: '已经收藏过了' };
+      d.favs.unshift({ ...f, title: f.title.slice(0, 80), desc: f.desc.slice(0, 1500), id: newId('fv'), at: Date.now() });
+      d.favs = d.favs.slice(0, 500);
+      return { ok: true, eventId: 'fav', duplicate: false };
+    });
+  }
+
+  removeFav(id: string): Promise<OpResult> {
+    return this.op(d => {
+      d.favs = (d.favs ?? []).filter(x => x.id !== id);
+      return { ok: true, eventId: 'fav', duplicate: false };
+    });
+  }
+
+  saveNote(n: { id?: string; title: string; text: string; pinned?: boolean }): Promise<OpResult> {
+    return this.op(d => {
+      d.notes ??= [];
+      const now = Date.now();
+      const title = n.title.trim().slice(0, 60);
+      const text = n.text.slice(0, 20000);
+      if (!title && !text.trim()) return { ok: false, reason: '备忘录是空的' };
+      const cur = n.id ? d.notes.find(x => x.id === n.id) : undefined;
+      if (cur) Object.assign(cur, { title, text, updated: now, ...(n.pinned !== undefined ? { pinned: n.pinned } : {}) });
+      else d.notes.unshift({ id: n.id ?? newId('nt'), title, text, ...(n.pinned ? { pinned: true } : {}), created: now, updated: now });
+      return { ok: true, eventId: cur?.id ?? d.notes[0]!.id, duplicate: false };
+    });
+  }
+
+  deleteNote(id: string): Promise<OpResult> {
+    return this.op(d => {
+      d.notes = (d.notes ?? []).filter(x => x.id !== id);
+      return { ok: true, eventId: 'note', duplicate: false };
+    });
   }
 
   // ---------- 我的资料 ----------

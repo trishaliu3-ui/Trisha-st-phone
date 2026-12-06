@@ -506,6 +506,7 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
         icon('share', 15),
         '分享',
       ),
+      h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void app.addFav({ kind: 'moment', title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ''].filter(Boolean).join('\n'), from: name(m.actor), ref: m.id }).then(r => phone.toast(r.ok ? '已收藏' : r.reason))) }, icon('star', 15), '收藏'),
       m.actor === 'user'
         ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), confirm('删除这条动态？只从你的手机移除。') && void app.deleteMessage(m.id)) }, icon('close', 13), '删除')
         : '',

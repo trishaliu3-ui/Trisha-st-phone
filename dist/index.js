@@ -1,9 +1,9 @@
 // src/core/wechat.ts
-var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品" };
+var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品", book: "小说片段", note: "备忘录", photo: "照片", fav: "收藏" };
 function cleanShare(sh) {
   if (!sh) return null;
   const title = String(sh.title ?? "").trim().slice(0, 80);
-  const desc = String(sh.desc ?? "").trim().slice(0, 600);
+  const desc = String(sh.desc ?? "").trim().slice(0, sh.source === "book" ? 1500 : 600);
   const items = Array.isArray(sh.items) ? sh.items.slice(0, 30).map((i) => ({ name: String(i?.name ?? "").slice(0, 40), text: String(i?.text ?? "").slice(0, 300) })) : void 0;
   if (!title && !desc && !items?.length) return null;
   return {
@@ -1535,7 +1535,7 @@ function spanOf(days, ship) {
 function shopState(a, chat) {
   const tl = timeline(a, chat);
   const now2 = tl.now.minutes;
-  const st = { items: /* @__PURE__ */ new Map(), orders: [], now: now2 };
+  const st = { items: /* @__PURE__ */ new Map(), orders: [], received: [], now: now2 };
   const byId = /* @__PURE__ */ new Map();
   for (const e of a.events) {
     if (!e.type.startsWith("shop.") || !isEventEffective(a, e, chat)) continue;
@@ -1584,6 +1584,23 @@ function shopState(a, chat) {
       };
       byId.set(o.id, o);
       st.orders.push(o);
+    } else if (e.type === "shop.gift") {
+      const at = tl.at.get(e.id) ?? now2;
+      const span = num2(p.span, 1440);
+      st.received.push({
+        id: String(p.gift),
+        from: e.actor,
+        name: String(p.name ?? ""),
+        desc: String(p.desc ?? ""),
+        image: String(p.image ?? ""),
+        ...p.note ? { note: String(p.note) } : {},
+        anonymous: !!p.anonymous,
+        at,
+        span,
+        stage: "paid",
+        steps: stagesFor(at, span),
+        seq: e.seq
+      });
     } else if (e.type === "shop.refund") {
       const o = byId.get(String(p.order));
       if (o && !o.refunded) o.refunded = { amount: num2(p.amount), reason: String(p.reason ?? ""), at: tl.at.get(e.id) ?? now2 };
@@ -1596,7 +1613,9 @@ function shopState(a, chat) {
     const t = o.refunded ? Math.min(now2, o.refunded.at) : now2;
     o.stage = [...o.steps].reverse().find((s) => s.at <= t)?.stage ?? "paid";
   }
+  for (const g of st.received) g.stage = [...g.steps].reverse().find((s) => s.at <= now2)?.stage ?? "paid";
   st.orders.sort((x, y) => y.seq - x.seq);
+  st.received.sort((x, y) => y.seq - x.seq);
   return st;
 }
 function orderLabel(o) {
@@ -1674,8 +1693,9 @@ function cartAdd(a, item, qty, option) {
   if (same2) same2.qty = Math.min(99, same2.qty + qty);
   else cart.unshift({ id: newId("ct"), item, qty: Math.max(1, Math.min(99, qty)), ...option ? { option } : {}, picked: true });
 }
-function applyShop(a, p, ctx2, counts) {
+function applyShop(a, p, ctx2, counts, resolvePerson) {
   const type = String(p.type);
+  if (type === "shop.gift") return applyGift(a, p, ctx2, counts, resolvePerson);
   if (type !== "shop.item") return { outcome: "rejected", reason: `不支持的商店操作「${type}」` };
   counts[type] = (counts[type] ?? 0) + 1;
   if (counts[type] > 20) return { outcome: "rejected", reason: "超过本轮数量上限" };
@@ -1717,6 +1737,41 @@ function describeOrder(a, o, who2, now2) {
   if (o.to === "user") return `{{user}} 在网上买了：${what}（${status}）`;
   const left = o.stage === "delivered" ? "" : `，预计 ${Math.max(1, Math.ceil((o.at + o.span - now2) / 60))} 小时后送到`;
   return `{{user}} ${o.anonymous ? "匿名" : ""}给 ${who2(o.to)} 买了礼物：${what}${o.note ? `，附言“${o.note}”` : ""}（${status}${o.refunded ? "" : left}）${o.anonymous ? "。对方不知道是谁送的" : ""}`;
+}
+function applyGift(a, p, ctx2, counts, resolvePerson) {
+  counts["shop.gift"] = (counts["shop.gift"] ?? 0) + 1;
+  if (counts["shop.gift"] > 2) return { outcome: "rejected", reason: "一次最多两份礼物" };
+  if (p.actor === "user") return { outcome: "rejected", reason: "玩家自己买东西请在商店里下单" };
+  const actor = resolvePerson ? resolvePerson(p.actor) : p.actor && a.people[p.actor] ? p.actor : void 0;
+  if (!actor || actor === "failed" || !a.people[actor]) return { outcome: "rejected", reason: "送礼的人不存在" };
+  if (a.people[actor].status) return { outcome: "rejected", reason: "这个人已经不能用手机了" };
+  if (a.contacts[actor]?.blocked) return { outcome: "rejected", reason: "已被拉黑" };
+  const q = p.item ?? {};
+  const name = String(q.name ?? "").trim().slice(0, 60);
+  if (!name) return { outcome: "rejected", reason: "礼物缺少名称" };
+  const st = shopState(a, ctx2.chat);
+  if (st.received.some((g) => g.from === actor && g.name === name && g.stage !== "delivered")) return { outcome: "noop", reason: "这份礼物已经在路上了" };
+  const days = Math.max(0.05, Math.min(30, num2(q.days, 1)));
+  const e = pushEvent(a, ctx2, {
+    type: "shop.gift",
+    origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
+    actor,
+    payload: {
+      gift: newId("gf"),
+      to: "user",
+      name,
+      desc: String(q.desc ?? "").slice(0, 200),
+      image: String(q.image ?? "").slice(0, 160),
+      ...p.note ? { note: String(p.note).slice(0, 100) } : {},
+      ...p.anonymous ? { anonymous: true } : {},
+      span: Math.max(30, Math.round(days * 24 * 60))
+    }
+  });
+  return { outcome: "committed", eventId: e.id };
+}
+function describeGift(g, who2, now2) {
+  const status = g.stage === "delivered" ? "已经送到 {{user}} 手里" : `${STAGE_LABEL[g.stage]}，预计 ${Math.max(1, Math.ceil((g.at + g.span - now2) / 60))} 小时后送到`;
+  return `${who2(g.from)}${g.anonymous ? "（匿名）" : ""}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ""}（${status}）${g.anonymous ? "。{{user}} 不知道是谁送的" : ""}`;
 }
 
 // src/core/apply.ts
@@ -1927,7 +1982,7 @@ function applyProposals(a, proposals, ctx2) {
       }
       default: {
         if (type.startsWith("shop.")) {
-          const r2 = applyShop(a, p, ctx2, sqBatch.counts);
+          const r2 = applyShop(a, p, ctx2, sqBatch.counts, resolvePerson);
           return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
         }
         if (type.startsWith("sq.")) {
@@ -2568,6 +2623,7 @@ function buildInjection(a, chat, opts = {}) {
     const recent = o.stage !== "delivered" || shop.now - (o.at + o.span) < 3 * 1440;
     if (recent && !(o.refunded && o.to === "user")) history.push(`- ${describeOrder(a, o, (id) => who(a, id), shop.now)}`);
   }
+  for (const g of shop.received.slice(0, 10)) if (g.stage !== "delivered" || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, (id) => who(a, id), shop.now)}`);
   if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push("【手机日历：接下来 7 天】", ...soon.map((x) => `- ${x}`));
@@ -2604,11 +2660,12 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
 14. 红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。
 15. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
 16. 人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。
-17. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再按自己的性格和与{{user}}的关系回应——可以吐槽、夸、追问、联想到自己、不感兴趣只回一个表情，或者干脆不回；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。
+17. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再按自己的性格和与{{user}}的关系回应——可以吐槽、夸、追问、联想到自己、不感兴趣只回一个表情，或者干脆不回；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评（喜欢哪句、吐槽角色、联想到你们俩、问后面怎么样了），只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。
 18. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
 19. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
 20. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
 21. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
+22. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -2637,6 +2694,7 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
   {"ref":"t1","type":"clock.set","origin":"extracted","date":"2026-03-07","time":"21:30","place":"学校宿舍","weather":"小雨","basis":"正文写到晚自习结束回宿舍"},
   {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
   {"ref":"a1","type":"calendar.add","origin":"extracted","title":"一起看篮球赛","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
+  {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"羊绒围巾 燕麦色","desc":"软软的，冬天戴","image":"燕麦色围巾装在牛皮纸盒里","days":2},"note":"天冷了","basis":"正文写他偷偷下单了围巾"},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
@@ -2720,6 +2778,9 @@ ${pendingRequests.map((r) => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ?
 ${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
     );
   const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  const received = shopState(a, chat).received.filter((g) => !narrow || g.from === input.scopePersonId).slice(0, 4);
+  if (received.length) sections.push(`【人物给 {{user}} 买的东西】
+${received.map((g) => describeGift(g, (id) => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join("\n")}`);
   if (gifts.length) {
     const now2 = shopState(a, chat).now;
     sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】
@@ -4210,11 +4271,14 @@ ${lore}`);
     const st = shopState(s, chatView());
     const done = new Set(s.shop?.notified ?? []);
     const fresh = st.orders.filter((o) => o.to !== "user" && o.stage === "delivered" && !o.refunded && !done.has(o.id) && this.state.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
-    if (!fresh.length) return;
+    const got = st.received.filter((g) => g.stage === "delivered" && !done.has(g.id) && st.now - (g.at + g.span) < 3 * 1440);
+    if (!fresh.length && !got.length) return;
     await this.local((d) => {
       cartOf(d);
-      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id)])].slice(-200);
+      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id), ...got.map((g) => g.id)])].slice(-200);
     });
+    if (got.length) this.setStatus({ kind: "info", text: got.length === 1 ? `${got[0].anonymous ? "有人" : s.people[got[0].from]?.name ?? "有人"}送你的「${got[0].name}」到了，去商店 → 订单 → 收到的礼物 看看` : `${got.length} 份别人送你的礼物到了` });
+    if (!fresh.length) return;
     for (const o of fresh) {
       const scope = { personId: o.to };
       const mode = this.replyModeOf(scope);
@@ -4227,6 +4291,41 @@ ${lore}`);
       setTimeout(() => void this.requestReply(scope, { giftArrived: text }), Math.max(1, this.settings.replyDelay || 6) * 1e3);
     }
     this.setStatus({ kind: "info", text: `${fresh.length} 份礼物已送达` });
+  }
+  // ---------- 收藏、备忘录（不算剧情，存在这个聊天的存档里） ----------
+  addFav(f) {
+    return this.op((d) => {
+      d.favs ??= [];
+      if (f.ref && d.favs.some((x) => x.kind === f.kind && x.ref === f.ref && x.desc === f.desc)) return { ok: false, reason: "已经收藏过了" };
+      d.favs.unshift({ ...f, title: f.title.slice(0, 80), desc: f.desc.slice(0, 1500), id: newId("fv"), at: Date.now() });
+      d.favs = d.favs.slice(0, 500);
+      return { ok: true, eventId: "fav", duplicate: false };
+    });
+  }
+  removeFav(id) {
+    return this.op((d) => {
+      d.favs = (d.favs ?? []).filter((x) => x.id !== id);
+      return { ok: true, eventId: "fav", duplicate: false };
+    });
+  }
+  saveNote(n) {
+    return this.op((d) => {
+      d.notes ??= [];
+      const now2 = Date.now();
+      const title = n.title.trim().slice(0, 60);
+      const text = n.text.slice(0, 2e4);
+      if (!title && !text.trim()) return { ok: false, reason: "备忘录是空的" };
+      const cur = n.id ? d.notes.find((x) => x.id === n.id) : void 0;
+      if (cur) Object.assign(cur, { title, text, updated: now2, ...n.pinned !== void 0 ? { pinned: n.pinned } : {} });
+      else d.notes.unshift({ id: n.id ?? newId("nt"), title, text, ...n.pinned ? { pinned: true } : {}, created: now2, updated: now2 });
+      return { ok: true, eventId: cur?.id ?? d.notes[0].id, duplicate: false };
+    });
+  }
+  deleteNote(id) {
+    return this.op((d) => {
+      d.notes = (d.notes ?? []).filter((x) => x.id !== id);
+      return { ok: true, eventId: "note", duplicate: false };
+    });
   }
   // ---------- 我的资料 ----------
   setMe(patch) {
@@ -4536,6 +4635,7 @@ var DEFAULT_SETTINGS = {
   convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
+  reader: { theme: "paper", fontSize: 18, lineHeight: 1.9, warm: 0, font: "serif", tap: true },
   square: { autoTranslate: false, foreign: "some", batch: "medium", notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 }
 };
 function rgba(hex, transparency) {
@@ -4587,6 +4687,7 @@ var ASSET_KINDS = [
   { id: "head", label: "公仔头" },
   { id: "charm", label: "挂饰" },
   { id: "cover", label: "朋友圈封面" },
+  { id: "photo", label: "相册照片" },
   { id: "other", label: "其他" }
 ];
 var dbp = null;
@@ -7604,6 +7705,17 @@ function convView(ref) {
         });
       if (plain2) items.push({ label: "转发", glyph: "forward", run: () => forwardOne(m) });
       if (plain2) items.push({ label: "引用", glyph: "quote", run: () => setReply(m) });
+      if (plain2 && m.kind !== "sticker")
+        items.push({
+          label: "收藏",
+          glyph: "star",
+          run: () => {
+            const s = app.state;
+            const who2 = m.mine ? "我" : displayName(s, m.actor);
+            const f = m.share ? { kind: "link", title: m.share.title, desc: m.share.desc, from: who2, ref: m.eventId } : { kind: m.kind === "image" ? "photo" : "msg", title: `${who2}${m.kind === "image" ? "发的图片" : m.kind === "voice" ? "的语音" : m.kind === "location" ? "的位置" : "的消息"}`, desc: m.text, from: who2, ref: m.eventId };
+            void app.addFav(f).then((r) => phone.toast(r.ok ? "已收藏" : r.reason));
+          }
+        });
       if (plain2)
         items.push({
           label: "多选",
@@ -8013,7 +8125,7 @@ function convView(ref) {
 }
 function shareCard(sh, onOpen) {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : "link";
+  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : sh.source === "book" ? "book" : sh.source === "note" ? "note" : sh.source === "photo" ? "photo" : sh.source === "fav" ? "star" : "link";
   const lines = sh.items?.length ? sh.items.slice(0, 3).map((i) => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     "button",
@@ -8633,16 +8745,16 @@ function momentsBody(phone, rootEl) {
   const user = app.state?.me?.nickname || names().user;
   const meName = h("span", { class: "sp-moments-name" }, user);
   const meAv = h("button", { class: "sp-moments-av", "aria-label": "我的资料", onclick: () => phone.meViewFactory && phone.creating.push(phone.meViewFactory) });
-  const cover = h("div", { class: "sp-moments-cover", title: "更换封面：我 → 个人资料" }, h("div", { class: "sp-moments-me" }, meName, meAv));
-  const el2 = h("div", { class: "sp-moments" }, cover, feed);
+  const cover2 = h("div", { class: "sp-moments-cover", title: "更换封面：我 → 个人资料" }, h("div", { class: "sp-moments-me" }, meName, meAv));
+  const el2 = h("div", { class: "sp-moments" }, cover2, feed);
   const syncCover = () => {
     const s = app.state;
     if (!s) return;
     meName.textContent = s.me?.nickname || names().user;
     meAv.replaceChildren(pav(s, "user", 64));
     void imageUrl(s.me?.cover).then((u) => {
-      if (u) cover.style.backgroundImage = `url("${u}")`;
-      else cover.style.removeProperty("background-image");
+      if (u) cover2.style.backgroundImage = `url("${u}")`;
+      else cover2.style.removeProperty("background-image");
     });
   };
   let commentBar = null;
@@ -8686,6 +8798,7 @@ function momentsBody(phone, rootEl) {
         icon("share", 15),
         "分享"
       ),
+      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.addFav({ kind: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), from: name(m.actor), ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason))) }, icon("star", 15), "收藏"),
       m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), confirm("删除这条动态？只从你的手机移除。") && void app.deleteMessage(m.id)) }, icon("close", 13), "删除") : ""
     );
     return h(
@@ -9211,9 +9324,10 @@ function postEl(c, p, opts = {}) {
               onclick: (e) => {
                 e.stopPropagation();
                 const copy = { label: "复制文字", glyph: "copy", run: () => void navigator.clipboard?.writeText([p.text, p.trans ?? ""].filter(Boolean).join("\n")).then(() => c.phone.toast("已复制"), () => c.phone.toast("复制失败")) };
+                const fav = { label: "收藏", glyph: "star", run: () => void app.addFav({ kind: "square", title: `${sqName(c.s, c.st, p.author)} @${sqHandle(c.s, c.st, p.author)}`, desc: [p.text, p.trans ? `（翻译：${p.trans}）` : "", p.image ? `[图片：${p.image}]` : ""].filter(Boolean).join("\n"), ref: p.id }).then((r) => c.phone.toast(r.ok ? "已收藏" : r.reason)) };
                 if (p.author === "user")
-                  accountMenu(c, e.currentTarget, "user", [copy, { label: "删除", glyph: "trash", danger: true, run: () => confirm("删除这条帖子？只从你的手机上移除，已经看到的人可能还记得。") && void app.deleteMessage(p.id) }]);
-                else accountMenu(c, e.currentTarget, p.author, [copy]);
+                  accountMenu(c, e.currentTarget, "user", [copy, fav, { label: "删除", glyph: "trash", danger: true, run: () => confirm("删除这条帖子？只从你的手机上移除，已经看到的人可能还记得。") && void app.deleteMessage(p.id) }]);
+                else accountMenu(c, e.currentTarget, p.author, [copy, fav]);
               }
             },
             icon("more", 16)
@@ -10020,13 +10134,13 @@ function shopApp(phone) {
         );
       }
     } else {
-      const segs = [["all", "全部"], ["going", "待收货"], ["done", "已签收"], ["refund", "退款"]];
+      const segs = [["all", "全部"], ["going", "待收货"], ["done", "已签收"], ["refund", "退款"], ["got", `收到的礼物${st.received.filter((g) => g.stage !== "delivered").length ? " ·" : ""}`]];
       const list = st.orders.filter(
         (o) => orderTab === "all" ? true : orderTab === "refund" ? !!o.refunded : orderTab === "done" ? o.stage === "delivered" && !o.refunded : o.stage !== "delivered" && !o.refunded
       );
       body.replaceChildren(
         h("div", { class: "sp-sq-seg" }, segs.map(([k, l]) => h("button", { class: orderTab === k ? "sp-on" : "", onclick: () => (orderTab = k, render()) }, l))),
-        list.length ? h("div", { class: "sp-shop-orders" }, list.map((o) => orderCard(c, o, () => open(orderView(o.id))))) : h("div", { class: "sp-empty" }, "还没有订单")
+        orderTab === "got" ? st.received.length ? h("div", { class: "sp-shop-orders" }, st.received.map((g) => giftCard(c, g, () => open(giftView(g.id))))) : h("div", { class: "sp-empty" }, "还没有人给你买过东西") : list.length ? h("div", { class: "sp-shop-orders" }, list.map((o) => orderCard(c, o, () => open(orderView(o.id))))) : h("div", { class: "sp-empty" }, "还没有订单")
       );
     }
     body.scrollTop = keep;
@@ -10147,6 +10261,8 @@ function itemView(id) {
       bar.replaceChildren(
         h("button", { class: "sp-shop-barbtn", "aria-label": "分享", onclick: () => openShare(phone, { source: "shop", title: it.name, desc: `${c.money(it.price)} · ${it.shop}
 ${it.desc}` }) }, icon("share", 18), h("span", null, "分享")),
+        h("button", { class: "sp-shop-barbtn", "aria-label": "收藏", onclick: () => void app.addFav({ kind: "shop", title: it.name, desc: `${c.money(it.price)} · ${it.shop}${it.desc ? `
+${it.desc}` : ""}`, ref: it.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason)) }, icon("star", 18), h("span", null, "收藏")),
         h("button", { class: "sp-shop-barbtn", "aria-label": "送人", onclick: () => go(c, checkoutView([{ item: it.id, qty, ...option() ? { option: option() } : {} }], it.for ?? "pick")) }, icon("gift", 18), h("span", null, "送人")),
         h(
           "button",
@@ -10335,6 +10451,1011 @@ async function review(phone, orderId, item, name) {
   const r = await phone.app.shopReview(orderId, item, Number(v[0]) || 5, v[1] ?? "");
   phone.toast(r.ok ? "评价已发布" : r.reason);
 }
+function giftFrom(c, g) {
+  return g.anonymous ? "匿名" : c.s.contacts[g.from]?.remark || c.s.people[g.from]?.name || "对方";
+}
+function giftCard(c, g, onOpen) {
+  return h(
+    "button",
+    { class: "sp-shop-ocard sp-shop-got", onclick: onOpen },
+    h("div", { class: "sp-shop-ohead" }, h("span", { class: "sp-shop-to" }, icon("gift", 13), `${giftFrom(c, g)} 送你的`), h("b", { class: `sp-shop-ostatus sp-st-${g.stage}` }, STAGE_LABEL[g.stage])),
+    h("div", { class: "sp-shop-orow" }, pic({ name: g.name, image: g.image }, "sm"), h("div", { class: "sp-shop-cmain" }, h("div", { class: "sp-shop-cname" }, g.name), g.note ? h("div", { class: "sp-row-sub" }, `“${g.note}”`) : null))
+  );
+}
+function giftView(giftId) {
+  return (phone) => {
+    const body = h("div", { class: "sp-app-body sp-form sp-shop-order" });
+    const el2 = h("div", { class: "sp-app-screen sp-shop" }, nav(phone, "收到的礼物"), body);
+    const render = () => {
+      const c = ctxOf2(phone);
+      if (!c) return;
+      const g = c.st.received.find((x) => x.id === giftId);
+      if (!g) return body.replaceChildren(h("div", { class: "sp-empty" }, "已失效（剧情回退了）"));
+      const now2 = c.st.now;
+      const idx = g.steps.findIndex((s) => s.stage === g.stage);
+      const eta = g.at + g.span - now2;
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: `sp-shop-ohero sp-shop-gifthero sp-st-${g.stage}` }, h("b", null, g.stage === "delivered" ? "礼物到了" : STAGE_LABEL[g.stage]), h("span", null, g.stage === "delivered" ? `${giftFrom(c, g)} 送你的` : eta < 60 ? "马上就到" : eta < 1440 ? `预计 ${Math.ceil(eta / 60)} 小时后送达` : `预计 ${Math.ceil(eta / 1440)} 天后送达`)),
+          pic({ name: g.name, image: g.image }, "lg"),
+          h("h2", { class: "sp-shop-title" }, g.name),
+          g.desc ? h("p", { class: "sp-shop-desc" }, g.desc) : null,
+          g.note ? h("div", { class: "sp-shop-reasonbox" }, icon("gift", 15), h("span", null, `附言：${g.note}`)) : null,
+          h(
+            "ol",
+            { class: "sp-shop-track" },
+            [...g.steps].reverse().map((s, i, all) => {
+              const reached = all.length - 1 - i <= idx;
+              return h("li", { class: reached ? "sp-on" : "" }, h("i"), h("div", null, h("b", null, STAGE_LABEL[s.stage]), h("span", null, reached ? chatTimeLabel(s.at, now2) : "")));
+            })
+          ),
+          g.anonymous ? h("p", { class: "sp-hint" }, "对方匿名送的，你不知道是谁。") : h("button", { class: "sp-btn-primary", onclick: () => openConversation(phone, g.from) }, `给 ${giftFrom(c, g)} 发消息`),
+          h("p", { class: "sp-hint" }, "这是对方花钱买的，不会出现在你的订单里，也不动你的钱包。")
+        )
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+
+// src/core/book.ts
+function decodeText(buf) {
+  if (buf[0] === 239 && buf[1] === 187 && buf[2] === 191) return new TextDecoder("utf-8").decode(buf.subarray(3));
+  if (buf[0] === 255 && buf[1] === 254) return new TextDecoder("utf-16le").decode(buf.subarray(2));
+  if (buf[0] === 254 && buf[1] === 255) return new TextDecoder("utf-16be").decode(buf.subarray(2));
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    try {
+      return new TextDecoder("gb18030").decode(buf);
+    } catch {
+      return new TextDecoder("utf-8").decode(buf);
+    }
+  }
+}
+var CN_NUM = "0-9０-９零〇一二三四五六七八九十百千万两";
+var HEADING = new RegExp(
+  `^[ \\t　]*((第[${CN_NUM}]+[章节回卷部集篇幕话][^\\n]{0,30})|((序章|序言|楔子|引子|尾声|后记|番外|终章)[^\\n]{0,30})|((chapter|CHAPTER|Chapter)[ \\t]+[0-9IVXLC]+[^\\n]{0,40}))[ \\t　]*$`,
+  "gm"
+);
+var CHUNK = 6e3;
+function normalize(text) {
+  return text.replace(/\r\n?/g, "\n").replace(/ /g, " ").replace(/\n[ \t　]*\n([ \t　]*\n)+/g, "\n\n").trim();
+}
+function splitChapters(raw) {
+  const text = normalize(raw);
+  const marks = [...text.matchAll(HEADING)].map((m) => ({ at: m.index, title: m[0].trim() }));
+  const out = [];
+  if (marks.length >= 2) {
+    const pre = text.slice(0, marks[0].at).trim();
+    if (pre.length > 50) out.push({ title: "开始", text: pre });
+    marks.forEach((m, i) => {
+      const end = i + 1 < marks.length ? marks[i + 1].at : text.length;
+      const body = text.slice(m.at + m.title.length, end).replace(/^[ \t　]*\n/, "").trim();
+      out.push({ title: m.title.slice(0, 40), text: body });
+    });
+    return out.filter((c) => c.text || c.title);
+  }
+  const paras = text.split(/\n+/);
+  let cur = "";
+  for (const p of paras) {
+    if (cur.length + p.length > CHUNK && cur) {
+      out.push({ title: `第 ${out.length + 1} 节`, text: cur.trim() });
+      cur = "";
+    }
+    cur += `${p}
+`;
+  }
+  if (cur.trim()) out.push({ title: `第 ${out.length + 1} 节`, text: cur.trim() });
+  return out.length ? out : [{ title: "正文", text }];
+}
+function guessTitle(fileName) {
+  const base = fileName.replace(/\.[^.]+$/, "").trim();
+  const m1 = /《([^》]+)》\s*(?:[(（]?作者[：:]?)?\s*([^)）]*)/.exec(base);
+  if (m1) return { title: m1[1].trim(), author: (m1[2] ?? "").replace(/[)）]$/, "").trim() };
+  const m2 = /^(.+?)\s*(?:[-—_]|by)\s*(.+)$/i.exec(base);
+  if (m2 && m2[2].length <= 20) return { title: m2[1].trim(), author: m2[2].trim() };
+  return { title: base || "未命名", author: "" };
+}
+function parseTxt(buf, fileName) {
+  const text = decodeText(buf);
+  const g = guessTitle(fileName);
+  const top = text.slice(0, 500);
+  const t = /^\s*《([^》\n]{1,40})》/.exec(top)?.[1];
+  const head = /作者[：:]\s*([^\n]{1,20})/.exec(top);
+  return { title: t?.trim() || g.title, author: head?.[1]?.trim() || g.author, chapters: splitChapters(text) };
+}
+function readZip(buf) {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 101010256) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("不是有效的 epub（zip）文件");
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = /* @__PURE__ */ new Map();
+  const dec = new TextDecoder();
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(p, true) !== 33639248) break;
+    const method = dv.getUint16(p + 10, true);
+    const compSize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const commentLen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = dec.decode(buf.subarray(p + 46, p + 46 + nameLen));
+    const lNameLen = dv.getUint16(local + 26, true);
+    const lExtraLen = dv.getUint16(local + 28, true);
+    out.set(name, { name, method, compSize, offset: local + 30 + lNameLen + lExtraLen });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+async function inflate(data) {
+  const ds = new DecompressionStream("deflate-raw");
+  const stream = new Blob([data]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function entryText(buf, zip, name) {
+  const e = zip.get(name) ?? zip.get(decodeURIComponent(name));
+  if (!e) return null;
+  const raw = buf.subarray(e.offset, e.offset + e.compSize);
+  const data = e.method === 0 ? raw : e.method === 8 ? await inflate(raw) : null;
+  return data ? new TextDecoder().decode(data) : null;
+}
+var ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "…", mdash: "—", ldquo: "“", rdquo: "”", lsquo: "‘", rsquo: "’" };
+function htmlToText(html) {
+  const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html;
+  const title = /<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i.exec(body)?.[1]?.replace(/<[^>]+>/g, "").trim() ?? "";
+  const text = body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|h[1-6]|li|blockquote|section)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, k) => k[0] === "#" ? String.fromCodePoint(k[1]?.toLowerCase() === "x" ? parseInt(k.slice(2), 16) : Number(k.slice(1))) : ENT[k.toLowerCase()] ?? m);
+  return { title: decodeEnt(title), text: normalize(text) };
+}
+function decodeEnt(s) {
+  return s.replace(/&([a-z]+);/gi, (m, k) => ENT[k.toLowerCase()] ?? m);
+}
+function resolvePath(base, rel) {
+  const parts2 = (base.includes("/") ? base.slice(0, base.lastIndexOf("/") + 1) : "").concat(rel.split("#")[0]).split("/");
+  const out = [];
+  for (const p of parts2) {
+    if (p === "..") out.pop();
+    else if (p && p !== ".") out.push(p);
+  }
+  return out.join("/");
+}
+async function parseEpub(buf, fileName) {
+  const zip = readZip(buf);
+  const container = await entryText(buf, zip, "META-INF/container.xml");
+  const opfPath = container ? /full-path="([^"]+)"/.exec(container)?.[1] : [...zip.keys()].find((k) => k.endsWith(".opf"));
+  if (!opfPath) throw new Error("epub 里找不到目录文件");
+  const opf = await entryText(buf, zip, opfPath) ?? "";
+  const title = decodeEnt(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/i.exec(opf)?.[1]?.trim() ?? "") || guessTitle(fileName).title;
+  const author = decodeEnt(/<dc:creator[^>]*>([\s\S]*?)<\/dc:creator>/i.exec(opf)?.[1]?.trim() ?? "");
+  const manifest = /* @__PURE__ */ new Map();
+  for (const m of opf.matchAll(/<item\b[^>]*>/gi)) {
+    const id = /\bid="([^"]+)"/.exec(m[0])?.[1];
+    const href = /\bhref="([^"]+)"/.exec(m[0])?.[1];
+    if (id && href) manifest.set(id, resolvePath(opfPath, href));
+  }
+  const spine = [...opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/gi)].map((m) => manifest.get(m[1])).filter((x) => !!x);
+  const chapters = [];
+  for (const path of spine) {
+    const html = await entryText(buf, zip, path);
+    if (!html) continue;
+    const { title: t, text } = htmlToText(html);
+    if (text.length < 20 && !t) continue;
+    const body = t && text.startsWith(t) ? text.slice(t.length).trim() : text;
+    chapters.push({ title: (t || `第 ${chapters.length + 1} 节`).slice(0, 40), text: body });
+  }
+  if (!chapters.length) throw new Error("这本 epub 里没有读到正文");
+  return { title, author, chapters };
+}
+async function parseBook(buf, fileName) {
+  return /\.epub$/i.test(fileName) ? parseEpub(buf, fileName) : parseTxt(buf, fileName);
+}
+
+// src/ui/books.ts
+var DB2 = "stphone-books";
+var META = "meta";
+var TEXT = "text";
+var MAX_BOOK = 40 * 1024 * 1024;
+var dbp2 = null;
+function db2() {
+  dbp2 ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB2, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(META, { keyPath: "id" });
+      req.result.createObjectStore(TEXT, { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("无法打开书架"));
+  });
+  return dbp2;
+}
+function tx2(store, mode, fn) {
+  return db2().then(
+    (d) => new Promise((resolve, reject) => {
+      const t = d.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(req ? req.result : void 0);
+      t.onerror = () => reject(t.error ?? new Error("书架读写失败"));
+    })
+  );
+}
+async function listBooks() {
+  const all = await tx2(META, "readonly", (s) => s.getAll()) ?? [];
+  return all.sort((a, b) => b.opened - a.opened || b.added - a.added);
+}
+async function getBook(id) {
+  return await tx2(META, "readonly", (s) => s.get(id));
+}
+async function getChapters(id) {
+  const r = await tx2(TEXT, "readonly", (s) => s.get(id));
+  return r?.chapters ?? [];
+}
+async function saveMeta(m) {
+  await tx2(META, "readwrite", (s) => void s.put(m));
+}
+async function deleteBook(id) {
+  await tx2(META, "readwrite", (s) => void s.delete(id));
+  await tx2(TEXT, "readwrite", (s) => void s.delete(id));
+}
+async function importBook(file) {
+  if (file.size > MAX_BOOK) throw new Error("文件太大了（最多 40 MB）");
+  if (!/\.(txt|epub)$/i.test(file.name)) throw new Error("只支持 txt 和 epub");
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const book = await parseBook(buf, file.name);
+  const id = `bk_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const meta = {
+    id,
+    title: book.title.slice(0, 60),
+    author: book.author.slice(0, 30),
+    size: file.size,
+    added: Date.now(),
+    opened: 0,
+    chapters: book.chapters.map((c) => c.title),
+    progress: { ch: 0, ratio: 0 },
+    marks: [],
+    bookmarks: [],
+    words: book.chapters.reduce((n, c) => n + c.text.length, 0)
+  };
+  await tx2(TEXT, "readwrite", (s) => void s.put({ id, chapters: book.chapters }));
+  await saveMeta(meta);
+  return meta;
+}
+function pickBookFiles() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".txt,.epub,text/plain,application/epub+zip";
+    input.multiple = true;
+    input.addEventListener("change", () => resolve([...input.files ?? []]));
+    input.click();
+  });
+}
+
+// src/ui/reader-app.ts
+var THEMES = [
+  { id: "white", label: "白", bg: "#ffffff", fg: "#222" },
+  { id: "paper", label: "羊皮纸", bg: "#f5ecd7", fg: "#4a3b2a" },
+  { id: "green", label: "豆沙绿", bg: "#cce8cf", fg: "#24332a" },
+  { id: "gray", label: "浅灰", bg: "#e9e9ec", fg: "#2a2a2e" },
+  { id: "night", label: "夜间", bg: "#16171b", fg: "#9a9aa2" }
+];
+var FONTS2 = {
+  serif: '"Songti SC", "Noto Serif SC", "Source Han Serif SC", STSong, serif',
+  sans: '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+  kai: '"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", serif'
+};
+function cover(b) {
+  const c = avatarColor(b.title);
+  return h(
+    "div",
+    { class: "sp-rd-cover", style: { background: `linear-gradient(160deg, color-mix(in srgb, ${c} 75%, #fff), ${c})` } },
+    h("b", null, b.title),
+    b.author ? h("small", null, b.author) : null
+  );
+}
+function pct(b) {
+  const n = b.chapters.length || 1;
+  return `${Math.min(100, Math.round((b.progress.ch + b.progress.ratio) / n * 100))}%`;
+}
+function readerApp(phone) {
+  const pane = phone.creating;
+  const body = h("div", { class: "sp-app-body sp-rd-shelf" });
+  let busy = "";
+  const doImport = async () => {
+    const files = await pickBookFiles();
+    if (!files.length) return;
+    for (const f of files) {
+      busy = `正在导入《${f.name}》…`;
+      void render();
+      try {
+        const m = await importBook(f);
+        phone.toast(`已导入《${m.title}》，共 ${m.chapters.length} 章`);
+      } catch (e) {
+        phone.toast(`导入失败：${e.message}`, 3500);
+      }
+    }
+    busy = "";
+    void render();
+  };
+  const el2 = h("div", { class: "sp-app-screen sp-rd" }, nav(phone, "阅读", h("button", { class: "sp-nav-btn", "aria-label": "导入小说", title: "导入 txt / epub", onclick: () => void doImport() }, icon("plus"))), body);
+  const render = async () => {
+    const books = await listBooks().catch(() => []);
+    body.replaceChildren(
+      busy ? h("div", { class: "sp-sq-loading" }, h("span", { class: "sp-typing-dots" }, h("i"), h("i"), h("i")), busy) : "",
+      books.length ? h(
+        "div",
+        { class: "sp-rd-grid" },
+        books.map(
+          (b) => h(
+            "div",
+            { class: "sp-rd-book" },
+            h("button", { class: "sp-rd-open", onclick: () => pane.push(bookView(b.id)) }, cover(b)),
+            h("div", { class: "sp-rd-name" }, b.title),
+            h(
+              "div",
+              { class: "sp-rd-sub" },
+              h("span", null, b.opened ? `读到 ${pct(b)}` : "未读"),
+              h(
+                "button",
+                {
+                  class: "sp-rd-del",
+                  "aria-label": `删除《${b.title}》`,
+                  onclick: async () => {
+                    if (!confirm(`从书架删除《${b.title}》？划线和进度也会删除。`)) return;
+                    await deleteBook(b.id);
+                    void render();
+                  }
+                },
+                icon("trash", 13)
+              )
+            )
+          )
+        ),
+        h("button", { class: "sp-rd-book sp-rd-add", onclick: () => void doImport() }, h("div", { class: "sp-rd-cover" }, icon("plus", 28)), h("div", { class: "sp-rd-name" }, "导入"))
+      ) : h(
+        "div",
+        { class: "sp-rd-empty" },
+        icon("book", 42),
+        h("p", null, "书架是空的"),
+        h("p", { class: "sp-hint" }, "支持 txt（UTF-8 / GBK 都可以）和 epub。书只存在这台设备的浏览器里，所有聊天共用；不会整本发给模型，只有你分享的片段会让 TA 看到。"),
+        h("button", { class: "sp-btn-primary", onclick: () => void doImport() }, "导入小说")
+      )
+    );
+  };
+  void render();
+  return { el: el2, update: () => void render() };
+}
+function sharedNotes(phone, bookId, ch) {
+  const a = phone.app.state;
+  if (!a) return [];
+  const chat = phone.app.chat();
+  const msgs = a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat) && !a.deletedEvents.includes(e.id));
+  const convOf = (e) => e.payload.group ? `g:${String(e.payload.group)}` : `d:${e.actor === "user" ? String(e.payload.to) : e.actor}`;
+  const out = [];
+  msgs.forEach((e, i) => {
+    const sh = e.payload.share;
+    if (e.actor !== "user" || e.payload.kind !== "share" || sh?.source !== "book" || !sh.ref?.startsWith(`${bookId}|${ch}|`)) return;
+    const conv = convOf(e);
+    const replies = [];
+    for (const m of msgs.slice(i + 1)) {
+      if (convOf(m) !== conv) continue;
+      if (m.actor === "user") {
+        if (replies.length) break;
+        continue;
+      }
+      replies.push({ who: displayName(a, m.actor), text: String(m.payload.text ?? "") || "[表情 / 图片]" });
+      if (replies.length >= 6) break;
+    }
+    out.push({ excerpt: sh.desc, to: e.payload.group ? "群聊" : displayName(a, String(e.payload.to)), replies });
+  });
+  return out;
+}
+function bookView(bookId) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const pref = phone.settings.reader;
+    let meta;
+    let chapters = [];
+    let ch = 0;
+    let chrome = false;
+    let lastSig = "";
+    const page = h("div", { class: "sp-rd-page" });
+    const scroller = h("div", { class: "sp-rd-scroll" }, page);
+    const warm = h("div", { class: "sp-rd-warm" });
+    const titleEl = h("div", { class: "sp-rd-bar-title" });
+    const progressEl = h("span", { class: "sp-rd-pct" });
+    const topBar = h(
+      "div",
+      { class: "sp-rd-top" },
+      h("button", { class: "sp-nav-btn", "aria-label": "返回书架", onclick: () => back() }, icon("back")),
+      titleEl,
+      h("button", { class: "sp-nav-btn", "aria-label": "书签", title: "在这里加书签", onclick: () => void addBookmark() }, icon("star"))
+    );
+    const bottomBar = h(
+      "div",
+      { class: "sp-rd-bottom" },
+      h("button", { class: "sp-rd-tool", onclick: () => tocSheet() }, icon("note", 18), h("span", null, "目录")),
+      h("button", { class: "sp-rd-tool", onclick: () => shareView() }, icon("share", 18), h("span", null, "分享这页")),
+      h("button", { class: "sp-rd-tool", onclick: () => styleSheet() }, icon("palette", 18), h("span", null, "护眼")),
+      progressEl
+    );
+    const pop = h("div", { class: "sp-rd-pop sp-hidden" });
+    const el2 = h("div", { class: "sp-app-screen sp-rd-reader" }, scroller, warm, topBar, bottomBar, pop);
+    const applyStyle = () => {
+      const t = THEMES.find((x) => x.id === pref.theme) ?? THEMES[1];
+      el2.style.setProperty("--rd-bg", t.bg);
+      el2.style.setProperty("--rd-fg", t.fg);
+      el2.style.setProperty("--rd-fs", `${pref.fontSize}px`);
+      el2.style.setProperty("--rd-lh", String(pref.lineHeight));
+      el2.style.setProperty("--rd-font", FONTS2[pref.font]);
+      el2.dataset.theme = pref.theme;
+      warm.style.opacity = String(pref.warm / 100);
+    };
+    const setChrome = (v) => {
+      chrome = v;
+      el2.classList.toggle("sp-rd-chrome", v);
+    };
+    let saveTimer;
+    const ratio = () => {
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      return max > 0 ? scroller.scrollTop / max : 0;
+    };
+    const saveProgress = () => {
+      if (!meta) return;
+      clearTimeout(saveTimer);
+      progressEl.textContent = pct({ ...meta, progress: { ch, ratio: ratio() } });
+      saveTimer = setTimeout(() => {
+        if (!meta) return;
+        meta.progress = { ch, ratio: ratio() };
+        meta.opened = Date.now();
+        void saveMeta(meta);
+      }, 400);
+    };
+    scroller.addEventListener("scroll", saveProgress, { passive: true });
+    const paint = (p, marks) => {
+      for (const m of marks) {
+        const key = m.text.trim();
+        if (!key) continue;
+        const first = key.split("\n")[0].trim();
+        const idx = p.indexOf(first.length > 60 ? first.slice(0, 60) : first);
+        if (idx >= 0 && first.length >= 2) {
+          const len = Math.min(p.length - idx, first.length);
+          return [p.slice(0, idx), h("mark", { class: m.cls, dataset: { i: String(m.i) } }, p.slice(idx, idx + len)), p.slice(idx + len)];
+        }
+        if (key.includes(p.trim()) && p.trim().length >= 4) return [h("mark", { class: m.cls, dataset: { i: String(m.i) } }, p)];
+      }
+      return [p];
+    };
+    const renderChapter = (keepRatio) => {
+      const c = chapters[ch];
+      if (!meta || !c) return;
+      titleEl.textContent = meta.title;
+      const notes = sharedNotes(phone, bookId, ch);
+      lastSig = JSON.stringify(notes.map((n) => n.replies.length));
+      const marks = [
+        ...notes.map((n, i) => ({ text: n.excerpt, cls: "sp-rd-shared", i })),
+        ...meta.marks.filter((m) => m.ch === ch).map((m, i) => ({ text: m.text, cls: "sp-rd-mark", i: 1e3 + i }))
+      ];
+      const paras = c.text.split(/\n+/).filter((x) => x.trim());
+      page.replaceChildren(
+        h("h2", { class: "sp-rd-chtitle" }, c.title),
+        ...paras.map((p) => h("p", null, ...paint(p.trim(), marks))),
+        h(
+          "div",
+          { class: "sp-rd-chnav" },
+          h("button", { disabled: ch === 0, onclick: () => go2(ch - 1) }, "上一章"),
+          h("span", null, `${ch + 1} / ${chapters.length}`),
+          h("button", { disabled: ch >= chapters.length - 1, onclick: () => go2(ch + 1) }, "下一章")
+        )
+      );
+      for (const m of page.querySelectorAll("mark.sp-rd-shared")) {
+        const n = notes[Number(m.dataset.i)];
+        if (!n) continue;
+        m.append(h("sup", { class: "sp-rd-bubble" }, icon("comment", 11), n.replies.length ? String(n.replies.length) : ""));
+        m.addEventListener("click", (e) => {
+          e.stopPropagation();
+          showNote(m, n);
+        });
+      }
+      requestAnimationFrame(() => {
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        scroller.scrollTop = keepRatio !== void 0 ? keepRatio * max : 0;
+        saveProgress();
+      });
+    };
+    const go2 = (n) => {
+      ch = Math.max(0, Math.min(chapters.length - 1, n));
+      renderChapter(0);
+    };
+    const showNote = (anchor, n) => {
+      pop.replaceChildren(
+        h("div", { class: "sp-rd-pop-title" }, `分享给 ${n.to}`),
+        n.replies.length ? h("ul", null, n.replies.map((r2) => h("li", null, h("b", null, r2.who), r2.text))) : h("div", { class: "sp-hint" }, "对方还没有回应"),
+        h("button", { class: "sp-btn-small", onclick: () => pop.classList.add("sp-hidden") }, "关闭")
+      );
+      pop.classList.remove("sp-hidden");
+      const r = anchor.getBoundingClientRect();
+      const host = el2.getBoundingClientRect();
+      pop.style.top = `${Math.min(host.height - 220, r.bottom - host.top + 6)}px`;
+    };
+    const selected = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return "";
+      const r = sel.getRangeAt(0);
+      if (!page.contains(r.commonAncestorContainer)) return "";
+      return sel.toString().trim();
+    };
+    const share = (text) => {
+      if (!meta) return;
+      const c = chapters[ch];
+      const sh = { source: "book", title: `《${meta.title}》${c.title}`, desc: text.slice(0, 1500), ...meta.author ? { author: meta.author } : {}, ref: `${bookId}|${ch}|${Date.now().toString(36)}` };
+      openShare(phone, sh);
+    };
+    const selBar = h("div", { class: "sp-rd-selbar sp-hidden" });
+    el2.append(selBar);
+    const onSelect = () => {
+      const t = selected();
+      if (!t) return selBar.classList.add("sp-hidden");
+      const r = window.getSelection().getRangeAt(0).getBoundingClientRect();
+      const host = el2.getBoundingClientRect();
+      selBar.style.top = `${Math.max(60, r.top - host.top - 46)}px`;
+      selBar.replaceChildren(
+        h("button", { onmousedown: (e) => e.preventDefault(), onclick: () => (selBar.classList.add("sp-hidden"), share(t)) }, icon("share", 15), "分享给 TA"),
+        h(
+          "button",
+          {
+            onmousedown: (e) => e.preventDefault(),
+            onclick: async () => {
+              selBar.classList.add("sp-hidden");
+              if (!meta) return;
+              meta.marks.push({ id: `mk${Date.now().toString(36)}`, ch, text: t.slice(0, 500), at: Date.now() });
+              await saveMeta(meta);
+              window.getSelection()?.removeAllRanges();
+              renderChapter(ratio());
+            }
+          },
+          icon("edit", 15),
+          "划线"
+        ),
+        h("button", { onmousedown: (e) => e.preventDefault(), onclick: () => (selBar.classList.add("sp-hidden"), void phone.app.addFav({ kind: "book", title: `《${meta?.title ?? ""}》${chapters[ch]?.title ?? ""}`, desc: t.slice(0, 600), ref: bookId }).then(() => phone.toast("已收藏"))) }, icon("star", 15), "收藏"),
+        h("button", { onmousedown: (e) => e.preventDefault(), onclick: () => (selBar.classList.add("sp-hidden"), void navigator.clipboard?.writeText(t).then(() => phone.toast("已复制"))) }, icon("copy", 15), "复制")
+      );
+      selBar.classList.remove("sp-hidden");
+    };
+    page.addEventListener("mouseup", () => setTimeout(onSelect, 0));
+    page.addEventListener("touchend", () => setTimeout(onSelect, 250));
+    scroller.addEventListener("click", (e) => {
+      if (selected() || e.target.closest("button, mark.sp-rd-shared")) return;
+      pop.classList.add("sp-hidden");
+      const r = scroller.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (pref.tap && x < 0.28) return scroller.scrollBy({ top: -scroller.clientHeight * 0.9, behavior: "smooth" });
+      if (pref.tap && x > 0.72) return scroller.scrollBy({ top: scroller.clientHeight * 0.9, behavior: "smooth" });
+      setChrome(!chrome);
+    });
+    const sheetEl = (title, ...content) => {
+      const mask = h("div", { class: "sp-sheet-mask", onclick: (e) => e.target === mask && mask.remove() }, h("div", { class: "sp-sheet sp-rd-sheet" }, h("div", { class: "sp-sheet-title" }, title), ...content.filter((x) => !!x)));
+      el2.append(mask);
+      return mask;
+    };
+    const tocSheet = () => {
+      if (!meta) return;
+      const m = meta;
+      const list = h(
+        "ol",
+        { class: "sp-rd-toc" },
+        m.chapters.map((t, i) => h("li", null, h("button", { class: i === ch ? "sp-on" : "", onclick: () => (mask.remove(), go2(i)) }, t)))
+      );
+      const marks = m.bookmarks.length ? h("div", null, h("div", { class: "sp-section-title" }, "书签"), h("ul", { class: "sp-rd-toc" }, m.bookmarks.map((b) => h("li", null, h("button", { onclick: () => (mask.remove(), ch = b.ch, renderChapter(b.ratio)) }, `${m.chapters[b.ch] ?? ""} · ${b.label}`))))) : null;
+      const lines = m.marks.length ? h("div", null, h("div", { class: "sp-section-title" }, "划线"), h("ul", { class: "sp-rd-toc" }, m.marks.map((k) => h("li", null, h("button", { onclick: () => (mask.remove(), go2(k.ch)) }, `「${k.text.slice(0, 40)}」`))))) : null;
+      const mask = sheetEl(`目录 · ${m.chapters.length} 章`, marks, lines, list);
+      requestAnimationFrame(() => list.querySelector(".sp-on")?.scrollIntoView({ block: "center" }));
+    };
+    const styleSheet = () => {
+      const save = () => (applyStyle(), saveSettings());
+      const step = (label, get, dec, inc) => h("div", { class: "sp-rd-row" }, h("span", null, label), h("div", { class: "sp-shop-step" }, h("button", { onclick: () => (dec(), save(), redraw()) }, "−"), h("span", null, get()), h("button", { onclick: () => (inc(), save(), redraw()) }, "+")));
+      const box = h("div", { class: "sp-rd-style" });
+      const redraw = () => box.replaceChildren(
+        h("div", { class: "sp-rd-themes" }, THEMES.map((t) => h("button", { class: `sp-rd-theme${pref.theme === t.id ? " sp-on" : ""}`, style: { background: t.bg, color: t.fg }, onclick: () => (pref.theme = t.id, save(), redraw()) }, t.label))),
+        step("字号", () => String(pref.fontSize), () => pref.fontSize = Math.max(13, pref.fontSize - 1), () => pref.fontSize = Math.min(30, pref.fontSize + 1)),
+        step("行距", () => pref.lineHeight.toFixed(1), () => pref.lineHeight = Math.max(1.3, +(pref.lineHeight - 0.1).toFixed(1)), () => pref.lineHeight = Math.min(2.8, +(pref.lineHeight + 0.1).toFixed(1))),
+        h(
+          "div",
+          { class: "sp-rd-row" },
+          h("span", null, "字体"),
+          h("div", { class: "sp-rd-fonts" }, ["serif", "sans", "kai"].map((f) => h("button", { class: `sp-chip${pref.font === f ? " sp-on" : ""}`, onclick: () => (pref.font = f, save(), redraw()) }, f === "serif" ? "宋体" : f === "sans" ? "黑体" : "楷体")))
+        ),
+        h(
+          "div",
+          { class: "sp-rd-row" },
+          h("span", null, "暖光护眼"),
+          (() => {
+            const r = h("input", { type: "range", min: 0, max: 60, step: 5, value: String(pref.warm) });
+            r.addEventListener("input", () => (pref.warm = Number(r.value), save()));
+            return r;
+          })()
+        ),
+        h("div", { class: "sp-rd-row" }, h("span", null, "点两侧翻页"), switchEl(pref.tap, (v) => (pref.tap = v, save())))
+      );
+      redraw();
+      sheetEl("阅读设置", box);
+    };
+    const addBookmark = async () => {
+      if (!meta) return;
+      const c = chapters[ch];
+      const at = Math.floor(ratio() * c.text.length);
+      meta.bookmarks.unshift({ ch, ratio: ratio(), label: c.text.slice(at, at + 16).replace(/\s+/g, " "), at: Date.now() });
+      meta.bookmarks = meta.bookmarks.slice(0, 50);
+      await saveMeta(meta);
+      phone.toast("已加书签");
+    };
+    const shareView = () => {
+      const host = scroller.getBoundingClientRect();
+      const ps = [...page.querySelectorAll("p")].filter((p) => {
+        const r = p.getBoundingClientRect();
+        return r.bottom > host.top + 40 && r.top < host.bottom - 40;
+      });
+      let text = "";
+      for (const p of ps) {
+        if ((text + p.textContent).length > 1500) break;
+        text += `${p.textContent}
+`;
+      }
+      if (!text.trim()) return phone.toast("这一页没有正文");
+      share(text.trim());
+    };
+    const load = async () => {
+      meta = await getBook(bookId);
+      chapters = await getChapters(bookId);
+      if (!meta || !chapters.length) {
+        page.replaceChildren(h("div", { class: "sp-empty" }, "这本书读不出来了，可能被删除了"));
+        return;
+      }
+      ch = Math.min(meta.progress.ch, chapters.length - 1);
+      meta.opened = Date.now();
+      void saveMeta(meta);
+      renderChapter(meta.progress.ratio);
+    };
+    applyStyle();
+    void load();
+    return {
+      el: el2,
+      dark: pref.theme === "night",
+      // 聊天里有了新回应：重画本章的标注
+      update: () => {
+        if (!meta) return;
+        const sig = JSON.stringify(sharedNotes(phone, bookId, ch).map((n) => n.replies.length));
+        if (sig !== lastSig) renderChapter(ratio());
+      },
+      destroy: () => clearTimeout(saveTimer)
+    };
+  };
+}
+
+// src/ui/tools-apps.ts
+var fmtDate = (ms) => {
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+function mark(text, q, max = 80) {
+  const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (i < 0) return [text.slice(0, max)];
+  const start2 = Math.max(0, i - 20);
+  const pre = (start2 ? "…" : "") + text.slice(start2, i);
+  return [pre, h("mark", null, text.slice(i, i + q.length)), text.slice(i + q.length, i + q.length + max - pre.length)];
+}
+function notesApp(phone) {
+  const pane = phone.creating;
+  const wide = pane.width >= WIDE;
+  let q = "";
+  const filter = h("input", { class: "sp-field sp-nt-search", placeholder: "搜索备忘录", "aria-label": "搜索备忘录" });
+  filter.addEventListener("input", () => (q = filter.value.trim(), render()));
+  const list = h("div", { class: "sp-nt-list" });
+  const detail = h("div", { class: "sp-detail" });
+  const open = (id) => {
+    if (wide) {
+      phone.creating = pane;
+      phone.embedding = true;
+      try {
+        detail.replaceChildren(noteEditor(id)(phone).el);
+      } finally {
+        phone.embedding = false;
+      }
+    } else pane.push(noteEditor(id));
+  };
+  const master = h(
+    "div",
+    { class: "sp-master" },
+    nav(phone, "备忘录", h("button", { class: "sp-nav-btn", "aria-label": "新建备忘录", onclick: () => open() }, icon("edit"))),
+    h("div", { class: "sp-app-body sp-nt" }, filter, list)
+  );
+  const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, wide ? detail : null);
+  if (wide) detail.append(h("div", { class: "sp-empty" }, "选一条备忘录，或点右上角新建"));
+  const render = () => {
+    const notes = [...phone.app.state?.notes ?? []].filter((n) => !q || `${n.title}
+${n.text}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated - a.updated);
+    list.replaceChildren(
+      ...notes.length ? notes.map(
+        (n) => h(
+          "button",
+          { class: "sp-nt-item", onclick: () => open(n.id) },
+          h("b", null, n.pinned ? h("span", { class: "sp-nt-pin" }, icon("star", 12)) : null, n.title || n.text.split("\n")[0]?.slice(0, 30) || "无标题"),
+          h("span", null, h("time", null, fmtDate(n.updated)), ` ${n.text.replace(/\s+/g, " ").slice(0, 60)}`)
+        )
+      ) : [h("div", { class: "sp-empty" }, q ? "没有找到" : "还没有备忘录。只有你自己看得到，分享了别人才知道。")]
+    );
+  };
+  render();
+  return { el: el2, update: render };
+}
+function noteEditor(id) {
+  return (phone) => {
+    const app = phone.app;
+    const n = id ? app.state?.notes?.find((x) => x.id === id) : void 0;
+    let noteId = n?.id;
+    const title = h("input", { class: "sp-nt-title", placeholder: "标题", value: n?.title ?? "" });
+    const text = h("textarea", { class: "sp-nt-text", placeholder: "写点什么…", value: n?.text ?? "" });
+    const stamp = h("div", { class: "sp-nt-stamp" }, n ? `编辑于 ${fmtDate(n.updated)}` : "新备忘录");
+    let timer;
+    const save = async () => {
+      clearTimeout(timer);
+      if (!title.value.trim() && !text.value.trim()) return;
+      const r = await app.saveNote({ ...noteId ? { id: noteId } : {}, title: title.value, text: text.value });
+      if (r.ok) {
+        noteId ??= r.eventId;
+        stamp.textContent = `已保存 ${fmtDate(Date.now())}`;
+      }
+    };
+    const later = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void save(), 600);
+    };
+    title.addEventListener("input", later);
+    text.addEventListener("input", later);
+    const more = h("button", { class: "sp-nav-btn", "aria-label": "更多" }, icon("more"));
+    more.addEventListener("click", () => {
+      const cur = noteId ? app.state?.notes?.find((x) => x.id === noteId) : void 0;
+      popMenu(phone, phone.activePane, more, [
+        { label: "分享给…", glyph: "share", run: () => void save().then(() => openShare(phone, { source: "note", title: title.value.trim() || "备忘录", desc: text.value.slice(0, 600) })) },
+        ...cur ? [{ label: cur.pinned ? "取消置顶" : "置顶", glyph: "star", run: () => void app.saveNote({ id: cur.id, title: title.value, text: text.value, pinned: !cur.pinned }) }] : [],
+        { label: "收藏", glyph: "star", run: () => void app.addFav({ kind: "note", title: title.value.trim() || "备忘录", desc: text.value.slice(0, 1500), ...noteId ? { ref: noteId } : {} }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason)) },
+        ...noteId ? [{ label: "删除", glyph: "trash", danger: true, run: () => confirm("删除这条备忘录？") && void app.deleteNote(noteId).then(() => phone.backFn(phone.activePane)()) }] : []
+      ]);
+    });
+    const el2 = h("div", { class: "sp-app-screen sp-nt-edit" }, nav(phone, "", more), h("div", { class: "sp-app-body" }, stamp, title, text));
+    if (!n) setTimeout(() => title.focus(), 0);
+    return { el: el2, destroy: () => void save() };
+  };
+}
+var FAV_LABEL = {
+  msg: ["聊天", "chat"],
+  link: ["链接", "link"],
+  moment: ["朋友圈", "moments"],
+  square: ["广场", "square"],
+  shop: ["商品", "bag"],
+  book: ["书摘", "book"],
+  photo: ["照片", "photo"],
+  note: ["备忘录", "note"]
+};
+function favsApp(phone) {
+  const pane = phone.creating;
+  let kind = "all";
+  const body = h("div", { class: "sp-app-body sp-fav" });
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "收藏"), body);
+  const render = () => {
+    const all = phone.app.state?.favs ?? [];
+    const kinds = [...new Set(all.map((f) => f.kind))];
+    const list = all.filter((f) => kind === "all" || f.kind === kind);
+    body.replaceChildren(
+      ...nn(
+        kinds.length > 1 ? h(
+          "div",
+          { class: "sp-shop-cats" },
+          h("button", { class: `sp-chip${kind === "all" ? " sp-on" : ""}`, onclick: () => (kind = "all", render()) }, "全部"),
+          kinds.map((k) => h("button", { class: `sp-chip${kind === k ? " sp-on" : ""}`, onclick: () => (kind = k, render()) }, FAV_LABEL[k][0]))
+        ) : null,
+        ...list.length ? list.map(
+          (f) => h(
+            "button",
+            { class: "sp-fav-item", onclick: () => pane.push(favView(f.id)) },
+            h("div", { class: "sp-fav-text" }, f.desc || f.title),
+            h("div", { class: "sp-fav-meta" }, icon(FAV_LABEL[f.kind][1], 13), h("span", null, [f.from, f.title].filter(Boolean).join(" · ").slice(0, 40)), h("time", null, fmtDate(f.at)))
+          )
+        ) : [h("div", { class: "sp-empty" }, "还没有收藏。聊天消息长按、朋友圈、广场帖子、商品、小说里选中文字，都可以收藏。")]
+      )
+    );
+  };
+  render();
+  return { el: el2, update: render };
+}
+function favView(id) {
+  return (phone) => {
+    const back = phone.backFn(phone.creating);
+    const body = h("div", { class: "sp-app-body sp-form sp-fav-detail" });
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "收藏"), body);
+    const render = () => {
+      const f = phone.app.state?.favs?.find((x) => x.id === id);
+      if (!f) return body.replaceChildren(h("div", { class: "sp-empty" }, "已删除"));
+      const s = phone.app.state;
+      const src = f.kind === "msg" || f.kind === "link" || f.kind === "photo" && f.ref?.startsWith("ev_") ? s.events.find((e) => e.id === f.ref) : void 0;
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-fav-meta" }, icon(FAV_LABEL[f.kind][1], 14), h("span", null, `${FAV_LABEL[f.kind][0]} · ${f.title}`), h("time", null, fmtDate(f.at))),
+          f.image ? h("div", { class: "sp-ph-big", dataset: { asset: f.image } }) : null,
+          h("p", { class: "sp-share-text" }, f.desc),
+          src ? h("button", { class: "sp-btn-plain", onclick: () => openConversation(phone, src.payload.group ? String(src.payload.group) : src.actor === "user" ? String(src.payload.to) : src.actor, !!src.payload.group) }, "回到聊天") : null,
+          h("button", { class: "sp-btn-primary", onclick: () => openShare(phone, { source: f.kind === "book" ? "book" : "fav", title: f.title, desc: f.desc, ...f.from ? { author: f.from } : {} }) }, "分享给…"),
+          h("button", { class: "sp-cell sp-danger", onclick: () => confirm("取消收藏？") && void phone.app.removeFav(f.id).then(() => back()) }, "取消收藏")
+        )
+      );
+      for (const b of body.querySelectorAll("[data-asset]")) void imageUrl(b.dataset.asset).then((u) => u && (b.style.backgroundImage = `url("${u}")`));
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+function collectPhotos(phone, assets) {
+  const a = phone.app.state;
+  const out = assets.map((x) => ({ key: x.id, desc: x.name, from: "我", where: "我的照片", asset: x }));
+  if (!a) return out;
+  const chat = phone.app.chat();
+  const tl = timeline(a, chat);
+  const who2 = (id) => id === "user" ? "我" : displayName(a, id);
+  for (const e of a.events) {
+    if (!isEventEffective(a, e, chat) || a.deletedEvents.includes(e.id)) continue;
+    if ((e.type === "dm.send" || e.type === "group.send") && e.payload.kind === "image") {
+      const key = e.payload.group ? String(e.payload.group) : e.actor === "user" ? String(e.payload.to) : e.actor;
+      out.push({ key: e.id, desc: String(e.payload.text ?? ""), from: who2(e.actor), where: e.payload.group ? "群聊" : "聊天", at: tl.at.get(e.id), event: e, open: () => openConversation(phone, key, !!e.payload.group) });
+    }
+  }
+  for (const m of momentStates(a, chat)) if (m.image) out.push({ key: m.id, desc: m.image, from: who2(m.actor), where: "朋友圈", at: tl.at.get(m.id), open: () => openMoments(phone) });
+  for (const p of squareState(a, chat).posts.values()) if (p.image && (p.author === "user" || squareState(a, chat).accounts.get(p.author)?.person)) out.push({ key: p.id, desc: p.image, from: p.author === "user" ? "我" : squareState(a, chat).accounts.get(p.author)?.name ?? "", where: "广场", at: tl.at.get(p.id), open: () => phone.activePane.push(postView(p.id)) });
+  return out;
+}
+function photosApp(phone) {
+  const pane = phone.creating;
+  let tab = "全部";
+  const body = h("div", { class: "sp-app-body sp-ph" });
+  const upload = async () => {
+    const ids = await uploadAssets(phone, "photo", true);
+    if (ids.length) phone.toast(`已存入 ${ids.length} 张`);
+    void render();
+  };
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "相册", h("button", { class: "sp-nav-btn", "aria-label": "添加照片", title: "添加照片", onclick: () => void upload() }, icon("plus"))), body);
+  const render = async () => {
+    const assets = await listImages("photo").catch(() => []);
+    const all = collectPhotos(phone, assets);
+    const tabs = ["全部", ...new Set(all.map((p) => p.where))];
+    const list = all.filter((p) => tab === "全部" || p.where === tab);
+    body.replaceChildren(
+      h("div", { class: "sp-shop-cats" }, tabs.map((t) => h("button", { class: `sp-chip${tab === t ? " sp-on" : ""}`, onclick: () => (tab = t, void render()) }, t))),
+      list.length ? h(
+        "div",
+        { class: "sp-ph-grid" },
+        list.map((p) => {
+          const tile = h("button", { class: "sp-ph-tile", title: p.desc, onclick: () => pane.push(photoView(p)) }, p.asset ? null : h("span", null, p.desc));
+          if (p.asset) void imageUrl(p.asset.id).then((u) => u && (tile.style.backgroundImage = `url("${u}")`));
+          else tile.style.background = `linear-gradient(150deg, color-mix(in srgb, ${avatarColor(p.desc)} 35%, #fff), color-mix(in srgb, ${avatarColor(p.from)} 55%, #fff))`;
+          return tile;
+        })
+      ) : h("div", { class: "sp-empty" }, "还没有照片。聊天、朋友圈里的图片会自动出现在这里，也可以点右上角加自己的照片。")
+    );
+  };
+  void render();
+  return { el: el2, update: () => void render() };
+}
+function photoView(p) {
+  return (phone) => {
+    const back = phone.backFn(phone.creating);
+    const big = h("div", { class: "sp-ph-big" }, p.asset ? null : h("span", null, p.desc));
+    if (p.asset) void imageUrl(p.asset.id).then((u) => u && (big.style.backgroundImage = `url("${u}")`));
+    else big.style.background = `linear-gradient(150deg, color-mix(in srgb, ${avatarColor(p.desc)} 35%, #fff), color-mix(in srgb, ${avatarColor(p.from)} 55%, #fff))`;
+    const descEl = h("p", { class: "sp-share-text" }, p.desc);
+    const now2 = phone.app.state ? timeline(phone.app.state, phone.app.chat()).now.minutes : 0;
+    const share = async () => {
+      let desc = p.desc;
+      if (p.asset) {
+        const v = await sheet(phone, "描述这张照片", [{ label: "TA 会看到这段描述（看不到图片本身）", value: p.desc, multiline: true }], "分享");
+        if (!v) return;
+        desc = (v[0] ?? "").trim() || p.desc;
+        if (desc !== p.asset.name) await updateImage(p.asset.id, { name: desc.slice(0, 60) });
+      }
+      openShare(phone, { source: "photo", title: "照片", desc });
+    };
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, p.where),
+      h(
+        "div",
+        { class: "sp-app-body sp-form" },
+        big,
+        h("div", { class: "sp-fav-meta" }, h("span", null, `${p.from} · ${p.where}`), p.at !== void 0 ? h("time", null, chatTimeLabel(p.at, now2)) : null),
+        descEl,
+        h("button", { class: "sp-btn-primary", onclick: () => void share() }, "分享给…"),
+        h("button", { class: "sp-btn-plain", onclick: () => void phone.app.addFav({ kind: "photo", title: `${p.from}的照片`, desc: p.desc, from: p.from, ...p.asset ? { image: p.asset.id, ref: p.asset.id } : { ref: p.key } }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason)) }, "收藏"),
+        p.open ? h("button", { class: "sp-btn-plain", onclick: () => p.open() }, "查看原处") : null,
+        p.asset ? h(
+          "button",
+          {
+            class: "sp-cell sp-danger",
+            onclick: async () => {
+              if (!confirm("从相册删除这张照片？（素材库里也会删除）")) return;
+              await deleteImage(p.asset.id);
+              back();
+            }
+          },
+          "删除照片"
+        ) : null
+      )
+    );
+    return { el: el2 };
+  };
+}
+function searchApp(phone) {
+  const pane = phone.creating;
+  const input = h("input", { class: "sp-shop-search-in", placeholder: "搜索联系人、聊天、动态、商品、日程、备忘录…", "aria-label": "搜索" });
+  const body = h("div", { class: "sp-app-body sp-srch" });
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "搜索"), h("div", { class: "sp-srch-bar" }, h("div", { class: "sp-shop-search" }, icon("search", 16), input)), body);
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void render(), 200);
+  });
+  const group = (title, rows) => rows.length ? h("section", { class: "sp-srch-group" }, h("div", { class: "sp-section-title" }, `${title}（${rows.length}）`), h("div", { class: "sp-set-group" }, rows.slice(0, 20))) : null;
+  const row = (title, sub, run, glyph) => h("button", { class: "sp-srch-row", onclick: run }, h("span", { class: "sp-srch-ic" }, icon(glyph, 16)), h("span", { class: "sp-srch-main" }, h("b", null, title), h("small", null, ...sub)));
+  const render = async () => {
+    const q = input.value.trim();
+    const a = phone.app.state;
+    if (!q || !a) return body.replaceChildren(h("div", { class: "sp-empty" }, q ? "先在酒馆里打开一个聊天" : "输入关键词，一次搜索这个聊天里手机上的所有内容"));
+    const chat = phone.app.chat();
+    const has = (t) => !!t && t.toLowerCase().includes(q.toLowerCase());
+    const who2 = (id) => id === "user" ? "我" : displayName(a, id);
+    const people = Object.values(a.people).filter((p) => has(p.name) || p.aliases.some(has) || has(a.contacts[p.id]?.remark) || has(p.summary));
+    const msgs = a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat) && !a.deletedEvents.includes(e.id) && (has(String(e.payload.text ?? "")) || has(e.payload.share?.desc))).reverse();
+    const moments = momentStates(a, chat).filter((m) => has(m.text) || has(m.image) || m.comments.some((c) => has(c.text)));
+    const sq = squareState(a, chat);
+    const posts = [...sq.posts.values()].filter((p) => has(p.text) || has(p.trans)).reverse();
+    const shop = shopState(a, chat);
+    const items = [...shop.items.values()].filter((i) => has(i.name) || has(i.desc));
+    const orders = shop.orders.filter((o) => o.lines.some((l) => has(l.name)));
+    const cal = calendarItems(a, chat).filter((c) => has(c.title) || has(c.note) || has(c.place));
+    const notes = (a.notes ?? []).filter((n) => has(n.title) || has(n.text));
+    const favs = (a.favs ?? []).filter((f) => has(f.title) || has(f.desc));
+    const books = (await listBooks().catch(() => [])).filter((b) => has(b.title) || has(b.author));
+    const groups = nn(
+      group("联系人", people.map((p) => row(a.contacts[p.id]?.remark || p.name, mark(p.summary, q), () => phone.personViewFactory && pane.push(phone.personViewFactory(p.id)), "person"))),
+      group(
+        "聊天记录",
+        msgs.map((e) => {
+          const key = e.payload.group ? String(e.payload.group) : e.actor === "user" ? String(e.payload.to) : e.actor;
+          const text = String(e.payload.text ?? "") + (e.payload.share?.desc ?? "");
+          return row(`${who2(e.actor)}${e.payload.group ? "（群聊）" : ""}`, mark(text, q), () => openConversation(phone, key, !!e.payload.group), "chat");
+        })
+      ),
+      group("朋友圈", moments.map((m) => row(who2(m.actor), mark(`${m.text} ${m.image ?? ""}`, q), () => openMoments(phone), "moments"))),
+      group("广场", posts.map((p) => row(p.author === "user" ? "我" : sq.accounts.get(p.author)?.name ?? "", mark(`${p.text} ${p.trans ?? ""}`, q), () => pane.push(postView(p.id)), "square"))),
+      group("商品", items.map((i) => row(i.name, mark(i.desc || i.shop, q), () => pane.push(itemView(i.id)), "bag"))),
+      group("订单", orders.map((o) => row(o.lines.map((l) => l.name).join("、"), [o.to === "user" ? "自己买的" : `送给 ${who2(o.to)}`], () => pane.push(orderView(o.id)), "box"))),
+      group("日程", cal.map((c) => row(c.title, [c.date, c.place ? ` @${c.place}` : ""], () => pane.push(calendarView), "calendar"))),
+      group("备忘录", notes.map((n) => row(n.title || "无标题", mark(n.text, q), () => pane.push(noteEditor(n.id)), "note"))),
+      group("收藏", favs.map((f) => row(f.title, mark(f.desc, q), () => pane.push(favView(f.id)), "star"))),
+      group("书架", books.map((b) => row(b.title, [b.author || `${b.chapters.length} 章`], () => pane.push(bookView(b.id)), "book")))
+    );
+    body.replaceChildren(...groups.length ? groups : [h("div", { class: "sp-empty" }, `没有找到「${q}」`)]);
+  };
+  void render();
+  setTimeout(() => input.focus(), 0);
+  return { el: el2, update: () => void render() };
+}
 
 // src/ui/apps.ts
 var APPS = [
@@ -10345,11 +11466,11 @@ var APPS = [
   { id: "wallet", name: "钱包", glyph: "wallet", colors: ["#3a3a3c", "#111"], root: () => walletView },
   { id: "calendar", name: "日历", glyph: "calendar", colors: ["#ffffff", "#ececec"], root: () => calendarView },
   { id: "weather", name: "天气", glyph: "weather", colors: ["#7ec8ff", "#3d8bfd"], root: () => weatherView },
-  { id: "photos", name: "相册", glyph: "photo", colors: ["#ffd36e", "#ff9f43"], stage: "第四阶段", plan: "保存聊天和动态里的图片描述，以及纪念时刻。" },
-  { id: "favorites", name: "收藏", glyph: "star", colors: ["#ffb86c", "#f7743b"], stage: "第四阶段", plan: "收藏重要消息、礼物和纪念事件。" },
-  { id: "notes", name: "备忘录", glyph: "note", colors: ["#fff3a0", "#ffd43b"], stage: "第四阶段", plan: "手动记录，随时查看。" },
-  { id: "diary", name: "日记", glyph: "book", colors: ["#c3a6ff", "#8e6cf0"], stage: "第四阶段", plan: "按需生成日记并可以修改。" },
-  { id: "search", name: "搜索", glyph: "search", colors: ["#9aa5b1", "#5f6b78"], stage: "第四阶段", plan: "一次搜索联系人、消息、动态、账单、订单和日程。" },
+  { id: "reader", name: "阅读", glyph: "book", colors: ["#f6d7a7", "#c98b4b"], root: () => readerApp },
+  { id: "photos", name: "相册", glyph: "photo", colors: ["#ffd36e", "#ff9f43"], root: () => photosApp },
+  { id: "favorites", name: "收藏", glyph: "star", colors: ["#ffb86c", "#f7743b"], root: () => favsApp },
+  { id: "notes", name: "备忘录", glyph: "note", colors: ["#fff3a0", "#ffd43b"], root: () => notesApp },
+  { id: "search", name: "搜索", glyph: "search", colors: ["#9aa5b1", "#5f6b78"], root: () => searchApp },
   { id: "dating", name: "约会", glyph: "heart", colors: ["#ff8fb1", "#ff4f81"], stage: "第四阶段", plan: "可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。", optional: "dating" }
 ];
 function appIconEl(a, size = 28) {
@@ -11132,8 +12253,8 @@ function meView(phone) {
     const nick = h("input", { class: "sp-inline-field", value: me.nickname ?? "", placeholder: names().user, maxlength: 40, "aria-label": "昵称" });
     const sign = h("input", { class: "sp-inline-field", value: me.signature ?? "", placeholder: "未设置", maxlength: 60, "aria-label": "个性签名" });
     const bday = h("input", { class: "sp-inline-field", value: me.birthday ?? "", placeholder: "月-日，例如 03-21", maxlength: 5, "aria-label": "生日" });
-    const cover = h("span", { class: "sp-thumb sp-thumb-wide" });
-    void imageUrl(me.cover).then((u) => u && (cover.style.backgroundImage = `url("${u}")`));
+    const cover2 = h("span", { class: "sp-thumb sp-thumb-wide" });
+    void imageUrl(me.cover).then((u) => u && (cover2.style.backgroundImage = `url("${u}")`));
     body.replaceChildren(
       h(
         "div",
@@ -11162,7 +12283,7 @@ function meView(phone) {
             }
           },
           h("span", { class: "sp-cell-text" }, "朋友圈封面"),
-          me.cover ? cover : h("span", { class: "sp-cell-val" }, "未设置"),
+          me.cover ? cover2 : h("span", { class: "sp-cell-val" }, "未设置"),
           h("span", { class: "sp-chev" }, icon("chevron", 15))
         ),
         me.cover ? h("button", { class: "sp-cell sp-cell-row sp-danger", onclick: async () => (await app.setMe({ cover: void 0 }), render()) }, h("span", { class: "sp-cell-text" }, "移除封面")) : null

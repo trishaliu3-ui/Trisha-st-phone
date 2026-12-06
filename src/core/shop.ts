@@ -89,9 +89,26 @@ export interface CartLine {
   picked: boolean;
 }
 
+/** 人物给 {{user}} 买的东西：不占用 {{user}} 的订单和钱包，单独列出 */
+export interface ReceivedGift {
+  id: string;
+  from: string;
+  name: string;
+  desc: string;
+  image: string;
+  note?: string;
+  anonymous: boolean;
+  at: number;
+  span: number;
+  stage: ShipStage;
+  steps: { stage: ShipStage; at: number }[];
+  seq: number;
+}
+
 export interface ShopState {
   items: Map<string, ShopItem>;
   orders: Order[];
+  received: ReceivedGift[];
   now: number;
 }
 
@@ -117,7 +134,7 @@ export function spanOf(days: number, ship: 'standard' | 'express'): number {
 export function shopState(a: Archive, chat: ChatView): ShopState {
   const tl = timeline(a, chat);
   const now = tl.now.minutes;
-  const st: ShopState = { items: new Map(), orders: [], now };
+  const st: ShopState = { items: new Map(), orders: [], received: [], now };
   const byId = new Map<string, Order>();
   for (const e of a.events) {
     if (!e.type.startsWith('shop.') || !isEventEffective(a, e, chat)) continue;
@@ -166,6 +183,23 @@ export function shopState(a: Archive, chat: ChatView): ShopState {
       };
       byId.set(o.id, o);
       st.orders.push(o);
+    } else if (e.type === 'shop.gift') {
+      const at = tl.at.get(e.id) ?? now;
+      const span = num(p.span, 1440);
+      st.received.push({
+        id: String(p.gift),
+        from: e.actor,
+        name: String(p.name ?? ''),
+        desc: String(p.desc ?? ''),
+        image: String(p.image ?? ''),
+        ...(p.note ? { note: String(p.note) } : {}),
+        anonymous: !!p.anonymous,
+        at,
+        span,
+        stage: 'paid',
+        steps: stagesFor(at, span),
+        seq: e.seq,
+      });
     } else if (e.type === 'shop.refund') {
       const o = byId.get(String(p.order));
       if (o && !o.refunded) o.refunded = { amount: num(p.amount), reason: String(p.reason ?? ''), at: tl.at.get(e.id) ?? now };
@@ -179,7 +213,9 @@ export function shopState(a: Archive, chat: ChatView): ShopState {
     const t = o.refunded ? Math.min(now, o.refunded.at) : now;
     o.stage = [...o.steps].reverse().find(s => s.at <= t)?.stage ?? 'paid';
   }
+  for (const g of st.received) g.stage = [...g.steps].reverse().find(s => s.at <= now)?.stage ?? 'paid';
   st.orders.sort((x, y) => y.seq - x.seq);
+  st.received.sort((x, y) => y.seq - x.seq);
   return st;
 }
 
@@ -280,8 +316,9 @@ export function cartAdd(a: Archive, item: string, qty: number, option?: string):
 
 // ---------- 模型提议 ----------
 
-export function applyShop(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>): { outcome: Outcome; eventId?: string; reason?: string } {
+export function applyShop(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson?: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
   const type = String(p.type);
+  if (type === 'shop.gift') return applyGift(a, p, ctx, counts, resolvePerson);
   if (type !== 'shop.item') return { outcome: 'rejected', reason: `不支持的商店操作「${type}」` };
   counts[type] = (counts[type] ?? 0) + 1;
   if (counts[type]! > 20) return { outcome: 'rejected', reason: '超过本轮数量上限' };
@@ -329,8 +366,48 @@ export function describeOrder(a: Archive, o: Order, who: (id: string) => string,
   return `{{user}} ${o.anonymous ? '匿名' : ''}给 ${who(o.to)} 买了礼物：${what}${o.note ? `，附言“${o.note}”` : ''}（${status}${o.refunded ? '' : left}）${o.anonymous ? '。对方不知道是谁送的' : ''}`;
 }
 
-export const SHOP_TYPES = ['shop.item', 'shop.order', 'shop.refund', 'shop.review'];
+export const SHOP_TYPES = ['shop.item', 'shop.order', 'shop.refund', 'shop.review', 'shop.gift'];
 
 export function isShopEvent(e: PhoneEvent): boolean {
   return SHOP_TYPES.includes(e.type);
+}
+
+/** 人物给 {{user}} 买东西：正文里提到的（extracted），或人物主动（npc_initiative） */
+function applyGift(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson?: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
+  counts['shop.gift'] = (counts['shop.gift'] ?? 0) + 1;
+  if (counts['shop.gift']! > 2) return { outcome: 'rejected', reason: '一次最多两份礼物' };
+  if (p.actor === 'user') return { outcome: 'rejected', reason: '玩家自己买东西请在商店里下单' };
+  const actor = resolvePerson ? resolvePerson(p.actor) : p.actor && a.people[p.actor] ? p.actor : undefined;
+  if (!actor || actor === 'failed' || !a.people[actor]) return { outcome: 'rejected', reason: '送礼的人不存在' };
+  if (a.people[actor]!.status) return { outcome: 'rejected', reason: '这个人已经不能用手机了' };
+  if (a.contacts[actor]?.blocked) return { outcome: 'rejected', reason: '已被拉黑' };
+  const q = (p as any).item ?? {};
+  const name = String(q.name ?? '').trim().slice(0, 60);
+  if (!name) return { outcome: 'rejected', reason: '礼物缺少名称' };
+  // 同一个人同名的礼物还在路上：视为重复
+  const st = shopState(a, ctx.chat);
+  if (st.received.some(g => g.from === actor && g.name === name && g.stage !== 'delivered')) return { outcome: 'noop', reason: '这份礼物已经在路上了' };
+  const days = Math.max(0.05, Math.min(30, num(q.days, 1)));
+  const e = pushEvent(a, ctx, {
+    type: 'shop.gift',
+    origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative',
+    actor,
+    payload: {
+      gift: newId('gf'),
+      to: 'user',
+      name,
+      desc: String(q.desc ?? '').slice(0, 200),
+      image: String(q.image ?? '').slice(0, 160),
+      ...(p.note ? { note: String(p.note).slice(0, 100) } : {}),
+      ...((p as any).anonymous ? { anonymous: true } : {}),
+      span: Math.max(30, Math.round(days * 24 * 60)),
+    },
+  });
+  return { outcome: 'committed', eventId: e.id };
+}
+
+/** 给模型看：人物送给 {{user}} 的东西 */
+export function describeGift(g: ReceivedGift, who: (id: string) => string, now: number): string {
+  const status = g.stage === 'delivered' ? '已经送到 {{user}} 手里' : `${STAGE_LABEL[g.stage]}，预计 ${Math.max(1, Math.ceil((g.at + g.span - now) / 60))} 小时后送到`;
+  return `${who(g.from)}${g.anonymous ? '（匿名）' : ''}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ''}（${status}）${g.anonymous ? '。{{user}} 不知道是谁送的' : ''}`;
 }

@@ -1,6 +1,7 @@
 /** 商店 App：猜你喜欢、搜索、分类、送礼、购物车、下单、物流、退款、评价 */
 import { chatTimeLabel } from '../core/clock.ts';
-import { EXPRESS_FEE, orderLabel, orderStatus, STAGE_LABEL, type Order, type ShopItem, type ShopState } from '../core/shop.ts';
+import { EXPRESS_FEE, orderLabel, orderStatus, STAGE_LABEL, type Order, type ReceivedGift, type ShopItem, type ShopState } from '../core/shop.ts';
+import { openConversation } from './apps.ts';
 import { formatMoney, walletState, type WalletState } from '../core/social.ts';
 import type { Archive } from '../core/types.ts';
 import { avatarColor, h, icon, switchEl } from './dom.ts';
@@ -90,7 +91,7 @@ export function shopApp(phone: Phone): View {
   const app = phone.app;
   const wide = pane.width >= WIDE;
   let tab: Tab = 'home';
-  let orderTab: 'all' | 'going' | 'done' | 'refund' = 'all';
+  let orderTab: 'all' | 'going' | 'done' | 'refund' | 'got' = 'all';
   let autoTried = false;
   const body = h('div', { class: 'sp-app-body sp-shop-body' });
   const right = h('div', { class: 'sp-nav-right' });
@@ -220,13 +221,19 @@ export function shopApp(phone: Phone): View {
         );
       }
     } else {
-      const segs: [typeof orderTab, string][] = [['all', '全部'], ['going', '待收货'], ['done', '已签收'], ['refund', '退款']];
+      const segs: [typeof orderTab, string][] = [['all', '全部'], ['going', '待收货'], ['done', '已签收'], ['refund', '退款'], ['got', `收到的礼物${st.received.filter(g => g.stage !== 'delivered').length ? ' ·' : ''}`]];
       const list = st.orders.filter(o =>
         orderTab === 'all' ? true : orderTab === 'refund' ? !!o.refunded : orderTab === 'done' ? o.stage === 'delivered' && !o.refunded : o.stage !== 'delivered' && !o.refunded,
       );
       body.replaceChildren(
         h('div', { class: 'sp-sq-seg' }, segs.map(([k, l]) => h('button', { class: orderTab === k ? 'sp-on' : '', onclick: () => ((orderTab = k), render()) }, l))),
-        list.length ? h('div', { class: 'sp-shop-orders' }, list.map(o => orderCard(c, o, () => open(orderView(o.id))))) : h('div', { class: 'sp-empty' }, '还没有订单'),
+        orderTab === 'got'
+          ? st.received.length
+            ? h('div', { class: 'sp-shop-orders' }, st.received.map(g => giftCard(c, g, () => open(giftView(g.id)))))
+            : h('div', { class: 'sp-empty' }, '还没有人给你买过东西')
+          : list.length
+            ? h('div', { class: 'sp-shop-orders' }, list.map(o => orderCard(c, o, () => open(orderView(o.id)))))
+            : h('div', { class: 'sp-empty' }, '还没有订单'),
       );
     }
     body.scrollTop = keep;
@@ -363,6 +370,7 @@ export function itemView(id: string): ViewFactory {
       );
       bar.replaceChildren(
         h('button', { class: 'sp-shop-barbtn', 'aria-label': '分享', onclick: () => openShare(phone, { source: 'shop', title: it.name, desc: `${c.money(it.price)} · ${it.shop}\n${it.desc}` }) }, icon('share', 18), h('span', null, '分享')),
+        h('button', { class: 'sp-shop-barbtn', 'aria-label': '收藏', onclick: () => void app.addFav({ kind: 'shop', title: it.name, desc: `${c.money(it.price)} · ${it.shop}${it.desc ? `\n${it.desc}` : ''}`, ref: it.id }).then(r => phone.toast(r.ok ? '已收藏' : r.reason)) }, icon('star', 18), h('span', null, '收藏')),
         h('button', { class: 'sp-shop-barbtn', 'aria-label': '送人', onclick: () => go(c, checkoutView([{ item: it.id, qty, ...(option() ? { option: option() } : {}) }], it.for ?? 'pick')) }, icon('gift', 18), h('span', null, '送人')),
         h(
           'button',
@@ -577,4 +585,56 @@ async function review(phone: Phone, orderId: string, item: string, name: string)
   if (!v) return;
   const r = await phone.app.shopReview(orderId, item, Number(v[0]) || 5, v[1] ?? '');
   phone.toast(r.ok ? '评价已发布' : r.reason);
+}
+
+// ---------- 收到的礼物（别人花的钱，不进你的订单和钱包） ----------
+
+function giftFrom(c: Ctx, g: ReceivedGift): string {
+  return g.anonymous ? '匿名' : c.s.contacts[g.from]?.remark || c.s.people[g.from]?.name || '对方';
+}
+
+function giftCard(c: Ctx, g: ReceivedGift, onOpen: () => void): HTMLElement {
+  return h(
+    'button',
+    { class: 'sp-shop-ocard sp-shop-got', onclick: onOpen },
+    h('div', { class: 'sp-shop-ohead' }, h('span', { class: 'sp-shop-to' }, icon('gift', 13), `${giftFrom(c, g)} 送你的`), h('b', { class: `sp-shop-ostatus sp-st-${g.stage}` }, STAGE_LABEL[g.stage])),
+    h('div', { class: 'sp-shop-orow' }, pic({ name: g.name, image: g.image }, 'sm'), h('div', { class: 'sp-shop-cmain' }, h('div', { class: 'sp-shop-cname' }, g.name), g.note ? h('div', { class: 'sp-row-sub' }, `“${g.note}”`) : null)),
+  );
+}
+
+function giftView(giftId: string): ViewFactory {
+  return (phone: Phone): View => {
+    const body = h('div', { class: 'sp-app-body sp-form sp-shop-order' });
+    const el = h('div', { class: 'sp-app-screen sp-shop' }, nav(phone, '收到的礼物'), body);
+    const render = () => {
+      const c = ctxOf(phone);
+      if (!c) return;
+      const g = c.st.received.find(x => x.id === giftId);
+      if (!g) return body.replaceChildren(h('div', { class: 'sp-empty' }, '已失效（剧情回退了）'));
+      const now = c.st.now;
+      const idx = g.steps.findIndex(s => s.stage === g.stage);
+      const eta = g.at + g.span - now;
+      body.replaceChildren(
+        ...nn(
+          h('div', { class: `sp-shop-ohero sp-shop-gifthero sp-st-${g.stage}` }, h('b', null, g.stage === 'delivered' ? '礼物到了' : STAGE_LABEL[g.stage]), h('span', null, g.stage === 'delivered' ? `${giftFrom(c, g)} 送你的` : eta < 60 ? '马上就到' : eta < 1440 ? `预计 ${Math.ceil(eta / 60)} 小时后送达` : `预计 ${Math.ceil(eta / 1440)} 天后送达`)),
+          pic({ name: g.name, image: g.image }, 'lg'),
+          h('h2', { class: 'sp-shop-title' }, g.name),
+          g.desc ? h('p', { class: 'sp-shop-desc' }, g.desc) : null,
+          g.note ? h('div', { class: 'sp-shop-reasonbox' }, icon('gift', 15), h('span', null, `附言：${g.note}`)) : null,
+          h(
+            'ol',
+            { class: 'sp-shop-track' },
+            [...g.steps].reverse().map((s, i, all) => {
+              const reached = all.length - 1 - i <= idx;
+              return h('li', { class: reached ? 'sp-on' : '' }, h('i'), h('div', null, h('b', null, STAGE_LABEL[s.stage]), h('span', null, reached ? chatTimeLabel(s.at, now) : '')));
+            }),
+          ),
+          g.anonymous ? h('p', { class: 'sp-hint' }, '对方匿名送的，你不知道是谁。') : h('button', { class: 'sp-btn-primary', onclick: () => openConversation(phone, g.from) }, `给 ${giftFrom(c, g)} 发消息`),
+          h('p', { class: 'sp-hint' }, '这是对方花钱买的，不会出现在你的订单里，也不动你的钱包。'),
+        ),
+      );
+    };
+    render();
+    return { el, update: render };
+  };
 }

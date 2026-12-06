@@ -6,7 +6,7 @@ import { recalledMap, redPacketStates, richLabel } from './wechat.ts';
 import { chatTimeLabel, parts, storyNow, timeline, timeStr, WEEKDAYS, type StoryTime } from './clock.ts';
 import { lunarOf, upcoming } from './calendar.ts';
 import { describeSquare, squareRelated, squareState, type SquareState } from './square.ts';
-import { describeOrder, shopState } from './shop.ts';
+import { describeGift, describeOrder, shopState } from './shop.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -155,6 +155,7 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     const recent = o.stage !== 'delivered' || shop.now - (o.at + o.span) < 3 * 1440;
     if (recent && !(o.refunded && o.to === 'user')) history.push(`- ${describeOrder(a, o, id => who(a, id), shop.now)}`);
   }
+  for (const g of shop.received.slice(0, 10)) if (g.stage !== 'delivered' || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, id => who(a, id), shop.now)}`);
   if (history.length) out.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push('【手机日历：接下来 7 天】', ...soon.map(x => `- ${x}`));
@@ -222,11 +223,12 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
 14. 红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。
 15. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
 16. 人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。
-17. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再按自己的性格和与{{user}}的关系回应——可以吐槽、夸、追问、联想到自己、不感兴趣只回一个表情，或者干脆不回；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。
+17. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再按自己的性格和与{{user}}的关系回应——可以吐槽、夸、追问、联想到自己、不感兴趣只回一个表情，或者干脆不回；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评（喜欢哪句、吐槽角色、联想到你们俩、问后面怎么样了），只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。
 18. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
 19. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
 20. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
 21. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
+22. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -255,6 +257,7 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
   {"ref":"t1","type":"clock.set","origin":"extracted","date":"2026-03-07","time":"21:30","place":"学校宿舍","weather":"小雨","basis":"正文写到晚自习结束回宿舍"},
   {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
   {"ref":"a1","type":"calendar.add","origin":"extracted","title":"一起看篮球赛","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
+  {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"羊绒围巾 燕麦色","desc":"软软的，冬天戴","image":"燕麦色围巾装在牛皮纸盒里","days":2},"note":"天冷了","basis":"正文写他偷偷下单了围巾"},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
@@ -351,6 +354,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
         .join('\n')}`,
     );
   const gifts = shopState(a, chat).orders.filter(o => o.to !== 'user' && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  const received = shopState(a, chat).received.filter(g => !narrow || g.from === input.scopePersonId).slice(0, 4);
+  if (received.length) sections.push(`【人物给 {{user}} 买的东西】\n${received.map(g => describeGift(g, id => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join('\n')}`);
   if (gifts.length) {
     const now = shopState(a, chat).now;
     sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】\n${gifts.map(o => describeOrder(a, o, id => `${displayName(a, id)}(${id})`, now)).join('\n')}`);

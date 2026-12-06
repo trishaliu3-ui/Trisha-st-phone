@@ -101,3 +101,31 @@ test('商店：购物车不算剧情；提示词按模式生成', () => {
   assert.match(s.user, /搜索了「发夹」/);
   assert.match(s.user, /余额 ¥500\.00/);
 });
+
+test('人物给 {{user}} 买东西：单独列出，不进 {{user}} 的订单和钱包；按剧情时间送到', () => {
+  const { a, lin } = seed();
+  const before = walletState(a, chat).available;
+  const res = applyProposals(
+    a,
+    [
+      { type: 'shop.gift', origin: 'extracted', actor: lin.id, item: { name: '羊绒围巾', desc: '燕麦色', days: 1 }, note: '天冷了' } as any,
+      { type: 'shop.gift', origin: 'npc_initiative', actor: lin.id, item: { name: '羊绒围巾', days: 1 } } as any,
+      { type: 'shop.gift', origin: 'npc_initiative', actor: 'user', item: { name: '自己买' } } as any,
+      { type: 'shop.gift', origin: 'npc_initiative', actor: 'nobody', item: { name: 'x' } } as any,
+    ],
+    ctx({ kind: 'reply', requestId: 'g', anchor: { mid: 'm2', swipe: 0 } }),
+  );
+  assert.deepEqual(res.map(r => r.outcome), ['committed', 'noop', 'rejected', 'rejected']);
+  let st = shopState(a, chat);
+  assert.equal(st.orders.length, 0);
+  assert.equal(st.received.length, 1);
+  assert.equal(walletState(a, chat).available, before);
+  assert.match(buildInjection(a, chat).text, /林澈给 \{\{user\}\} 买了：羊绒围巾/);
+  setClock(a, ctx({ kind: 'reply', requestId: 'c', anchor: { mid: 'm3', swipe: 0 } }), { minutes: M('2026-03-08', '11:00'), source: 'story' });
+  st = shopState(a, chat);
+  assert.equal(st.received[0]!.stage, 'delivered');
+  // 那条回复被换掉：礼物也没了
+  assert.equal(shopState(a, chatOf(['m0', 0], ['m1', 0], ['m2', 1])).received.length, 0);
+  // 提示词里告诉模型可以送礼
+  assert.match(buildUpdatePrompt(a, chat, { mode: 'reply', charName: '林澈', userName: '小雨', lore: '', recentStory: [] }).system, /shop\.gift/);
+});

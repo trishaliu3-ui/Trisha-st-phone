@@ -45,6 +45,7 @@ export const ASSET_KINDS: { id: string; label: string }[] = [
   { id: 'head', label: '公仔头' },
   { id: 'charm', label: '挂饰' },
   { id: 'cover', label: '朋友圈封面' },
+  { id: 'photo', label: '相册照片' },
   { id: 'other', label: '其他' },
 ];
 
