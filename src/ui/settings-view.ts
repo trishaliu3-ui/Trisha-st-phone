@@ -451,10 +451,28 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       { key: 'live', label: '电话、小游戏、收邮件、排课表' },
     ];
     const choices = [{ label: '酒馆主 API', value: 'main' }, ...api.profiles.map(p => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ''}`, value: p.id }))];
+    const keys = feats.map(f => f.key);
+    const same = keys.every(k => api.use[k] === api.use.update);
+    const setAll = (v: string) => {
+      if (!v) return;
+      for (const k of keys) api.use[k] = v;
+      saveSettings();
+      for (const el of perFeature.querySelectorAll('select')) el.value = v;
+    };
+    // 大多数人只需要“全部用哪个”；按功能分开放在折叠的进阶里
+    const perFeature = h(
+      'details',
+      { class: 'sp-set-adv', ...(same ? {} : { open: true }) },
+      h('summary', null, '按功能分别选（进阶）'),
+      h('p', { class: 'sp-set-note' }, '例如广场、商店用便宜的小模型，消息更新用酒馆主 API。'),
+      ...feats.map(f => row(f.label, select(choices, () => api.use[f.key], v => ((api.use[f.key] = v), saveSettings(), (allSel.value = keys.every(k => api.use[k] === api.use.update) ? api.use.update : ''))))),
+    );
+    const allSel = h('select', { class: 'sp-set-select', onchange: (e: Event) => setAll((e.target as HTMLSelectElement).value) }, ...(same ? [] : [h('option', { value: '' }, '各功能不同')]), ...choices.map(c => h('option', { value: c.value }, c.label))) as HTMLSelectElement;
+    allSel.value = same ? api.use.update : '';
     return [
       section(
-        'API 配置',
-        h('p', { class: 'sp-set-note' }, '默认所有内容都用酒馆当前连接的 API。也可以在这里保存几套 OpenAI 兼容的 API（例如便宜的小模型），再给每个功能单独选择。'),
+        'API',
+        h('p', { class: 'sp-set-note' }, '默认手机里的内容都用酒馆当前连接的 API，不用设置。想省额度或换个模型，可以新建一套 OpenAI 兼容的 API。'),
         ...api.profiles.map(p =>
           h(
             'button',
@@ -465,7 +483,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         ),
         h('button', { class: 'sp-set-row sp-set-link sp-set-add', onclick: () => phone.openDetail(pane, apiEditView(null)) }, h('span', { class: 'sp-set-label' }, '＋ 新建 API 配置')),
       ),
-      section('每个功能用哪个', ...feats.map(f => row(f.label, select(choices, () => api.use[f.key], v => ((api.use[f.key] = v), saveSettings()))))),
+      ...(api.profiles.length ? [section('用哪个', row('手机里的内容都用', allSel), perFeature)] : []),
       section(
         '网络图片',
         row('商品用网上的图', toggle(() => s.webImages, v => (s.webImages = v)), '从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站'),

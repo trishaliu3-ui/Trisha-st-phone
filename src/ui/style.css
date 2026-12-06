@@ -1907,32 +1907,26 @@
 #stphone-root .sp-ears[data-char='panda'] .sp-ear { background-color: #262321 !important; }
 #stphone-root .sp-ears[data-char='panda'] .sp-ear i { display: none; }
 
-/* ---------- 折叠动画：左半屏像书的封面一样合到右边 / 翻开（转轴在合上后的左侧） ---------- */
-#stphone-root.sp-folding .sp-case { transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1), height 0.5s; }
-#stphone-root.sp-folding .sp-screen { transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
-#stphone-root.sp-folding .sp-ears { transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
-#stphone-root.sp-folding .sp-screen::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 95;
-  width: 50%;
-  background: linear-gradient(270deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.12) 35%, rgba(255, 255, 255, 0.1));
-  transform-origin: right center;
-  pointer-events: none;
-}
-#stphone-root.sp-fold-in .sp-screen::after { animation: sp-fold-in 0.5s ease-in forwards; }
-#stphone-root.sp-fold-out .sp-screen::after { animation: sp-fold-out 0.5s ease-out forwards; }
-@keyframes sp-fold-in { from { transform: perspective(1200px) rotateY(0); opacity: 0.2; } to { transform: perspective(1200px) rotateY(85deg); opacity: 1; } }
-@keyframes sp-fold-out { from { transform: perspective(1200px) rotateY(85deg); opacity: 1; } to { transform: perspective(1200px) rotateY(0); opacity: 0; } }
-#stphone-root.sp-folding { transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+/* ---------- 折叠动画（书本式，转轴竖在中间）：左半块绕转轴翻到右半块上面，背面是外屏；展开时翻回来 ---------- */
+#stphone-root .sp-flap-wrap { position: absolute; z-index: 6; perspective: 2600px; perspective-origin: 50% 50%; pointer-events: none; }
+#stphone-root .sp-flap { position: absolute; left: 0; top: 0; height: 100%; transform-origin: right center; transform-style: preserve-3d; }
+#stphone-root .sp-flap.sp-flap-go { transition: transform 0.6s cubic-bezier(0.45, 0.05, 0.3, 1); }
+#stphone-root .sp-flap-face { position: absolute; inset: 0; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+#stphone-root .sp-flap-clone { position: absolute !important; left: 0 !important; top: 0 !important; transition: none !important; box-shadow: none !important; clip-path: none !important; }
+#stphone-root .sp-flap-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.35)); opacity: 0; transition: opacity 0.6s; }
+#stphone-root .sp-flap-closing .sp-flap-shade { opacity: 1; }
+#stphone-root .sp-flap-back { transform: rotateY(180deg); box-sizing: border-box; padding: var(--sp-case-t); border-radius: calc(var(--sp-r) + var(--sp-bezel) + var(--sp-case-t)); background: var(--sp-case-solid, #ddd); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3); }
+#stphone-root .sp-flap-cover { position: relative; height: 100%; box-sizing: border-box; padding: var(--sp-bezel); border-radius: calc(var(--sp-r) + var(--sp-bezel)); background: #0b0b0c; }
+#stphone-root .sp-flap-cover::before { content: ''; position: absolute; inset: var(--sp-bezel); border-radius: var(--sp-r); background: var(--sp-wall, #888) center / cover; }
+#stphone-root .sp-flap-cover b { position: absolute; left: 0; right: 0; top: 22%; text-align: center; font-size: 58px; font-weight: 300; color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
+#stphone-root .sp-flap-island { position: absolute; left: 50%; top: calc(var(--sp-bezel) + 12px); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #000; z-index: 1; }
+/* 翻页期间：真机身只露右半边（左半边由翻页代替），耳朵和小爪子先藏一下 */
+#stphone-root.sp-flap-on .sp-case { clip-path: inset(-60px -60px -60px 50%); }
+#stphone-root.sp-folding .sp-ears, #stphone-root.sp-folding .sp-front { opacity: 0; transition: opacity 0.15s; }
 /* 合上时转轴在左侧：用两段转轴盖露在左边缘 */
 #stphone-root:not(.sp-unfolded) .sp-hinge { display: block; left: -2px; margin-left: 0; width: 3px; height: 26px; }
 #stphone-root:not(.sp-unfolded) .sp-hinge-top { top: 18%; }
 #stphone-root:not(.sp-unfolded) .sp-hinge-bottom { top: auto; bottom: 18%; }
-@media (prefers-reduced-motion: reduce) { #stphone-root.sp-folding .sp-screen::after { animation: none; display: none; } }
 
 /* ---------- 素材库 ---------- */
 #stphone-root .sp-lib-sheet { max-height: 86%; display: flex; flex-direction: column; }
@@ -2680,3 +2674,9 @@
 #stphone-root.sp-unfolded .sp-call-self { right: auto; left: 28px; top: 56px; }
 #stphone-root.sp-unfolded .sp-call[data-kind='video'][data-phase='connected'] .sp-call-caption { margin-right: 0; min-height: 0; }
 #stphone-root .sp-call textarea.sp-call-input::placeholder { color: rgba(255, 255, 255, 0.6); opacity: 1; }
+#stphone-root .sp-set-adv { border-top: 0.5px solid var(--sp-line); }
+#stphone-root .sp-set-adv summary { padding: 11px 14px; font-size: 14px; color: var(--sp-accent); cursor: pointer; list-style: none; }
+#stphone-root .sp-set-adv summary::-webkit-details-marker { display: none; }
+#stphone-root .sp-set-adv summary::after { content: ' ›'; display: inline-block; transition: transform 0.2s; }
+#stphone-root .sp-set-adv[open] summary::after { transform: rotate(90deg); }
+#stphone-root .sp-set-adv .sp-set-note { padding: 0 14px 6px; }

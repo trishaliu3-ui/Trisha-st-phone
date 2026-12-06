@@ -562,22 +562,89 @@ export class Phone {
   }
 
   /** 合上 / 展开：右半屏像书页一样翻过来（或翻开），机身宽度跟着变 */
+  /**
+   * 书本式折叠（iPhone Duo）：转轴在中间、竖着。
+   * 合上：左半块绕转轴翻过来，盖在右半块上，翻过来的背面就是外屏；右边缘不动。
+   * 展开：反过来，外屏那一面绕转轴翻回左边，露出内屏的左半块。
+   * 动画期间用一块“翻页”盖住左半边：正面是内屏左半边的样子，背面是外屏。
+   */
   toggleFold(): void {
+    if (this.root.classList.contains('sp-folding')) return;
     const folding = !this.settings.folded;
-    this.root.classList.add('sp-folding', folding ? 'sp-fold-in' : 'sp-fold-out');
-    // 书本式：右半边不动，左半边合过来 / 翻出去，所以手机的右边缘保持在原位
-    const before = this.caseSize().w;
-    this.settings.folded = folding;
-    const after = this.caseSize().w;
-    const pos = this.decor ? this.settings.decorPos : this.settings.pos;
-    const cur = pos ?? this.current;
-    const shifted = { x: cur.x + (before - after) * this.scale(), y: cur.y };
-    if (this.decor) this.settings.decorPos = shifted;
-    else this.settings.pos = shifted;
-    saveSettings();
-    this.syncFold(true);
-    clearTimeout(this.foldTimer);
-    this.foldTimer = setTimeout(() => this.root.classList.remove('sp-folding', 'sp-fold-in', 'sp-fold-out'), 560);
+    const animate = this.visible && !this.decor && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const apply = () => {
+      const before = this.caseSize().w;
+      this.settings.folded = folding;
+      const after = this.caseSize().w;
+      const pos = this.decor ? this.settings.decorPos : this.settings.pos;
+      const cur = pos ?? this.current;
+      const shifted = { x: cur.x + (before - after) * this.scale(), y: cur.y };
+      if (this.decor) this.settings.decorPos = shifted;
+      else this.settings.pos = shifted;
+      saveSettings();
+      this.syncFold(true);
+    };
+    if (!animate) return apply();
+    const DUR = 620;
+    this.root.classList.add('sp-folding');
+    if (folding) {
+      // 先在展开的样子上做翻页，翻完再换成合上的手机
+      const flap = this.makeFlap(0);
+      requestAnimationFrame(() => requestAnimationFrame(() => flap.turn(180)));
+      setTimeout(() => {
+        apply();
+        flap.remove();
+        this.root.classList.remove('sp-folding');
+      }, DUR);
+    } else {
+      // 先换成展开的手机（左半边藏起来），再把外屏那一面翻回左边
+      apply();
+      requestAnimationFrame(() => {
+        const flap = this.makeFlap(180);
+        requestAnimationFrame(() => requestAnimationFrame(() => flap.turn(0)));
+        setTimeout(() => {
+          flap.remove();
+          this.root.classList.remove('sp-folding');
+        }, DUR);
+      });
+    }
+  }
+
+  /** 折叠动画用的翻页：盖在展开手机的左半边，绕中间的转轴转 */
+  private makeFlap(start: 0 | 180): { turn: (deg: number) => void; remove: () => void } {
+    const c = this.caseEl;
+    const w = c.offsetWidth;
+    const hgt = c.offsetHeight;
+    // 正面：此刻机身左半边的样子（复制一份，滚动位置也带上）
+    const clone = c.cloneNode(true) as HTMLElement;
+    const src = c.querySelectorAll<HTMLElement>('*');
+    const dst = clone.querySelectorAll<HTMLElement>('*');
+    src.forEach((el, i) => {
+      if (el.scrollTop && dst[i]) dst[i]!.dataset.st = String(el.scrollTop);
+    });
+    clone.classList.add('sp-flap-clone');
+    clone.removeAttribute('title');
+    clone.style.width = `${w}px`;
+    clone.style.height = `${hgt}px`;
+    const time = this.statusBar.querySelector('.sp-time')?.textContent ?? '';
+    const front = h('div', { class: 'sp-flap-face sp-flap-front' }, clone, h('i', { class: 'sp-flap-shade' }));
+    const back = h('div', { class: 'sp-flap-face sp-flap-back' }, h('div', { class: 'sp-flap-cover' }, h('span', { class: 'sp-flap-island' }), h('b', null, time)));
+    const flap = h('div', { class: 'sp-flap', style: { width: `${w / 2}px`, transform: `rotateY(${start}deg)` } }, front, back);
+    const wrap = h('div', { class: 'sp-flap-wrap', 'aria-hidden': 'true', style: { left: `${c.offsetLeft}px`, top: `${c.offsetTop}px`, width: `${w}px`, height: `${hgt}px` } }, flap);
+    this.root.append(wrap);
+    for (const el of clone.querySelectorAll<HTMLElement>('[data-st]')) el.scrollTop = Number(el.dataset.st);
+    this.root.classList.add('sp-flap-on');
+    return {
+      turn: deg => {
+        flap.classList.add('sp-flap-go');
+        flap.style.transform = `rotateY(${deg}deg)`;
+        wrap.classList.toggle('sp-flap-closing', deg === 180);
+      },
+      remove: () => {
+        wrap.remove();
+        this.root.classList.remove('sp-flap-on');
+      },
+    };
   }
 
   private foldTimer: ReturnType<typeof setTimeout> | undefined;
