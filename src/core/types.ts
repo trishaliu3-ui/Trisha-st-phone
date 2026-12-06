@@ -89,7 +89,11 @@ export type EventType =
   | 'shop.refund'
   | 'shop.review'
   /** 人物给 {{user}} 买的东西 */
-  | 'shop.gift';
+  | 'shop.gift'
+  /** 信件 / 邮件 */
+  | 'mail.send'
+  /** 小游戏的结果（提供给正文） */
+  | 'game.result';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
@@ -146,6 +150,8 @@ export interface Person {
   status?: 'dead' | 'missing';
   /** 头像：本机素材 ID（图片存在浏览器里，不发给模型） */
   avatar?: string;
+  /** {{user}} 记下的“不像 TA”的注意事项，生成时都会带上 */
+  donts?: string[];
   /** 自动生成的人物所属的楼层；手动创建的人物为空，不随重新生成删除 */
   anchor?: Anchor | null;
 }
@@ -211,6 +217,24 @@ export interface Archive {
   notes?: MemoNote[];
   /** 收藏（保存当时的内容快照） */
   favs?: Fav[];
+  /** 读过的信（邮件 ID） */
+  mailRead?: string[];
+  /** 小游戏的进行中对局（不算剧情；结束后记一条 game.result） */
+  games?: GameSession[];
+  /** 记账：手动记的手机外的花销（现金、线下），以及月预算 */
+  bills?: { items: ManualBill[]; budget?: number };
+}
+
+export interface ManualBill {
+  id: string;
+  /** 分；支出为负、收入为正 */
+  amount: number;
+  cat: string;
+  note: string;
+  /** 剧情时间（分钟） */
+  at: number;
+  /** 同时改了钱包余额（对应一条余额修正） */
+  wallet?: boolean;
 }
 
 export interface MemoNote {
@@ -277,4 +301,17 @@ export interface MeProfile {
   nickname?: string;
   /** 生日 MM-DD */
   birthday?: string;
+}
+
+export type GameKind = 'gomoku' | 'truth' | 'guess' | 'soup' | 'chain';
+
+export interface GameSession {
+  id: string;
+  kind: GameKind;
+  with: string;
+  /** 游戏自己的状态（棋盘、谜底、轮到谁……） */
+  state: Record<string, unknown>;
+  log: { who: string; text: string }[];
+  over?: string;
+  created: number;
 }

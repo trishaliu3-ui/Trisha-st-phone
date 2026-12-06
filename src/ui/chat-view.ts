@@ -483,6 +483,19 @@ function convView(ref: ConvRef) {
           run: () => void app.recall(m.eventId).then(r => !r.ok && phone.toast(r.reason)),
         });
       if (!m.mine) items.push({ label: '拍一拍', glyph: 'hand', run: () => void doPat(m.actor) });
+      if (!m.mine && m.status === 'committed')
+        items.push({
+          label: '不像 TA',
+          glyph: 'edit',
+          run: async () => {
+            const v = await sheet(phone, '这条不像 TA', [{ label: '哪里不像？写一句，以后生成都会注意（例如：TA 不会撒娇 / TA 不知道这件事）', multiline: true }], '记下', { label: '同时删掉这条消息', key: 'del' });
+            if (!v) return;
+            const r = await app.addDont(m.actor, v[0] ?? '');
+            if (!r.ok) return phone.toast(r.reason);
+            if (v[1] === 'del') await app.deleteMessage(m.eventId);
+            phone.toast('已记下，可以在 TA 的资料卡里查看和删除');
+          },
+        });
       items.push({ label: '删除', glyph: 'trash', run: () => void app.deleteMessage(m.eventId).then(r => !r.ok && phone.toast(r.reason)) });
       items.push({
         label: '作废',

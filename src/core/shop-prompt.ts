@@ -5,6 +5,7 @@ import { storyNow } from './clock.ts';
 import { formatMoney, walletState } from './social.ts';
 import { orderLabel, shopState } from './shop.ts';
 import { PROTOCOL_VERSION, type Archive } from './types.ts';
+import { SHARED_RULES } from './style.ts';
 import { displayName } from './views.ts';
 
 export type ShopMode = 'home' | 'search' | 'gift' | 'category';
@@ -22,6 +23,8 @@ export interface ShopInput {
 }
 
 const RULES = `你是“小手机”插件里「商店」App 的商品生成器。你不写剧情，只按格式输出商品，程序校验后上架。
+
+${SHARED_RULES}
 
 规则：
 1. 商品、店铺、价格水平、配送方式都要符合剧情的世界观和时代（现代都市就是网购平台；古代、架空、末日、校园等世界按那个世界的“集市/商行/补给站/小卖部”来写，但仍然是能在手机上下单的形式）。货币按 {{user}} 钱包的币种和这个世界的物价，price 写“元”为单位的数字（可以带两位小数）。

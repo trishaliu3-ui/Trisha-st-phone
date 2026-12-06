@@ -8,6 +8,10 @@ import { applyClock, dmReadState } from './clock.ts';
 import { applyCalendar } from './calendar.ts';
 import { applySquare, type SquareBatch } from './square.ts';
 import { applyShop } from './shop.ts';
+import { applyMail } from './mail.ts';
+import { recentTexts, styleProblem } from './style.ts';
+
+const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter' };
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -161,6 +165,18 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       return;
     }
 
+    // 风格检查：人物主动发的内容不能有动作描写、太长、表情太多或和自己最近说的话几乎一样
+    if (p.origin !== 'extracted' && p.actor && p.actor !== 'user' && STYLE_CHECKED[type]) {
+      const text = String(p.content?.text ?? p.content?.voice ?? '');
+      const who = resolvePerson(p.actor);
+      const id = who && who !== 'failed' ? who : p.actor;
+      const problem = styleProblem(text, recentTexts(a, ctx.chat, id), STYLE_CHECKED[type]!);
+      if (problem) {
+        done('rejected', { reason: `风格检查：${problem}` });
+        return;
+      }
+    }
+
     if (p.kind === 'unsure') {
       done('needs_info', { reason: p.missing || '无法确定是新操作还是复述' });
       return;
@@ -306,6 +322,10 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       }
 
       default: {
+        if (type === 'mail.send') {
+          const r = applyMail(a, p, ctx, sqBatch.counts, resolvePerson);
+          return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+        }
         if (type.startsWith('shop.')) {
           const r = applyShop(a, p, ctx, sqBatch.counts, resolvePerson);
           return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });

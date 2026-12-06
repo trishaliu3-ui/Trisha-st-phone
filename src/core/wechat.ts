@@ -20,7 +20,7 @@ export interface RichContent {
   share?: ShareContent;
 }
 
-export const SHARE_SOURCES: Record<string, string> = { moment: '朋友圈', link: '链接', chat: '聊天记录', square: '广场', calendar: '日程', shop: '商品', book: '小说片段', note: '备忘录', photo: '照片', fav: '收藏' };
+export const SHARE_SOURCES: Record<string, string> = { moment: '朋友圈', link: '链接', chat: '聊天记录', square: '广场', calendar: '日程', shop: '商品', book: '小说片段', note: '备忘录', photo: '照片', fav: '收藏', mail: '信件', game: '小游戏' };
 
 /** 整理分享内容：截断过长字段，聊天记录最多 30 条 */
 export function cleanShare(sh: Partial<ShareContent> | undefined): ShareContent | null {

@@ -4,6 +4,7 @@ import { describeNow } from './context.ts';
 import { storyNow } from './clock.ts';
 import { displayName } from './views.ts';
 import { PROTOCOL_VERSION, type Archive } from './types.ts';
+import { personNotes, SHARED_RULES } from './style.ts';
 import { LANGS, likeCount, repostCount, sqName, squareState, type SqPost, type SquareState } from './square.ts';
 
 export type SquareMode = 'feed' | 'trends' | 'topic' | 'react' | 'dm' | 'account';
@@ -25,6 +26,8 @@ export interface SquareInput {
 }
 
 const RULES = `你是“小手机”插件里「广场」App 的内容生成器。广场是一个类似 Twitter / X 的公开社交平台：不用加好友，谁都可以看、点赞、评论、转发、引用、关注、私信。你不写剧情，只按格式输出候选提议，程序校验后生效。
+
+${SHARED_RULES}
 
 世界观：
 1. 广场存在于剧情的世界里，用户来自这个世界观允许的地方。平台的风格、能聊的事、科技水平都要符合世界设定（古代/架空/校园/末日等世界就按该世界的“网络”来写）。
@@ -63,7 +66,7 @@ export function buildSquarePrompt(a: Archive, chat: ChatView, input: SquareInput
   const st = squareState(a, chat);
   const people = Object.values(a.people)
     .filter(p => !p.status)
-    .map(p => `- ${p.id}｜${p.name}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}`);
+    .map(p => `- ${p.id}｜${p.name}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}${personNotes(p)}`);
   const accounts = [...st.accounts.values()]
     .sort((x, y) => y.seq - x.seq)
     .slice(0, 40)

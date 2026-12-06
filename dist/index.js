@@ -1,5 +1,5 @@
 // src/core/wechat.ts
-var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品", book: "小说片段", note: "备忘录", photo: "照片", fav: "收藏" };
+var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品", book: "小说片段", note: "备忘录", photo: "照片", fav: "收藏", mail: "信件", game: "小游戏" };
 function cleanShare(sh) {
   if (!sh) return null;
   const title = String(sh.title ?? "").trim().slice(0, 80);
@@ -838,12 +838,12 @@ function realMinutes(now2 = /* @__PURE__ */ new Date()) {
 function chatTimeLabel(t, now2) {
   const p = parts(t);
   const diff = dayIndex(now2) - dayIndex(t);
-  const hm = timeStr(p);
-  if (diff === 0) return hm;
-  if (diff === 1) return `昨天 ${hm}`;
-  if (diff > 1 && diff < 7) return `${WEEKDAYS[p.wd]} ${hm}`;
+  const hm2 = timeStr(p);
+  if (diff === 0) return hm2;
+  if (diff === 1) return `昨天 ${hm2}`;
+  if (diff > 1 && diff < 7) return `${WEEKDAYS[p.wd]} ${hm2}`;
   const n = parts(now2);
-  return p.y === n.y ? `${p.m}月${p.d}日 ${hm}` : `${p.y}年${p.m}月${p.d}日 ${hm}`;
+  return p.y === n.y ? `${p.m}月${p.d}日 ${hm2}` : `${p.y}年${p.m}月${p.d}日 ${hm2}`;
 }
 var TICKS = /* @__PURE__ */ new Set(["dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "redpacket.send", "redpacket.grab", "pat", "moment.post", "moment.comment", "contact.request", "contact.respond"]);
 function hash(s) {
@@ -985,7 +985,8 @@ function dmReadState(a, chat, personId) {
 }
 
 // src/core/calendar.ts
-var USER_KINDS = [["activity", "活动"], ["date", "约会"], ["plan", "安排"], ["exam", "考试"], ["work", "工作"], ["reminder", "提醒"], ["anniversary", "纪念日"]];
+var USER_KINDS = [["activity", "活动"], ["date", "约会"], ["plan", "安排"], ["exam", "考试"], ["work", "工作"], ["reminder", "提醒"], ["anniversary", "纪念日"], ["class", "课程"], ["shift", "班次"]];
+var SCHEDULE_KINDS = ["class", "shift"];
 var LUNAR_DAYS = ["", "初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十", "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十", "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"];
 var fmt;
 function lunarOf(minutes) {
@@ -1074,6 +1075,7 @@ function calendarItems(a, chat) {
       kind: e.payload.kind ?? "plan",
       yearly: !!e.payload.yearly || e.payload.repeat === "yearly",
       repeat: ["weekly", "monthly", "yearly"].includes(String(e.payload.repeat)) ? e.payload.repeat : e.payload.yearly ? "yearly" : "none",
+      ...e.payload.owner ? { owner: String(e.payload.owner) } : {},
       ...Array.isArray(e.payload.people) ? { people: e.payload.people.filter((x) => a.people[x]) } : {},
       from: e.origin === "user" ? e.payload.kind === "festival" ? "world" : "user" : "story"
     });
@@ -1124,7 +1126,8 @@ function cleanItem(input) {
   const repeat = yearly ? "yearly" : input.repeat === "weekly" || input.repeat === "monthly" ? input.repeat : "none";
   if (repeat !== "none" && repeat !== "yearly" && !DATE_FULL.test(date)) return "重复的日程需要完整的开始日期";
   if (!(DATE_FULL.test(date) && toMinutes(date) !== null) && !(yearly && (DATE_MD.test(date) || DATE_FULL.test(date)))) return "日期格式应为 YYYY-MM-DD";
-  const kind = ["plan", "anniversary", "festival", "reminder", "activity", "date", "exam", "work"].includes(String(input.kind)) ? String(input.kind) : "plan";
+  const kind = ["plan", "anniversary", "festival", "reminder", "activity", "date", "exam", "work", "class", "shift"].includes(String(input.kind)) ? String(input.kind) : "plan";
+  if ((kind === "class" || kind === "shift") && (!input.time || !input.end)) return "课程和班次要填开始和结束时间";
   const time = input.time && HM.test(input.time) ? input.time : "";
   const end = time && input.end && HM.test(input.end) ? input.end : "";
   return {
@@ -1138,7 +1141,8 @@ function cleanItem(input) {
     ...input.note?.trim() ? { note: input.note.trim().slice(0, 120) } : {},
     kind,
     ...yearly ? { yearly: true } : {},
-    ...input.people?.length ? { people: input.people.slice(0, 8) } : {}
+    ...input.people?.length ? { people: input.people.slice(0, 8) } : {},
+    ...input.owner ? { owner: String(input.owner).slice(0, 40) } : {}
   };
 }
 function userAddCalendar(a, ctx2, opId, input) {
@@ -1163,6 +1167,29 @@ function applyCalendar(a, p, ctx2, resolvePerson) {
   if (dup4) return { outcome: "noop", reason: "已经记在日历上了" };
   const e = pushEvent(a, ctx2, { type: "calendar.add", origin: p.origin === "extracted" ? "extracted" : "npc_initiative", actor: "system", payload });
   return { outcome: "committed", eventId: e.id };
+}
+var hm = (t) => {
+  const [a, b] = t.split(":").map(Number);
+  return (a ?? 0) * 60 + (b ?? 0);
+};
+function scheduleOn(a, chat, owner, minutes) {
+  return itemsOn(a, chat, minutes, { real: false }).filter((i) => SCHEDULE_KINDS.includes(i.kind) && (i.owner ?? "user") === owner && i.time && i.end).sort((x, y) => hm(x.time) - hm(y.time));
+}
+function busyNow(a, chat, owner, now2) {
+  const day = Math.floor(now2 / 1440) * 1440;
+  const t = now2 - day;
+  const list = scheduleOn(a, chat, owner, now2);
+  return {
+    ...list.find((i) => hm(i.time) <= t && t < hm(i.end)) ? { now: list.find((i) => hm(i.time) <= t && t < hm(i.end)) } : {},
+    ...list.find((i) => hm(i.time) > t) ? { next: list.find((i) => hm(i.time) > t) } : {}
+  };
+}
+function busyLine(a, chat, owner, now2) {
+  const b = busyNow(a, chat, owner, now2);
+  const label = (i) => `${i.kind === "shift" ? "上班" : "上课"}「${i.title}」${i.place ? `@${i.place}` : ""}`;
+  if (b.now) return `此刻在${label(b.now)}，到 ${b.now.end} 结束`;
+  if (b.next) return `今天接下来 ${b.next.time} ${label(b.next)}`;
+  return "";
 }
 
 // src/core/square.ts
@@ -1776,7 +1803,152 @@ function describeGift(g, who2, now2) {
   return `${who2(g.from)}${g.anonymous ? "（匿名）" : ""}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ""}（${status}）${g.anonymous ? "。{{user}} 不知道是谁送的" : ""}`;
 }
 
+// src/core/mail.ts
+var DISTANCE = {
+  near: { label: "同城", minutes: 24 * 60 },
+  far: { label: "外地", minutes: 3 * 24 * 60 },
+  farther: { label: "很远", minutes: 7 * 24 * 60 }
+};
+var PAPERS = [
+  { id: "plain", label: "素笺" },
+  { id: "lined", label: "横格" },
+  { id: "grid", label: "稿纸" },
+  { id: "floral", label: "花笺" },
+  { id: "kraft", label: "牛皮纸" }
+];
+function mailState(a, chat) {
+  const tl = timeline(a, chat);
+  const now2 = tl.now.minutes;
+  const mails = [];
+  for (const e of a.events) {
+    if (e.type !== "mail.send" || !isEventEffective(a, e, chat) || a.deletedEvents.includes(e.id)) continue;
+    const p = e.payload;
+    const at = tl.at.get(e.id) ?? now2;
+    const span = Number(p.span) || 1;
+    mails.push({
+      id: String(p.mail),
+      eventId: e.id,
+      from: e.actor,
+      to: String(p.to),
+      style: p.style === "letter" ? "letter" : "email",
+      subject: String(p.subject ?? ""),
+      body: String(p.text ?? ""),
+      paper: String(p.paper ?? "plain"),
+      at,
+      arrive: at + span,
+      delivered: at + span <= now2,
+      ...p.replyTo ? { replyTo: String(p.replyTo) } : {},
+      seq: e.seq
+    });
+  }
+  mails.sort((x, y) => y.seq - x.seq);
+  return { mails, now: now2 };
+}
+function userSendMail(a, ctx2, opId, input) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  const p = a.people[input.to];
+  if (!p || p.status) return { ok: false, reason: "收信人不存在或联系不上" };
+  const body = input.body.trim().slice(0, 5e3);
+  if (!body) return { ok: false, reason: "信里还没写内容" };
+  const span = input.style === "email" ? 1 : DISTANCE[input.distance ?? "near"].minutes;
+  const e = pushEvent(a, ctx2, {
+    type: "mail.send",
+    origin: "user",
+    actor: "user",
+    payload: {
+      mail: newId("ml"),
+      to: input.to,
+      style: input.style,
+      subject: input.subject.trim().slice(0, 60),
+      text: body,
+      span,
+      ...input.style === "letter" ? { paper: input.paper ?? "plain", distance: input.distance ?? "near" } : {},
+      ...input.replyTo ? { replyTo: input.replyTo } : {}
+    },
+    opId
+  });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function applyMail(a, p, ctx2, counts, resolvePerson) {
+  counts["mail.send"] = (counts["mail.send"] ?? 0) + 1;
+  if (counts["mail.send"] > 2) return { outcome: "rejected", reason: "一次最多两封" };
+  if (p.actor === "user") return { outcome: "rejected", reason: "玩家的信要在手机里写" };
+  const actor = resolvePerson(p.actor);
+  if (!actor || actor === "failed" || !a.people[actor]) return { outcome: "rejected", reason: "写信的人不存在" };
+  if (a.people[actor].status) return { outcome: "rejected", reason: "这个人已经不能写信了" };
+  if (a.contacts[actor]?.blocked) return { outcome: "rejected", reason: "已被拉黑" };
+  const q = p;
+  const body = String(p.content?.text ?? "").trim().slice(0, 5e3);
+  if (body.length < 10) return { outcome: "rejected", reason: "信太短了，短话请发消息" };
+  const style = q.style === "letter" ? "letter" : "email";
+  const days = Number(q.days);
+  const span = style === "email" ? 1 : Math.max(60, Math.round((Number.isFinite(days) && days > 0 ? Math.min(30, days) : 2) * 1440));
+  const e = pushEvent(a, ctx2, {
+    type: "mail.send",
+    origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
+    actor,
+    payload: { mail: newId("ml"), to: "user", style, subject: String(q.subject ?? "").slice(0, 60), text: body, span, ...style === "letter" ? { paper: "plain" } : {}, ...q.replyTo ? { replyTo: String(q.replyTo) } : {} }
+  });
+  return { outcome: "committed", eventId: e.id };
+}
+function describeMail(m, who2, now2) {
+  const kind = m.style === "email" ? "邮件" : "信";
+  const from = m.from === "user" ? "{{user}}" : who2(m.from);
+  const to = m.to === "user" ? "{{user}}" : who2(m.to);
+  if (!m.delivered) return `${from}给${to}寄了一封${kind}${m.subject ? `「${m.subject}」` : ""}，还在路上（约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后送到），${to}还不知道内容`;
+  return `${from}给${to}的${kind}${m.subject ? `「${m.subject}」` : ""}已送到：${m.body.slice(0, 600)}${m.body.length > 600 ? "……" : ""}`;
+}
+
+// src/core/style.ts
+var SHARED_RULES = `共用规则（所有 App 都要遵守，优先于其他要求）：
+A. 人设一致：每个人物的言行都要符合下方资料里的人设、说话风格和{{user}}给 TA 记下的注意事项，前后一致；不同的人说话方式要明显不同，不要都套同一种性格模板。
+B. 关系分寸：情绪强度和亲密程度要和两人现在的关系相符。没有剧情依据时，不要吃醋、占有欲、命令、冷暴力、阴阳怪气，也不要突然热情、表白或撒娇。
+C. 知识边界、不剧透：人物只知道自己经历过的、{{user}}告诉过 TA 的、公开能看到的事。设定里写了但剧情还没揭晓的秘密、身份、过去，不能在手机上提前说出来或暗示；不知道{{user}}没分享的东西（备忘录、收藏、匿名小号、没寄到的信）。小说、歌曲只针对分享出来的部分回应，不剧透后面。
+D. 像真人：手机上的话通常简短自然；不写小说旁白，不写 *动作* 或（动作）描写，不要每句都加语气词和表情。
+E. 不套路：不要反复用同一句口头禅、同一种开场、同一种反应；不要为了“有内容”硬凑互动，没有合适的就少写或不写。`;
+function personNotes(p) {
+  return p.donts?.length ? `｜{{user}} 记下的注意事项：${p.donts.join("；")}` : "";
+}
+var ACTION = /(^|[\s。，！？!?])\*[^*\n]{1,40}\*|[（(](?:笑|叹气|摸|揉|轻声|低声|看着|抱|撇嘴|挑眉|歪头|点头|摇头|脸红|沉默)[^）)\n]{0,20}[）)]/;
+var EMOJI = /\p{Extended_Pictographic}/gu;
+function grams(s) {
+  const t = s.replace(/[\s\p{P}\p{S}]/gu, "");
+  const out = /* @__PURE__ */ new Set();
+  for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2));
+  return out;
+}
+function similarity(a, b) {
+  const x = grams(a);
+  const y = grams(b);
+  if (x.size < 3 || y.size < 3) return a.trim() === b.trim() && a.trim().length > 4 ? 1 : 0;
+  let n = 0;
+  for (const g of x) if (y.has(g)) n++;
+  return n / (x.size + y.size - n);
+}
+function recentTexts(a, chat, actor, limit = 30) {
+  const out = [];
+  for (let i = a.events.length - 1; i >= 0 && out.length < limit; i--) {
+    const e = a.events[i];
+    if (e.actor !== actor || !isEventEffective(a, e, chat)) continue;
+    const t = e.payload.text;
+    if (typeof t === "string" && t.trim()) out.push(t);
+  }
+  return out;
+}
+function styleProblem(text, recent, kind = "chat") {
+  const t = text.trim();
+  if (!t) return null;
+  if (ACTION.test(t)) return "有动作描写（手机消息不写 *动作*）";
+  const max = kind === "chat" ? 160 : kind === "post" ? 500 : 3e3;
+  if (t.length > max) return `太长了（${t.length} 字）`;
+  const emoji = t.match(EMOJI)?.length ?? 0;
+  if (kind !== "letter" && emoji > 3 && emoji / Math.max(1, t.length) > 0.12) return "表情太多";
+  if (t.length >= 6 && recent.some((r) => similarity(r, t) >= 0.8)) return "和这个人最近说过的话几乎一样（重复）";
+  return null;
+}
+
 // src/core/apply.ts
+var STYLE_CHECKED = { "dm.send": "chat", "group.send": "chat", "moment.comment": "chat", "moment.post": "post", "sq.post": "post", "sq.dm": "chat", "mail.send": "letter" };
 var MAX_TEXT = 1e3;
 var MAX_NAME = 40;
 var DEFAULT_LIMITS = { maxMessages: 6, maxNewPeople: 1, maxPosts: 2, maxInteractions: 8, maxNpcTransfer: 1e5 };
@@ -1852,6 +2024,16 @@ function applyProposals(a, proposals, ctx2) {
     if (targetId && a.people[targetId]?.status && (type === "contact.add" || type === "dm.send" || type === "transfer.send")) {
       done("rejected", { reason: `${a.people[targetId].name} 已联系不上` });
       return;
+    }
+    if (p.origin !== "extracted" && p.actor && p.actor !== "user" && STYLE_CHECKED[type]) {
+      const text = String(p.content?.text ?? p.content?.voice ?? "");
+      const who2 = resolvePerson(p.actor);
+      const id = who2 && who2 !== "failed" ? who2 : p.actor;
+      const problem = styleProblem(text, recentTexts(a, ctx2.chat, id), STYLE_CHECKED[type]);
+      if (problem) {
+        done("rejected", { reason: `风格检查：${problem}` });
+        return;
+      }
     }
     if (p.kind === "unsure") {
       done("needs_info", { reason: p.missing || "无法确定是新操作还是复述" });
@@ -1983,6 +2165,10 @@ function applyProposals(a, proposals, ctx2) {
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
       }
       default: {
+        if (type === "mail.send") {
+          const r2 = applyMail(a, p, ctx2, sqBatch.counts, resolvePerson);
+          return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
+        }
         if (type.startsWith("shop.")) {
           const r2 = applyShop(a, p, ctx2, sqBatch.counts, resolvePerson);
           return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
@@ -2505,7 +2691,8 @@ function displayName(a, personId) {
 }
 
 // src/core/context.ts
-var INJECT_TYPES = ["dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add"];
+var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
+var INJECT_TYPES = ["game.result", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add"];
 function who(a, id) {
   return id === "user" ? "{{user}}" : displayName(a, id);
 }
@@ -2566,6 +2753,8 @@ function describeEvent(a, e, opts = {}) {
       return `${who(a, e.actor)} 领取了红包`;
     case "dm.read":
       return `${who(a, e.actor)} 看了 {{user}} 的消息，暂时没有回复`;
+    case "game.result":
+      return `{{user}} 和 ${who(a, String(e.payload.with))} 在手机上玩了${String(e.payload.kindName ?? GAME_NAMES[String(e.payload.kind)] ?? "小游戏")}：${String(e.payload.result ?? "")}${e.payload.highlight ? `（${String(e.payload.highlight)}）` : ""}`;
     case "calendar.add":
       return `日历记下：${String(e.payload.date ?? "")}${e.payload.time ? ` ${String(e.payload.time)}` : ""} ${String(e.payload.title ?? "")}`;
     default:
@@ -2625,6 +2814,8 @@ function buildInjection(a, chat, opts = {}) {
     const recent = o.stage !== "delivered" || shop.now - (o.at + o.span) < 3 * 1440;
     if (recent && !(o.refunded && o.to === "user")) history.push(`- ${describeOrder(a, o, (id) => who(a, id), shop.now)}`);
   }
+  const ms = mailState(a, chat);
+  for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, (id) => who(a, id), ms.now)}`);
   for (const g of shop.received.slice(0, 10)) if (g.stage !== "delivered" || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, (id) => who(a, id), shop.now)}`);
   if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
@@ -2643,6 +2834,8 @@ function markCounted(a, eventIds, anchor) {
 }
 var RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
 
+${SHARED_RULES}
+
 硬性规则：
 1. 只引用下方列出的 ID（人物、群、动态、转账、消息）；需要新人物时先用 person.create 提议，再用 "$ref" 在同批引用。
 2. 区分两类来源：
@@ -2650,13 +2843,7 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
    - origin "npc_initiative"：人物基于人设、关系和刚发生的事主动做的事。必须符合人设、所在时间地点和知识范围；不能替{{user}}承诺、消费，也不能编造未发生的共同经历。
 3. {{user}} 的发言只能来自正文或玩家输入中明确的内容（actor "user"，origin "extracted"，content.quote 为 true，text 为玩家原话）。“想发”“打了又删”“没有发”都不算。指代或内容不清时用 kind "unsure" 并写 missing。{{user}} 的转账只能提出待确认（actor "user"），由玩家自己在手机里确认。
 4. 提到过去已发生的消息时用 kind "refers"，refers 填事件 ID，不要当成新消息。
-5. 人设与分寸（最重要）：
-   - 每个人物说话、做事都要符合【人物列表】里的人设和说话风格，前后一致；不同的人说话方式要明显不同。
-   - 情绪强度和亲密程度要和两人现在的关系相符：没有剧情依据时，不要吃醋、占有欲、命令、冷暴力、阴阳怪气，也不要突然很热情、表白或撒娇。人设本来如此、剧情已经发生的除外。
-   - 手机消息要像真人聊天：通常简短，一次一到三条；不要写成小说旁白，不要写动作描写（比如 *笑了笑*），不要每句都加语气词和表情。
-   - 避免套路：不要反复用同一句口头禅、同一种开场或同一种反应，不要所有人都用同一种性格模板（比如都傲娇、都嘴硬心软）。
-   - 知识边界：人物只知道自己经历过的、{{user}}告诉过 TA 的、公开能看到的事。不知道{{user}}的备忘录、收藏、没分享的东西、匿名小号，也不知道别人私聊里的内容。
-   - 主动有度：同一个人一轮里主动做的事一般不超过一两件；转账、红包、送礼、拍一拍、撤回、改人设都是偶尔才有的事。
+5. 人设与分寸：严格遵守上面的共用规则 A~E。另外，同一个人一轮里主动做的事一般不超过一两件；转账、红包、送礼、拍一拍、撤回、改人设都是偶尔才有的事。程序会自动丢掉带动作描写、过长、表情过多、和自己最近说过的话几乎一样的消息。
 6. 没有合理的新内容就返回空数组。不是每个人每轮都要说话。图片只用文字描述，写在 content.image。
 7. 只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容。
 8. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
@@ -2675,6 +2862,7 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
 21. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
 22. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
 23. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
+24. 信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -2704,16 +2892,19 @@ var RULES = `你是“小手机”插件的后台更新器。你不写剧情，�
   {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
   {"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
   {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":2},"note":"<附言，可省略>","basis":"<正文依据>"},
+  {"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"letter","subject":"<主题>","days":2,"content":{"text":"<信的正文>"},"basis":"<依据>"},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
 function buildUpdatePrompt(a, chat, input) {
   const groups = groupStates(a, chat);
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
+  const nowForBusy = storyNow(a, chat);
   const people = Object.values(a.people).map((p) => {
+    const busy = nowForBusy.source === "real" ? "" : busyLine(a, chat, p.id, nowForBusy.minutes);
     const c = a.contacts[p.id];
     const rel = p.status ? p.status === "dead" ? "已故（不能有任何手机行为）" : "失踪/联系不上（不能有任何手机行为）" : c ? c.blocked ? "联系人（本 App 已拉黑）" : "联系人" : "非联系人";
-    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join("、")}）` : ""}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}`;
+    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join("、")}）` : ""}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${busy ? `｜${busy}（课表 / 排班，回消息要考虑）` : ""}${personNotes(p)}`;
   });
   const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
   const tl = timeline(a, chat);
@@ -2721,14 +2912,14 @@ function buildUpdatePrompt(a, chat, input) {
     const t = tl.at.get(e.id);
     return t !== void 0 && tl.now.source !== "real" ? `(${chatTimeLabel(t, tl.now.minutes)}) ` : "";
   };
-  const recentDm = [];
+  const recentDm2 = [];
   for (const conv of Object.values(a.convs)) {
     if (conv.kind === "group" || !a.people[conv.personId]) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
-    recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
-    for (const e of msgs) recentDm.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
+    recentDm2.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
+    for (const e of msgs) recentDm2.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
   }
   const groupLines = [];
   for (const g of groups.values()) {
@@ -2756,7 +2947,9 @@ function buildUpdatePrompt(a, chat, input) {
   const pendingRequests = friendRequests(a, chat).filter((r) => r.status === "pending" && r.from === "user");
   const wallet = walletState(a, chat);
   const openPackets = [...redPacketStates(a, chat).values()].filter((p) => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
-  const task = input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
+  const task = input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.mailArrived && input.scopePersonId ? `任务：{{user}} 写给 ${displayName(a, input.scopePersonId)} 的${input.mailArrived.style === "email" ? "邮件" : "信"}刚刚送到了。TA 什么时候看、看完怎么回，都按 TA 的性格、作息和两人的关系来：可以回一封（mail.send，style 用 "${input.mailArrived.style}"，${input.mailArrived.style === "letter" ? "写 days 表示回信路上要几天，" : ""}replyTo 填 "${input.mailArrived.id}"，content.text 写正文，subject 可选），也可以只发条消息说收到了，或者暂时不回。回信要用 TA 写信时的口吻，比聊天正式、完整，但不要文绉绉地套模板。
+信的内容：
+${input.mailArrived.text}` : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
   const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
   const sections = [
     `【当前剧情时间】
@@ -2770,7 +2963,7 @@ ${input.memory}`] : [],
     `【人物列表】
 ${people.length ? people.join("\n") : "（暂无人物）"}`,
     `【私聊记录（最近）】
-${recentDm.length ? recentDm.join("\n") : "（暂无）"}`
+${recentDm2.length ? recentDm2.join("\n") : "（暂无）"}`
   ];
   if (groupLines.length) sections.push(`【群聊】
 ${groupLines.join("\n")}`);
@@ -2787,6 +2980,10 @@ ${pendingRequests.map((r) => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ?
 ${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
     );
   const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  const mailLines = mailState(a, chat);
+  const mailRecent = mailLines.mails.filter((m) => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
+  if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】
+${mailRecent.map((m) => `[${m.eventId}] ${describeMail(m, (id) => `${displayName(a, id)}(${id})`, mailLines.now)}`).join("\n")}`);
   const received = shopState(a, chat).received.filter((g) => !narrow || g.from === input.scopePersonId).slice(0, 4);
   if (received.length) sections.push(`【人物给 {{user}} 买的东西】
 ${received.map((g) => describeGift(g, (id) => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join("\n")}`);
@@ -3716,6 +3913,8 @@ function builtinGlyph(id) {
 // src/core/square-prompt.ts
 var RULES2 = `你是“小手机”插件里「广场」App 的内容生成器。广场是一个类似 Twitter / X 的公开社交平台：不用加好友，谁都可以看、点赞、评论、转发、引用、关注、私信。你不写剧情，只按格式输出候选提议，程序校验后生效。
 
+${SHARED_RULES}
+
 世界观：
 1. 广场存在于剧情的世界里，用户来自这个世界观允许的地方。平台的风格、能聊的事、科技水平都要符合世界设定（古代/架空/校园/末日等世界就按该世界的“网络”来写）。
 2. 用户分两类：
@@ -3749,7 +3948,7 @@ var fmtPost = (a, st, p) => {
 };
 function buildSquarePrompt(a, chat, input) {
   const st = squareState(a, chat);
-  const people = Object.values(a.people).filter((p) => !p.status).map((p) => `- ${p.id}｜${p.name}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}`);
+  const people = Object.values(a.people).filter((p) => !p.status).map((p) => `- ${p.id}｜${p.name}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personNotes(p)}`);
   const accounts = [...st.accounts.values()].sort((x, y) => y.seq - x.seq).slice(0, 40).filter((x) => !a.sqMe?.blocked?.includes(x.id)).map((x) => `- ${x.id}｜${x.name} @${x.handle}｜${LANGS[x.lang] ?? x.lang}${x.region ? `·${x.region}` : ""}｜粉丝 ${x.baseFollowers}${x.verified ? "｜认证" : ""}${x.person ? `｜是 ${displayName(a, x.person)}(${x.person}) 的${x.open ? "实名" : "小号"}账号` : ""}｜${x.bio}${st.following.has(x.id) ? "｜{{user}} 关注了" : ""}${st.followers.has(x.id) ? "｜关注了 {{user}}" : ""}`);
   const posts = [...st.posts.values()].sort((x, y) => y.seq - x.seq);
   const recent = posts.filter((p) => p.author !== "user").slice(0, 24).reverse().map((p) => fmtPost(a, st, p));
@@ -3820,6 +4019,8 @@ ${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无
 // src/core/shop-prompt.ts
 var RULES3 = `你是“小手机”插件里「商店」App 的商品生成器。你不写剧情，只按格式输出商品，程序校验后上架。
 
+${SHARED_RULES}
+
 规则：
 1. 商品、店铺、价格水平、配送方式都要符合剧情的世界观和时代（现代都市就是网购平台；古代、架空、末日、校园等世界按那个世界的“集市/商行/补给站/小卖部”来写，但仍然是能在手机上下单的形式）。货币按 {{user}} 钱包的币种和这个世界的物价，price 写“元”为单位的数字（可以带两位小数）。
 2. 每个商品写 imgq：2~4 个英文单词，描述商品外观（例如 "beige wool scarf"），用来搜配图，不要写品牌。
@@ -3888,6 +4089,150 @@ function knownAbout(a, chat, pid) {
   const moments = evs.filter((e) => e.type === "moment.post" && e.actor === pid && e.payload.visibility !== "private").slice(-4);
   if (moments.length) lines.push("TA 的朋友圈：", ...moments.map((e) => `  ${String(e.payload.text ?? "").slice(0, 60)}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}`));
   return lines.join("\n") || "（几乎不了解 TA，只能选通用的礼物）";
+}
+
+// src/core/games.ts
+var GAME_INFO = {
+  gomoku: { name: "五子棋", desc: "15×15 棋盘，先连成五子的赢。TA 按性格下：好胜的会认真，温柔的可能让你。" },
+  truth: { name: "真心话大冒险", desc: "轮流问真心话或出大冒险，问题按你们现在的关系来，不越界。" },
+  guess: { name: "你说我猜", desc: "一方用文字描述一个词，另一方来猜。" },
+  soup: { name: "海龟汤", desc: "TA 出一碗“汤”（一个离奇的故事），你只能问是 / 不是的问题，猜出真相。" },
+  chain: { name: "接龙 / 飞花令", desc: "成语接龙：首字接上一个的尾字；飞花令：轮流说含有同一个字的诗句。" }
+};
+var N = 15;
+function emptyBoard() {
+  return Array(N * N).fill(0);
+}
+var DIRS = [
+  [1, 0],
+  [0, 1],
+  [1, 1],
+  [1, -1]
+];
+function isWin(b, idx) {
+  const who2 = b[idx];
+  if (!who2) return false;
+  const x0 = idx % N;
+  const y0 = Math.floor(idx / N);
+  for (const [dx, dy] of DIRS) {
+    let n = 1;
+    for (const s of [1, -1]) {
+      let x = x0 + dx * s;
+      let y = y0 + dy * s;
+      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who2) {
+        n++;
+        x += dx * s;
+        y += dy * s;
+      }
+    }
+    if (n >= 5) return true;
+  }
+  return false;
+}
+function lineScore(b, idx, who2) {
+  const x0 = idx % N;
+  const y0 = Math.floor(idx / N);
+  let total = 0;
+  for (const [dx, dy] of DIRS) {
+    let n = 1;
+    let open = 0;
+    for (const s of [1, -1]) {
+      let x = x0 + dx * s;
+      let y = y0 + dy * s;
+      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who2) {
+        n++;
+        x += dx * s;
+        y += dy * s;
+      }
+      if (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === 0) open++;
+    }
+    if (n >= 5) total += 1e6;
+    else if (n === 4) total += open === 2 ? 1e5 : open === 1 ? 1e4 : 0;
+    else if (n === 3) total += open === 2 ? 5e3 : open === 1 ? 500 : 0;
+    else if (n === 2) total += open === 2 ? 200 : open === 1 ? 50 : 0;
+    else total += open * 5;
+  }
+  return total;
+}
+function aiMove(b, level, rnd = Math.random) {
+  if (b.every((v) => v === 0)) return Math.floor(N / 2) * N + Math.floor(N / 2);
+  const cands = [];
+  for (let i = 0; i < N * N; i++) {
+    if (b[i]) continue;
+    const x = i % N;
+    const y = Math.floor(i / N);
+    let near = false;
+    for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2 && !near; dx++) if (b[(y + dy) * N + (x + dx)] && x + dx >= 0 && x + dx < N && y + dy >= 0 && y + dy < N) near = true;
+    if (!near) continue;
+    const atk = lineScore(b, i, 2);
+    const def = lineScore(b, i, 1);
+    const s = level === 3 ? atk * 1.1 + def : level === 2 ? atk + def * 0.8 : atk * 0.6 + def * 0.35;
+    cands.push({ i, s: s * (1 + (rnd() - 0.5) * (level === 1 ? 0.9 : level === 2 ? 0.3 : 0.08)) });
+  }
+  cands.sort((x, y) => y.s - x.s);
+  const pick = level === 1 && cands.length > 2 && rnd() < 0.35 ? cands[1 + Math.floor(rnd() * Math.min(3, cands.length - 1))] : cands[0];
+  return pick.i;
+}
+function levelFor(p) {
+  const t = `${p?.summary ?? ""}${p?.speechStyle ?? ""}`;
+  if (/好胜|要强|学霸|聪明|冷静|理性|天才|竞技|棋/.test(t)) return 3;
+  if (/温柔|随和|宠|让着|笨拙|迷糊|天然/.test(t)) return 1;
+  return 2;
+}
+function chainOk(mode, prev, next, key) {
+  const t = next.trim();
+  if (!t) return "说点什么吧";
+  if (mode === "idiom") {
+    if (!/^[一-龥]{4}$/.test(t)) return "成语要四个字";
+    if (prev && t[0] !== prev[prev.length - 1]) return `要用「${prev[prev.length - 1]}」开头`;
+    return null;
+  }
+  if (key && !t.includes(key)) return `句子里要有「${key}」字`;
+  if (t.length < 4) return "句子太短了";
+  return null;
+}
+function gameOf(a, id) {
+  return a.games?.find((g) => g.id === id);
+}
+function newGame(a, kind, withId, state) {
+  a.games ??= [];
+  const g = { id: newId("gm"), kind, with: withId, state, log: [], created: Date.now() };
+  a.games.unshift(g);
+  a.games = a.games.slice(0, 30);
+  return g;
+}
+function userGameResult(a, ctx2, opId, g, result, highlight = "") {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  g.over = result;
+  const e = pushEvent(a, ctx2, { type: "game.result", origin: "user", actor: "user", payload: { game: g.id, kind: g.kind, with: g.with, result: result.slice(0, 80), ...highlight ? { highlight: highlight.slice(0, 200) } : {} }, opId });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+var GAME_RULES = `你在“小手机”的小游戏里扮演一个人物，和{{user}}在手机上一起玩。只输出一个 JSON 对象，不要其他文字。
+
+${SHARED_RULES}
+
+游戏里的额外要求：
+- 你就是这个人物本人，用 TA 平时在手机上打字的方式说话，一两句就好。
+- 游戏是轻松的事：不要借游戏突然表白、逼问、说出剧情里还没揭晓的秘密；真心话也只说这个人此刻愿意、也能说的程度，可以回避、开玩笑、反问。
+- 问题、大冒险和你出的题，都要和两人现在的关系相符，不要越界、不要涉及露骨内容。`;
+function recentDm(a, chat, pid) {
+  const lines = a.events.filter((e) => e.type === "dm.send" && !e.payload.group && (e.actor === pid || e.payload.to === pid) && isEventEffective(a, e, chat)).slice(-8).map((e) => `${e.actor === "user" ? "{{user}}" : "TA"}：${String(e.payload.text ?? "").slice(0, 60)}`);
+  return lines.join("\n") || "（最近没聊什么）";
+}
+function buildGamePrompt(a, chat, g, task, format, names2) {
+  const p = a.people[g.with];
+  const user = [
+    `【你扮演的人物】
+${p ? `${displayName(a, p.id)}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personNotes(p)}` : "（未知）"}`,
+    `【你们最近的聊天】
+${recentDm(a, chat, g.with)}`,
+    `【这局${GAME_INFO[g.kind].name}到现在】
+${g.log.slice(-16).map((l) => `${l.who === "user" ? "{{user}}" : "TA"}：${l.text}`).join("\n") || "（刚开始）"}`,
+    `任务：${task}`,
+    `输出格式：${format}`
+  ].join("\n\n");
+  const sub = (s) => s.replaceAll("{{user}}", names2.user).replaceAll("{{char}}", names2.char);
+  return { system: sub(GAME_RULES), user: sub(user) };
 }
 
 // src/app.ts
@@ -4664,12 +5009,27 @@ ${lore}`);
     const st = shopState(s, chatView());
     const done = new Set(s.shop?.notified ?? []);
     const fresh = st.orders.filter((o) => o.to !== "user" && o.stage === "delivered" && !o.refunded && !done.has(o.id) && this.state.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
+    const ms = mailState(s, chatView());
+    const mailOut = ms.mails.filter((m) => m.from === "user" && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440 && s.people[m.to]);
+    const mailIn = ms.mails.filter((m) => m.to === "user" && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440);
     const got = st.received.filter((g) => g.stage === "delivered" && !done.has(g.id) && st.now - (g.at + g.span) < 3 * 1440);
-    if (!fresh.length && !got.length) return;
+    if (!fresh.length && !got.length && !mailOut.length && !mailIn.length) return;
     await this.local((d) => {
       cartOf(d);
-      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id), ...got.map((g) => g.id)])].slice(-200);
+      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id), ...got.map((g) => g.id), ...mailOut.map((m) => m.id), ...mailIn.map((m) => m.id)])].slice(-300);
     });
+    if (mailIn.length) this.setStatus({ kind: "info", text: `收到 ${mailIn.length === 1 ? `${s.people[mailIn[0].from]?.name ?? "有人"}的${mailIn[0].style === "email" ? "邮件" : "信"}` : `${mailIn.length} 封信`}，在“信件”里看看` });
+    for (const m of mailOut) {
+      const scope = { personId: m.to };
+      const mode = this.replyModeOf(scope);
+      if (mode === "story") continue;
+      if (mode === "manual") {
+        this.awaiting.set(_PhoneApp.scopeKey(scope), scope);
+        continue;
+      }
+      setTimeout(() => void this.requestReply(scope, { mailArrived: { id: m.eventId, style: m.style, text: `${m.subject ? `主题：${m.subject}
+` : ""}${m.body}` } }), Math.max(1, this.settings.replyDelay || 6) * 1e3);
+    }
     if (got.length) this.setStatus({ kind: "info", text: got.length === 1 ? `${got[0].anonymous ? "有人" : s.people[got[0].from]?.name ?? "有人"}送你的「${got[0].name}」到了，去商店 → 订单 → 收到的礼物 看看` : `${got.length} 份别人送你的礼物到了` });
     if (!fresh.length) return;
     for (const o of fresh) {
@@ -4684,6 +5044,134 @@ ${lore}`);
       setTimeout(() => void this.requestReply(scope, { giftArrived: text }), Math.max(1, this.settings.replyDelay || 6) * 1e3);
     }
     this.setStatus({ kind: "info", text: `${fresh.length} 份礼物已送达` });
+  }
+  /** 按人设给某人排一份课表 / 排班（每周重复），写进日历 */
+  async generateSchedule(personId, weekStart) {
+    const p = this.state?.people[personId];
+    if (!p) return "人物不存在";
+    const system = '你帮忙给一个角色排每周固定的课表或工作排班。只输出 JSON 数组，不要其他文字。每项：{"title":"课程或班次名","kind":"class 或 shift","weekday":1-7（1 是周一）,"start":"HH:mm","end":"HH:mm","place":"可选"}。按角色的身份（学生 / 上班族 / 其他）和世界观来排，合理、不要排满，课间和午休留空；不知道身份就返回空数组。';
+    const user = `【世界观和角色设定】
+${loreExcerpt(1500)}
+
+【这个人】
+${p.name}：${p.summary}`;
+    const list = await this.askJson(system, user);
+    if (typeof list === "string") return list;
+    if (!Array.isArray(list) || !list.length) return "模型没有排出来（可能不知道 TA 的身份），可以手动添加";
+    let n = 0;
+    for (const x of list.slice(0, 40)) {
+      const wd = Math.max(1, Math.min(7, Number(x?.weekday) || 1));
+      const d = parts(weekStart + (wd - 1) * 1440);
+      const date = `${d.y}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+      const r = await this.addCalendar({ title: String(x?.title ?? ""), date, time: String(x?.start ?? ""), end: String(x?.end ?? ""), place: String(x?.place ?? ""), kind: x?.kind === "shift" ? "shift" : "class", repeat: "weekly", owner: personId });
+      if (r.ok) n++;
+    }
+    return n || "排出来的格式不对，可以再试一次或手动添加";
+  }
+  // ---------- 记账（手动记的手机外花销） ----------
+  async addBill(amountText, kind, cat, note, alsoWallet) {
+    const cents = parseAmount(amountText);
+    if (cents === null) return { ok: false, reason: "金额格式不对，例如 12.5" };
+    const amount = kind === "out" ? -cents : cents;
+    if (alsoWallet) {
+      const r = await this.adjustWallet(`${amount < 0 ? "-" : ""}${(cents / 100).toFixed(2)}`, `记账·${note.trim() || cat}`);
+      if (!r.ok) return r;
+    }
+    const at = this.state ? storyNow(this.state, chatView()).minutes : Math.floor(Date.now() / 6e4);
+    return this.op((d) => {
+      d.bills ??= { items: [] };
+      d.bills.items.unshift({ id: newId("bl"), amount, cat, note: note.trim().slice(0, 40), at, ...alsoWallet ? { wallet: true } : {} });
+      d.bills.items = d.bills.items.slice(0, 2e3);
+      return { ok: true, eventId: "bill", duplicate: false };
+    });
+  }
+  removeBill(id) {
+    return this.op((d) => {
+      if (d.bills) d.bills.items = d.bills.items.filter((b) => b.id !== id);
+      return { ok: true, eventId: "bill", duplicate: false };
+    });
+  }
+  setBudget(text) {
+    return this.op((d) => {
+      d.bills ??= { items: [] };
+      const c = text.trim() ? parseAmount(text) : null;
+      if (text.trim() && c === null) return { ok: false, reason: "金额格式不对" };
+      if (c) d.bills.budget = c;
+      else delete d.bills.budget;
+      return { ok: true, eventId: "bill", duplicate: false };
+    });
+  }
+  // ---------- 信件 / 邮件 ----------
+  mails() {
+    return mailState(this.state, chatView());
+  }
+  sendMail(input) {
+    return this.op((d, c) => userSendMail(d, c, newId("op"), input));
+  }
+  markMailRead(id) {
+    if (this.state?.mailRead?.includes(id)) return;
+    void this.op((d) => {
+      d.mailRead = [...d.mailRead ?? [], id].slice(-500);
+      return { ok: true, eventId: "mail", duplicate: false };
+    });
+  }
+  // ---------- 小游戏 ----------
+  startGame(kind, withId, state) {
+    return this.op((d) => {
+      if (!d.people[withId]) return { ok: false, reason: "人物不存在" };
+      const g = newGame(d, kind, withId, state);
+      return { ok: true, eventId: g.id, duplicate: false };
+    });
+  }
+  gameUpdate(id, fn) {
+    return this.op((d) => {
+      const g = gameOf(d, id);
+      if (!g) return { ok: false, reason: "对局不存在" };
+      fn(g);
+      return { ok: true, eventId: id, duplicate: false };
+    });
+  }
+  deleteGame(id) {
+    return this.op((d) => {
+      d.games = (d.games ?? []).filter((g) => g.id !== id);
+      return { ok: true, eventId: id, duplicate: false };
+    });
+  }
+  /** 让人物在游戏里说话 / 出题；返回解析后的 JSON，失败返回中文原因 */
+  async gameAsk(id, task, format) {
+    const g = this.state ? gameOf(this.state, id) : void 0;
+    if (!g) return "对局不存在";
+    const { user, char } = names();
+    const prompt = buildGamePrompt(this.state, chatView(), g, task, format, { user, char });
+    const j = await this.askJson(prompt.system, prompt.user);
+    return typeof j === "string" ? j : j && typeof j === "object" ? j : "没有得到可用的结果";
+  }
+  endGame(id, result, highlight = "") {
+    return this.op((d, c) => {
+      const g = gameOf(d, id);
+      if (!g) return { ok: false, reason: "对局不存在" };
+      if (g.over) return { ok: true, eventId: id, duplicate: true };
+      return userGameResult(d, c, newId("op"), g, result, highlight);
+    });
+  }
+  // ---------- “不像 TA”：记下注意事项，以后生成都会带上 ----------
+  addDont(personId, text) {
+    return this.op((d) => {
+      const p = d.people[personId];
+      if (!p) return { ok: false, reason: "人物不存在" };
+      const t = text.trim().slice(0, 60);
+      if (!t) return { ok: false, reason: "写一句原因吧" };
+      p.donts = [.../* @__PURE__ */ new Set([...p.donts ?? [], t])].slice(-20);
+      return { ok: true, eventId: personId, duplicate: false };
+    });
+  }
+  removeDont(personId, text) {
+    return this.op((d) => {
+      const p = d.people[personId];
+      if (!p) return { ok: false, reason: "人物不存在" };
+      p.donts = (p.donts ?? []).filter((x) => x !== text);
+      return { ok: true, eventId: personId, duplicate: false };
+    });
   }
   // ---------- 收藏、备忘录（不算剧情，存在这个聊天的存档里） ----------
   addFav(f) {
@@ -5201,6 +5689,41 @@ function switchEl(on, onChange) {
     onChange(on);
   });
   return b;
+}
+
+// src/core/bills.ts
+var BILL_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
+function catOf(label) {
+  if (/红包/.test(label)) return "红包";
+  if (/转账|收到 .* 的转账/.test(label)) return "转账";
+  if (/送给/.test(label)) return "送礼";
+  if (/购物退款/.test(label)) return "退款";
+  if (/购物/.test(label)) return "购物";
+  if (/修正/.test(label)) return "修正";
+  return "其他";
+}
+function billRows(a, chat) {
+  const w = walletState(a, chat);
+  const tl = timeline(a, chat);
+  const bySeq = new Map(a.events.map((e) => [e.seq, e.id]));
+  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: catOf(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
+  for (const b of a.bills?.items ?? []) {
+    rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });
+  }
+  const walletNotes = new Set((a.bills?.items ?? []).filter((b) => b.wallet).map((b) => `修正：记账·${b.note || b.cat}`));
+  return rows.filter((r) => r.manual || !walletNotes.has(r.label)).sort((x, y) => y.at - x.at);
+}
+function monthKey(minutes) {
+  const d = new Date(minutes * 6e4);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+function monthSummary(rows, month) {
+  const list = rows.filter((r) => monthKey(r.at) === month && !r.frozen);
+  const out = list.filter((r) => r.amount < 0).reduce((n, r) => n - r.amount, 0);
+  const inc = list.filter((r) => r.amount > 0).reduce((n, r) => n + r.amount, 0);
+  const m = /* @__PURE__ */ new Map();
+  for (const r of list) if (r.amount < 0) m.set(r.cat, (m.get(r.cat) ?? 0) - r.amount);
+  return { out, inc, cats: [...m.entries()].sort((x, y) => y[1] - x[1]), rows: list };
 }
 
 // src/ui/charms.ts
@@ -6683,7 +7206,7 @@ async function clockSheet(phone) {
   const r = await phone.app.setClock({ minutes, place: v[2] ?? "", weather: v[3] ?? "", label: v[4] ?? "" });
   phone.toast(r.ok ? "剧情时间已更新" : r.reason);
 }
-var KIND_GLYPH = { plan: "clock", anniversary: "heart2", festival: "star", birthday: "cake", reminder: "note", activity: "sparkle", date: "heart", exam: "book", work: "bag" };
+var KIND_GLYPH = { plan: "clock", anniversary: "heart2", festival: "star", birthday: "cake", reminder: "note", activity: "sparkle", date: "heart", exam: "book", work: "bag", class: "book", shift: "clock" };
 var FROM_LABEL = { user: "我添加的", story: "剧情里约好的", real: "节日", world: "世界书节日", person: "生日" };
 var REPEAT_LABEL = { none: "", weekly: "每周", monthly: "每月", yearly: "每年" };
 function calendarView(phone) {
@@ -6693,6 +7216,9 @@ function calendarView(phone) {
   const body = h("div", { class: "sp-app-body sp-cal" });
   let view = null;
   let selected = null;
+  let mode = "month";
+  let owner = "user";
+  let weekOffset = 0;
   const dayPanel = h("div", { class: "sp-cal-daypanel" });
   const side = wide ? split(phone, pane, () => h("div", { class: "sp-app-body sp-cal sp-cal-side" }, dayPanel)) : null;
   const openEditor = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
@@ -6700,13 +7226,117 @@ function calendarView(phone) {
   const master = h(
     "div",
     { class: "sp-master" },
-    nav(phone, "日历", h("button", { class: "sp-nav-btn", "aria-label": "回到今天", title: "回到今天", onclick: () => (view = null, selected = null, render()) }, icon("calendar")), h("button", { class: "sp-nav-btn", "aria-label": "添加日程", title: "添加日程", onclick: () => add() }, icon("plus"))),
+    nav(
+      phone,
+      "日历",
+      h("button", { class: "sp-nav-btn", "aria-label": "回到今天", title: "回到今天", onclick: () => (view = null, selected = null, weekOffset = 0, render()) }, icon("calendar")),
+      h("button", { class: "sp-nav-btn", "aria-label": "添加日程", title: "添加日程", onclick: () => mode === "week" ? openEditor(calEditView(null, weekStart(), { kind: "class", owner })) : add() }, icon("plus"))
+    ),
+    h(
+      "div",
+      { class: "sp-sq-seg sp-cal-seg" },
+      h("button", { class: "sp-on", dataset: { m: "month" }, onclick: () => setMode("month") }, "月历"),
+      h("button", { dataset: { m: "week" }, onclick: () => setMode("week") }, "课表 / 排班")
+    ),
     body
   );
   const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col sp-cal-wide" : ""}` }, master, side?.el ?? null);
+  const setMode = (m) => {
+    mode = m;
+    for (const b of master.querySelectorAll(".sp-cal-seg button")) b.classList.toggle("sp-on", b.dataset.m === m);
+    render();
+  };
+  const weekStart = () => {
+    const t = now(phone).minutes;
+    const d = Math.floor(t / 1440) * 1440;
+    const wd = (parts(d).wd + 6) % 7;
+    return d - wd * 1440 + weekOffset * 7 * 1440;
+  };
+  const renderWeek = (s) => {
+    const chat = app.chat();
+    const start2 = weekStart();
+    const t = now(phone);
+    const owners = [
+      { id: "user", name: "我" },
+      ...Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status).map((p) => ({ id: p.id, name: s.contacts[p.id]?.remark || p.name }))
+    ];
+    const days = Array.from({ length: 7 }, (_, i) => start2 + i * 1440);
+    const lists = days.map((d) => scheduleOn(s, chat, owner, d));
+    const all = lists.flat();
+    const mins = (x) => Number(x.split(":")[0]) * 60 + Number(x.split(":")[1]);
+    const lo = Math.min(8 * 60, ...all.map((i) => mins(i.time)));
+    const hi = Math.max(18 * 60, ...all.map((i) => mins(i.end)));
+    const H = 0.9;
+    const sp = parts(start2);
+    const ep = parts(start2 + 6 * 1440);
+    const grid2 = h(
+      "div",
+      { class: "sp-wk-grid", style: { height: `${(hi - lo) * H + 26}px` } },
+      h("div", { class: "sp-wk-times" }, ...Array.from({ length: Math.ceil((hi - lo) / 60) + 1 }, (_, k) => h("span", { style: { top: `${26 + k * 60 * H}px` } }, `${Math.floor(lo / 60) + k}:00`))),
+      ...days.map((d, i) => {
+        const p = parts(d);
+        const isToday = dayIndex(d) === dayIndex(t.minutes);
+        return h(
+          "div",
+          { class: `sp-wk-col${isToday ? " sp-today" : ""}` },
+          h("div", { class: "sp-wk-head" }, ["一", "二", "三", "四", "五", "六", "日"][i], h("small", null, `${p.m}/${p.d}`)),
+          ...lists[i].map(
+            (it) => h(
+              "button",
+              {
+                class: `sp-wk-item sp-k-${it.kind}`,
+                style: { top: `${26 + (mins(it.time) - lo) * H}px`, height: `${Math.max(18, (mins(it.end) - mins(it.time)) * H - 2)}px` },
+                title: `${it.title} ${it.time}–${it.end}${it.place ? ` @${it.place}` : ""}`,
+                onclick: () => openEditor(calEditView(it.id, d))
+              },
+              h("b", null, it.title),
+              it.place ? h("span", null, it.place) : null
+            )
+          )
+        );
+      })
+    );
+    body.replaceChildren(
+      h("div", { class: "sp-shop-tos sp-wk-owners" }, owners.map((o) => h("button", { class: `sp-chip${owner === o.id ? " sp-on" : ""}`, onclick: () => (owner = o.id, render()) }, o.name))),
+      h(
+        "div",
+        { class: "sp-cal-head" },
+        h("button", { class: "sp-nav-btn", "aria-label": "上一周", onclick: () => (weekOffset -= 1, render()) }, icon("back", 18)),
+        h("div", { class: "sp-cal-title" }, `${sp.m}月${sp.d}日 – ${ep.m}月${ep.d}日`, h("small", null, weekOffset === 0 ? "本周" : weekOffset > 0 ? `${weekOffset} 周后` : `${-weekOffset} 周前`)),
+        h("button", { class: "sp-nav-btn sp-flip", "aria-label": "下一周", onclick: () => (weekOffset += 1, render()) }, icon("chevron", 18))
+      ),
+      all.length ? grid2 : h("div", { class: "sp-cal-none" }, owner === "user" ? "还没有课表或排班。点右上角“+”添加，会每周重复。" : "还没有 TA 的课表或排班。"),
+      h(
+        "div",
+        { class: "sp-api-row sp-wk-acts" },
+        h("button", { class: "sp-btn-small", onclick: () => openEditor(calEditView(null, start2, { kind: "class", owner })) }, "＋ 加一节课"),
+        h("button", { class: "sp-btn-small", onclick: () => openEditor(calEditView(null, start2, { kind: "shift", owner })) }, "＋ 加一个班次"),
+        owner !== "user" ? h(
+          "button",
+          {
+            class: "sp-btn-small",
+            onclick: async (e) => {
+              const b = e.currentTarget;
+              b.textContent = "正在排…";
+              const r = await app.generateSchedule(owner, start2);
+              b.textContent = "按人设排一份";
+              phone.toast(typeof r === "string" ? r : `排好了 ${r} 项，可以点开修改`);
+            }
+          },
+          "按人设排一份"
+        ) : null
+      ),
+      h("p", { class: "sp-hint" }, "课表和排班每周重复。人物回消息前会先看 TA 此刻是不是在上课、上班；你的课表只给你自己看，除非你分享给 TA。")
+    );
+  };
   const render = () => {
     const s = app.state;
     if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    if (mode === "week") {
+      renderWeek(s);
+      if (wide) dayPanel.replaceChildren(h("div", { class: "sp-hint" }, "点左边的课程或班次，可以在这里修改。"));
+      return;
+    }
     const chat = app.chat();
     const t = now(phone);
     const today = dayIndex(t.minutes);
@@ -6810,34 +7440,68 @@ function calendarView(phone) {
     ...side ? { showDetail: (f) => side.open(f) } : {}
   };
 }
-function calEditView(itemId, date) {
+function calEditView(itemId, date, preset = {}) {
   return (phone) => {
     const app = phone.app;
     const back = phone.backFn(phone.creating);
     const s = app.state;
     const it = itemId ? calendarItems(s, app.chat()).find((i) => i.id === itemId) : void 0;
-    let kind = it?.kind ?? "activity";
+    let kind = it?.kind ?? preset.kind ?? "activity";
+    let owner = it?.owner ?? preset.owner ?? "user";
+    const isSched = () => kind === "class" || kind === "shift";
     const people = new Set(it?.people ?? []);
     const dp = parts(date);
     const fullDate = it ? it.date.length === 5 ? `${dp.y}-${it.date}` : it.date : dateStr(dp);
     const title = h("input", { class: "sp-field sp-cal-title-in", placeholder: "标题，例如：和林澈去看比赛", value: it?.title ?? "" });
     const dateIn = h("input", { class: "sp-field", type: "date", value: fullDate });
-    const allDay = !it?.time;
-    const timeIn = h("input", { class: "sp-field", type: "time", value: it?.time ?? "19:00" });
-    const endIn = h("input", { class: "sp-field", type: "time", value: it?.end ?? "" });
+    const allDay = !it?.time && !(preset.kind === "class" || preset.kind === "shift");
+    const timeIn = h("input", { class: "sp-field", type: "time", value: it?.time ?? (isSched() ? "08:00" : "19:00") });
+    const endIn = h("input", { class: "sp-field", type: "time", value: it?.end ?? (isSched() ? "09:40" : "") });
     const timeRow = h("div", { class: `sp-cal-times${allDay ? " sp-hidden" : ""}` }, h("label", { class: "sp-label" }, "开始", timeIn), h("label", { class: "sp-label" }, "结束（可选）", endIn));
     let isAllDay = allDay;
+    const allDaySwitch = switchEl(allDay, (v) => (isAllDay = v, timeRow.classList.toggle("sp-hidden", v)));
     const place = h("input", { class: "sp-field", placeholder: "例如：市体育馆", value: it?.place ?? "" });
     const note = h("textarea", { class: "sp-field", rows: 2, placeholder: "备注（可选）", value: it?.note ?? "" });
-    const repeat = h("select", { class: "sp-set-select" }, ["none", "weekly", "monthly", "yearly"].map((r) => h("option", { value: r, selected: (it?.repeat ?? "none") === r }, r === "none" ? "不重复" : REPEAT_LABEL[r])));
+    const repeat = h("select", { class: "sp-set-select" }, ["none", "weekly", "monthly", "yearly"].map((r) => h("option", { value: r, selected: (it?.repeat ?? (isSched() ? "weekly" : "none")) === r }, r === "none" ? "不重复" : REPEAT_LABEL[r])));
+    const ownerBox = h("div", { class: "sp-cal-owner" });
+    const drawOwner = () => {
+      ownerBox.classList.toggle("sp-hidden", !isSched());
+      ownerBox.replaceChildren(
+        h("div", { class: "sp-label" }, "这是谁的课表 / 排班"),
+        h(
+          "div",
+          { class: "sp-shop-tos" },
+          h("button", { class: `sp-chip${owner === "user" ? " sp-on" : ""}`, onclick: () => (owner = "user", drawOwner()) }, "我"),
+          ...Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status).map((p) => h("button", { class: `sp-chip${owner === p.id ? " sp-on" : ""}`, onclick: () => (owner = p.id, drawOwner()) }, s.contacts[p.id]?.remark || p.name))
+        )
+      );
+    };
     const tell = h("input", { type: "checkbox", class: "sp-check" });
     const kinds = h("div", { class: "sp-cal-kinds" });
     const drawKinds = () => kinds.replaceChildren(
       ...USER_KINDS.map(
-        ([k, l]) => h("button", { class: `sp-chip${k === kind ? " sp-on" : ""}`, onclick: () => (kind = k, k === "anniversary" && (repeat.value = "yearly"), drawKinds()) }, icon(KIND_GLYPH[k], 13), l)
+        ([k, l]) => h(
+          "button",
+          {
+            class: `sp-chip${k === kind ? " sp-on" : ""}`,
+            onclick: () => {
+              kind = k;
+              if (k === "anniversary") repeat.value = "yearly";
+              if (isSched()) {
+                repeat.value = "weekly";
+                if (isAllDay) allDaySwitch.click();
+              }
+              drawKinds();
+              drawOwner();
+            }
+          },
+          icon(KIND_GLYPH[k], 13),
+          l
+        )
       )
     );
     drawKinds();
+    drawOwner();
     const contacts = Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status);
     const peopleList = h(
       "div",
@@ -6862,7 +7526,8 @@ function calEditView(itemId, date) {
         note: note.value,
         kind,
         repeat: repeat.value,
-        people: [...people]
+        people: [...people],
+        ...isSched() ? { owner } : {}
       };
       const r = await app.addCalendar(input);
       if (!r.ok) return phone.toast(r.reason);
@@ -6883,7 +7548,8 @@ function calEditView(itemId, date) {
         { class: "sp-app-body sp-form sp-cal-edit" },
         title,
         kinds,
-        h("div", { class: "sp-set-group" }, h("label", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "日期"), dateIn), h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "全天"), switchEl(allDay, (v) => (isAllDay = v, timeRow.classList.toggle("sp-hidden", v)))), timeRow, h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "重复"), repeat)),
+        ownerBox,
+        h("div", { class: "sp-set-group" }, h("label", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, isSched() ? "从哪天开始" : "日期"), dateIn), h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "全天"), allDaySwitch), timeRow, h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "重复"), repeat)),
         h("label", { class: "sp-label" }, "地点", place),
         h("div", { class: "sp-label" }, "和谁一起"),
         peopleList,
@@ -8290,6 +8956,19 @@ function convView(ref) {
           run: () => void app.recall(m.eventId).then((r) => !r.ok && phone.toast(r.reason))
         });
       if (!m.mine) items.push({ label: "拍一拍", glyph: "hand", run: () => void doPat(m.actor) });
+      if (!m.mine && m.status === "committed")
+        items.push({
+          label: "不像 TA",
+          glyph: "edit",
+          run: async () => {
+            const v = await sheet(phone, "这条不像 TA", [{ label: "哪里不像？写一句，以后生成都会注意（例如：TA 不会撒娇 / TA 不知道这件事）", multiline: true }], "记下", { label: "同时删掉这条消息", key: "del" });
+            if (!v) return;
+            const r = await app.addDont(m.actor, v[0] ?? "");
+            if (!r.ok) return phone.toast(r.reason);
+            if (v[1] === "del") await app.deleteMessage(m.eventId);
+            phone.toast("已记下，可以在 TA 的资料卡里查看和删除");
+          }
+        });
       items.push({ label: "删除", glyph: "trash", run: () => void app.deleteMessage(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) });
       items.push({
         label: "作废",
@@ -9235,11 +9914,24 @@ function transferDetailView(transferId) {
 function walletView(phone) {
   const app = phone.app;
   const body = h("div", { class: "sp-app-body sp-form" });
-  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "钱包"), body);
+  let tab = "balance";
+  let month = "";
+  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "钱包"), seg, body);
   const render = () => {
     const s = app.state;
     if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
     const w = walletState(s, app.chat());
+    seg.classList.toggle("sp-hidden", !w.initialized);
+    seg.replaceChildren(
+      h("button", { class: tab === "balance" ? "sp-on" : "", onclick: () => (tab = "balance", render()) }, "零钱"),
+      h("button", { class: tab === "bills" ? "sp-on" : "", onclick: () => (tab = "bills", render()) }, "账单")
+    );
+    if (w.initialized && tab === "bills") {
+      const act = document.activeElement;
+      if (act && body.contains(act) && act.tagName === "INPUT") return;
+      return billsBody(phone, body, w.currency, month, (m) => (month = m, render()));
+    }
     if (!w.initialized) {
       if (body.querySelector(".sp-wallet-init")) return;
       const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "例如 2000 或 0" });
@@ -9287,7 +9979,7 @@ function walletView(phone) {
         },
         "修正余额（留下修正记录）"
       ),
-      h("p", { class: "sp-hint" }, "红包和转账都会记在这里。银行卡和完整账单会在后续版本加入。")
+      h("p", { class: "sp-hint" }, "红包、转账、购物和退款都会自动记在这里；“账单”里按月份和分类统计。")
     );
   };
   render();
@@ -9462,6 +10154,84 @@ function momentsView(phone) {
     },
     personId: "moments"
   };
+}
+function billsBody(phone, body, currency, month, setMonth) {
+  const app = phone.app;
+  const s = app.state;
+  const rows = billRows(s, app.chat());
+  const months = [.../* @__PURE__ */ new Set([monthKey(storyNow(s, app.chat()).minutes), ...rows.map((r) => monthKey(r.at))])].sort().reverse();
+  const m = month && months.includes(month) ? month : months[0];
+  const sum = monthSummary(rows, m);
+  const money = (c) => formatMoney(c, currency);
+  const budget = s.bills?.budget;
+  const max = Math.max(1, ...sum.cats.map((c) => c[1]));
+  let kind = "out";
+  let cat = BILL_CATS[0];
+  const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "金额，例如 12.5" });
+  const note = h("input", { class: "sp-field", placeholder: "备注（可选），例如 食堂午饭" });
+  const also = h("input", { type: "checkbox", class: "sp-check" });
+  const cats = h("div", { class: "sp-cal-kinds" });
+  const drawCats = () => cats.replaceChildren(...BILL_CATS.map((c) => h("button", { class: `sp-chip${c === cat ? " sp-on" : ""}`, onclick: () => (cat = c, drawCats()) }, c)));
+  drawCats();
+  const kinds = h("div", { class: "sp-cal-kinds" });
+  const drawKinds = () => kinds.replaceChildren(h("button", { class: `sp-chip${kind === "out" ? " sp-on" : ""}`, onclick: () => (kind = "out", drawKinds()) }, "支出"), h("button", { class: `sp-chip${kind === "in" ? " sp-on" : ""}`, onclick: () => (kind = "in", drawKinds()) }, "收入"));
+  drawKinds();
+  const [y, mo] = m.split("-");
+  body.replaceChildren(
+    ...nn(
+      h("div", { class: "sp-shop-cats" }, months.map((x) => h("button", { class: `sp-chip${x === m ? " sp-on" : ""}`, onclick: () => setMonth(x) }, `${x.split("-")[0]}年${Number(x.split("-")[1])}月`))),
+      h(
+        "div",
+        { class: "sp-wallet-card sp-bill-card" },
+        h("div", { class: "sp-wallet-label" }, `${y}年${Number(mo)}月 支出`),
+        h("div", { class: "sp-wallet-amt" }, money(sum.out)),
+        h("div", { class: "sp-wallet-sub" }, `收入 ${money(sum.inc)}${budget ? ` · 预算 ${money(budget)}，${sum.out > budget ? `超出 ${money(sum.out - budget)}` : `还剩 ${money(budget - sum.out)}`}` : ""}`),
+        budget ? h("div", { class: "sp-w-bar" }, h("i", { style: { width: `${Math.min(100, sum.out / budget * 100)}%`, background: sum.out > budget ? "#e5484d" : "" } })) : null
+      ),
+      sum.cats.length ? h(
+        "div",
+        { class: "sp-bill-cats" },
+        sum.cats.map(([c, v]) => h("div", { class: "sp-bill-cat" }, h("span", null, c), h("i", null, h("b", { style: { width: `${v / max * 100}%` } })), h("span", null, money(v))))
+      ) : null,
+      h("div", { class: "sp-section-title" }, "记一笔（手机外的花销，比如现金、线下吃饭）"),
+      h("div", { class: "sp-bill-form" }, kinds, cats, amt, note, h("label", { class: "sp-check-row" }, also, "同时从钱包余额里加减（会留一条修正记录）"), h(
+        "button",
+        {
+          class: "sp-btn-primary",
+          onclick: async () => {
+            const r = await app.addBill(amt.value, kind, cat, note.value, also.checked);
+            phone.toast(r.ok ? "已记下" : r.reason);
+          }
+        },
+        "记下"
+      )),
+      h("div", { class: "sp-section-title" }, "明细"),
+      sum.rows.length ? h(
+        "ul",
+        { class: "sp-list sp-rounded" },
+        sum.rows.map(
+          (r) => h(
+            "li",
+            null,
+            h(
+              "div",
+              { class: "sp-row sp-ledger" },
+              h("span", { class: "sp-ledger-label" }, h("span", { class: "sp-bill-tag" }, r.cat), r.label),
+              h("span", { class: `sp-ledger-amt${r.amount > 0 ? " sp-income" : ""}` }, `${r.amount > 0 ? "+" : ""}${money(r.amount)}`),
+              r.manual ? h("button", { class: "sp-mini-btn", onclick: () => confirm("删除这条记账？（钱包余额不会自动改回）") && void app.removeBill(r.id) }, "删除") : null
+            )
+          )
+        )
+      ) : h("div", { class: "sp-empty" }, "这个月还没有记录"),
+      h("button", { class: "sp-cell", onclick: async () => {
+        const v = await sheet(phone, "每月预算", [{ label: "金额（留空取消预算）", value: budget ? String(budget / 100) : "" }], "保存");
+        if (!v) return;
+        const r = await app.setBudget(v[0] ?? "");
+        phone.toast(r.ok ? "已保存" : r.reason);
+      } }, "设置每月预算"),
+      h("p", { class: "sp-hint" }, "账单直接读钱包的流水，不会重复记；手动记的默认不改余额，勾选后才会同时修正余额。")
+    )
+  );
 }
 
 // src/ui/library.ts
@@ -11806,6 +12576,455 @@ function bookView(bookId) {
   };
 }
 
+// src/ui/mail-app.ts
+function mailApp(phone) {
+  const pane = phone.creating;
+  const app = phone.app;
+  const wide = pane.width >= WIDE;
+  let box = "in";
+  const body = h("div", { class: "sp-app-body sp-ml" });
+  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一封信")) : null;
+  const open = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
+  const master = h("div", { class: "sp-master" }, nav(phone, "信件", h("button", { class: "sp-nav-btn", "aria-label": "写信", title: "写信", onclick: () => open(composeView({})) }, icon("edit"))), seg, body);
+  const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
+  const render = () => {
+    const s = app.state;
+    if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    const { mails, now: now2 } = app.mails();
+    const read = new Set(s.mailRead ?? []);
+    const inbox = mails.filter((m) => m.to === "user" && m.delivered);
+    const unread = inbox.filter((m) => !read.has(m.id)).length;
+    seg.replaceChildren(
+      h("button", { class: box === "in" ? "sp-on" : "", onclick: () => (box = "in", render()) }, `收件箱${unread ? ` · ${unread}` : ""}`),
+      h("button", { class: box === "out" ? "sp-on" : "", onclick: () => (box = "out", render()) }, "已寄出")
+    );
+    const list = box === "in" ? inbox : mails.filter((m) => m.from === "user");
+    body.replaceChildren(
+      list.length ? h(
+        "ul",
+        { class: "sp-ml-list" },
+        list.map((m) => {
+          const other = box === "in" ? m.from : m.to;
+          return h(
+            "li",
+            null,
+            h(
+              "button",
+              { class: `sp-ml-item${box === "in" && !read.has(m.id) ? " sp-ml-new" : ""}`, onclick: () => open(readView(m.id)) },
+              pav(s, other, 40),
+              h(
+                "div",
+                { class: "sp-ml-main" },
+                h("div", { class: "sp-ml-top" }, h("b", null, displayName(s, other)), h("time", null, box === "out" && !m.delivered ? `在路上 · 约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时` : chatTimeLabel(m.delivered ? m.arrive : m.at, now2))),
+                h("div", { class: "sp-ml-subject" }, icon(m.style === "email" ? "mail" : "note", 13), m.subject || (m.style === "email" ? "（无主题）" : "一封信")),
+                h("div", { class: "sp-ml-preview" }, m.body.replace(/\s+/g, " ").slice(0, 60))
+              )
+            )
+          );
+        })
+      ) : h("div", { class: "sp-empty" }, box === "in" ? "还没有收到信。人物有长话要说时会写给你；你寄出的信送到后，对方也可能回信。" : "还没寄过信。点右上角写一封：邮件几乎马上送到，书信要按距离走上几天（剧情时间）。")
+    );
+  };
+  render();
+  return {
+    el: el2,
+    update: () => {
+      render();
+      side?.update();
+    },
+    destroy: () => side?.destroy(),
+    ...side ? { showDetail: (f) => side.open(f) } : {}
+  };
+}
+function readView(id) {
+  return (phone) => {
+    const app = phone.app;
+    const body = h("div", { class: "sp-app-body sp-ml-read" });
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "信"), body);
+    const render = () => {
+      const s = app.state;
+      if (!s) return;
+      const { mails, now: now2 } = app.mails();
+      const m = mails.find((x) => x.id === id);
+      if (!m) return body.replaceChildren(h("div", { class: "sp-empty" }, "这封信已失效（剧情回退了）"));
+      if (m.to === "user" && m.delivered) app.markMailRead(m.id);
+      const fromName = m.from === "user" ? "我" : displayName(s, m.from);
+      const toName = m.to === "user" ? "我" : displayName(s, m.to);
+      const other = m.from === "user" ? m.to : m.from;
+      const thread = mails.filter((x) => x.replyTo === m.eventId || m.replyTo === x.eventId);
+      body.replaceChildren(
+        ...nn(
+          m.style === "email" ? h(
+            "div",
+            { class: "sp-ml-email" },
+            h("h2", null, m.subject || "（无主题）"),
+            h("div", { class: "sp-ml-head" }, pav(s, m.from, 36), h("div", null, h("b", null, fromName), h("div", { class: "sp-row-sub" }, `发给 ${toName} · ${chatTimeLabel(m.at, now2)}`))),
+            h("div", { class: "sp-ml-text" }, m.body)
+          ) : h(
+            "div",
+            { class: "sp-ml-paper", dataset: { paper: m.paper } },
+            m.subject ? h("div", { class: "sp-ml-ptitle" }, m.subject) : null,
+            h("div", { class: "sp-ml-text" }, m.body),
+            h("div", { class: "sp-ml-sign" }, fromName, h("small", null, chatTimeLabel(m.at, now2)))
+          ),
+          m.from === "user" && !m.delivered ? h("p", { class: "sp-hint" }, `还在路上，约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后（剧情时间）送到。送到之前 TA 不知道信里写了什么。`) : null,
+          thread.length ? h("div", { class: "sp-section-title" }, "往来") : null,
+          ...thread.map((x) => h("button", { class: "sp-ml-thread", onclick: () => phone.openDetail(phone.activePane, readView(x.id)) }, `${x.from === "user" ? "我" : displayName(s, x.from)}：${x.subject || x.body.slice(0, 20)}`)),
+          h(
+            "div",
+            { class: "sp-api-row" },
+            m.from !== "user" ? h("button", { class: "sp-btn-primary", onclick: () => phone.openDetail(phone.activePane, composeView({ to: other, style: m.style, replyTo: m.eventId, subject: m.subject ? `回复：${m.subject.replace(/^回复：/, "")}` : "" })) }, m.style === "email" ? "回复" : "回信") : null,
+            h("button", { class: "sp-btn-plain", onclick: () => openShare(phone, { source: "mail", title: m.subject || "一封信", desc: m.body.slice(0, 600), author: fromName }) }, "分享"),
+            h("button", { class: "sp-btn-plain", onclick: () => void app.addFav({ kind: "note", title: m.subject || `${fromName}的信`, desc: m.body.slice(0, 1500), from: fromName, ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason)) }, "收藏")
+          )
+        )
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+function composeView(pre) {
+  return (phone) => {
+    const app = phone.app;
+    const back = phone.backFn(phone.creating);
+    const s = app.state;
+    let to = pre.to ?? "";
+    let style = pre.style ?? "email";
+    let distance = "near";
+    let paper = "plain";
+    const contacts = Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status);
+    const subject = h("input", { class: "sp-field", placeholder: "主题（可选）", value: pre.subject ?? "" });
+    const text = h("textarea", { class: "sp-field sp-ml-compose", rows: 10, placeholder: "写点什么……" });
+    const opts = h("div", { class: "sp-ml-opts" });
+    const draw = () => opts.replaceChildren(
+      h("div", { class: "sp-label" }, "寄给"),
+      h("div", { class: "sp-shop-tos" }, contacts.length ? contacts.map((p) => h("button", { class: `sp-chip sp-shop-to-chip${to === p.id ? " sp-on" : ""}`, onclick: () => (to = p.id, draw()) }, pav(s, p.id, 18), s.contacts[p.id]?.remark || p.name)) : h("span", { class: "sp-hint" }, "还没有联系人")),
+      h("div", { class: "sp-label" }, "方式"),
+      h(
+        "div",
+        { class: "sp-shop-tos" },
+        h("button", { class: `sp-chip${style === "email" ? " sp-on" : ""}`, onclick: () => (style = "email", draw()) }, icon("mail", 13), " 邮件（马上送到）"),
+        h("button", { class: `sp-chip${style === "letter" ? " sp-on" : ""}`, onclick: () => (style = "letter", draw()) }, icon("note", 13), " 书信（要走几天）")
+      ),
+      ...style === "letter" ? [
+        h("div", { class: "sp-label" }, "路程（按剧情时间送达）"),
+        h("div", { class: "sp-shop-tos" }, Object.keys(DISTANCE).map((d) => h("button", { class: `sp-chip${distance === d ? " sp-on" : ""}`, onclick: () => (distance = d, draw()) }, `${DISTANCE[d].label} · ${Math.round(DISTANCE[d].minutes / 1440)} 天`))),
+        h("div", { class: "sp-label" }, "信纸"),
+        h("div", { class: "sp-ml-papers" }, PAPERS.map((p) => h("button", { class: `sp-ml-paperpick${paper === p.id ? " sp-on" : ""}`, dataset: { paper: p.id }, onclick: () => (paper = p.id, draw(), text.dataset.paper = p.id) }, p.label)))
+      ] : []
+    );
+    draw();
+    const send = async () => {
+      if (!to) return phone.toast("选一个收信人");
+      const r = await app.sendMail({ to, style, subject: subject.value, body: text.value, distance, paper, ...pre.replyTo ? { replyTo: pre.replyTo } : {} });
+      if (!r.ok) return phone.toast(r.reason);
+      phone.toast(style === "email" ? "邮件已发送" : `信寄出去了，约 ${Math.round(DISTANCE[distance].minutes / 1440)} 天后送到`);
+      back();
+    };
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, pre.replyTo ? "回信" : "写信", h("button", { class: "sp-nav-text", onclick: () => void send() }, "寄出")), h("div", { class: "sp-app-body sp-form sp-ml-write" }, opts, subject, text, h("p", { class: "sp-hint" }, "信送到之前，对方不知道内容；送到后对方会按自己的作息和性格决定什么时候看、要不要回。")));
+    return { el: el2 };
+  };
+}
+
+// src/ui/games-app.ts
+var KINDS = ["gomoku", "truth", "guess", "soup", "chain"];
+var GLYPH = { gomoku: "grid", truth: "heart2", guess: "chat", soup: "search", chain: "link" };
+function gamesApp(phone) {
+  const pane = phone.creating;
+  const app = phone.app;
+  const body = h("div", { class: "sp-app-body sp-gm" });
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "游戏"), body);
+  const start2 = async (kind) => {
+    const s = app.state;
+    if (!s) return;
+    const people = Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status).map((p) => ({ id: p.id, name: s.contacts[p.id]?.remark || p.name }));
+    if (!people.length) return phone.toast("还没有联系人");
+    const who2 = await pickPerson(phone, `和谁玩${GAME_INFO[kind].name}？`, people);
+    if (!who2) return;
+    const init2 = kind === "gomoku" ? { board: emptyBoard(), level: levelFor(s.people[who2]), moves: 0 } : kind === "chain" ? { mode: "idiom", last: "" } : {};
+    const r = await app.startGame(kind, who2, init2);
+    if (!r.ok) return phone.toast(r.reason);
+    pane.push(gameView(r.eventId));
+  };
+  const render = () => {
+    const s = app.state;
+    if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    const going = (s.games ?? []).filter((g) => !g.over);
+    const done = (s.games ?? []).filter((g) => g.over).slice(0, 8);
+    body.replaceChildren(
+      ...nn(
+        going.length ? h("div", { class: "sp-section-title" }, "进行中") : null,
+        ...going.map((g) => h("button", { class: "sp-gm-row", onclick: () => pane.push(gameView(g.id)) }, pav(s, g.with, 36), h("span", null, h("b", null, GAME_INFO[g.kind].name), h("small", null, `和 ${displayName(s, g.with)}`)), icon("chevron", 14))),
+        h("div", { class: "sp-section-title" }, "开一局"),
+        h(
+          "div",
+          { class: "sp-gm-grid" },
+          KINDS.map((k) => h("button", { class: "sp-gm-card", onclick: () => void start2(k) }, h("span", { class: "sp-gm-ic" }, icon(GLYPH[k], 22)), h("b", null, GAME_INFO[k].name), h("small", null, GAME_INFO[k].desc)))
+        ),
+        done.length ? h("div", { class: "sp-section-title" }, "最近") : null,
+        ...done.map((g) => h("div", { class: "sp-gm-row sp-gm-done" }, pav(s, g.with, 30), h("span", null, h("b", null, `${GAME_INFO[g.kind].name} · ${displayName(s, g.with)}`), h("small", null, (g.over ?? "").replaceAll("{{user}}", "你"))), h("button", { class: "sp-mini-btn", onclick: () => void app.deleteGame(g.id) }, "删除"))),
+        h("p", { class: "sp-hint" }, "玩完的结果会告诉正文（例如“和 TA 下五子棋，TA 赢了”）。游戏里 TA 也会遵守人设，不会借游戏说出还没揭晓的事。")
+      )
+    );
+  };
+  render();
+  return { el: el2, update: render };
+}
+function gameView(id) {
+  return (phone) => {
+    const app = phone.app;
+    const g0 = app.state?.games?.find((g) => g.id === id);
+    const title = h("div", { class: "sp-nav-title" }, g0 ? GAME_INFO[g0.kind].name : "游戏");
+    const body = h("div", { class: "sp-app-body sp-gm-play" });
+    const bar = h("div", { class: "sp-gm-bar" });
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, title), body, bar);
+    let busy = false;
+    const game = () => app.state?.games?.find((g) => g.id === id);
+    const say = (who2, text) => app.gameUpdate(id, (g) => g.log.push({ who: who2, text: text.slice(0, 400) }));
+    const ask = async (task, format, then) => {
+      if (busy) return;
+      busy = true;
+      render();
+      const j = await app.gameAsk(id, task, format);
+      busy = false;
+      if (typeof j === "string") {
+        phone.toast(j);
+        return render();
+      }
+      await then(j);
+      render();
+    };
+    const input = h("input", { class: "sp-input", placeholder: "" });
+    const sendBtn = h("button", { class: "sp-send", "aria-label": "发送" }, icon("send", 18));
+    let onSend = null;
+    const submit = () => {
+      const t = input.value.trim();
+      if (!t || !onSend || busy) return;
+      input.value = "";
+      onSend(t);
+    };
+    sendBtn.addEventListener("click", submit);
+    input.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && submit());
+    const logEl = (g) => {
+      const s = app.state;
+      return h(
+        "div",
+        { class: "sp-gm-log" },
+        ...g.log.slice(-30).map((l) => h("div", { class: `sp-msg${l.who === "user" ? " sp-mine" : ""}` }, l.who === "user" ? null : pav(s, g.with, 28), h("div", { class: "sp-bubble" }, l.text))),
+        busy ? h("div", { class: "sp-typing" }, `${displayName(s, g.with)} 正在想…`) : null
+      );
+    };
+    const finish = (result, highlight = "") => void app.endGame(id, result, highlight).then((r) => phone.toast(r.ok ? "这局结束了，结果会告诉正文" : r.reason));
+    const render = () => {
+      const g = game();
+      if (!g) return body.replaceChildren(h("div", { class: "sp-empty" }, "对局不存在"));
+      const s = app.state;
+      const name = displayName(s, g.with);
+      const st = g.state;
+      bar.replaceChildren();
+      onSend = null;
+      const actions = (...btns) => h("div", { class: "sp-gm-acts" }, btns.map(([l, f]) => h("button", { class: "sp-btn-small", disabled: busy || !!g.over, onclick: f }, l)));
+      const withInput = (ph, fn) => {
+        input.placeholder = ph;
+        onSend = fn;
+        bar.replaceChildren(h("div", { class: "sp-composer" }, input, sendBtn));
+      };
+      const overNote = g.over ? h("div", { class: "sp-gm-over" }, `结束：${g.over.replaceAll("{{user}}", "你")}`) : null;
+      switch (g.kind) {
+        case "gomoku": {
+          const b = st.board;
+          const lastAi = Number(st.lastAi ?? -1);
+          const place = async (i) => {
+            if (busy || g.over || b[i]) return;
+            const nb = [...b];
+            nb[i] = 1;
+            const moves = Number(st.moves ?? 0) + 1;
+            if (isWin(nb, i)) {
+              await app.gameUpdate(id, (x) => Object.assign(x.state, { board: nb, moves }));
+              finish(`{{user}} 赢了（${moves} 手）`);
+              return ask("{{user}} 刚刚赢了这局五子棋。按你的性格说一句（服气、不服、想再来一局都可以）。", '{"say":"…"}', (j) => say("char", String(j.say ?? "")));
+            }
+            const ai = aiMove(nb, Number(st.level));
+            nb[ai] = 2;
+            await app.gameUpdate(id, (x) => Object.assign(x.state, { board: nb, moves, lastAi: ai }));
+            if (isWin(nb, ai)) {
+              finish(`${name} 赢了（${moves} 手）`);
+              return ask("你刚刚赢了这局五子棋。按你的性格说一句。", '{"say":"…"}', (j) => say("char", String(j.say ?? "")));
+            }
+            if (nb.every((v) => v)) return finish("平局");
+            if (moves % 6 === 0) void ask(`你们正在下五子棋，已经下了 ${moves} 手。按你的性格随口说一句（可以是对局面的感受，也可以是闲聊），不说也行就返回空字符串。`, '{"say":"…或空字符串"}', (j) => String(j.say ?? "").trim() ? say("char", String(j.say)) : void 0);
+          };
+          const cells = h(
+            "div",
+            { class: "sp-gm-board", style: { gridTemplateColumns: `repeat(${N}, 1fr)` } },
+            b.map((v, i) => h("button", { class: `sp-gm-cell${v === 1 ? " sp-b" : v === 2 ? " sp-w" : ""}${i === lastAi ? " sp-last" : ""}`, "aria-label": `${Math.floor(i / N) + 1} 行 ${i % N + 1} 列`, onclick: () => void place(i) }))
+          );
+          body.replaceChildren(
+            ...nn(
+              h("div", { class: "sp-gm-info" }, h("span", null, "你执黑 ●"), h("span", null, `${name} 执白 ○`), h("span", null, `第 ${Number(st.moves ?? 0)} 手`)),
+              cells,
+              overNote,
+              actions(["TA 认真下", () => void app.gameUpdate(id, (x) => x.state.level = 3)], ["TA 随便下", () => void app.gameUpdate(id, (x) => x.state.level = 1)], ["认输", () => finish(`{{user}} 认输，${name} 赢了`)]),
+              logEl(g)
+            )
+          );
+          if (!g.log.length && !busy && !st.greeted) {
+            void app.gameUpdate(id, (x) => x.state.greeted = true);
+            void ask("{{user}} 叫你下五子棋，刚开局。按你的性格说一句。", '{"say":"…"}', (j) => say("char", String(j.say ?? "")));
+          }
+          return;
+        }
+        case "truth": {
+          const waiting = String(st.waiting ?? "");
+          body.replaceChildren(
+            ...nn(
+              logEl(g),
+              overNote,
+              actions(
+                ["问 TA 真心话", () => withInput("问 TA 一个真心话问题", (t) => void say("user", `【真心话】${t}`).then(() => ask(`{{user}} 问你真心话：“${t}”。按你的性格和你们现在的关系回答：可以认真答、半开玩笑、回避或反问，但不要说出剧情里还没揭晓的秘密。`, '{"say":"…"}', (j) => say("char", String(j.say ?? "")))))],
+                ["给 TA 出大冒险", () => withInput("给 TA 出一个能在手机上完成的大冒险", (t) => void say("user", `【大冒险】${t}`).then(() => ask(`{{user}} 给你出了大冒险：“${t}”。如果能在手机上做（比如发一句话、改个签名），就按你的性格照做或讨价还价，用文字说你怎么做的；太过分的可以拒绝。`, '{"say":"…"}', (j) => say("char", String(j.say ?? "")))))],
+                [
+                  "轮到 TA 问我",
+                  () => void ask("轮到你问{{user}}了。按你的性格和你们现在的关系，出一个真心话问题或一个能在手机上完成的大冒险，不要越界。", '{"type":"真心话 或 大冒险","say":"问题或大冒险的内容"}', async (j) => {
+                    await say("char", `【${String(j.type ?? "真心话")}】${String(j.say ?? "")}`);
+                    await app.gameUpdate(id, (x) => x.state.waiting = String(j.say ?? ""));
+                  })
+                ],
+                ["结束", () => finish("玩了一会儿真心话大冒险", g.log.slice(-4).map((l) => l.text).join(" / "))]
+              )
+            )
+          );
+          if (waiting && !g.over)
+            withInput(
+              "回答 TA",
+              (t) => void say("user", t).then(() => app.gameUpdate(id, (x) => x.state.waiting = "")).then(() => ask(`{{user}} 回答了你的问题（“${waiting}”）：“${t}”。按你的性格简短回应一句。`, '{"say":"…"}', (j) => say("char", String(j.say ?? ""))))
+            );
+          return;
+        }
+        case "guess": {
+          const word = String(st.word ?? "");
+          const mode = String(st.mode ?? "");
+          body.replaceChildren(
+            ...nn(
+              logEl(g),
+              overNote,
+              mode === "ta" && word && !g.over ? h("div", { class: "sp-hint" }, `已经猜了 ${Number(st.tries ?? 0)} 次`) : null,
+              actions(
+                [
+                  "TA 出题，我来猜",
+                  () => void ask("你来出题：想一个你们俩都知道的普通词语（物品、地点、食物、动物、日常事物都行），用你的说话方式描述它，但不能说出这个词本身。", '{"word":"谜底词语","say":"你的描述"}', async (j) => {
+                    await app.gameUpdate(id, (x) => Object.assign(x.state, { mode: "ta", word: String(j.word ?? ""), tries: 0 }));
+                    await say("char", String(j.say ?? ""));
+                  })
+                ],
+                ["我出题，TA 来猜", () => withInput("先写谜底（TA 看不到），再写描述，用“/”分开，例如：雨伞/下雨天出门要带的东西", (t) => {
+                  const [w, ...rest] = t.split(/[/／]/);
+                  const desc = rest.join("/").trim();
+                  if (!w?.trim() || !desc) return phone.toast("格式：谜底/描述");
+                  void app.gameUpdate(id, (x) => Object.assign(x.state, { mode: "me", word: w.trim() })).then(() => say("user", `【我出题】${desc}`)).then(() => ask(`{{user}} 出了题，描述是：“${desc}”。按你的性格猜一个词（可以边猜边吐槽）。`, '{"guess":"你猜的词","say":"…"}', async (j) => {
+                    const gs = String(j.guess ?? "");
+                    await say("char", `${String(j.say ?? "")}${gs ? `（猜：${gs}）` : ""}`);
+                    if (gs && (gs.includes(w.trim()) || w.trim().includes(gs))) finish(`${name} 猜中了「${w.trim()}」`);
+                  }));
+                })],
+                ...mode === "ta" && word && !g.over ? [["再给点提示", () => void ask(`你出的谜底是「${word}」，{{user}} 还没猜到。再给一个提示，不能说出谜底。`, '{"say":"提示"}', (j) => say("char", String(j.say ?? "")))], ["认输", () => (void say("char", `答案是：${word}`), finish(`{{user}} 没猜出「${word}」`))]] : []
+              )
+            )
+          );
+          if (mode === "ta" && word && !g.over)
+            withInput("输入你猜的词", (t) => {
+              const ok3 = t.includes(word) || word.includes(t) && t.length >= Math.max(2, word.length - 1);
+              void say("user", t).then(() => app.gameUpdate(id, (x) => x.state.tries = Number(x.state.tries ?? 0) + 1)).then(async () => {
+                if (ok3) {
+                  finish(`{{user}} 猜中了「${word}」`);
+                  return ask(`{{user}} 猜中了你的谜底「${word}」。按你的性格说一句。`, '{"say":"…"}', (j) => say("char", String(j.say ?? "")));
+                }
+                return Number(game()?.state.tries ?? 0) % 2 === 0 ? ask(`{{user}} 猜“${t}”，不对（谜底是「${word}」，不能说出来）。按你的性格回应一句，可以带点提示。`, '{"say":"…"}', (j) => say("char", String(j.say ?? ""))) : say("char", "不对哦");
+              });
+            });
+          return;
+        }
+        case "soup": {
+          const answer = String(st.answer ?? "");
+          body.replaceChildren(
+            ...nn(
+              st.soup ? h("div", { class: "sp-gm-soup" }, h("b", null, "汤面"), h("p", null, String(st.soup))) : null,
+              logEl(g),
+              overNote,
+              g.over && answer ? h("div", { class: "sp-gm-soup" }, h("b", null, "汤底"), h("p", null, answer)) : null,
+              actions(
+                ...!st.soup ? [
+                  [
+                    "请 TA 出一碗汤",
+                    () => void ask("你来当海龟汤的出题人：编一个简短、离奇但逻辑自洽的小故事（汤面），以及它背后的真相（汤底）。不要恐怖血腥，也不要和你们的剧情扯上关系。", '{"soup":"汤面","answer":"汤底","say":"开场说一句"}', async (j) => {
+                      await app.gameUpdate(id, (x) => Object.assign(x.state, { soup: String(j.soup ?? ""), answer: String(j.answer ?? "") }));
+                      await say("char", String(j.say ?? "来，问吧，我只回答是或不是。"));
+                    })
+                  ]
+                ] : [
+                  ["揭晓汤底", () => finish("海龟汤没猜出来，看了汤底")],
+                  ["我猜到了", () => withInput("说出你猜的真相", (t) => void say("user", `【我猜】${t}`).then(() => ask(`你出的汤底是：“${answer}”。{{user}} 猜：“${t}”。判断是否基本猜中，再按你的性格说一句。`, '{"correct":true,"say":"…"}', async (j) => {
+                    await say("char", String(j.say ?? ""));
+                    if (j.correct === true) finish("{{user}} 猜中了海龟汤");
+                  })))]
+                ]
+              )
+            )
+          );
+          if (st.soup && !g.over)
+            withInput(
+              "问一个能用“是 / 不是”回答的问题",
+              (t) => void say("user", t).then(() => ask(`汤底是：“${answer}”（不能直接说出来）。{{user}} 问：“${t}”。只能回答 是 / 不是 / 无关 / 接近了 之一，可以按你的性格加半句话。`, '{"say":"是 / 不是 / 无关 / 接近了，可以加半句"}', (j) => say("char", String(j.say ?? ""))))
+            );
+          return;
+        }
+        case "chain": {
+          const mode = String(st.mode ?? "idiom");
+          const last = String(st.last ?? "");
+          const key = String(st.key ?? "");
+          body.replaceChildren(
+            ...nn(
+              h(
+                "div",
+                { class: "sp-gm-acts" },
+                h("button", { class: `sp-chip${mode === "idiom" ? " sp-on" : ""}`, disabled: g.log.length > 0, onclick: () => void app.gameUpdate(id, (x) => x.state.mode = "idiom") }, "成语接龙"),
+                h("button", { class: `sp-chip${mode === "poem" ? " sp-on" : ""}`, disabled: g.log.length > 0, onclick: () => void app.gameUpdate(id, (x) => Object.assign(x.state, { mode: "poem", key: x.state.key || "月" })) }, "飞花令"),
+                mode === "poem" ? h("span", { class: "sp-hint" }, `令字：「${key || "月"}」`) : null
+              ),
+              logEl(g),
+              overNote,
+              actions(["我认输", () => finish(`${name} 赢了${mode === "idiom" ? "成语接龙" : "飞花令"}`)])
+            )
+          );
+          if (!g.over)
+            withInput(mode === "idiom" ? last ? `接「${last[last.length - 1]}」开头的成语` : "说一个成语开始" : `说一句含「${key || "月"}」字的诗`, (t) => {
+              const bad = chainOk(mode, mode === "idiom" ? last || void 0 : void 0, t, key || "月");
+              if (bad) return phone.toast(bad);
+              void say("user", t).then(() => app.gameUpdate(id, (x) => x.state.last = t.trim())).then(
+                () => ask(
+                  mode === "idiom" ? `成语接龙，{{user}} 说了“${t}”。你接一个以「${t.trim().slice(-1)}」开头的四字成语（不要和前面重复）；实在接不上就认输。` : `飞花令，令字是「${key || "月"}」，{{user}} 说了“${t}”。你说一句含有「${key || "月"}」字的真实诗句（不要和前面重复）；想不出就认输。`,
+                  '{"word":"你的成语或诗句；认输就留空","say":"按你的性格说半句话（可选）"}',
+                  async (j) => {
+                    const w = String(j.word ?? "").trim();
+                    const bad2 = w ? chainOk(mode, mode === "idiom" ? t.trim() : void 0, w, key || "月") : "认输";
+                    await say("char", `${w}${j.say ? `　${String(j.say)}` : ""}` || String(j.say ?? "我认输"));
+                    if (bad2) return finish(`{{user}} 赢了${mode === "idiom" ? "成语接龙" : "飞花令"}`);
+                    await app.gameUpdate(id, (x) => x.state.last = w);
+                  }
+                )
+              );
+            });
+          return;
+        }
+      }
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+
 // src/ui/tools-apps.ts
 var fmtDate = (ms) => {
   const d = new Date(ms);
@@ -12137,6 +13356,8 @@ var APPS = [
   { id: "favorites", name: "收藏", glyph: "star", colors: ["#ffb86c", "#f7743b"], root: () => favsApp },
   { id: "notes", name: "备忘录", glyph: "note", colors: ["#fff3a0", "#ffd43b"], root: () => notesApp },
   { id: "search", name: "搜索", glyph: "search", colors: ["#9aa5b1", "#5f6b78"], root: () => searchApp },
+  { id: "mail", name: "信件", glyph: "mail", colors: ["#8ec5ff", "#4a8fe7"], root: () => mailApp },
+  { id: "games", name: "游戏", glyph: "smile", colors: ["#b18cff", "#7a5cff"], root: () => gamesApp },
   { id: "dating", name: "约会", glyph: "heart", colors: ["#ff8fb1", "#ff4f81"], stage: "第四阶段", plan: "可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。", optional: "dating" }
 ];
 var homeCfg = () => void 0;
@@ -12206,7 +13427,7 @@ function homeView(phone) {
   const badges = [];
   const appIcon = (a, dock2) => {
     const badge = h("span", { class: "sp-app-badge sp-hidden" });
-    if (a.id === "messages" || a.id === "square") badges.push(badge);
+    if (a.id === "messages" || a.id === "square" || a.id === "mail") badges.push(badge);
     badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
@@ -12363,8 +13584,13 @@ function homeView(phone) {
       const st = squareState(s, app.chat());
       sqUnseen = st.notices.filter((n) => n.seq > (s.sqMe?.seenSeq ?? 0) && !s.sqMe?.muted?.includes(n.actor) && !s.sqMe?.blocked?.includes(n.actor)).length;
     }
+    let mailNew = 0;
+    if (s) {
+      const read = new Set(s.mailRead ?? []);
+      mailNew = mailState(s, app.chat()).mails.filter((m) => m.to === "user" && m.delivered && !read.has(m.id)).length;
+    }
     for (const b of badges) {
-      const n = b.dataset.for === "square" ? sqUnseen : unread;
+      const n = b.dataset.for === "square" ? sqUnseen : b.dataset.for === "mail" ? mailNew : unread;
       b.textContent = n ? String(Math.min(99, n)) : "";
       b.classList.toggle("sp-hidden", !n);
     }
@@ -12915,6 +14141,29 @@ function avatarEditor(phone, current, currentId, set) {
   render();
   return box;
 }
+function dontsBlock(phone, personId, rerender) {
+  const app = phone.app;
+  const p = app.state?.people[personId];
+  const list = p?.donts ?? [];
+  return h(
+    "div",
+    null,
+    h("div", { class: "sp-section-title sp-pad" }, `注意事项（${list.length}）`),
+    h(
+      "ul",
+      { class: "sp-list sp-rounded" },
+      ...list.map((t) => h("li", null, h("div", { class: "sp-row sp-row-compact" }, h("div", { class: "sp-row-main sp-wrap" }, t), h("button", { class: "sp-mini-btn", onclick: async () => (await app.removeDont(personId, t), rerender()) }, "删除")))),
+      h("li", null, h("button", { class: "sp-row sp-row-compact sp-set-add", onclick: async () => {
+        const v = await sheet(phone, "加一条注意事项", [{ label: "例如：TA 不会撒娇 / TA 说话不带语气词 / TA 不知道我在学画画", multiline: true }], "记下");
+        if (!v) return;
+        const r = await app.addDont(personId, v[0] ?? "");
+        if (!r.ok) phone.toast(r.reason);
+        rerender();
+      } }, h("span", { class: "sp-row-main" }, "＋ 加一条")))
+    ),
+    h("p", { class: "sp-hint sp-pad" }, "聊天里长按 TA 的消息选“不像 TA”也会记到这里。所有 App 生成 TA 的内容时都会遵守。")
+  );
+}
 function historyBlock(phone, personId, rerender) {
   const app = phone.app;
   const s = app.state;
@@ -13022,6 +14271,7 @@ function personView(personId) {
           h("div", { class: "sp-section-title sp-pad" }, "人设（会提供给模型）"),
           h("div", { class: "sp-pad" }, summary, style),
           h("div", { class: "sp-pad" }, h("button", { class: "sp-btn-primary", onclick: () => void save() }, "保存资料")),
+          dontsBlock(phone, personId, render),
           historyBlock(phone, personId, render),
           h(
             "div",

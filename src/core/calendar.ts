@@ -8,10 +8,12 @@ import { dayIndex, parts, toMinutes } from './clock.ts';
 import type { Proposal } from './protocol.ts';
 import type { Archive } from './types.ts';
 
-export type CalKind = 'plan' | 'anniversary' | 'festival' | 'birthday' | 'reminder' | 'activity' | 'date' | 'exam' | 'work';
+export type CalKind = 'plan' | 'anniversary' | 'festival' | 'birthday' | 'reminder' | 'activity' | 'date' | 'exam' | 'work' | 'class' | 'shift';
 export type CalRepeat = 'none' | 'weekly' | 'monthly' | 'yearly';
 /** 玩家可以选的类型 */
-export const USER_KINDS: [CalKind, string][] = [['activity', '活动'], ['date', '约会'], ['plan', '安排'], ['exam', '考试'], ['work', '工作'], ['reminder', '提醒'], ['anniversary', '纪念日']];
+export const USER_KINDS: [CalKind, string][] = [['activity', '活动'], ['date', '约会'], ['plan', '安排'], ['exam', '考试'], ['work', '工作'], ['reminder', '提醒'], ['anniversary', '纪念日'], ['class', '课程'], ['shift', '班次']];
+/** 课表 / 排班：每周固定的时间段 */
+export const SCHEDULE_KINDS: CalKind[] = ['class', 'shift'];
 
 export interface CalItem {
   id: string;
@@ -27,6 +29,8 @@ export interface CalItem {
   yearly: boolean;
   /** 重复：每周 / 每月 / 每年（yearly 为旧字段，等同每年） */
   repeat: CalRepeat;
+  /** 课表 / 排班是谁的：user 或人物 ID */
+  owner?: string;
   people?: string[];
   /** 来源：玩家添加 / 正文里约好的 / 节日 / 生日 */
   from: 'user' | 'story' | 'real' | 'world' | 'person';
@@ -143,6 +147,7 @@ export function calendarItems(a: Archive, chat: ChatView): CalItem[] {
       kind: (e.payload.kind as CalKind) ?? 'plan',
       yearly: !!e.payload.yearly || e.payload.repeat === 'yearly',
       repeat: (['weekly', 'monthly', 'yearly'].includes(String(e.payload.repeat)) ? e.payload.repeat : e.payload.yearly ? 'yearly' : 'none') as CalRepeat,
+      ...(e.payload.owner ? { owner: String(e.payload.owner) } : {}),
       ...(Array.isArray(e.payload.people) ? { people: (e.payload.people as string[]).filter(x => a.people[x]) } : {}),
       from: e.origin === 'user' ? (e.payload.kind === 'festival' ? 'world' : 'user') : 'story',
     });
@@ -203,6 +208,7 @@ export interface CalInput {
   yearly?: boolean;
   repeat?: string;
   people?: string[];
+  owner?: string;
 }
 
 const HM = /^\d{1,2}:\d{2}$/;
@@ -215,7 +221,8 @@ function cleanItem(input: CalInput): Record<string, unknown> | string {
   const repeat = yearly ? 'yearly' : input.repeat === 'weekly' || input.repeat === 'monthly' ? input.repeat : 'none';
   if (repeat !== 'none' && repeat !== 'yearly' && !DATE_FULL.test(date)) return '重复的日程需要完整的开始日期';
   if (!(DATE_FULL.test(date) && toMinutes(date) !== null) && !(yearly && (DATE_MD.test(date) || DATE_FULL.test(date)))) return '日期格式应为 YYYY-MM-DD';
-  const kind = ['plan', 'anniversary', 'festival', 'reminder', 'activity', 'date', 'exam', 'work'].includes(String(input.kind)) ? String(input.kind) : 'plan';
+  const kind = ['plan', 'anniversary', 'festival', 'reminder', 'activity', 'date', 'exam', 'work', 'class', 'shift'].includes(String(input.kind)) ? String(input.kind) : 'plan';
+  if ((kind === 'class' || kind === 'shift') && (!input.time || !input.end)) return '课程和班次要填开始和结束时间';
   const time = input.time && HM.test(input.time) ? input.time : '';
   const end = time && input.end && HM.test(input.end) ? input.end : '';
   return {
@@ -230,6 +237,7 @@ function cleanItem(input: CalInput): Record<string, unknown> | string {
     kind,
     ...(yearly ? { yearly: true } : {}),
     ...(input.people?.length ? { people: input.people.slice(0, 8) } : {}),
+    ...(input.owner ? { owner: String(input.owner).slice(0, 40) } : {}),
   };
 }
 
@@ -259,4 +267,36 @@ export function applyCalendar(a: Archive, p: Proposal, ctx: ApplyContext, resolv
   if (dup) return { outcome: 'noop', reason: '已经记在日历上了' };
   const e = pushEvent(a, ctx, { type: 'calendar.add', origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative', actor: 'system', payload });
   return { outcome: 'committed', eventId: e.id };
+}
+
+const hm = (t: string) => {
+  const [a, b] = t.split(':').map(Number);
+  return (a ?? 0) * 60 + (b ?? 0);
+};
+
+/** 某人某一天的课表 / 排班（按开始时间排序） */
+export function scheduleOn(a: Archive, chat: ChatView, owner: string, minutes: number): CalItem[] {
+  return itemsOn(a, chat, minutes, { real: false })
+    .filter(i => SCHEDULE_KINDS.includes(i.kind) && (i.owner ?? 'user') === owner && i.time && i.end)
+    .sort((x, y) => hm(x.time!) - hm(y.time!));
+}
+
+/** 这个人此刻在不在上课 / 上班；顺便给出今天接下来的安排 */
+export function busyNow(a: Archive, chat: ChatView, owner: string, now: number): { now?: CalItem; next?: CalItem } {
+  const day = Math.floor(now / 1440) * 1440;
+  const t = now - day;
+  const list = scheduleOn(a, chat, owner, now);
+  return {
+    ...(list.find(i => hm(i.time!) <= t && t < hm(i.end!)) ? { now: list.find(i => hm(i.time!) <= t && t < hm(i.end!))! } : {}),
+    ...(list.find(i => hm(i.time!) > t) ? { next: list.find(i => hm(i.time!) > t)! } : {}),
+  };
+}
+
+/** 给模型看的一句话：TA 现在在干什么 */
+export function busyLine(a: Archive, chat: ChatView, owner: string, now: number): string {
+  const b = busyNow(a, chat, owner, now);
+  const label = (i: CalItem) => `${i.kind === 'shift' ? '上班' : '上课'}「${i.title}」${i.place ? `@${i.place}` : ''}`;
+  if (b.now) return `此刻在${label(b.now)}，到 ${b.now.end} 结束`;
+  if (b.next) return `今天接下来 ${b.next.time} ${label(b.next)}`;
+  return '';
 }

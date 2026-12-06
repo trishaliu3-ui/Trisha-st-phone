@@ -1,5 +1,7 @@
 import { newId } from '../core/archive.ts';
 import { formatMoney, groupStates, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
+import { BILL_CATS, billRows, monthKey, monthSummary } from '../core/bills.ts';
+import { storyNow } from '../core/clock.ts';
 import { displayName } from '../core/views.ts';
 import type { Archive } from '../core/types.ts';
 import * as host from '../host/st.ts';
@@ -385,11 +387,25 @@ export function transferDetailView(transferId: string) {
 export function walletView(phone: Phone): View {
   const app = phone.app;
   const body = h('div', { class: 'sp-app-body sp-form' });
-  const el = h('div', { class: 'sp-app-screen' }, nav(phone, '钱包'), body);
+  let tab: 'balance' | 'bills' = 'balance';
+  let month = '';
+  const seg = h('div', { class: 'sp-sq-seg sp-cal-seg' });
+  const el = h('div', { class: 'sp-app-screen' }, nav(phone, '钱包'), seg, body);
   const render = () => {
     const s = app.state;
     if (!s) return body.replaceChildren(h('div', { class: 'sp-empty' }, '先在酒馆里打开一个聊天'));
     const w = walletState(s, app.chat());
+    seg.classList.toggle('sp-hidden', !w.initialized);
+    seg.replaceChildren(
+      h('button', { class: tab === 'balance' ? 'sp-on' : '', onclick: () => ((tab = 'balance'), render()) }, '零钱'),
+      h('button', { class: tab === 'bills' ? 'sp-on' : '', onclick: () => ((tab = 'bills'), render()) }, '账单'),
+    );
+    if (w.initialized && tab === 'bills') {
+      // 正在记账输入时，后台更新不重画，免得冲掉输入
+      const act = document.activeElement;
+      if (act && body.contains(act) && act.tagName === 'INPUT') return;
+      return billsBody(phone, body, w.currency, month, m => ((month = m), render()));
+    }
     if (!w.initialized) {
       // 正在填写初始余额时，后台更新不重绘表单，免得冲掉输入
       if (body.querySelector('.sp-wallet-init')) return;
@@ -436,7 +452,7 @@ export function walletView(phone: Phone): View {
         },
         '修正余额（留下修正记录）',
       ),
-      h('p', { class: 'sp-hint' }, '红包和转账都会记在这里。银行卡和完整账单会在后续版本加入。'),
+      h('p', { class: 'sp-hint' }, '红包、转账、购物和退款都会自动记在这里；“账单”里按月份和分类统计。'),
     );
   };
   render();
@@ -630,4 +646,82 @@ export function momentsView(phone: Phone): View {
     },
     personId: 'moments',
   };
+}
+
+/** 账单：按月份统计钱包流水（只读，不重复记）+ 手动记的手机外花销 */
+function billsBody(phone: Phone, body: HTMLElement, currency: string, month: string, setMonth: (m: string) => void): void {
+  const app = phone.app;
+  const s = app.state!;
+  const rows = billRows(s, app.chat());
+  const months = [...new Set([monthKey(storyNow(s, app.chat()).minutes), ...rows.map(r => monthKey(r.at))])].sort().reverse();
+  const m = month && months.includes(month) ? month : months[0]!;
+  const sum = monthSummary(rows, m);
+  const money = (c: number) => formatMoney(c, currency);
+  const budget = s.bills?.budget;
+  const max = Math.max(1, ...sum.cats.map(c => c[1]));
+  // 手动记一笔
+  let kind: 'out' | 'in' = 'out';
+  let cat = BILL_CATS[0]!;
+  const amt = h('input', { class: 'sp-field', inputmode: 'decimal', placeholder: '金额，例如 12.5' }) as HTMLInputElement;
+  const note = h('input', { class: 'sp-field', placeholder: '备注（可选），例如 食堂午饭' }) as HTMLInputElement;
+  const also = h('input', { type: 'checkbox', class: 'sp-check' }) as HTMLInputElement;
+  const cats = h('div', { class: 'sp-cal-kinds' });
+  const drawCats = () => cats.replaceChildren(...BILL_CATS.map(c => h('button', { class: `sp-chip${c === cat ? ' sp-on' : ''}`, onclick: () => ((cat = c), drawCats()) }, c)));
+  drawCats();
+  const kinds = h('div', { class: 'sp-cal-kinds' });
+  const drawKinds = () => kinds.replaceChildren(h('button', { class: `sp-chip${kind === 'out' ? ' sp-on' : ''}`, onclick: () => ((kind = 'out'), drawKinds()) }, '支出'), h('button', { class: `sp-chip${kind === 'in' ? ' sp-on' : ''}`, onclick: () => ((kind = 'in'), drawKinds()) }, '收入'));
+  drawKinds();
+  const [y, mo] = m.split('-');
+  body.replaceChildren(
+    ...nn(h('div', { class: 'sp-shop-cats' }, months.map(x => h('button', { class: `sp-chip${x === m ? ' sp-on' : ''}`, onclick: () => setMonth(x) }, `${x.split('-')[0]}年${Number(x.split('-')[1])}月`))),
+    h(
+      'div',
+      { class: 'sp-wallet-card sp-bill-card' },
+      h('div', { class: 'sp-wallet-label' }, `${y}年${Number(mo)}月 支出`),
+      h('div', { class: 'sp-wallet-amt' }, money(sum.out)),
+      h('div', { class: 'sp-wallet-sub' }, `收入 ${money(sum.inc)}${budget ? ` · 预算 ${money(budget)}，${sum.out > budget ? `超出 ${money(sum.out - budget)}` : `还剩 ${money(budget - sum.out)}`}` : ''}`),
+      budget ? h('div', { class: 'sp-w-bar' }, h('i', { style: { width: `${Math.min(100, (sum.out / budget) * 100)}%`, background: sum.out > budget ? '#e5484d' : '' } })) : null,
+    ),
+    sum.cats.length
+      ? h(
+          'div',
+          { class: 'sp-bill-cats' },
+          sum.cats.map(([c, v]) => h('div', { class: 'sp-bill-cat' }, h('span', null, c), h('i', null, h('b', { style: { width: `${(v / max) * 100}%` } })), h('span', null, money(v)))),
+        )
+      : null,
+    h('div', { class: 'sp-section-title' }, '记一笔（手机外的花销，比如现金、线下吃饭）'),
+    h('div', { class: 'sp-bill-form' }, kinds, cats, amt, note, h('label', { class: 'sp-check-row' }, also, '同时从钱包余额里加减（会留一条修正记录）'), h(
+      'button',
+      {
+        class: 'sp-btn-primary',
+        onclick: async () => {
+          const r = await app.addBill(amt.value, kind, cat, note.value, also.checked);
+          phone.toast(r.ok ? '已记下' : r.reason);
+        },
+      },
+      '记下',
+    )),
+    h('div', { class: 'sp-section-title' }, '明细'),
+    sum.rows.length
+      ? h(
+          'ul',
+          { class: 'sp-list sp-rounded' },
+          sum.rows.map(r =>
+            h(
+              'li',
+              null,
+              h(
+                'div',
+                { class: 'sp-row sp-ledger' },
+                h('span', { class: 'sp-ledger-label' }, h('span', { class: 'sp-bill-tag' }, r.cat), r.label),
+                h('span', { class: `sp-ledger-amt${r.amount > 0 ? ' sp-income' : ''}` }, `${r.amount > 0 ? '+' : ''}${money(r.amount)}`),
+                r.manual ? h('button', { class: 'sp-mini-btn', onclick: () => confirm('删除这条记账？（钱包余额不会自动改回）') && void app.removeBill(r.id) }, '删除') : null,
+              ),
+            ),
+          ),
+        )
+      : h('div', { class: 'sp-empty' }, '这个月还没有记录'),
+    h('button', { class: 'sp-cell', onclick: async () => { const v = await sheet(phone, '每月预算', [{ label: '金额（留空取消预算）', value: budget ? String(budget / 100) : '' }], '保存'); if (!v) return; const r = await app.setBudget(v[0] ?? ''); phone.toast(r.ok ? '已保存' : r.reason); } }, '设置每月预算'),
+    h('p', { class: 'sp-hint' }, '账单直接读钱包的流水，不会重复记；手动记的默认不改余额，勾选后才会同时修正余额。')),
+  );
 }

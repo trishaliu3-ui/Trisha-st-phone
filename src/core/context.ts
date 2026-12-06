@@ -4,13 +4,17 @@ import { PROTOCOL_VERSION, type Anchor, type Archive, type PhoneEvent } from './
 import { displayName } from './views.ts';
 import { recalledMap, redPacketStates, richLabel } from './wechat.ts';
 import { chatTimeLabel, parts, storyNow, timeline, timeStr, WEEKDAYS, type StoryTime } from './clock.ts';
-import { lunarOf, upcoming } from './calendar.ts';
+import { busyLine, lunarOf, upcoming } from './calendar.ts';
 import { describeSquare, squareRelated, squareState, type SquareState } from './square.ts';
 import { describeGift, describeOrder, shopState } from './shop.ts';
+import { describeMail, mailState } from './mail.ts';
+import { personNotes, SHARED_RULES } from './style.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
-const INJECT_TYPES = ['dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add'];
+const GAME_NAMES: Record<string, string> = { gomoku: '五子棋', truth: '真心话大冒险', guess: '你说我猜', soup: '海龟汤', chain: '接龙' };
+
+const INJECT_TYPES = ['game.result', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add'];
 
 function who(a: Archive, id: string): string {
   return id === 'user' ? '{{user}}' : displayName(a, id);
@@ -74,6 +78,8 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `${who(a, e.actor)} 领取了红包`;
     case 'dm.read':
       return `${who(a, e.actor)} 看了 {{user}} 的消息，暂时没有回复`;
+    case 'game.result':
+      return `{{user}} 和 ${who(a, String(e.payload.with))} 在手机上玩了${String(e.payload.kindName ?? GAME_NAMES[String(e.payload.kind)] ?? '小游戏')}：${String(e.payload.result ?? '')}${e.payload.highlight ? `（${String(e.payload.highlight)}）` : ''}`;
     case 'calendar.add':
       return `日历记下：${String(e.payload.date ?? '')}${e.payload.time ? ` ${String(e.payload.time)}` : ''} ${String(e.payload.title ?? '')}`;
     default:
@@ -155,6 +161,8 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     const recent = o.stage !== 'delivered' || shop.now - (o.at + o.span) < 3 * 1440;
     if (recent && !(o.refunded && o.to === 'user')) history.push(`- ${describeOrder(a, o, id => who(a, id), shop.now)}`);
   }
+  const ms = mailState(a, chat);
+  for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, id => who(a, id), ms.now)}`);
   for (const g of shop.received.slice(0, 10)) if (g.stage !== 'delivered' || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, id => who(a, id), shop.now)}`);
   if (history.length) out.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
@@ -200,9 +208,13 @@ export interface UpdateInput {
   festivals?: boolean;
   /** 送给 scopePersonId 的礼物刚送到 */
   giftArrived?: string;
+  /** {{user}} 写给 scopePersonId 的信刚送到 */
+  mailArrived?: { id: string; style: 'email' | 'letter'; text: string };
 }
 
 const RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
+
+${SHARED_RULES}
 
 硬性规则：
 1. 只引用下方列出的 ID（人物、群、动态、转账、消息）；需要新人物时先用 person.create 提议，再用 "$ref" 在同批引用。
@@ -211,13 +223,7 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
    - origin "npc_initiative"：人物基于人设、关系和刚发生的事主动做的事。必须符合人设、所在时间地点和知识范围；不能替{{user}}承诺、消费，也不能编造未发生的共同经历。
 3. {{user}} 的发言只能来自正文或玩家输入中明确的内容（actor "user"，origin "extracted"，content.quote 为 true，text 为玩家原话）。“想发”“打了又删”“没有发”都不算。指代或内容不清时用 kind "unsure" 并写 missing。{{user}} 的转账只能提出待确认（actor "user"），由玩家自己在手机里确认。
 4. 提到过去已发生的消息时用 kind "refers"，refers 填事件 ID，不要当成新消息。
-5. 人设与分寸（最重要）：
-   - 每个人物说话、做事都要符合【人物列表】里的人设和说话风格，前后一致；不同的人说话方式要明显不同。
-   - 情绪强度和亲密程度要和两人现在的关系相符：没有剧情依据时，不要吃醋、占有欲、命令、冷暴力、阴阳怪气，也不要突然很热情、表白或撒娇。人设本来如此、剧情已经发生的除外。
-   - 手机消息要像真人聊天：通常简短，一次一到三条；不要写成小说旁白，不要写动作描写（比如 *笑了笑*），不要每句都加语气词和表情。
-   - 避免套路：不要反复用同一句口头禅、同一种开场或同一种反应，不要所有人都用同一种性格模板（比如都傲娇、都嘴硬心软）。
-   - 知识边界：人物只知道自己经历过的、{{user}}告诉过 TA 的、公开能看到的事。不知道{{user}}的备忘录、收藏、没分享的东西、匿名小号，也不知道别人私聊里的内容。
-   - 主动有度：同一个人一轮里主动做的事一般不超过一两件；转账、红包、送礼、拍一拍、撤回、改人设都是偶尔才有的事。
+5. 人设与分寸：严格遵守上面的共用规则 A~E。另外，同一个人一轮里主动做的事一般不超过一两件；转账、红包、送礼、拍一拍、撤回、改人设都是偶尔才有的事。程序会自动丢掉带动作描写、过长、表情过多、和自己最近说过的话几乎一样的消息。
 6. 没有合理的新内容就返回空数组。不是每个人每轮都要说话。图片只用文字描述，写在 content.image。
 7. 只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容。
 8. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
@@ -236,6 +242,7 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
 21. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
 22. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
 23. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
+24. 信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -265,6 +272,7 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
   {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
   {"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
   {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":2},"note":"<附言，可省略>","basis":"<正文依据>"},
+  {"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"letter","subject":"<主题>","days":2,"content":{"text":"<信的正文>"},"basis":"<依据>"},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
@@ -272,10 +280,12 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
 export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput): { system: string; user: string } {
   const groups = groupStates(a, chat);
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
+  const nowForBusy = storyNow(a, chat);
   const people = Object.values(a.people).map(p => {
+    const busy = nowForBusy.source === 'real' ? '' : busyLine(a, chat, p.id, nowForBusy.minutes);
     const c = a.contacts[p.id];
     const rel = p.status ? (p.status === 'dead' ? '已故（不能有任何手机行为）' : '失踪/联系不上（不能有任何手机行为）') : c ? (c.blocked ? '联系人（本 App 已拉黑）' : '联系人') : '非联系人';
-    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join('、')}）` : ''}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}`;
+    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join('、')}）` : ''}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}${busy ? `｜${busy}（课表 / 排班，回消息要考虑）` : ''}${personNotes(p)}`;
   });
   const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
   const tl = timeline(a, chat);
@@ -335,6 +345,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
           ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ''}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。`
           : input.scopeMoments
             ? '任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。'
+            : input.mailArrived && input.scopePersonId
+              ? `任务：{{user}} 写给 ${displayName(a, input.scopePersonId)} 的${input.mailArrived.style === 'email' ? '邮件' : '信'}刚刚送到了。TA 什么时候看、看完怎么回，都按 TA 的性格、作息和两人的关系来：可以回一封（mail.send，style 用 "${input.mailArrived.style}"，${input.mailArrived.style === 'letter' ? '写 days 表示回信路上要几天，' : ''}replyTo 填 "${input.mailArrived.id}"，content.text 写正文，subject 可选），也可以只发条消息说收到了，或者暂时不回。回信要用 TA 写信时的口吻，比聊天正式、完整，但不要文绉绉地套模板。\n信的内容：\n${input.mailArrived.text}`
             : input.giftArrived && input.scopePersonId
               ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。`
             : input.scopePersonId && pendingRequests.some(r => r.to === input.scopePersonId)
@@ -361,6 +373,9 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
         .join('\n')}`,
     );
   const gifts = shopState(a, chat).orders.filter(o => o.to !== 'user' && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  const mailLines = mailState(a, chat);
+  const mailRecent = mailLines.mails.filter(m => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
+  if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】\n${mailRecent.map(m => `[${m.eventId}] ${describeMail(m, id => `${displayName(a, id)}(${id})`, mailLines.now)}`).join('\n')}`);
   const received = shopState(a, chat).received.filter(g => !narrow || g.from === input.scopePersonId).slice(0, 4);
   if (received.length) sections.push(`【人物给 {{user}} 买的东西】\n${received.map(g => describeGift(g, id => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join('\n')}`);
   if (gifts.length) {

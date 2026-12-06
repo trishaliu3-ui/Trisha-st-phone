@@ -28,15 +28,17 @@ import { allStickers } from './stickers.ts';
 import { userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
 import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
 import { userEditPersona } from './core/persona.ts';
-import { parseStoryTime, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
+import { parseStoryTime, parts, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
 import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
 import { userSqDm, userSqFollow, userSqPost, userSqToggle, squareState, type SquareState } from './core/square.ts';
 import { buildSquarePrompt, type SquareMode } from './core/square-prompt.ts';
-import type { Fav, SqMe } from './core/types.ts';
+import type { Fav, GameKind, GameSession, SqMe } from './core/types.ts';
 import { cartAdd, cartOf, describeOrder, shopState, userOrder, userRefund, userReview, type ShopState } from './core/shop.ts';
 import { buildShopPrompt, type ShopMode } from './core/shop-prompt.ts';
-import { walletState } from './core/social.ts';
+import { mailState, userSendMail } from './core/mail.ts';
+import { buildGamePrompt, gameOf, newGame, userGameResult } from './core/games.ts';
+import { parseAmount, walletState } from './core/social.ts';
 
 /** 模型生成的人物草稿（导入、生成、摇一摇共用） */
 export interface PersonDraft {
@@ -393,7 +395,7 @@ export class PhoneApp {
     };
   }
 
-  private async requestReply(scope: Scope, extra: { giftArrived?: string } = {}): Promise<void> {
+  private async requestReply(scope: Scope, extra: { giftArrived?: string; mailArrived?: { id: string; style: 'email' | 'letter'; text: string } } = {}): Promise<void> {
     if (!this.coord) return;
     const key = PhoneApp.scopeKey(scope);
     const { user, char } = host.names();
@@ -935,13 +937,28 @@ export class PhoneApp {
     const st = shopState(s, host.chatView());
     const done = new Set(s.shop?.notified ?? []);
     const fresh = st.orders.filter(o => o.to !== 'user' && o.stage === 'delivered' && !o.refunded && !done.has(o.id) && this.state!.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
+    // 你写的信送到了：请收信人回应（按回复方式）；别人的信送到了：提醒
+    const ms = mailState(s, host.chatView());
+    const mailOut = ms.mails.filter(m => m.from === 'user' && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440 && s.people[m.to]);
+    const mailIn = ms.mails.filter(m => m.to === 'user' && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440);
     // 别人送你的东西到了：提醒一下
     const got = st.received.filter(g => g.stage === 'delivered' && !done.has(g.id) && st.now - (g.at + g.span) < 3 * 1440);
-    if (!fresh.length && !got.length) return;
+    if (!fresh.length && !got.length && !mailOut.length && !mailIn.length) return;
     await this.local(d => {
       cartOf(d);
-      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id), ...got.map(g => g.id)])].slice(-200);
+      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id), ...got.map(g => g.id), ...mailOut.map(m => m.id), ...mailIn.map(m => m.id)])].slice(-300);
     });
+    if (mailIn.length) this.setStatus({ kind: 'info', text: `收到 ${mailIn.length === 1 ? `${s.people[mailIn[0]!.from]?.name ?? '有人'}的${mailIn[0]!.style === 'email' ? '邮件' : '信'}` : `${mailIn.length} 封信`}，在“信件”里看看` });
+    for (const m of mailOut) {
+      const scope = { personId: m.to };
+      const mode = this.replyModeOf(scope);
+      if (mode === 'story') continue;
+      if (mode === 'manual') {
+        this.awaiting.set(PhoneApp.scopeKey(scope), scope);
+        continue;
+      }
+      setTimeout(() => void this.requestReply(scope, { mailArrived: { id: m.eventId, style: m.style, text: `${m.subject ? `主题：${m.subject}\n` : ''}${m.body}` } }), Math.max(1, this.settings.replyDelay || 6) * 1000);
+    }
     if (got.length) this.setStatus({ kind: 'info', text: got.length === 1 ? `${got[0]!.anonymous ? '有人' : (s.people[got[0]!.from]?.name ?? '有人')}送你的「${got[0]!.name}」到了，去商店 → 订单 → 收到的礼物 看看` : `${got.length} 份别人送你的礼物到了` });
     if (!fresh.length) return;
     for (const o of fresh) {
@@ -956,6 +973,144 @@ export class PhoneApp {
       setTimeout(() => void this.requestReply(scope, { giftArrived: text }), Math.max(1, this.settings.replyDelay || 6) * 1000);
     }
     this.setStatus({ kind: 'info', text: `${fresh.length} 份礼物已送达` });
+  }
+
+  /** 按人设给某人排一份课表 / 排班（每周重复），写进日历 */
+  async generateSchedule(personId: string, weekStart: number): Promise<number | string> {
+    const p = this.state?.people[personId];
+    if (!p) return '人物不存在';
+    const system = '你帮忙给一个角色排每周固定的课表或工作排班。只输出 JSON 数组，不要其他文字。每项：{"title":"课程或班次名","kind":"class 或 shift","weekday":1-7（1 是周一）,"start":"HH:mm","end":"HH:mm","place":"可选"}。按角色的身份（学生 / 上班族 / 其他）和世界观来排，合理、不要排满，课间和午休留空；不知道身份就返回空数组。';
+    const user = `【世界观和角色设定】\n${host.loreExcerpt(1500)}\n\n【这个人】\n${p.name}：${p.summary}`;
+    const list = await this.askJson(system, user);
+    if (typeof list === 'string') return list;
+    if (!Array.isArray(list) || !list.length) return '模型没有排出来（可能不知道 TA 的身份），可以手动添加';
+    let n = 0;
+    for (const x of list.slice(0, 40)) {
+      const wd = Math.max(1, Math.min(7, Number(x?.weekday) || 1));
+      const d = parts(weekStart + (wd - 1) * 1440);
+      const date = `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+      const r = await this.addCalendar({ title: String(x?.title ?? ''), date, time: String(x?.start ?? ''), end: String(x?.end ?? ''), place: String(x?.place ?? ''), kind: x?.kind === 'shift' ? 'shift' : 'class', repeat: 'weekly', owner: personId });
+      if (r.ok) n++;
+    }
+    return n || '排出来的格式不对，可以再试一次或手动添加';
+  }
+
+  // ---------- 记账（手动记的手机外花销） ----------
+  async addBill(amountText: string, kind: 'out' | 'in', cat: string, note: string, alsoWallet: boolean): Promise<OpResult> {
+    const cents = parseAmount(amountText);
+    if (cents === null) return { ok: false, reason: '金额格式不对，例如 12.5' };
+    const amount = kind === 'out' ? -cents : cents;
+    if (alsoWallet) {
+      const r = await this.adjustWallet(`${amount < 0 ? '-' : ''}${(cents / 100).toFixed(2)}`, `记账·${note.trim() || cat}`);
+      if (!r.ok) return r;
+    }
+    const at = this.state ? storyNow(this.state, host.chatView()).minutes : Math.floor(Date.now() / 60000);
+    return this.op(d => {
+      d.bills ??= { items: [] };
+      d.bills.items.unshift({ id: newId('bl'), amount, cat, note: note.trim().slice(0, 40), at, ...(alsoWallet ? { wallet: true } : {}) });
+      d.bills.items = d.bills.items.slice(0, 2000);
+      return { ok: true, eventId: 'bill', duplicate: false };
+    });
+  }
+
+  removeBill(id: string): Promise<OpResult> {
+    return this.op(d => {
+      if (d.bills) d.bills.items = d.bills.items.filter(b => b.id !== id);
+      return { ok: true, eventId: 'bill', duplicate: false };
+    });
+  }
+
+  setBudget(text: string): Promise<OpResult> {
+    return this.op(d => {
+      d.bills ??= { items: [] };
+      const c = text.trim() ? parseAmount(text) : null;
+      if (text.trim() && c === null) return { ok: false, reason: '金额格式不对' };
+      if (c) d.bills.budget = c;
+      else delete d.bills.budget;
+      return { ok: true, eventId: 'bill', duplicate: false };
+    });
+  }
+
+  // ---------- 信件 / 邮件 ----------
+  mails() {
+    return mailState(this.state!, host.chatView());
+  }
+
+  sendMail(input: Parameters<typeof userSendMail>[3]): Promise<OpResult> {
+    return this.op((d, c) => userSendMail(d, c, newId('op'), input));
+  }
+
+  markMailRead(id: string): void {
+    if (this.state?.mailRead?.includes(id)) return;
+    void this.op(d => {
+      d.mailRead = [...(d.mailRead ?? []), id].slice(-500);
+      return { ok: true, eventId: 'mail', duplicate: false };
+    });
+  }
+
+  // ---------- 小游戏 ----------
+  startGame(kind: GameKind, withId: string, state: Record<string, unknown>): Promise<OpResult> {
+    return this.op(d => {
+      if (!d.people[withId]) return { ok: false, reason: '人物不存在' };
+      const g = newGame(d, kind, withId, state);
+      return { ok: true, eventId: g.id, duplicate: false };
+    });
+  }
+
+  gameUpdate(id: string, fn: (g: GameSession) => void): Promise<OpResult> {
+    return this.op(d => {
+      const g = gameOf(d, id);
+      if (!g) return { ok: false, reason: '对局不存在' };
+      fn(g);
+      return { ok: true, eventId: id, duplicate: false };
+    });
+  }
+
+  deleteGame(id: string): Promise<OpResult> {
+    return this.op(d => {
+      d.games = (d.games ?? []).filter(g => g.id !== id);
+      return { ok: true, eventId: id, duplicate: false };
+    });
+  }
+
+  /** 让人物在游戏里说话 / 出题；返回解析后的 JSON，失败返回中文原因 */
+  async gameAsk(id: string, task: string, format: string): Promise<Record<string, unknown> | string> {
+    const g = this.state ? gameOf(this.state, id) : undefined;
+    if (!g) return '对局不存在';
+    const { user, char } = host.names();
+    const prompt = buildGamePrompt(this.state!, host.chatView(), g, task, format, { user, char });
+    const j = await this.askJson(prompt.system, prompt.user);
+    return typeof j === 'string' ? j : j && typeof j === 'object' ? (j as Record<string, unknown>) : '没有得到可用的结果';
+  }
+
+  endGame(id: string, result: string, highlight = ''): Promise<OpResult> {
+    return this.op((d, c) => {
+      const g = gameOf(d, id);
+      if (!g) return { ok: false, reason: '对局不存在' };
+      if (g.over) return { ok: true, eventId: id, duplicate: true };
+      return userGameResult(d, c, newId('op'), g, result, highlight);
+    });
+  }
+
+  // ---------- “不像 TA”：记下注意事项，以后生成都会带上 ----------
+  addDont(personId: string, text: string): Promise<OpResult> {
+    return this.op(d => {
+      const p = d.people[personId];
+      if (!p) return { ok: false, reason: '人物不存在' };
+      const t = text.trim().slice(0, 60);
+      if (!t) return { ok: false, reason: '写一句原因吧' };
+      p.donts = [...new Set([...(p.donts ?? []), t])].slice(-20);
+      return { ok: true, eventId: personId, duplicate: false };
+    });
+  }
+
+  removeDont(personId: string, text: string): Promise<OpResult> {
+    return this.op(d => {
+      const p = d.people[personId];
+      if (!p) return { ok: false, reason: '人物不存在' };
+      p.donts = (p.donts ?? []).filter(x => x !== text);
+      return { ok: true, eventId: personId, duplicate: false };
+    });
   }
 
   // ---------- 收藏、备忘录（不算剧情，存在这个聊天的存档里） ----------

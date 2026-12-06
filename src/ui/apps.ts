@@ -21,9 +21,12 @@ import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, nav
 export { chatView } from './social-views.ts';
 import { squareApp } from './square-app.ts';
 import { squareState } from '../core/square.ts';
+import { mailState } from '../core/mail.ts';
 import { listBooks } from './books.ts';
 import { shopApp } from './shop-app.ts';
 import { readerApp } from './reader-app.ts';
+import { mailApp } from './mail-app.ts';
+import { gamesApp } from './games-app.ts';
 import { favsApp, notesApp, photosApp, searchApp } from './tools-apps.ts';
 
 // ---------- 主屏幕 ----------
@@ -58,6 +61,8 @@ const APPS: AppDef[] = [
   { id: 'favorites', name: '收藏', glyph: 'star', colors: ['#ffb86c', '#f7743b'], root: () => favsApp },
   { id: 'notes', name: '备忘录', glyph: 'note', colors: ['#fff3a0', '#ffd43b'], root: () => notesApp },
   { id: 'search', name: '搜索', glyph: 'search', colors: ['#9aa5b1', '#5f6b78'], root: () => searchApp },
+  { id: 'mail', name: '信件', glyph: 'mail', colors: ['#8ec5ff', '#4a8fe7'], root: () => mailApp },
+  { id: 'games', name: '游戏', glyph: 'smile', colors: ['#b18cff', '#7a5cff'], root: () => gamesApp },
   { id: 'dating', name: '约会', glyph: 'heart', colors: ['#ff8fb1', '#ff4f81'], stage: '第四阶段', plan: '可选的成年人交友模块：浏览资料、匹配、应用内聊天和邀约。默认关闭。', optional: 'dating' },
 ];
 
@@ -140,7 +145,7 @@ export function homeView(phone: Phone): View {
   const badges: HTMLElement[] = [];
   const appIcon = (a: AppDef, dock: boolean) => {
     const badge = h('span', { class: 'sp-app-badge sp-hidden' });
-    if (a.id === 'messages' || a.id === 'square') badges.push(badge);
+    if (a.id === 'messages' || a.id === 'square' || a.id === 'mail') badges.push(badge);
     badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
@@ -305,8 +310,13 @@ export function homeView(phone: Phone): View {
       const st = squareState(s, app.chat());
       sqUnseen = st.notices.filter(n => n.seq > (s.sqMe?.seenSeq ?? 0) && !s.sqMe?.muted?.includes(n.actor) && !s.sqMe?.blocked?.includes(n.actor)).length;
     }
+    let mailNew = 0;
+    if (s) {
+      const read = new Set(s.mailRead ?? []);
+      mailNew = mailState(s, app.chat()).mails.filter(m => m.to === 'user' && m.delivered && !read.has(m.id)).length;
+    }
     for (const b of badges) {
-      const n = b.dataset.for === 'square' ? sqUnseen : unread;
+      const n = b.dataset.for === 'square' ? sqUnseen : b.dataset.for === 'mail' ? mailNew : unread;
       b.textContent = n ? String(Math.min(99, n)) : '';
       b.classList.toggle('sp-hidden', !n);
     }
@@ -915,6 +925,25 @@ function avatarEditor(phone: Phone, current: () => HTMLElement, currentId: () =>
   return box;
 }
 
+/** {{user}} 记下的“不像 TA”：以后生成时都会带上；可以补充和删除 */
+function dontsBlock(phone: Phone, personId: string, rerender: () => void): HTMLElement {
+  const app = phone.app;
+  const p = app.state?.people[personId];
+  const list = p?.donts ?? [];
+  return h(
+    'div',
+    null,
+    h('div', { class: 'sp-section-title sp-pad' }, `注意事项（${list.length}）`),
+    h(
+      'ul',
+      { class: 'sp-list sp-rounded' },
+      ...list.map(t => h('li', null, h('div', { class: 'sp-row sp-row-compact' }, h('div', { class: 'sp-row-main sp-wrap' }, t), h('button', { class: 'sp-mini-btn', onclick: async () => (await app.removeDont(personId, t), rerender()) }, '删除')))),
+      h('li', null, h('button', { class: 'sp-row sp-row-compact sp-set-add', onclick: async () => { const v = await sheet(phone, '加一条注意事项', [{ label: '例如：TA 不会撒娇 / TA 说话不带语气词 / TA 不知道我在学画画', multiline: true }], '记下'); if (!v) return; const r = await app.addDont(personId, v[0] ?? ''); if (!r.ok) phone.toast(r.reason); rerender(); } }, h('span', { class: 'sp-row-main' }, '＋ 加一条'))),
+    ),
+    h('p', { class: 'sp-hint sp-pad' }, '聊天里长按 TA 的消息选“不像 TA”也会记到这里。所有 App 生成 TA 的内容时都会遵守。'),
+  );
+}
+
 /** 人设变化记录：随剧情的自动变化和手动修改，可以单独撤销 */
 function historyBlock(phone: Phone, personId: string, rerender: () => void): HTMLElement | null {
   const app = phone.app;
@@ -1024,6 +1053,7 @@ export function personView(personId: string) {
           h('div', { class: 'sp-section-title sp-pad' }, '人设（会提供给模型）'),
           h('div', { class: 'sp-pad' }, summary, style),
           h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: () => void save() }, '保存资料')),
+          dontsBlock(phone, personId, render),
           historyBlock(phone, personId, render),
           h(
             'div',
