@@ -7,6 +7,8 @@ import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
 import { richLabel } from './core/wechat.ts';
+import { parts, realMinutes, storyNow, timeStr } from './core/clock.ts';
+import type { Archive } from './core/types.ts';
 import { formatMoney, groupStates } from './core/social.ts';
 import { settingsView } from './ui/settings-view.ts';
 import { isEventEffective } from './core/archive.ts';
@@ -126,7 +128,14 @@ function init(): void {
   };
 
   let lastStatus = app.status;
+  const syncTime = () => {
+    const s = app.state;
+    const t = s ? storyNow(s as Archive, app.chat()) : null;
+    phone.setTime(timeStr(parts(t ? t.minutes : realMinutes())));
+  };
+  const clockTimer = setInterval(syncTime, 30_000);
   app.onChange(() => {
+    syncTime();
     phone.update();
     checkNew();
     const s = app.state;
@@ -137,7 +146,7 @@ function init(): void {
       if (app.status.kind === 'info' && phone.visible) phone.toast(app.status.text);
       if (app.status.kind === 'error') {
         if (phone.visible) phone.toast(app.status.text, 4000);
-        else (globalThis as any).toastr?.warning?.(app.status.text, '小手机');
+        else (globalThis as any).toastr?.warning?.(app.status.text, '特蕾莎小手机');
       }
     }
   });
@@ -161,8 +170,8 @@ function init(): void {
   const menuItem = document.createElement('div');
   menuItem.className = 'list-group-item flex-container flexGap5 interactable';
   menuItem.tabIndex = 0;
-  menuItem.textContent = '小手机';
-  menuItem.title = '打开/收起小手机（Alt+P）';
+  menuItem.textContent = '特蕾莎小手机';
+  menuItem.title = '打开/收起特蕾莎小手机（Alt+P）';
   menuItem.addEventListener('click', () => phone.toggle());
   menu?.append(menuItem);
 
@@ -171,7 +180,7 @@ function init(): void {
     c.SlashCommandParser.addCommandObject(
       c.SlashCommand.fromProps({
         name: 'phone',
-        helpString: '小手机：show 打开，hide 收起，toggle 切换，reset 复位位置',
+        helpString: '特蕾莎小手机：show 打开，hide 收起，toggle 切换，reset 复位位置',
         unnamedArgumentList: [c.SlashCommandArgument.fromProps({ description: 'show / hide / toggle / reset', typeList: [c.ARGUMENT_TYPE.STRING], isRequired: false })],
         callback: (_args: unknown, value: unknown) => {
           const v = String(value ?? 'toggle').trim();
@@ -197,13 +206,14 @@ function init(): void {
 
   window.__stphone = {
     destroy() {
+      clearInterval(clockTimer);
       for (const off of offs) off();
       menuItem.remove();
       phone.destroy();
       document.querySelectorAll('.stphone-receipt-host').forEach(n => n.remove());
     },
   };
-  console.info('[stphone] 小手机已加载');
+  console.info('[stphone] 特蕾莎小手机已加载');
 }
 
 const start = () => {

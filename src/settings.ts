@@ -28,6 +28,10 @@ export interface Theme {
   plushPaws: boolean;
   /** 毛绒小尾巴 */
   plushTail: boolean;
+  /** 自己上传的装饰图片（透明底 PNG 最好）：耳朵（左耳，右耳自动镜像）、公仔头、挂饰 */
+  earImage: string | null;
+  headImage: string | null;
+  charmImage: string | null;
   charm: 'none' | 'strap' | 'chain' | 'pearl' | 'star' | 'bear';
   charmColor: string;
   wallpaper: string;
@@ -91,6 +95,12 @@ export interface Settings {
   receipts: boolean;
   /** 玩家上传的表情：图片在本机素材库，含义发给模型 */
   stickers: { id: string; meaning: string }[];
+  /** MVU 变量路径（留空 = 自动找） */
+  mvuTimePath: string;
+  mvuPlacePath: string;
+  mvuWeatherPath: string;
+  /** 日历显示现实节日（含农历） */
+  festivals: boolean;
   /** 外观版本：旧版配色升级时整体换成新主题 */
   themeRev: number;
   theme: Theme;
@@ -206,6 +216,9 @@ export const DEFAULT_THEME: Theme = {
   plushHead: false,
   plushPaws: false,
   plushTail: false,
+  earImage: null,
+  headImage: null,
+  charmImage: null,
   charm: 'none',
   charmColor: '#a8834f',
   wallpaper: WALLPAPERS[0]!.value,
@@ -254,6 +267,10 @@ export const DEFAULT_SETTINGS: Settings = {
   verifySave: true,
   receipts: true,
   stickers: [],
+  mvuTimePath: '',
+  mvuPlacePath: '',
+  mvuWeatherPath: '',
+  festivals: true,
   themeRev: 2,
   theme: DEFAULT_THEME,
 };

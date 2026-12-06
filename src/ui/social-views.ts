@@ -390,14 +390,16 @@ export function walletView(phone: Phone): View {
     if (!s) return body.replaceChildren(h('div', { class: 'sp-empty' }, '先在酒馆里打开一个聊天'));
     const w = walletState(s, app.chat());
     if (!w.initialized) {
+      // 正在填写初始余额时，后台更新不重绘表单，免得冲掉输入
+      if (body.querySelector('.sp-wallet-init')) return;
       const amt = h('input', { class: 'sp-field', inputmode: 'decimal', placeholder: '例如 2000 或 0' }) as HTMLInputElement;
       const cur = h('input', { class: 'sp-field', value: '¥', maxlength: 4 }) as HTMLInputElement;
       body.replaceChildren(
-        h('div', { class: 'sp-section-title' }, '设置初始余额'),
+        h('div', { class: 'sp-section-title sp-wallet-init' }, '设置初始余额'),
         h('p', { class: 'sp-hint' }, '按角色卡或世界书的设定填写。只在这个聊天（分支）里设置一次，之后余额只会随转账和修正记录变化。'),
         h('label', { class: 'sp-label' }, '初始余额', amt),
         h('label', { class: 'sp-label' }, '货币符号', cur),
-        h('button', { class: 'sp-btn-primary', onclick: async () => (phone.toast((await app.initWallet(amt.value, cur.value)).ok ? '已设置' : '金额格式不对'), render()) }, '确定'),
+        h('button', { class: 'sp-btn-primary', onclick: async () => { const r = await app.initWallet(amt.value, cur.value); phone.toast(r.ok ? '已设置' : r.reason); render(); } }, '确定'),
       );
       return;
     }

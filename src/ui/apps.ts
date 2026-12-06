@@ -7,7 +7,12 @@ import { avatar, h, icon, switchEl } from './dom.ts';
 import { WIDE, type AppMeta, type Phone, type View, type ViewFactory } from './phone.ts';
 import type { Archive, Person } from '../core/types.ts';
 import { personaHistory } from '../core/persona.ts';
+import { parts, realMinutes, storyNow, timeStr, WEEKDAYS } from '../core/clock.ts';
+import { lunarOf, upcoming } from '../core/calendar.ts';
+import { weatherGlyph, weatherOn } from '../core/weather.ts';
+import { calendarView, weatherView } from './time-views.ts';
 import { chatSettingsView, settingsView } from './settings-view.ts';
+import { popMenu } from './chat-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
 
@@ -36,8 +41,8 @@ const APPS: AppDef[] = [
   { id: 'shop', name: '商店', glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], stage: '第三阶段', plan: '随剧情推荐商品、搜索、购物车、下单、配送、退款，以及买礼物送人。', dock: true },
   { id: 'settings', name: '设置', glyph: 'gear', colors: ['#c4c9d0', '#7d858f'], root: () => settingsView, dock: true },
   { id: 'wallet', name: '钱包', glyph: 'wallet', colors: ['#3a3a3c', '#111'], root: () => walletView },
-  { id: 'calendar', name: '日历', glyph: 'calendar', colors: ['#ffffff', '#ececec'], stage: '第三阶段', plan: '剧情日期、生日纪念日、约定和节日，临近时提醒。' },
-  { id: 'weather', name: '天气', glyph: 'weather', colors: ['#7ec8ff', '#3d8bfd'], stage: '第三阶段', plan: '剧情所在地的天气和预报，打开手机不会随机变化。' },
+  { id: 'calendar', name: '日历', glyph: 'calendar', colors: ['#ffffff', '#ececec'], root: () => calendarView },
+  { id: 'weather', name: '天气', glyph: 'weather', colors: ['#7ec8ff', '#3d8bfd'], root: () => weatherView },
   { id: 'photos', name: '相册', glyph: 'photo', colors: ['#ffd36e', '#ff9f43'], stage: '第四阶段', plan: '保存聊天和动态里的图片描述，以及纪念时刻。' },
   { id: 'favorites', name: '收藏', glyph: 'star', colors: ['#ffb86c', '#f7743b'], stage: '第四阶段', plan: '收藏重要消息、礼物和纪念事件。' },
   { id: 'notes', name: '备忘录', glyph: 'note', colors: ['#fff3a0', '#ffd43b'], stage: '第四阶段', plan: '手动记录，随时查看。' },
@@ -277,7 +282,18 @@ function messagesApp(initial: Tab) {
             null,
             h(
               'button',
-              { class: `sp-row${selected === p.id ? ' sp-selected' : ''}`, onclick: () => open(personView(p.id)) },
+              {
+                class: `sp-row${selected === p.id ? ' sp-selected' : ''}`,
+                onclick: () => open(personView(p.id)),
+                oncontextmenu: (e: MouseEvent) => {
+                  e.preventDefault();
+                  popMenu(phone, pane, e.currentTarget as HTMLElement, [
+                    { label: '资料', glyph: 'person', run: () => open(personView(p.id)) },
+                    ...(s.contacts[p.id] ? [{ label: '删联系人', glyph: 'minus' as const, run: () => void removePerson(phone, p.id, 'contact') }] : []),
+                    { label: '彻底删除', glyph: 'trash', danger: true, run: () => void removePerson(phone, p.id, 'all') },
+                  ]);
+                },
+              },
               pav(s, p.id, 44),
               h('div', { class: 'sp-row-main' }, h('div', { class: 'sp-row-top' }, h('span', { class: 'sp-row-name' }, displayName(s, p.id)), extra ?? null), h('div', { class: 'sp-row-sub' }, sub)),
             ),
@@ -764,9 +780,24 @@ function historyBlock(phone: Phone, personId: string, rerender: () => void): HTM
 
 const SOURCE_LABEL: Record<Person['source'], string> = { manual: '手动创建', worldbook: '世界书', character: '角色卡', story: '剧情中出现', generated: '模型生成' };
 
+/** 删除人物：只删联系人，或连资料一起删 */
+async function removePerson(phone: Phone, personId: string, mode: 'contact' | 'all', after?: () => void): Promise<void> {
+  const s = phone.app.state;
+  const name = s ? displayName(s, personId) : '这个人';
+  const msg =
+    mode === 'contact'
+      ? `从通讯录删除「${name}」？\n会话也会从列表里移除，资料保留在“其他人物”里，之后可以重新添加。`
+      : `彻底删除「${name}」？\n资料、联系人和会话都会移除，之后的手机更新里也不会再出现这个人（已经写进正文的剧情不受影响）。\n适合删掉读取错误的人物。`;
+  if (!confirm(msg)) return;
+  const r = await phone.app.deletePerson(personId, mode);
+  phone.toast(r.ok ? '已删除' : r.reason);
+  if (r.ok) after?.();
+}
+
 export function personView(personId: string) {
   return (phone: Phone): View => {
     const pane = phone.creating;
+    const back = phone.backFn(pane);
     const app = phone.app;
     const body = h('div', { class: 'sp-app-body sp-profile' });
     const el = h('div', { class: 'sp-app-screen' }, h('header', { class: 'sp-nav sp-nav-plain' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }), h('div', { class: 'sp-nav-right' })), body);
@@ -778,10 +809,12 @@ export function personView(personId: string) {
       const nameIn = h('input', { class: 'sp-inline-field', value: p.name, maxlength: 40, 'aria-label': '名字' }) as HTMLInputElement;
       const remark = h('input', { class: 'sp-inline-field', value: c?.remark ?? '', placeholder: '未设置', maxlength: 40, 'aria-label': '备注名' }) as HTMLInputElement;
       const sign = h('input', { class: 'sp-inline-field', value: p.signature ?? '', placeholder: '未设置', maxlength: 60, 'aria-label': '个性签名' }) as HTMLInputElement;
+      const bday = h('input', { class: 'sp-inline-field', value: p.birthday ?? '', placeholder: '月-日，例如 03-21', maxlength: 5, 'aria-label': '生日' }) as HTMLInputElement;
       const summary = h('textarea', { class: 'sp-field', rows: 3, value: p.summary, placeholder: '身份、性格、和你的关系（只写确定的）' }) as HTMLTextAreaElement;
       const style = h('textarea', { class: 'sp-field', rows: 2, value: p.speechStyle ?? '', placeholder: '说话习惯（可选）' }) as HTMLTextAreaElement;
       const save = async () => {
-        const r = await app.updatePerson(personId, { name: nameIn.value, remark: remark.value, signature: sign.value, summary: summary.value, speechStyle: style.value });
+        if (bday.value.trim() && !/^\d{2}-\d{2}$/.test(bday.value.trim())) return phone.toast('生日格式：月-日，例如 03-21');
+        const r = await app.updatePerson(personId, { name: nameIn.value, remark: remark.value, signature: sign.value, summary: summary.value, speechStyle: style.value, birthday: bday.value });
         phone.toast(r.ok ? '已保存' : r.reason);
         render();
       };
@@ -817,11 +850,17 @@ export function personView(personId: string) {
               )
             : null,
           h('div', { class: 'sp-section-title sp-pad' }, '资料'),
-          h('div', { class: 'sp-cells sp-grouped' }, inline('名字', nameIn), c ? inline('备注', remark) : null, inline('签名', sign)),
+          h('div', { class: 'sp-cells sp-grouped' }, inline('名字', nameIn), c ? inline('备注', remark) : null, inline('签名', sign), inline('生日', bday)),
           h('div', { class: 'sp-section-title sp-pad' }, '人设（会提供给模型）'),
           h('div', { class: 'sp-pad' }, summary, style),
           h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: () => void save() }, '保存资料')),
           historyBlock(phone, personId, render),
+          h(
+            'div',
+            { class: 'sp-cells sp-grouped sp-mt' },
+            c ? h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: () => void removePerson(phone, personId, 'contact', back) }, h('span', { class: 'sp-cell-text' }, '删除联系人（保留资料）')) : null,
+            h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: () => void removePerson(phone, personId, 'all', back) }, h('span', { class: 'sp-cell-text' }, '删除这个人物（连资料一起）')),
+          ),
           c
             ? h(
                 'div',
@@ -878,6 +917,7 @@ function meView(phone: Phone): View {
     const me = s.me ?? {};
     const nick = h('input', { class: 'sp-inline-field', value: me.nickname ?? '', placeholder: host.names().user, maxlength: 40, 'aria-label': '昵称' }) as HTMLInputElement;
     const sign = h('input', { class: 'sp-inline-field', value: me.signature ?? '', placeholder: '未设置', maxlength: 60, 'aria-label': '个性签名' }) as HTMLInputElement;
+    const bday = h('input', { class: 'sp-inline-field', value: me.birthday ?? '', placeholder: '月-日，例如 03-21', maxlength: 5, 'aria-label': '生日' }) as HTMLInputElement;
     const cover = h('span', { class: 'sp-thumb sp-thumb-wide' });
     void imageUrl(me.cover).then(u => u && (cover.style.backgroundImage = `url("${u}")`));
     body.replaceChildren(
@@ -892,7 +932,7 @@ function meView(phone: Phone): View {
         ),
         h('div', { class: 'sp-prof-text' }, h('div', { class: 'sp-prof-name' }, me.nickname || host.names().user), h('div', { class: 'sp-prof-sub' }, me.signature || '还没有签名')),
       ),
-      h('div', { class: 'sp-cells sp-grouped' }, h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '昵称'), nick), h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '签名'), sign)),
+      h('div', { class: 'sp-cells sp-grouped' }, h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '昵称'), nick), h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '签名'), sign), h('label', { class: 'sp-cell sp-cell-row sp-inline' }, h('span', { class: 'sp-cell-text' }, '生日'), bday)),
       h(
         'div',
         { class: 'sp-cells sp-grouped' },
@@ -916,7 +956,7 @@ function meView(phone: Phone): View {
         ),
         me.cover ? h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: async () => (await app.setMe({ cover: undefined }), render()) }, h('span', { class: 'sp-cell-text' }, '移除封面')) : null,
       ),
-      h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: async () => (phone.toast((await app.setMe({ nickname: nick.value, signature: sign.value })).ok ? '已保存' : '保存失败'), render()) }, '保存')),
+      h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: async () => (phone.toast((/^\d{2}-\d{2}$/.test(bday.value.trim()) || !bday.value.trim()) && (await app.setMe({ nickname: nick.value, signature: sign.value, birthday: bday.value.trim() })).ok ? '已保存' : '保存失败'), render()) }, '保存')),
       h('p', { class: 'sp-hint sp-pad' }, '头像和封面图片只保存在这台设备的浏览器里，不会发给模型。昵称为空时使用酒馆里的用户名。'),
     );
   };
@@ -941,22 +981,52 @@ export function lockView(phone: Phone, unlock: () => void): HTMLElement {
     unlock();
     openConversation(phone, key, isGroup);
   };
+  // 上滑解锁：锁屏跟着手指走，松手时上滑够多就解锁，不够就弹回。
+  // 指针被锁屏“抓住”，手指滑出手机范围再松开也算数。
   let startY: number | null = null;
+  let pid = -1;
+  const layer = () => el.closest<HTMLElement>('.sp-lock');
+  const dy = (e: PointerEvent) => (e.clientY - (startY ?? e.clientY)) / phone.scale();
   const el = h(
     'div',
     {
       class: 'sp-lock-inner',
-      onpointerdown: (e: PointerEvent) => (startY = e.clientY),
+      onpointerdown: (e: PointerEvent) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+        startY = e.clientY;
+        pid = e.pointerId;
+        el.setPointerCapture(e.pointerId);
+        layer()?.classList.add('sp-lock-drag');
+      },
+      onpointermove: (e: PointerEvent) => {
+        if (startY === null || e.pointerId !== pid) return;
+        const d = Math.min(0, dy(e));
+        const l = layer();
+        if (l) l.style.transform = `translateY(${d}px)`;
+      },
       onpointerup: (e: PointerEvent) => {
-        if (startY !== null && startY - e.clientY > 40) unlock();
+        if (startY === null || e.pointerId !== pid) return;
+        const d = dy(e);
         startY = null;
+        const l = layer();
+        l?.classList.remove('sp-lock-drag');
+        if (d < -50) {
+          if (l) l.style.transform = 'translateY(-100%)';
+          unlock();
+        } else if (l) l.style.transform = '';
+      },
+      onpointercancel: () => {
+        startY = null;
+        const l = layer();
+        l?.classList.remove('sp-lock-drag');
+        if (l) l.style.transform = '';
       },
     },
-    h('div', { class: 'sp-lock-date' }, '剧情日期待接入'),
-    h('div', { class: 'sp-lock-time' }, '9:41'),
+    ...lockClock(phone),
     h(
       'div',
       { class: 'sp-lock-notes' },
+      ...todayNotes(phone, unlock),
       items.map(c =>
         h(
           'button',
@@ -970,6 +1040,40 @@ export function lockView(phone: Phone, unlock: () => void): HTMLElement {
     h('button', { class: 'sp-lock-hint', onclick: () => unlock() }, '点按或上滑解锁'),
   );
   return el;
+}
+
+/** 锁屏上的日期、时间、农历、天气 */
+function lockClock(phone: Phone): HTMLElement[] {
+  const s = phone.app.state;
+  const now = s ? storyNow(s as Archive, phone.app.chat()) : { minutes: realMinutes(), source: 'real' as const };
+  const p = parts(now.minutes);
+  const l = lunarOf(now.minutes);
+  const w = s && now.source !== 'real' ? weatherOn(now.place ?? '', now.minutes, now.weather) : null;
+  const out: (HTMLElement | null)[] = [
+    h('div', { class: 'sp-lock-date' }, now.label || `${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}`, l && !now.label ? h('span', { class: 'sp-lock-lunar' }, `${l.month}${l.day}`) : null),
+    h('div', { class: 'sp-lock-time' }, timeStr(p)),
+    w ? h('div', { class: 'sp-lock-weather' }, icon(weatherGlyph(String(w.cond)), 16), `${now.place ? `${now.place} ` : ''}${w.cond} ${w.lo}°~${w.hi}°`) : null,
+  ];
+  return out.filter((x): x is HTMLElement => !!x);
+}
+
+/** 锁屏通知：今天的节日、生日和约定 */
+function todayNotes(phone: Phone, unlock: () => void): HTMLElement[] {
+  const s = phone.app.state;
+  if (!s) return [];
+  const now = storyNow(s as Archive, phone.app.chat());
+  if (now.source === 'real') return [];
+  return upcoming(s as Archive, phone.app.chat(), now.minutes, 1, { real: phone.settings.festivals })
+    .slice(0, 3)
+    .map(u =>
+      h(
+        'button',
+        { class: 'sp-lock-note', onclick: () => (unlock(), phone.openApp('calendar', appRoot('calendar')!)) },
+        h('span', { class: 'sp-banner-app' }, '日历'),
+        h('b', null, u.item.title),
+        h('span', { class: 'sp-banner-text' }, `${u.inDays === 0 ? '今天' : '明天'}${u.item.time ? ` ${u.item.time}` : ''}${u.item.note ? ` · ${u.item.note}` : ''}`),
+      ),
+    );
 }
 
 /** 从通知、锁屏打开某个会话：宽屏时先进消息 App 再在右栏打开。 */

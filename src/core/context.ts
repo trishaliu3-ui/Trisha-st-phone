@@ -3,10 +3,12 @@ import { formatMoney, friendRequests, groupStates, momentStates, transferStates,
 import { PROTOCOL_VERSION, type Anchor, type Archive, type PhoneEvent } from './types.ts';
 import { displayName } from './views.ts';
 import { recalledMap, redPacketStates, richLabel } from './wechat.ts';
+import { chatTimeLabel, parts, storyNow, timeline, timeStr, WEEKDAYS, type StoryTime } from './clock.ts';
+import { lunarOf, upcoming } from './calendar.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
-const INJECT_TYPES = ['dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab'];
+const INJECT_TYPES = ['dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add'];
 
 function who(a: Archive, id: string): string {
   return id === 'user' ? '{{user}}' : displayName(a, id);
@@ -67,9 +69,30 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
     }
     case 'redpacket.grab':
       return `${who(a, e.actor)} 领取了红包`;
+    case 'dm.read':
+      return `${who(a, e.actor)} 看了 {{user}} 的消息，暂时没有回复`;
+    case 'calendar.add':
+      return `日历记下：${String(e.payload.date ?? '')}${e.payload.time ? ` ${String(e.payload.time)}` : ''} ${String(e.payload.title ?? '')}`;
     default:
       return '';
   }
+}
+
+/** 给模型看的“现在”：日期、星期、农历、时间、地点、天气 */
+export function describeNow(t: StoryTime): string {
+  if (t.source === 'real') return '（还不知道剧情时间）';
+  const p = parts(t.minutes);
+  const l = lunarOf(t.minutes);
+  return `${t.label ? `${t.label}（约 ` : ''}${p.y}年${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}${t.label ? '）' : ''}${l ? ` 农历${l.month}${l.day}` : ''} ${timeStr(p)}${t.place ? `，地点：${t.place}` : ''}${t.weather ? `，天气：${t.weather}` : ''}`;
+}
+
+function upcomingLines(a: Archive, chat: ChatView, now: StoryTime, days: number, real: boolean): string[] {
+  if (now.source === 'real') return [];
+  return upcoming(a, chat, now.minutes, days, { real }).map(u => {
+    const p = parts(u.minutes);
+    const when = u.inDays === 0 ? '今天' : u.inDays === 1 ? '明天' : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
+    return `${when}：${u.item.title}${u.item.time ? ` ${u.item.time}` : ''}${u.item.note ? `（${u.item.note}）` : ''}`;
+  });
 }
 
 // ---------- 正文生成前注入 ----------
@@ -86,7 +109,7 @@ const HISTORY_PER_CONV = 4;
 /**
  * 给主模型的手机状态。新事件 = 生效且尚未被有效正文计入；之后只作为历史参考，避免重复结算。
  */
-export function buildInjection(a: Archive, chat: ChatView): Injection {
+export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: boolean } = {}): Injection {
   const groups = groupStates(a, chat);
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
   const effective = a.events.filter(e => INJECT_TYPES.includes(e.type) && isEventEffective(a, e, chat));
@@ -96,9 +119,9 @@ export function buildInjection(a: Archive, chat: ChatView): Injection {
   const recalled = recalledMap(a, chat);
   const isRead = (e: PhoneEvent) => e.seq <= (a.convs[convOf(e)]?.readSeq ?? 0);
 
-  const parts: string[] = [];
+  const out: string[] = [];
   if (fresh.length) {
-    parts.push(
+    out.push(
       '【手机：本轮之前新发生的互动】',
       '以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。',
       ...fresh.map(e => `- ${describeEvent(a, e, { read: isRead(e), groupNames })}`),
@@ -118,8 +141,10 @@ export function buildInjection(a: Archive, chat: ChatView): Injection {
     if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
     history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ''}」` : `给 ${who(a, p.to ?? '')}`}（已领 ${p.grabs.length}/${p.count}）`);
   }
-  if (history.length) parts.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
-  return { text: parts.join('\n'), newEventIds: fresh.map(e => e.id) };
+  if (history.length) out.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
+  const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
+  if (soon.length) out.push('【手机日历：接下来 7 天】', ...soon.map(x => `- ${x}`));
+  return { text: out.join('\n'), newEventIds: fresh.map(e => e.id) };
 }
 
 export function markCounted(a: Archive, eventIds: string[], anchor: Anchor): boolean {
@@ -156,6 +181,8 @@ export interface UpdateInput {
   stickers?: string[];
   /** 其他插件（总结、长期记忆等）注入给正文的内容 */
   memory?: string;
+  /** 日历里是否包含现实节日 */
+  festivals?: boolean;
 }
 
 const RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
@@ -180,6 +207,10 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
 15. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
 16. 人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。
 17. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再按自己的性格和与{{user}}的关系回应——可以吐槽、夸、追问、联想到自己、不感兴趣只回一个表情，或者干脆不回；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。
+18. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
+19. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
+20. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
+21. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -205,6 +236,9 @@ const RULES = `你是“小手机”插件的后台更新器。你不写剧情�
   {"ref":"y1","type":"pat","origin":"npc_initiative","actor":"<人物ID>","target":"user"},
   {"ref":"e1","type":"person.evolve","origin":"npc_initiative","actor":"<人物ID>","person":{"summary":"新的完整人设","speechStyle":"新的说话习惯（可省略）"},"basis":"剧情依据"},
   {"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}},
+  {"ref":"t1","type":"clock.set","origin":"extracted","date":"2026-03-07","time":"21:30","place":"学校宿舍","weather":"小雨","basis":"正文写到晚自习结束回宿舍"},
+  {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
+  {"ref":"a1","type":"calendar.add","origin":"extracted","title":"一起看篮球赛","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
@@ -218,17 +252,22 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join('、')}）` : ''}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}`;
   });
   const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
+  const tl = timeline(a, chat);
+  const stamp = (e: PhoneEvent) => {
+    const t = tl.at.get(e.id);
+    return t !== undefined && tl.now.source !== 'real' ? `(${chatTimeLabel(t, tl.now.minutes)}) ` : '';
+  };
 
   const recentDm: string[] = [];
   for (const conv of Object.values(a.convs)) {
-    if (conv.kind === 'group') continue;
+    if (conv.kind === 'group' || !a.people[conv.personId]) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events
       .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
       .slice(-8);
     if (!msgs.length) continue;
     recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
-    for (const e of msgs) recentDm.push(`  [${e.id}] ${describeEvent(a, e, { groupNames })}`);
+    for (const e of msgs) recentDm.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
   }
 
   const groupLines: string[] = [];
@@ -236,7 +275,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     if (narrow && g.id !== input.scopeGroupId) continue;
     groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
     const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
-    for (const e of msgs) groupLines.push(`  [${e.id}] ${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
+    for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
   }
 
   const momentLines: string[] = [];
@@ -267,7 +306,9 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
               ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。`
               : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : '对方'} 发了消息${pendingToNpc.some(t => t.to === input.scopePersonId) ? '（其中有待领取的转账）' : ''}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
 
+  const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
   const sections = [
+    `【当前剧情时间】\n${describeNow(tl.now)}${soon.length ? `\n日历（接下来两周）：\n${soon.map(x => `- ${x}`).join('\n')}` : ''}`,
     `【角色与世界设定摘录】\n${input.lore || '（无）'}`,
     ...(input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】\n${input.memory}`] : []),
     `【人物列表】\n${people.length ? people.join('\n') : '（暂无人物）'}`,

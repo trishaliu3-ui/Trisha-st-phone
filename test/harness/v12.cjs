@@ -35,12 +35,25 @@ const out = process.argv[2] || './shots/';
   await p.click(L('.sp-btn-primary >> text=添加所选'));
   await p.waitForTimeout(300);
   await shot('x2-contacts');
+  // 右键彻底删除林母
+  await p.click(L('.sp-row >> text=林母'), { button: 'right' });
+  await p.click('#stphone-root .sp-pop button:has-text("彻底删除")');
+  await p.waitForTimeout(300);
   const s1 = await state();
   // 系统设置
   await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar');
   await p.click(L('.sp-dock [data-app="settings"]'));
   await p.waitForTimeout(200);
   await shot('x3-system-settings');
+  // 上传耳朵图片
+  await p.evaluate(sel => (document.querySelector(sel + ' .sp-app-body').scrollTop = 900), M);
+  await p.selectOption(L('.sp-set-row:has-text("耳朵") select'), 'bear');
+  await p.waitForTimeout(100);
+  p.once('filechooser', fc => fc.setFiles(require('path').join(__dirname, 'bubble.png')));
+  await p.click(L('.sp-set-row:has-text("耳朵图片") .sp-mini-btn'));
+  await p.waitForTimeout(800);
+  await p.screenshot({ path: out + 'x3b-ear-image.png' });
+  await p.evaluate(sel => (document.querySelector(sel + ' .sp-app-body').scrollTop = 0), M);
   await p.click(L('.sp-mini-btn >> text=看看主屏'));
   await p.waitForTimeout(300);
   await shot('x4-peek-home');

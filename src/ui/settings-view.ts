@@ -5,6 +5,9 @@ import { imageUrl, pickImage } from './assets.ts';
 import { CHARMS } from './charms.ts';
 import { avatar, h, icon, switchEl } from './dom.ts';
 import type { Phone, View } from './phone.ts';
+import { clockSheet } from './time-views.ts';
+import { dateStr, parts, storyNow, timeStr } from '../core/clock.ts';
+import type { Archive } from '../core/types.ts';
 
 export function settingsView(phone: Phone): View {
   return buildSettings(phone, 'system');
@@ -273,6 +276,38 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
     );
   };
 
+  /** 剧情时间：当前时间、MVU 变量路径、节日 */
+  const timeSection = () => {
+    const st = phone.app.state;
+    const now = st ? storyNow(st as Archive, phone.app.chat()) : null;
+    const src = { mvu: 'MVU 变量', story: '正文判断', user: '手动设置', real: '还不知道（暂用现实时间）' }[now?.source ?? 'real'];
+    const text = now && now.source !== 'real' ? `${now.label ? `${now.label} · ` : ''}${dateStr(parts(now.minutes))} ${timeStr(parts(now.minutes))}${now.place ? ` · ${now.place}` : ''}${now.weather ? ` · ${now.weather}` : ''}` : '未设定';
+    const pathInput = (get: () => string, set: (v: string) => void, ph: string) => {
+      const i = h('input', { class: 'sp-inline-field sp-path-field', value: get(), placeholder: ph }) as HTMLInputElement;
+      i.addEventListener('change', () => (set(i.value.trim()), saveSettings()));
+      return i;
+    };
+    const importBtn = h('button', { class: 'sp-mini-btn' }, '从世界书读取节日') as HTMLButtonElement;
+    importBtn.addEventListener('click', async () => {
+      importBtn.disabled = true;
+      importBtn.textContent = '读取中…';
+      const r = await phone.app.importFestivals();
+      importBtn.disabled = false;
+      importBtn.textContent = '从世界书读取节日';
+      phone.toast(typeof r === 'string' ? r : r ? `已加入 ${r} 个节日到日历` : '世界书里没有找到节日');
+    });
+    return section(
+      '剧情时间',
+      h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '现在', h('small', null, `来源：${src}`)), h('span', { class: 'sp-color-ctl' }, h('span', { class: 'sp-set-val sp-wide' }, text), h('button', { class: 'sp-mini-btn', onclick: () => void clockSheet(phone).then(refresh) }, '修改'))),
+      row('MVU 时间变量', pathInput(() => s.mvuTimePath, v => (s.mvuTimePath = v), '留空自动找，如 世界.时间'), '卡里有时间变量时，每段正文后自动读取，不调用模型'),
+      row('MVU 地点变量', pathInput(() => s.mvuPlacePath, v => (s.mvuPlacePath = v), '留空自动找')),
+      row('MVU 天气变量', pathInput(() => s.mvuWeatherPath, v => (s.mvuWeatherPath = v), '留空自动找')),
+      row('日历显示现实节日', toggle(() => s.festivals, v => (s.festivals = v)), '含农历节日；架空世界可以关掉，改用世界书节日'),
+      h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '世界书节日', h('small', null, '让模型从世界书找出节日，加进日历（调用一次模型）')), importBtn),
+      h('p', { class: 'sp-set-note' }, '没有 MVU 时，正文后的自动更新会顺便判断时间；手机上聊天时，每条消息让时间往前走一两分钟。'),
+    );
+  };
+
   const body = h('div', { class: 'sp-app-body sp-settings' });
   const refresh = () => {
     const themeCards = h(
@@ -419,11 +454,14 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
               row('公仔大头', toggle(() => t.plushHead, v => (t.plushHead = v)), '壳顶上一颗带脸的毛绒脑袋，配毛绒大壳最像'),
               row('小爪子', toggle(() => t.plushPaws, v => (t.plushPaws = v)), '抱在手机底部，不挡点击'),
               row('小尾巴', toggle(() => t.plushTail, v => (t.plushTail = v))),
+              imageRow('耳朵图片', () => t.earImage, v => ((t.earImage = v), v && t.caseEars === 'none' && (t.caseEars = 'bear')), '用自己找的图代替画的耳朵：上传左耳，右耳自动镜像。透明底 PNG 最好'),
+              imageRow('公仔头图片', () => t.headImage, v => ((t.headImage = v), v && (t.plushHead = true)), '用自己的图代替画的大头，图片底部会被壳挡住一点'),
             ]),
       ),
       section(
         '挂饰（链子、挂绳）',
         row('款式', select(CHARMS, () => t.charm, v => ((t.charm = v), refresh()))),
+        imageRow('挂饰图片', () => t.charmImage, v => (t.charmImage = v), '上传自己的挂饰图（竖长、透明底最好），会代替上面的款式'),
         ...(t.charm === 'none' ? [] : [colorRow('挂饰颜色', () => t.charmColor, v => (t.charmColor = v), ['#ff8fab', '#c89f7f', '#ffd166', '#8ecae6', '#b8b8ff'])]),
       ),
       section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => (t.wallpaper = v), 'bg'))),
@@ -447,6 +485,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
         row('缩放', slider(35, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%'), '也可以拖手机右下角的小角来调'),
         h('button', { class: 'sp-cell', onclick: () => phone.resetPosition() }, icon('reset', 18), ' 复位位置和大小'),
       ),
+      timeSection(),
       section(
         '行为',
         row('显示约会 App', toggle(() => s.datingApp, v => (s.datingApp = v)), '可选的成年人交友模块，默认关闭'),

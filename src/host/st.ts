@@ -328,3 +328,70 @@ export function memoryExcerpt(limit = 3000, each = 1500): string {
   }
   return parts.join('\n---\n');
 }
+
+// ---------- MVU 变量 ----------
+
+/** 某一楼的 MVU 变量（stat_data）；读不到返回 null */
+export function mvuData(index: number): any {
+  try {
+    const th = (globalThis as any).TavernHelper;
+    const v = th?.getVariables?.({ type: 'message', message_id: index });
+    if (v?.stat_data) return v.stat_data;
+  } catch {
+    /* 没装酒馆助手，或接口不同 */
+  }
+  const m = messageAt(index);
+  const v = m?.variables?.[Number(m?.swipe_id ?? 0)];
+  return v?.stat_data ?? null;
+}
+
+/** MVU 的值常是 [值, 说明]；取出可读的文字 */
+function plain(v: unknown): string | null {
+  if (Array.isArray(v)) return plain(v[0]);
+  if (typeof v === 'string' || typeof v === 'number') return String(v);
+  return null;
+}
+
+function byPath(data: any, path: string): string | null {
+  let cur = data;
+  for (const k of path.split('.').map(x => x.trim()).filter(Boolean)) {
+    if (cur === null || typeof cur !== 'object') return null;
+    cur = Array.isArray(cur) && !(k in cur) ? cur[0]?.[k] : cur[k];
+  }
+  return plain(cur);
+}
+
+/** 在变量树里按键名找第一个文字值（广度优先，越浅越优先） */
+function findKey(data: any, re: RegExp, avoid?: RegExp): string | null {
+  const queue: any[] = [data];
+  let guard = 0;
+  while (queue.length && guard++ < 2000) {
+    const cur = queue.shift();
+    if (!cur || typeof cur !== 'object') continue;
+    for (const [k, v] of Object.entries(cur)) {
+      if (re.test(k) && !(avoid && avoid.test(k))) {
+        const p = plain(v);
+        if (p) return p;
+      }
+    }
+    for (const v of Object.values(cur)) if (v && typeof v === 'object' && !Array.isArray(v)) queue.push(v);
+  }
+  return null;
+}
+
+/**
+ * 从 MVU 变量里读剧情时间、地点、天气。设置里填了变量路径（例如 世界.当前时间）就按路径读，
+ * 否则按常见的键名自动找（时间 / 日期 / 地点 / 天气 …）。
+ */
+export function mvuClock(index: number, paths: { time?: string; place?: string; weather?: string }): { text: string; place?: string; weather?: string } | null {
+  const data = mvuData(index);
+  if (!data) return null;
+  const pick = (path: string | undefined, re: RegExp, avoid?: RegExp) => (path?.trim() ? byPath(data, path) : findKey(data, re, avoid));
+  const time = pick(paths.time, /^(当前时间|时间|现在时间|current_?time|time|datetime)$/i);
+  const date = paths.time?.trim() ? null : findKey(data, /^(当前日期|日期|date|current_?date)$/i);
+  const text = [date, time].filter(Boolean).join(' ');
+  if (!text) return null;
+  const place = pick(paths.place, /^(当前地点|地点|当前位置|位置|所在地|location|place)$/i);
+  const weather = pick(paths.weather, /^(天气|当前天气|weather)$/i);
+  return { text, ...(place ? { place } : {}), ...(weather ? { weather } : {}) };
+}

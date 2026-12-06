@@ -34,6 +34,13 @@ export interface Proposal {
   action?: 'accept' | 'return';
   person?: { name?: string; summary?: string; aliases?: string[]; speechStyle?: string };
   missing?: string;
+  /** clock.set / calendar.add：日期 YYYY-MM-DD、时间 HH:mm、架空日期写法、地点、天气、标题 */
+  date?: string;
+  time?: string;
+  label?: string;
+  place?: string;
+  weather?: string;
+  title?: string;
   basis?: string;
 }
 

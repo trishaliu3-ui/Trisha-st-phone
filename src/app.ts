@@ -8,6 +8,7 @@ import {
   userCreatePerson,
   userDeleteConversation,
   userDeleteMessage,
+  userDeletePerson,
   userDiscardPending,
   userRevokeEvents,
   userSendDm,
@@ -27,6 +28,8 @@ import { allStickers } from './stickers.ts';
 import { userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
 import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
 import { userEditPersona } from './core/persona.ts';
+import { parseStoryTime, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
+import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
 
 /** 模型生成的人物草稿（导入、生成、摇一摇共用） */
@@ -44,6 +47,7 @@ export interface PersonDraft {
   /** {{user}} 是否认识 */
   knows?: 'yes' | 'no' | 'unclear';
   note?: string;
+  birthday?: string;
 }
 
 function toDraft(j: any): PersonDraft | null {
@@ -59,6 +63,7 @@ function toDraft(j: any): PersonDraft | null {
     ...(j.status === 'dead' || j.status === 'missing' ? { status: j.status } : {}),
     ...(j.knows === 'yes' || j.knows === 'no' || j.knows === 'unclear' ? { knows: j.knows } : {}),
     ...(j.note ? { note: String(j.note).slice(0, 40) } : {}),
+    ...(/^\d{2}-\d{2}$/.test(String(j.birthday ?? '')) ? { birthday: String(j.birthday) } : {}),
   };
 }
 
@@ -200,7 +205,7 @@ export class PhoneApp {
       host.setInjection('', this.settings.injectDepth);
       return;
     }
-    const inj = buildInjection(this.state as Archive, host.chatView());
+    const inj = buildInjection(this.state as Archive, host.chatView(), { festivals: this.settings.festivals });
     host.setInjection(inj.text, this.settings.injectDepth);
     this.pendingInjection = { key: this.store.chatKey, ids: inj.newEventIds };
   }
@@ -219,6 +224,23 @@ export class PhoneApp {
       } catch (e) {
         console.warn('[stphone] 标记已计入失败', e);
       }
+    }
+    // MVU 变量里有剧情时间就直接用（不调用模型）
+    try {
+      const mv = host.mvuClock(index, { time: this.settings.mvuTimePath, place: this.settings.mvuPlacePath, weather: this.settings.mvuWeatherPath });
+      if (mv) {
+        await store.commit(d => {
+          const c: ApplyContext = { chat: host.chatView(), source: { kind: 'reply', requestId: newId('rq'), anchor }, limits: DEFAULT_LIMITS, now: Date.now() };
+          const prev = storyNow(d, c.chat);
+          const minutes = parseStoryTime(mv.text, prev.source === 'real' ? null : prev.minutes);
+          if (minutes === null) return { changed: false, value: null };
+          const label = /\d/.test(mv.text) || /[月日点时]/.test(mv.text) ? undefined : mv.text;
+          const e = setClock(d, c, { minutes, source: 'mvu', ...(label ? { label } : {}), ...(mv.place ? { place: mv.place } : {}), ...(mv.weather ? { weather: mv.weather } : {}) });
+          return { changed: !!e, value: null };
+        });
+      }
+    } catch (e) {
+      console.warn('[stphone] 读取 MVU 时间失败', e);
     }
     if (!['normal', 'swipe', 'regenerate', undefined, ''].includes(type)) return; // continue/impersonate 等不触发
     const mode = this.settings.autoUpdate;
@@ -241,6 +263,7 @@ export class PhoneApp {
         userName: user,
         lore: host.loreExcerpt(),
         memory: host.memoryExcerpt(),
+        festivals: this.settings.festivals,
         recentStory: host.recentStory(index),
         replyText: reply,
         ...(userInput !== undefined ? { userInput } : {}),
@@ -323,7 +346,8 @@ export class PhoneApp {
     this.emit();
     const res = await this.coord.submit({
       input: { mode: 'phone_reply', charName: char, userName: user, lore: host.loreExcerpt(),
-        memory: host.memoryExcerpt(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
+        memory: host.memoryExcerpt(),
+        festivals: this.settings.festivals, recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
       source: { kind: 'phone_reply', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     this.typing.delete(key);
@@ -341,7 +365,8 @@ export class PhoneApp {
     this.setStatus({ kind: 'busy', text: '刷新中…' });
     const res = await this.coord.submit({
       input: { mode: 'refresh', charName: char, userName: user, lore: host.loreExcerpt(),
-        memory: host.memoryExcerpt(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
+        memory: host.memoryExcerpt(),
+        festivals: this.settings.festivals, recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
       source: { kind: 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     if (key) this.typing.delete(key);
@@ -505,6 +530,46 @@ export class PhoneApp {
     });
   }
 
+  // ---------- 剧情时间与日历 ----------
+  setClock(input: Omit<ClockInput, 'source'>) {
+    return this.op((d, c) => userSetClock(d, c, newId('op'), input));
+  }
+
+  addCalendar(input: Parameters<typeof userAddCalendar>[3]) {
+    return this.op((d, c) => userAddCalendar(d, c, newId('op'), input));
+  }
+
+  removeCalendar(itemId: string) {
+    return this.op((d, c) => userRemoveCalendar(d, c, newId('op'), itemId));
+  }
+
+  /** 从世界书读取节日（架空世界用），作为每年重复的日历条目存进这个聊天 */
+  async importFestivals(): Promise<number | string> {
+    let entries: host.LoreEntry[] = [];
+    try {
+      entries = await host.loreEntries();
+    } catch {
+      /* 读不到就只用角色卡 */
+    }
+    const lore = entries.map(e => `${e.title ? `【${e.title}】` : ''}${e.content.slice(0, 1200)}`).join('\n').slice(0, 12000);
+    const cards = host.characterCards().map(c => c.text).join('\n');
+    if (!lore && !cards) return '角色卡和世界书里没有内容';
+    const system = `从设定里找出这个世界的节日、纪念日和重要日子（不要编造）。日期换算成公历的 MM-DD（设定是架空历法、换算不了时，按设定里的季节给一个合理的 MM-DD，并在 note 写原文写法）。只输出 JSON 数组：[{"title":"节日名","date":"MM-DD","note":"一句说明"}]，最多 20 个；没有就输出 []。`;
+    const j = await this.askJson(system, `${cards}\n${lore}`);
+    if (typeof j === 'string') return j;
+    const list = (Array.isArray(j) ? j : []).filter((x: any) => x?.title && /^\d{2}-\d{2}$/.test(String(x.date)));
+    let n = 0;
+    for (const f of list) {
+      const r = await this.addCalendar({ title: String(f.title), date: String(f.date), note: String(f.note ?? ''), kind: 'festival', yearly: true });
+      if (r.ok) n++;
+    }
+    return n;
+  }
+
+  deletePerson(personId: string, mode: 'contact' | 'all') {
+    return this.op(d => (userDeletePerson(d, personId, mode) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: '人物不存在' }));
+  }
+
   /** 分享到私聊或群聊：先发分享卡片，再发附言（可选），然后请对方回应 */
   async sendShare(where: { dm?: string; group?: string }, share: ShareContent, note = ''): Promise<OpResult> {
     const opId = newId('op');
@@ -643,7 +708,8 @@ export class PhoneApp {
 5. status：这个人在当前剧情时间点的状态——"alive"（在世、能联系）、"dead"（已故）、"missing"（失踪、下落不明、被囚禁等联系不上）。资料里明确写了死亡或失踪才用 dead / missing。
 6. knows：按设定 {{user}} 现在认不认识这个人——"yes"（明确认识，例如同学、同事、家人、朋友）、"no"（明确不认识，或只是 {{char}} 的亲友而 {{user}} 没见过）、"unclear"（资料没交代）。不要因为人物出现在世界书里就当成认识。
 7. note：一句话说明 status 和 knows 的依据（不超过 30 字）。
-只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":"","status":"alive","knows":"yes","note":""}]，最多 24 人。`.replaceAll('{{user}}', user);
+8. birthday：资料里明确写了生日才填，格式 MM-DD，否则留空。
+只输出 JSON 数组：[{"name":"","summary":"","speechStyle":"","signature":"","relation":"","status":"alive","knows":"yes","note":"","birthday":""}]，最多 24 人。`.replaceAll('{{user}}', user);
     const prompt = [
       ...cards.map(c => `【角色卡「${c.name}」】\n${c.text}`),
       lore ? `【世界书】\n${lore}` : '',
@@ -698,6 +764,7 @@ export class PhoneApp {
         const person = userCreatePerson(d, { name: p.name, summary: p.summary, speechStyle: p.speechStyle, signature: p.signature, source, ...(p.status ? { status: p.status } : {}) });
         if (typeof person === 'string') continue;
         last = person.id;
+        if (p.birthday) person.birthday = p.birthday;
         if (addContact && !p.status && p.knows !== 'no' && p.knows !== 'unclear') userAddContact(d, c, newId('op'), person.id);
       }
       return last ? { ok: true, eventId: last, duplicate: false } : { ok: false, reason: '没有可导入的人物' };

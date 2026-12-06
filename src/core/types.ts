@@ -65,7 +65,13 @@ export type EventType =
   | 'redpacket.send'
   | 'redpacket.grab'
   /** 人设随剧情变化 */
-  | 'person.evolve';
+  | 'person.evolve'
+  /** 剧情时间、地点、天气 */
+  | 'clock.set'
+  /** 人物看了私聊但没回 */
+  | 'dm.read'
+  | 'calendar.add'
+  | 'calendar.remove';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
@@ -116,6 +122,8 @@ export interface Person {
   speechStyle?: string;
   /** 个性签名 */
   signature?: string;
+  /** 生日 MM-DD */
+  birthday?: string;
   /** 已故 / 失踪：不能成为联系人，不会主动做任何事 */
   status?: 'dead' | 'missing';
   /** 头像：本机素材 ID（图片存在浏览器里，不发给模型） */
@@ -185,4 +193,6 @@ export interface MeProfile {
   cover?: string;
   /** 手机里显示的昵称；空 = 用酒馆的用户名 */
   nickname?: string;
+  /** 生日 MM-DD */
+  birthday?: string;
 }

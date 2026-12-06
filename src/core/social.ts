@@ -55,6 +55,8 @@ export function groupStates(a: Archive, chat: ChatView): Map<string, GroupState>
       g.name = String(e.payload.name ?? g.name);
     }
   }
+  // 被删除（或暂时失效）的人物不再显示为群成员
+  for (const g of out.values()) g.members = g.members.filter(m => a.people[m]);
   return out;
 }
 

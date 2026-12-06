@@ -75,3 +75,23 @@ test('已故 / 失踪的人：不能加为联系人，不能在手机上行动',
   const prompt = buildUpdatePrompt(a, chat, { mode: 'refresh', charName: '', userName: '小雨', lore: '', recentStory: [] });
   assert.match(prompt.user, /林父｜已故/);
 });
+
+test('删除人物：只删联系人保留资料；彻底删除后不再出现在提示词和群成员里', async () => {
+  const { userDeletePerson } = await import('../src/core/apply.ts');
+  const { userCreateGroup, groupStates } = await import('../src/core/social.ts');
+  const a = createArchive('i');
+  const x = userCreatePerson(a, { name: '错误人物', summary: '' }) as Person;
+  const y = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  const z = userCreatePerson(a, { name: '苏晚', summary: '' }) as Person;
+  for (const p of [x, y, z]) userAddContact(a, ctx(), `c${p.id}`, p.id);
+  userCreateGroup(a, ctx(), 'g', '', [x.id, y.id, z.id]);
+  userSendDm(a, ctx(), 'm', x.id, '你好');
+  assert.ok(userDeletePerson(a, x.id, 'contact'));
+  assert.ok(a.people[x.id] && !a.contacts[x.id]);
+  assert.ok(a.convs[`dm_${x.id}`]!.hidden);
+  assert.ok(userDeletePerson(a, x.id, 'all'));
+  assert.equal(a.people[x.id], undefined);
+  assert.deepEqual([...groupStates(a, chat).values()][0]!.members, [y.id, z.id]);
+  const u = buildUpdatePrompt(a, chat, { mode: 'refresh', charName: '', userName: '小雨', lore: '', recentStory: [] }).user;
+  assert.doesNotMatch(u.split('【群聊】')[0]!, /错误人物|未知/);
+});

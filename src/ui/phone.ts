@@ -288,10 +288,10 @@ export class Phone {
       h('div', { class: 'sp-device' }, this.screen),
     );
     this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
-    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
+    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '特蕾莎小手机' }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
 
     this.badge = h('span', { class: 'sp-badge' });
-    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '小手机（Alt+P）', 'aria-label': '打开小手机' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
+    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '特蕾莎小手机（Alt+P）', 'aria-label': '打开特蕾莎小手机' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
     this.outerBanner = h('button', { id: 'stphone-banner', class: 'stphone sp-hidden' });
 
     // 毛绒壳边缘的“毛茸茸”扰动滤镜
@@ -391,9 +391,15 @@ export class Phone {
 
   unlock(): void {
     this.lockEl.classList.add('sp-unlocking');
+    // 解锁后确保下面有可见的页面（主屏幕或之前打开的 App）
+    this.ensureHome();
+    this.syncSlots();
     setTimeout(() => {
       this.lockEl.classList.add('sp-hidden');
+      this.lockEl.classList.remove('sp-unlocking');
+      this.lockEl.style.transform = '';
       this.lockEl.replaceChildren();
+      this.mainPane?.top?.update?.();
     }, 220);
   }
 
@@ -693,8 +699,9 @@ export class Phone {
     this.launcher.dataset.family = t.family ?? 'porcelain';
     this.outerBanner.dataset.family = t.family ?? 'porcelain';
     this.charmEl.replaceChildren();
-    if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));
-    this.root.classList.toggle('sp-has-charm', t.charm !== 'none');
+    if (t.charmImage) this.charmEl.append(h('span', { class: 'sp-charm-img' }));
+    else if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));
+    this.root.classList.toggle('sp-has-charm', t.charm !== 'none' || !!t.charmImage);
     this.syncFold();
   }
 
@@ -705,6 +712,9 @@ export class Phone {
       ['--sp-chat-img', t.chatBgImage, ''],
       ['--sp-mine-img', t.mineImage, 'sp-mine-img'],
       ['--sp-other-img', t.otherImage, 'sp-other-img'],
+      ['--sp-ear-img', t.earImage, 'sp-has-ear-img'],
+      ['--sp-head-img', t.headImage, 'sp-has-head-img'],
+      ['--sp-charm-img', t.charmImage, ''],
     ];
     for (const [prop, id, cls] of pairs) {
       const url = id ? await imageUrl(id) : null;
@@ -745,7 +755,7 @@ export class Phone {
 
   private naturalSize(): { w: number; h: number } {
     const c = this.caseSize();
-    return { w: c.w, h: this.earsH() + c.h + (this.settings.theme.charm !== 'none' ? CHARM_H : 0) };
+    return { w: c.w, h: this.earsH() + c.h + (this.settings.theme.charm !== 'none' || this.settings.theme.charmImage ? CHARM_H : 0) };
   }
 
   scale(): number {
@@ -1086,6 +1096,12 @@ export class Phone {
   update(): void {
     for (const p of this.tasks.values()) for (const v of p.stack) v.update?.();
     if (this.mainPane) this.renderRail();
+  }
+
+  /** 状态栏时间（剧情时间） */
+  setTime(text: string): void {
+    const el = this.statusBar.querySelector('.sp-time');
+    if (el && el.textContent !== text) el.textContent = text;
   }
 
   toast(text: string, ms = 2200): void {

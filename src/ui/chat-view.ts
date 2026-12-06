@@ -6,6 +6,7 @@ import { dmConvId } from '../core/apply.ts';
 import { formatMoney, groupConvId, groupStates, walletState } from '../core/social.ts';
 import { convList, convMessages, displayName, isPlainMessage, type DisplayMessage } from '../core/views.ts';
 import { grabBlocker, redPacketStates, SHARE_SOURCES } from '../core/wechat.ts';
+import { chatTimeLabel, dmReadState, timeline } from '../core/clock.ts';
 import type { Archive, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
@@ -821,14 +822,28 @@ function convView(ref: ConvRef) {
       for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute('disabled', !!blockedText);
       typing.classList.toggle('sp-hidden', !app.typing.has(ref.id));
       const msgs = convMessages(s, app.chat(), convId);
-      const sig = (m: DisplayMessage) => `${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : '-'}`;
+      const readNow = isGroup ? '' : JSON.stringify(dmReadState(s as Archive, app.chat(), ref.id));
+      const sig = (m: DisplayMessage) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : '-'}`;
       const next = new Map(msgs.map(m => [m.eventId, sig(m)]));
       const same = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same) {
         const hadNew = msgs.some(m => !rendered.has(m.eventId) && !m.mine);
         const wasBottom = atBottom;
         const keep = list.scrollTop;
-        list.replaceChildren(...(msgs.length ? msgs.map((m, i) => bubble(m, msgs[i - 1], msgs[i + 1])) : [h('div', { class: 'sp-empty sp-chat-empty' }, '还没有消息，打个招呼吧')]));
+        // 时间分隔（隔了 5 分钟以上显示一次）和私聊的已读状态
+        const tl = timeline(s as Archive, app.chat());
+        const readSt = isGroup ? null : dmReadState(s as Archive, app.chat(), ref.id);
+        const nodes: HTMLElement[] = [];
+        let lastT: number | null = null;
+        msgs.forEach((m, i) => {
+          const t = tl.at.get(m.eventId);
+          if (t !== undefined && (lastT === null || t - lastT >= 5)) nodes.push(h('div', { class: 'sp-timesep' }, chatTimeLabel(t, tl.now.minutes)));
+          if (t !== undefined) lastT = t;
+          const node = bubble(m, msgs[i - 1], msgs[i + 1]);
+          if (readSt?.lastMine === m.eventId && m.status === 'committed') node.querySelector('.sp-msg-col')?.append(h('div', { class: `sp-read${readSt.read ? ' sp-on' : ''}` }, readSt.read ? '已读' : '送达'));
+          nodes.push(node);
+        });
+        list.replaceChildren(...(msgs.length ? nodes : [h('div', { class: 'sp-empty sp-chat-empty' }, '还没有消息，打个招呼吧')]));
         rendered = next;
         if (wasBottom) scrollBottom();
         else {

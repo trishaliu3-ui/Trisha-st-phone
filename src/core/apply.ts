@@ -4,6 +4,8 @@ import { applySocial, groupStates } from './social.ts';
 import type { Archive, Contact, Conversation, EventSource, EventStatus, MsgKind, PersonSource, PhoneEvent, Person, ShareContent } from './types.ts';
 import { cleanShare, richFromProposal, richPayload, voiceSeconds, type StickerDef } from './wechat.ts';
 import { applyEvolve } from './persona.ts';
+import { applyClock, dmReadState } from './clock.ts';
+import { applyCalendar } from './calendar.ts';
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -123,6 +125,8 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   /** 本批内 ref → 新建群 ID */
   const refGroups = new Map<string, string>();
   const evolved = new Set<string>();
+  const clockDone = { clock: false };
+  const readDone = new Set<string>();
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
     if (!key) return undefined;
@@ -268,6 +272,28 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
         });
         if (actor === 'user') conv.readSeq = ev.seq;
         messages += 1;
+        return done('committed', { eventId: ev.id });
+      }
+
+      case 'clock.set': {
+        const r = applyClock(a, p, ctx, clockDone);
+        return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      }
+
+      case 'calendar.add': {
+        const r = applyCalendar(a, p, ctx, resolvePerson);
+        return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      }
+
+      case 'dm.read': {
+        // 人物看了消息但暂时不回（已读不回）
+        const pid = resolvePerson(p.actor);
+        if (!pid || pid === 'failed' || !a.contacts[pid] || a.contacts[pid]!.blocked) return done('rejected', { reason: '不是可聊天的联系人' });
+        if (readDone.has(pid)) return done('noop');
+        const st = dmReadState(a, ctx.chat, pid);
+        if (!st.lastMine || st.read) return done('noop', { reason: '没有未读的消息' });
+        readDone.add(pid);
+        const ev = pushEvent(a, ctx, { type: 'dm.read', origin: 'npc_initiative', actor: pid, payload: { to: 'user' } });
         return done('committed', { eventId: ev.id });
       }
 
@@ -490,7 +516,7 @@ export function ensureCharacterPerson(a: Archive, name: string, summary: string)
 export function userUpdatePerson(
   a: Archive,
   personId: string,
-  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null; status?: 'dead' | 'missing' | null },
+  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null; status?: 'dead' | 'missing' | null; birthday?: string },
 ): boolean {
   const p = a.people[personId];
   if (!p) return false;
@@ -501,6 +527,11 @@ export function userUpdatePerson(
   if (patch.status !== undefined) {
     if (patch.status) p.status = patch.status;
     else delete p.status;
+  }
+  if (patch.birthday !== undefined) {
+    const b = patch.birthday.trim();
+    if (/^\d{2}-\d{2}$/.test(b)) p.birthday = b;
+    else if (!b) delete p.birthday;
   }
   if (patch.signature !== undefined) p.signature = patch.signature.trim().slice(0, 60);
   if (patch.avatar !== undefined) {
@@ -515,5 +546,19 @@ export function userUpdatePerson(
     if (patch.pinned !== undefined) c.pinned = patch.pinned;
     if (patch.muted !== undefined) c.muted = patch.muted;
   }
+  return true;
+}
+
+/**
+ * 删除人物（读取错误、不想要的人物）：
+ * - 'contact'：只从通讯录删除，资料留在“其他人物”里，会话隐藏；
+ * - 'all'：连资料一起删除，之后提示词里也不再有这个人。已经发生的消息记录保留在存档里，但不再显示。
+ */
+export function userDeletePerson(a: Archive, personId: string, mode: 'contact' | 'all'): boolean {
+  if (!a.people[personId]) return false;
+  delete a.contacts[personId];
+  const conv = a.convs[dmConvId(personId)];
+  if (conv) userDeleteConversation(a, conv.id);
+  if (mode === 'all') delete a.people[personId];
   return true;
 }

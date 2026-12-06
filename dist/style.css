@@ -5446,3 +5446,390 @@
   font-size: 11.5px;
   color: var(--sp-sub);
 }
+#stphone-root .sp-lock.sp-lock-drag {
+  transition: none;
+}
+#stphone-root .sp-lock-inner {
+  touch-action: none;
+  cursor: grab;
+}
+#stphone-root.sp-has-ear-img .sp-ear {
+  background: var(--sp-ear-img) center bottom / contain no-repeat !important;
+  box-shadow: none !important;
+  filter: none !important;
+  border-radius: 0 !important;
+  clip-path: none !important;
+}
+#stphone-root.sp-has-ear-img .sp-ear i {
+  display: none;
+}
+#stphone-root.sp-has-ear-img .sp-ear-r {
+  transform: scaleX(-1) !important;
+}
+#stphone-root.sp-has-ear-img .sp-ear-l {
+  transform: none !important;
+}
+#stphone-root.sp-has-head-img .sp-head {
+  background: var(--sp-head-img) center bottom / contain no-repeat !important;
+  box-shadow: none !important;
+  filter: none !important;
+  border-radius: 0 !important;
+}
+#stphone-root.sp-has-head-img .sp-face {
+  display: none !important;
+}
+#stphone-root .sp-charm-img {
+  display: block;
+  width: 90px;
+  height: 150px;
+  margin-left: -5px;
+  background: var(--sp-charm-img) center top / contain no-repeat;
+}
+#stphone-root .sp-mini-btn {
+  white-space: nowrap;
+}
+#stphone-root .sp-timesep {
+  margin: 14px auto 6px;
+  width: fit-content;
+  font-size: 11.5px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-read {
+  margin: 3px 4px 0 0;
+  font-size: 10.5px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-read.sp-on {
+  color: color-mix(in srgb, var(--sp-sub) 80%, transparent);
+}
+#stphone-root .sp-lock-date {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+#stphone-root .sp-lock-lunar {
+  font-size: 13px;
+  opacity: 0.8;
+  letter-spacing: 0;
+}
+#stphone-root .sp-lock-weather {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+#stphone-root .sp-path-field {
+  max-width: 150px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--sp-bg);
+  font-size: 13px;
+  text-align: right;
+}
+#stphone-root .sp-set-val.sp-wide {
+  min-width: 0;
+  max-width: 150px;
+  text-align: right;
+  line-height: 1.35;
+  white-space: normal;
+}
+#stphone-root .sp-flip svg {
+  transform: none;
+}
+#stphone-root .sp-cal {
+  padding: 0 14px 30px;
+}
+#stphone-root .sp-cal-warn {
+  display: block;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sp-money) 14%, var(--sp-card));
+  color: var(--sp-text);
+  font-size: 12.5px;
+  text-align: left;
+}
+#stphone-root .sp-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 4px;
+}
+#stphone-root .sp-cal-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 19px;
+  font-weight: 600;
+}
+#stphone-root .sp-cal-title small {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-cal-week,
+#stphone-root .sp-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+#stphone-root .sp-cal-week span {
+  padding: 4px 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-cal-grid {
+  row-gap: 2px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--sp-card);
+  box-shadow: 0 0 0 0.5px var(--sp-line);
+}
+#stphone-root .sp-cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  height: 46px;
+  padding-top: 5px;
+  border-radius: 12px;
+}
+#stphone-root .sp-cal-cell:hover {
+  background: var(--sp-bg2);
+}
+#stphone-root .sp-cal-num {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 22px;
+  border-radius: 11px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#stphone-root .sp-cal-sub {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 9px;
+  color: var(--sp-sub);
+  white-space: nowrap;
+}
+#stphone-root .sp-cal-cell.sp-fest .sp-cal-sub {
+  color: var(--sp-money);
+}
+#stphone-root .sp-cal-cell.sp-today .sp-cal-num {
+  background: var(--sp-accent);
+  color: var(--sp-on-accent, #fff);
+  font-weight: 600;
+}
+#stphone-root .sp-cal-cell.sp-sel:not(.sp-today) .sp-cal-num {
+  box-shadow: inset 0 0 0 1.5px var(--sp-accent);
+  color: var(--sp-accent);
+  font-weight: 600;
+}
+#stphone-root .sp-cal-dot {
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sp-accent);
+}
+#stphone-root .sp-cal-day {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 16px 4px 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#stphone-root .sp-cal-day span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-cal-none {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--sp-card);
+  color: var(--sp-sub);
+  font-size: 13px;
+  text-align: center;
+}
+#stphone-root .sp-cal-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sp-accent) 12%, var(--sp-card));
+  color: var(--sp-accent);
+}
+#stphone-root .sp-cal-ic.sp-k-festival {
+  background: color-mix(in srgb, var(--sp-money) 16%, var(--sp-card));
+  color: var(--sp-money);
+}
+#stphone-root .sp-cal-ic.sp-k-birthday {
+  background: rgba(229, 72, 77, 0.12);
+  color: #d6545a;
+}
+#stphone-root .sp-cal-item .sp-row-sub {
+  white-space: normal;
+}
+#stphone-root .sp-wx-screen {
+  background:
+    linear-gradient(
+      180deg,
+      #4f86c6 0%,
+      #8db8e3 100%);
+  color: #fff;
+}
+#stphone-root .sp-wx-screen[data-sky=cloud] {
+  background:
+    linear-gradient(
+      180deg,
+      #6f8296 0%,
+      #a9b6c4 100%);
+}
+#stphone-root .sp-wx-screen[data-sky=rain],
+#stphone-root .sp-wx-screen[data-sky=storm] {
+  background:
+    linear-gradient(
+      180deg,
+      #4b5866 0%,
+      #7d8a97 100%);
+}
+#stphone-root .sp-wx-screen[data-sky=snow] {
+  background:
+    linear-gradient(
+      180deg,
+      #8fa3b8 0%,
+      #c9d5e1 100%);
+}
+#stphone-root .sp-wx-screen[data-sky=fog] {
+  background:
+    linear-gradient(
+      180deg,
+      #8c9199 0%,
+      #b9bdc3 100%);
+}
+#stphone-root .sp-wx-screen[data-sky$=-night] {
+  background:
+    linear-gradient(
+      180deg,
+      #121a2b 0%,
+      #2b3953 100%);
+}
+#stphone-root .sp-wx-screen .sp-nav {
+  background: transparent;
+  border-bottom: 0;
+  backdrop-filter: none;
+}
+#stphone-root .sp-wx-screen .sp-nav-btn {
+  color: #fff;
+}
+#stphone-root .sp-wx {
+  padding: 0 14px 30px;
+}
+#stphone-root .sp-wx-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0 18px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+}
+#stphone-root .sp-wx-place {
+  font-size: 24px;
+  font-weight: 500;
+}
+#stphone-root .sp-wx-temp {
+  font-size: 76px;
+  font-weight: 200;
+  line-height: 1.05;
+  margin-left: 18px;
+}
+#stphone-root .sp-wx-cond,
+#stphone-root .sp-wx-range {
+  font-size: 15px;
+  opacity: 0.9;
+}
+#stphone-root .sp-wx-card {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+}
+#stphone-root .sp-wx-card-title {
+  padding-bottom: 8px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.25);
+  font-size: 12px;
+  opacity: 0.75;
+}
+#stphone-root .sp-wx-hours {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding-top: 10px;
+  scrollbar-width: none;
+}
+#stphone-root .sp-wx-hour {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 34px;
+  font-size: 13px;
+}
+#stphone-root .sp-wx-day {
+  display: grid;
+  grid-template-columns: 44px 28px 34px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.15);
+  font-size: 15px;
+}
+#stphone-root .sp-wx-day:last-child {
+  border-bottom: 0;
+}
+#stphone-root .sp-wx-lo {
+  opacity: 0.65;
+  text-align: right;
+}
+#stphone-root .sp-wx-bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+#stphone-root .sp-wx-bar i {
+  position: absolute;
+  top: 0;
+  height: 4px;
+  border-radius: 2px;
+  background:
+    linear-gradient(
+      90deg,
+      #9fd3ff,
+      #ffd27a);
+}
+#stphone-root .sp-wx-note {
+  margin: 12px 4px 0;
+  font-size: 11.5px;
+  opacity: 0.75;
+  line-height: 1.5;
+}
+#stphone-root .sp-cal-dot {
+  top: 5px;
+  right: calc(50% - 17px);
+  bottom: auto;
+}
+#stphone-root .sp-rp-row input:focus-visible,
+#stphone-root .sp-inline-field:focus-visible {
+  outline: none;
+}
