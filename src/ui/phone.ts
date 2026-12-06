@@ -1,0 +1,858 @@
+import type { PhoneApp } from '../app.ts';
+import { saveSettings } from '../host/st.ts';
+import { rgba, type Settings } from '../settings.ts';
+import { imageUrl } from './assets.ts';
+import { charmSvg } from './charms.ts';
+import { clamp, h, icon } from './dom.ts';
+
+/**
+ * 尺寸参考 iPhone Fold 的公开报道（爆料与模型机，非官方精确数据，以后可调）：
+ * 外屏约 5.49 英寸、2088×1422（约 1.47:1，竖向“护照”比例）；
+ * 内屏约 7.76 英寸、2713×1920（约 1.41:1，横向）；两块屏高度相同。
+ * 按与 iPhone 一致的约 140 点/英寸换算成逻辑尺寸。
+ */
+export const SCREEN_H = 630;
+export const OUTER_W = 430;
+export const INNER_W = 888;
+/** 展开时左侧的应用栏宽度 */
+export const RAIL_W = 68;
+/** 展开时侧边小窗的宽度 */
+export const SIDE_W = 360;
+const BEZEL = 6;
+const MARGIN = 8;
+/** 挂饰在壳下方占用的高度 */
+const CHARM_H = 150;
+/** 壳耳朵高出壳顶的高度 */
+const EARS_H = 26;
+
+export interface View {
+  el: HTMLElement;
+  /** 数据变化时调用；视图自己决定如何增量更新，保住输入框、草稿和滚动位置 */
+  update?(): void;
+  destroy?(): void;
+  /** true = 状态栏用白字 */
+  dark?: boolean;
+  /** 详情类视图（会话）：展开时优先放在右屏 */
+  detail?: boolean;
+  /** 私聊视图对应的人物 */
+  readonly personId?: string;
+  /** 宽屏两栏 App：在右栏打开详情 */
+  showDetail?(factory: ViewFactory): void;
+  /** 宽屏两栏 App 右栏当前打开的页面 */
+  readonly detailFactory?: ViewFactory | undefined;
+  /** 创建这个页面的工厂，展开/合上重建时用来恢复页面 */
+  factory?: ViewFactory;
+}
+
+/** 宽于此值的屏使用两栏布局 */
+export const WIDE = 640;
+
+export type ViewFactory = (phone: Phone) => View;
+
+/**
+ * 一个正在运行的 App（包括主屏幕）：有自己的视图栈。
+ * 切到别的 App 时它留在后台，切回来还是原来的页面；从应用栏关闭才会退出。
+ */
+export class Pane {
+  readonly el: HTMLElement;
+  readonly stack: View[] = [];
+  /** 上次排版时是否为宽屏（两栏） */
+  wide?: boolean;
+  constructor(
+    readonly phone: Phone,
+    readonly appId: string,
+  ) {
+    const homeBar = h('button', { class: 'sp-homebar', title: '回到主屏幕', 'aria-label': '回到主屏幕', onclick: () => phone.goHome() });
+    this.el = h('div', { class: 'sp-pane', dataset: { app: appId } }, homeBar);
+    this.el.addEventListener('pointerdown', () => phone.setActive(this), true);
+  }
+
+  get width(): number {
+    return this.phone.paneWidth(this);
+  }
+
+  /** 兼容旧代码：主屏幕以外都视为“左”，侧边小窗为“右” */
+  get side(): 'left' | 'right' {
+    return this.phone.sidePane === this ? 'right' : 'left';
+  }
+
+  get top(): View | undefined {
+    return this.stack.at(-1);
+  }
+
+  push(factory: ViewFactory): View {
+    this.phone.creating = this;
+    const v = factory(this.phone);
+    v.factory ??= factory;
+    this.top?.el.classList.add('sp-behind');
+    v.el.classList.add('sp-view');
+    this.el.insertBefore(v.el, this.el.lastChild);
+    this.stack.push(v);
+    this.phone.syncChrome();
+    return v;
+  }
+
+  /** 返回上一页；已经在 App 首页时回到主屏幕（App 留在后台） */
+  pop(): void {
+    if (this.stack.length <= 1) {
+      if (this.appId !== 'home') this.phone.goHome(this);
+      return;
+    }
+    const v = this.stack.pop();
+    v?.destroy?.();
+    v?.el.remove();
+    this.top?.el.classList.remove('sp-behind');
+    this.top?.update?.();
+    this.phone.syncChrome();
+  }
+
+  popToRoot(): void {
+    while (this.stack.length > 1) this.pop();
+  }
+
+  goHome(): void {
+    this.phone.goHome(this);
+  }
+
+  clear(): void {
+    for (const v of this.stack) {
+      v.destroy?.();
+      v.el.remove();
+    }
+    this.stack.length = 0;
+  }
+}
+
+export interface AppMeta {
+  id: string;
+  name: string;
+  iconEl: () => HTMLElement;
+}
+
+export class Phone {
+  readonly root: HTMLElement;
+  private readonly caseEl: HTMLElement;
+  private readonly screen: HTMLElement;
+  private readonly statusBar: HTMLElement;
+  private readonly toastEl: HTMLElement;
+  private readonly bannerEl: HTMLElement;
+  private readonly lockEl: HTMLElement;
+  private readonly charmEl: HTMLElement;
+  private readonly foldBtn: HTMLButtonElement;
+  private readonly rail: HTMLElement;
+  private readonly sideBar: HTMLElement;
+  private readonly launcher: HTMLElement;
+  private readonly badge: HTMLElement;
+  private readonly outerBanner: HTMLElement;
+  /** 正在运行的 App（含主屏幕），按打开顺序 */
+  readonly tasks = new Map<string, Pane>();
+  mainPane!: Pane;
+  sidePane: Pane | null = null;
+  private active!: Pane;
+  /** App 名称与图标，由 apps.ts 提供，用于应用栏 */
+  appMeta: (id: string) => AppMeta | undefined = () => undefined;
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  private bannerTimer: ReturnType<typeof setTimeout> | undefined;
+  private outerTimer: ReturnType<typeof setTimeout> | undefined;
+  private cleanups: (() => void)[] = [];
+  private current = { x: 0, y: 0 };
+  /** 正在创建视图的屏，视图工厂里用 phone.creating 拿到自己所在的屏 */
+  creating!: Pane;
+  /** 正在创建的视图是否嵌在宽屏 App 的右栏里 */
+  embedding = false;
+  embedClose: (() => void) | null = null;
+  home!: ViewFactory;
+  openAppearance?: () => void;
+  personViewFactory?: (personId: string) => ViewFactory;
+  lockView!: (phone: Phone, unlock: () => void) => HTMLElement;
+
+  constructor(
+    readonly app: PhoneApp,
+    readonly settings: Settings,
+  ) {
+    this.statusBar = h(
+      'div',
+      { class: 'sp-statusbar', title: '拖动这里移动手机' },
+      h('span', { class: 'sp-time' }, '9:41'),
+      h('span', { class: 'sp-island' }),
+      h('span', { class: 'sp-sys' }, h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
+    );
+    this.toastEl = h('div', { class: 'sp-toast', role: 'status', 'aria-live': 'polite' });
+    this.bannerEl = h('button', { class: 'sp-banner', 'aria-live': 'polite' });
+    this.lockEl = h('div', { class: 'sp-lock sp-hidden' });
+    this.screen = h(
+      'div',
+      { class: 'sp-screen' },
+      this.statusBar,
+      h('div', { class: 'sp-crease', 'aria-hidden': 'true' }),
+      this.bannerEl,
+      this.lockEl,
+      this.toastEl,
+    );
+    this.rail = h('nav', { class: 'sp-rail', 'aria-label': '正在运行的 App' });
+    this.sideBar = h('div', { class: 'sp-sidebar' });
+    this.screen.append(this.rail, this.sideBar);
+
+    this.foldBtn = h('button', { class: 'sp-ctl', onclick: () => this.toggleFold() }) as HTMLButtonElement;
+    const controls = h(
+      'div',
+      { class: 'sp-controls', role: 'toolbar', 'aria-label': '手机控制' },
+      h('button', { class: 'sp-ctl', title: '收起（Alt+P）', 'aria-label': '收起', onclick: () => this.hide() }, icon('minus', 16)),
+      this.foldBtn,
+      h('button', { class: 'sp-ctl', title: '外观：颜色、手机壳、挂饰', 'aria-label': '外观设置', onclick: () => this.openAppearance?.() }, icon('palette', 16)),
+      h('button', { class: 'sp-ctl', title: '复位位置和大小', 'aria-label': '复位', onclick: () => this.resetPosition() }, icon('reset', 16)),
+    );
+    const power = h('button', { class: 'sp-side sp-power', title: '收起手机（Alt+P）', 'aria-label': '收起手机', onclick: () => this.hide() });
+    this.charmEl = h('div', { class: 'sp-charm', 'aria-hidden': 'true' });
+    this.caseEl = h(
+      'div',
+      { class: 'sp-case', title: '拖动手机壳移动；双击复位' },
+      h('span', { class: 'sp-ears', 'aria-hidden': 'true' }),
+      h('span', { class: 'sp-side sp-action' }),
+      h('span', { class: 'sp-side sp-vol1' }),
+      h('span', { class: 'sp-side sp-vol2' }),
+      power,
+      h('span', { class: 'sp-hinge sp-hinge-top' }),
+      h('span', { class: 'sp-hinge sp-hinge-bottom' }),
+      h('div', { class: 'sp-device' }, this.screen),
+    );
+    this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '小手机' }, this.caseEl, this.charmEl, controls);
+
+    this.badge = h('span', { class: 'sp-badge' });
+    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '小手机（Alt+P）', 'aria-label': '打开小手机' }, h('span', { class: 'sp-launcher-icon' }), this.badge);
+    this.outerBanner = h('button', { id: 'stphone-banner', class: 'stphone sp-hidden' });
+
+    document.body.append(this.root, this.launcher, this.outerBanner);
+    this.applyTheme();
+    this.setupDrag();
+    this.setupLauncher();
+    const onResize = () => this.layout();
+    window.addEventListener('resize', onResize);
+    this.cleanups.push(() => window.removeEventListener('resize', onResize));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP') {
+        e.preventDefault();
+        this.toggle();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    this.cleanups.push(() => document.removeEventListener('keydown', onKey));
+  }
+
+  // ---------- 显示 ----------
+  get visible(): boolean {
+    return this.settings.visible;
+  }
+
+  get unfolded(): boolean {
+    return !this.settings.folded;
+  }
+
+  show(): void {
+    const wasHidden = !this.root.classList.contains('sp-open');
+    this.settings.visible = true;
+    saveSettings();
+    this.root.classList.add('sp-open');
+    this.ensureHome();
+    if (wasHidden && this.settings.lockScreen) this.lock();
+    this.layout();
+    this.refreshLauncher();
+    this.outerBanner.classList.add('sp-hidden');
+  }
+
+  hide(): void {
+    this.settings.visible = false;
+    saveSettings();
+    this.root.classList.remove('sp-open');
+    this.refreshLauncher();
+  }
+
+  toggle(): void {
+    if (this.visible) this.hide();
+    else this.show();
+  }
+
+  // ---------- 锁屏 ----------
+  lock(): void {
+    if (!this.lockView) return;
+    this.lockEl.replaceChildren(this.lockView(this, () => this.unlock()));
+    this.lockEl.classList.remove('sp-hidden', 'sp-unlocking');
+  }
+
+  unlock(): void {
+    this.lockEl.classList.add('sp-unlocking');
+    setTimeout(() => {
+      this.lockEl.classList.add('sp-hidden');
+      this.lockEl.replaceChildren();
+    }, 220);
+  }
+
+  get locked(): boolean {
+    return !this.lockEl.classList.contains('sp-hidden');
+  }
+
+  // ---------- 多任务（折叠屏） ----------
+  private ensureHome(): Pane {
+    let home = this.tasks.get('home');
+    if (!home) {
+      home = new Pane(this, 'home');
+      this.tasks.set('home', home);
+      this.screen.insertBefore(home.el, this.screen.querySelector('.sp-crease'));
+      home.push(this.home);
+    }
+    if (!this.mainPane) {
+      this.mainPane = home;
+      this.active = home;
+    }
+    return home;
+  }
+
+  setActive(p: Pane): void {
+    this.active = p;
+  }
+
+  /**
+   * 打开 App：已经在运行就切过去（保留原来的页面），否则新建。
+   * side = true 时放进展开状态下的侧边小窗。
+   */
+  openApp(appId: string, root: ViewFactory, opts: { side?: boolean } = {}): Pane {
+    this.ensureHome();
+    let pane = this.tasks.get(appId);
+    if (!pane) {
+      pane = new Pane(this, appId);
+      this.tasks.set(appId, pane);
+      this.screen.insertBefore(pane.el, this.screen.querySelector('.sp-crease'));
+      this.placePane(pane, opts.side && this.unfolded ? 'side' : 'main');
+      pane.push(root);
+    } else {
+      this.tasks.delete(appId);
+      this.tasks.set(appId, pane); // 移到最近使用
+      this.placePane(pane, opts.side && this.unfolded ? 'side' : 'main');
+    }
+    this.syncSlots();
+    return pane;
+  }
+
+  private placePane(pane: Pane, slot: 'main' | 'side'): void {
+    if (slot === 'side') {
+      if (this.mainPane === pane) this.mainPane = this.tasks.get('home')!;
+      this.sidePane = pane;
+    } else {
+      if (this.sidePane === pane) this.sidePane = null;
+      this.mainPane = pane;
+    }
+    this.active = pane;
+  }
+
+  /** 回到主屏幕；从侧边小窗里点“回到主屏幕”时只收起小窗 */
+  goHome(from?: Pane): void {
+    const home = this.ensureHome();
+    if (from && from === this.sidePane) {
+      this.sidePane = null;
+    } else {
+      home.popToRoot();
+      this.mainPane = home;
+      this.active = home;
+    }
+    this.syncSlots();
+  }
+
+  /** 退出 App：清掉它的页面；正在显示就回到主屏幕 */
+  closeApp(appId: string): void {
+    const pane = this.tasks.get(appId);
+    if (!pane || appId === 'home') return;
+    pane.clear();
+    pane.el.remove();
+    this.tasks.delete(appId);
+    if (this.sidePane === pane) this.sidePane = null;
+    if (this.mainPane === pane) this.mainPane = this.ensureHome();
+    if (this.active === pane) this.active = this.mainPane;
+    this.syncSlots();
+  }
+
+  /** 侧边小窗和主窗口互换 */
+  swapSide(): void {
+    if (!this.sidePane) return;
+    const side = this.sidePane;
+    const main = this.mainPane;
+    this.mainPane = side;
+    this.sidePane = main.appId === 'home' ? null : main;
+    this.active = side;
+    this.syncSlots();
+  }
+
+  paneWidth(p: Pane): number {
+    if (!this.unfolded) return OUTER_W;
+    if (p === this.sidePane) return SIDE_W;
+    return INNER_W - RAIL_W;
+  }
+
+  /** 这块屏现在是否看得见（用于已读判断） */
+  paneVisible(p: Pane): boolean {
+    if (!this.visible || this.locked) return false;
+    return p === this.mainPane || (this.unfolded && p === this.sidePane);
+  }
+
+  isConvOpen(personId: string): boolean {
+    return [...this.tasks.values()].some(p => this.paneVisible(p) && p.top?.personId === personId);
+  }
+
+  /** 新内容（通知点开等）在这里打开：主窗口 */
+  get activePane(): Pane {
+    this.ensureHome();
+    return this.active && this.paneVisible(this.active) ? this.active : this.mainPane;
+  }
+
+  toggleFold(): void {
+    this.settings.folded = !this.settings.folded;
+    saveSettings();
+    this.syncFold(true);
+    this.toast(this.settings.folded ? '已合上' : '已展开');
+  }
+
+  /** 按当前形态把各个 App 放到主窗口、侧边小窗或后台 */
+  private syncSlots(): void {
+    this.ensureHome();
+    for (const p of [...this.tasks.values()]) {
+      const slot = p === this.mainPane ? 'main' : this.unfolded && p === this.sidePane ? 'side' : 'bg';
+      p.el.dataset.slot = slot;
+      p.el.style.setProperty('--sp-pane-w', `${this.paneWidth(p)}px`);
+      // 在主窗口和侧边小窗之间移动后宽窄变了：按新宽度重排这个 App（保留打开的页面）
+      const wide = this.paneWidth(p) >= WIDE;
+      if (slot !== 'bg' && p.wide !== undefined && p.wide !== wide) this.relayoutPane(p);
+      if (slot !== 'bg') p.wide = wide;
+    }
+    this.root.classList.toggle('sp-has-side', this.unfolded && !!this.sidePane);
+    this.renderRail();
+    this.renderSideBar();
+    this.syncChrome();
+    this.mainPane.top?.update?.();
+  }
+
+  /** 展开时左侧的应用栏：主屏幕 + 正在运行的 App；点击切换，悬停可退出或放进侧边小窗 */
+  private renderRail(): void {
+    const items: HTMLElement[] = [
+      h('button', { class: `sp-rail-home${this.mainPane.appId === 'home' ? ' sp-on' : ''}`, title: '主屏幕', 'aria-label': '主屏幕', onclick: () => this.goHome() }, icon('grid', 22)),
+    ];
+    for (const p of [...this.tasks.values()].reverse()) {
+      if (p.appId === 'home') continue;
+      const meta = this.appMeta(p.appId);
+      if (!meta) continue;
+      const state = p === this.mainPane ? ' sp-on' : p === this.sidePane ? ' sp-side-on' : '';
+      items.push(
+        h(
+          'div',
+          { class: `sp-rail-item${state}` },
+          h(
+            'button',
+            {
+              class: 'sp-rail-app',
+              title: `${meta.name}（右键：放到侧边 / 退出）`,
+              'aria-label': meta.name,
+              onclick: () => this.openApp(p.appId, () => ({ el: h('div') })),
+              oncontextmenu: (e: MouseEvent) => (e.preventDefault(), this.railMenu(p, meta)),
+            },
+            meta.iconEl(),
+          ),
+          h('button', { class: 'sp-rail-close', title: `退出${meta.name}`, 'aria-label': `退出${meta.name}`, onclick: () => this.closeApp(p.appId) }, icon('close', 10)),
+          h('span', { class: 'sp-rail-name' }, meta.name),
+        ),
+      );
+    }
+    this.rail.replaceChildren(...items);
+  }
+
+  private railMenu(p: Pane, meta: AppMeta): void {
+    const menu = h(
+      'div',
+      { class: 'sp-rail-menu', role: 'menu' },
+      h('div', { class: 'sp-rail-menu-title' }, meta.name),
+      p !== this.mainPane ? h('button', { role: 'menuitem', onclick: () => (menu.remove(), this.openApp(p.appId, () => ({ el: h('div') }))) }, '在主窗口打开') : null,
+      p !== this.sidePane ? h('button', { role: 'menuitem', onclick: () => (menu.remove(), this.openApp(p.appId, () => ({ el: h('div') }), { side: true })) }, '放到侧边小窗') : null,
+      h('button', { role: 'menuitem', class: 'sp-danger', onclick: () => (menu.remove(), this.closeApp(p.appId)) }, '退出'),
+      h('button', { role: 'menuitem', onclick: () => menu.remove() }, '取消'),
+    );
+    this.screen.querySelector('.sp-rail-menu')?.remove();
+    this.screen.append(menu);
+  }
+
+  /** 侧边小窗顶部的把手：换到主窗口、收起、退出 */
+  private renderSideBar(): void {
+    const p = this.unfolded ? this.sidePane : null;
+    if (!p) {
+      this.sideBar.replaceChildren();
+      return;
+    }
+    const meta = this.appMeta(p.appId);
+    this.sideBar.replaceChildren(
+      h('span', { class: 'sp-sidebar-name' }, meta?.name ?? ''),
+      h('button', { class: 'sp-sidebar-btn', title: '和主窗口互换', 'aria-label': '和主窗口互换', onclick: () => this.swapSide() }, icon('swap', 15)),
+      h('button', { class: 'sp-sidebar-btn', title: '收起小窗（App 留在应用栏）', 'aria-label': '收起小窗', onclick: () => this.goHome(p) }, icon('minus', 15)),
+      h('button', { class: 'sp-sidebar-btn', title: `退出${meta?.name ?? ''}`, 'aria-label': '退出', onclick: () => this.closeApp(p.appId) }, icon('close', 13)),
+    );
+  }
+
+  private syncFold(rebuild = false): void {
+    this.root.classList.toggle('sp-unfolded', this.unfolded);
+    this.screen.style.setProperty('--sp-screen-w', `${this.unfolded ? INNER_W : OUTER_W}px`);
+    this.foldBtn.replaceChildren(icon(this.unfolded ? 'fold' : 'unfold', 16));
+    this.foldBtn.title = this.unfolded ? '合上' : '展开';
+    this.foldBtn.setAttribute('aria-label', this.foldBtn.title);
+    // 形态变化后屏幕宽度不同：各 App 回到首页按新宽度重新排版（草稿另有保存）
+    if (rebuild && this.visible) {
+      this.rebuild();
+      return;
+    }
+    if (this.tasks.size) this.syncSlots();
+    this.layout();
+  }
+
+  /**
+   * 打开详情（会话、联系人资料）：
+   * 屏幕够宽且当前 App 支持左右两栏时，在 App 右栏打开；否则压栈打开。
+   */
+  openDetail(from: Pane, factory: ViewFactory): void {
+    const top = from.top;
+    if (top?.showDetail && from.width >= WIDE) {
+      top.showDetail(factory);
+      return;
+    }
+    from.push(factory);
+  }
+
+  /** 视图的“返回”：嵌在右栏时清空右栏，否则出栈。在视图创建时调用。 */
+  backFn(pane: Pane): () => void {
+    const close = this.embedding ? this.embedClose : null;
+    return close ?? (() => pane.pop());
+  }
+
+  /** 视图顶栏的返回按钮；嵌在右栏时不显示 */
+  backButton(pane: Pane): HTMLElement {
+    if (this.embedding) return h('span', { class: 'sp-nav-btn', 'aria-hidden': 'true' });
+    const root = pane.stack.length === 0;
+    return h('button', { class: 'sp-nav-btn', 'aria-label': root ? '返回主屏幕' : '返回', title: root ? '回到主屏幕（App 留在后台）' : '返回', onclick: () => pane.pop() }, icon('back'));
+  }
+
+  syncChrome(): void {
+    const top = this.mainPane?.top;
+    this.statusBar.classList.toggle('sp-light', !!top?.dark);
+  }
+
+  // ---------- 外观 ----------
+  applyTheme(): void {
+    const t = this.settings.theme;
+    const s = this.root.style;
+    s.setProperty('--sp-case', rgba(t.caseColor, t.caseTransparency));
+    s.setProperty('--sp-case-solid', t.caseColor);
+    s.setProperty('--sp-case-t', `${this.caseT()}px`);
+    s.setProperty('--sp-body', t.bodyColor);
+    s.setProperty('--sp-wall', t.wallpaper);
+    s.setProperty('--sp-font', t.font);
+    s.setProperty('--sp-mine-bg', rgba(t.mine.bg, t.mine.transparency));
+    s.setProperty('--sp-mine-fg', t.mine.text);
+    s.setProperty('--sp-other-bg', rgba(t.other.bg, t.other.transparency));
+    s.setProperty('--sp-other-fg', t.other.text);
+    s.setProperty('--sp-bubble-r', `${t.bubbleRadius}px`);
+    s.setProperty('--sp-bubble-fs', `${t.bubbleFontSize}px`);
+    s.setProperty('--sp-bubble-w', `${t.bubbleMaxWidth}%`);
+    s.setProperty('--sp-bubble-p', `${t.bubblePadding}px`);
+    // 深色模式下，仍是默认浅色的聊天背景和对方气泡自动换成深色，避免白底刺眼
+    const chatBg = t.dark && t.chatBgColor.toLowerCase() === '#ffffff' ? '#000000' : t.chatBgColor;
+    s.setProperty('--sp-chat-bg', rgba(chatBg, t.chatBgTransparency));
+    s.setProperty('--sp-accent', t.accent);
+    s.setProperty('--sp-money', t.money);
+    if (t.dark && t.other.bg.toLowerCase() === '#e9e9eb') {
+      s.setProperty('--sp-other-bg', rgba('#262629', t.other.transparency));
+      if (t.other.text.toLowerCase() === '#111111') s.setProperty('--sp-other-fg', '#ffffff');
+    }
+    s.setProperty('--sp-chat-dim', String(t.chatBgDim / 100));
+    s.setProperty('--sp-slice', `${t.bubbleSlice}px`);
+    s.setProperty('--sp-slice-n', String(t.bubbleSlice));
+    s.setProperty('--sp-bimg-mode', t.bubbleImageRepeat ? 'round' : 'stretch');
+    void this.applyImages();
+    this.caseEl.dataset.style = t.caseStyle;
+    this.caseEl.dataset.ears = t.caseStyle === 'none' ? 'none' : t.caseEars;
+    this.root.classList.toggle('sp-dark', t.dark);
+    this.charmEl.replaceChildren();
+    if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));
+    this.root.classList.toggle('sp-has-charm', t.charm !== 'none');
+    this.syncFold();
+  }
+
+  /** 图片素材异步从本机素材库取出；找不到时退回颜色设置 */
+  private async applyImages(): Promise<void> {
+    const t = this.settings.theme;
+    const pairs: [string, string | null, string][] = [
+      ['--sp-chat-img', t.chatBgImage, ''],
+      ['--sp-mine-img', t.mineImage, 'sp-mine-img'],
+      ['--sp-other-img', t.otherImage, 'sp-other-img'],
+    ];
+    for (const [prop, id, cls] of pairs) {
+      const url = id ? await imageUrl(id) : null;
+      if (url) this.root.style.setProperty(prop, `url("${url}")`);
+      else this.root.style.removeProperty(prop);
+      if (cls) this.root.classList.toggle(cls, !!url);
+    }
+  }
+
+  // ---------- 尺寸与位置 ----------
+  private caseSize(): { w: number; h: number } {
+    const c = this.caseT();
+    const screenW = this.unfolded ? INNER_W : OUTER_W;
+    return { w: screenW + 2 * (BEZEL + c), h: SCREEN_H + 2 * (BEZEL + c) };
+  }
+
+  /** 实际壳厚：不装壳时只留机身边框的位置 */
+  private caseT(): number {
+    return this.settings.theme.caseStyle === 'none' ? 4 : this.settings.theme.caseThickness;
+  }
+
+  private earsH(): number {
+    return this.settings.theme.caseEars !== 'none' && this.settings.theme.caseStyle !== 'none' ? EARS_H : 0;
+  }
+
+  /** 整个手机（含耳朵和挂饰）占用的大小 */
+  private naturalSize(): { w: number; h: number } {
+    const c = this.caseSize();
+    return { w: c.w, h: this.earsH() + c.h + (this.settings.theme.charm !== 'none' ? CHARM_H : 0) };
+  }
+
+  scale(): number {
+    const { h: nh, w: nw } = this.naturalSize();
+    const fit = Math.min((window.innerHeight - 2 * MARGIN) / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
+    const s = this.settings.scale > 0 ? this.settings.scale : fit;
+    return clamp(s, 0.35, 1.2);
+  }
+
+  /** 把手机限制在窗口内；窗口比手机还小时保证左上角（拖动区域）可见。 */
+  private clampPos(x: number, y: number): { x: number; y: number } {
+    const s = this.scale();
+    const { w, h: hh } = this.naturalSize();
+    return { x: clamp(x, MARGIN, window.innerWidth - w * s - MARGIN), y: clamp(y, MARGIN, window.innerHeight - hh * s - MARGIN) };
+  }
+
+  defaultPos(): { x: number; y: number } {
+    const s = this.scale();
+    const { w, h: hh } = this.naturalSize();
+    return this.clampPos(window.innerWidth - w * s - 24, (window.innerHeight - hh * s) / 2);
+  }
+
+  layout(): void {
+    const c = this.caseSize();
+    const n = this.naturalSize();
+    this.caseEl.style.width = `${c.w}px`;
+    this.caseEl.style.height = `${c.h}px`;
+    this.caseEl.style.top = `${this.earsH()}px`;
+    this.charmEl.style.top = `${this.earsH() + c.h - 14}px`;
+    this.root.style.width = `${n.w}px`;
+    this.root.style.height = `${n.h}px`;
+    const s = this.scale();
+    const d = this.defaultPos();
+    const p = this.clampPos(this.settings.pos?.x ?? d.x, this.settings.pos?.y ?? d.y);
+    this.root.style.transform = `translate(${p.x}px, ${p.y}px) scale(${s})`;
+    this.current = p;
+    this.placeLauncher();
+  }
+
+  resetPosition(): void {
+    this.settings.pos = null;
+    this.settings.launcherPos = null;
+    this.settings.scale = 0;
+    saveSettings();
+    this.layout();
+    this.toast('已复位');
+  }
+
+  private setupDrag(): void {
+    let start: { px: number; py: number; x: number; y: number; id: number } | null = null;
+    const isHandle = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      if (!el) return false;
+      if (el.closest('button, input, textarea, select, a, [contenteditable], .sp-lock')) return false;
+      return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || el.classList.contains('sp-ears') || !!el.closest('.sp-statusbar, .sp-charm');
+    };
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || !isHandle(e.target)) return;
+      start = { px: e.clientX, py: e.clientY, x: this.current.x, y: this.current.y, id: e.pointerId };
+      this.root.setPointerCapture(e.pointerId);
+      this.root.classList.add('sp-dragging');
+      e.preventDefault();
+    };
+    let lastX = 0;
+    const move = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return;
+      const p = this.clampPos(start.x + e.clientX - start.px, start.y + e.clientY - start.py);
+      // 挂饰随移动方向摆动
+      this.charmEl.style.setProperty('--sp-swing', `${clamp((lastX - p.x) * 1.5, -25, 25)}deg`);
+      lastX = p.x;
+      this.current = p;
+      this.root.style.transform = `translate(${p.x}px, ${p.y}px) scale(${this.scale()})`;
+    };
+    const up = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id) return;
+      start = null;
+      this.root.classList.remove('sp-dragging');
+      this.charmEl.style.setProperty('--sp-swing', '0deg');
+      if (this.root.hasPointerCapture(e.pointerId)) this.root.releasePointerCapture(e.pointerId);
+      this.settings.pos = { ...this.current };
+      saveSettings();
+    };
+    this.root.addEventListener('pointerdown', down);
+    this.root.addEventListener('pointermove', move);
+    this.root.addEventListener('pointerup', up);
+    this.root.addEventListener('pointercancel', up);
+    this.caseEl.addEventListener('dblclick', e => {
+      if (isHandle(e.target)) this.resetPosition();
+    });
+  }
+
+  // ---------- 收起时的小按钮 ----------
+  private setupLauncher(): void {
+    let start: { px: number; py: number; x: number; y: number; moved: boolean } | null = null;
+    this.launcher.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      const r = this.launcher.getBoundingClientRect();
+      start = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false };
+      this.launcher.setPointerCapture(e.pointerId);
+    });
+    this.launcher.addEventListener('pointermove', e => {
+      if (!start) return;
+      const dx = e.clientX - start.px;
+      const dy = e.clientY - start.py;
+      if (!start.moved && Math.hypot(dx, dy) < 5) return;
+      start.moved = true;
+      this.settings.launcherPos = this.clampLauncher(start.x + dx, start.y + dy);
+      this.placeLauncher();
+    });
+    this.launcher.addEventListener('pointerup', () => {
+      if (!start) return;
+      const moved = start.moved;
+      start = null;
+      if (moved) saveSettings();
+      else this.toggle();
+    });
+  }
+
+  private clampLauncher(x: number, y: number) {
+    return { x: clamp(x, MARGIN, window.innerWidth - 52 - MARGIN), y: clamp(y, MARGIN, window.innerHeight - 52 - MARGIN) };
+  }
+
+  private placeLauncher(): void {
+    const p = this.settings.launcherPos ?? { x: window.innerWidth - 52 - 20, y: window.innerHeight - 52 - 120 };
+    const c = this.clampLauncher(p.x, p.y);
+    this.launcher.style.left = `${c.x}px`;
+    this.launcher.style.top = `${c.y}px`;
+  }
+
+  refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)): void {
+    this.badge.dataset.n = String(unread);
+    this.launcher.classList.toggle('sp-hidden', this.visible);
+    this.badge.textContent = unread > 99 ? '99+' : unread ? String(unread) : '';
+    this.badge.classList.toggle('sp-hidden', !unread);
+  }
+
+  // ---------- 通知横幅 ----------
+  /** 新消息横幅：手机打开时显示在屏幕顶部，收起时显示在窗口右上角。点击打开对应会话。 */
+  notify(title: string, text: string, onOpen: () => void, appName = '消息'): void {
+    const fill = (el: HTMLElement) =>
+      el.replaceChildren(h('span', { class: 'sp-banner-app' }, appName), h('b', null, title), h('span', { class: 'sp-banner-text' }, text));
+    if (this.visible && !this.locked) {
+      fill(this.bannerEl);
+      this.bannerEl.onclick = () => {
+        this.bannerEl.classList.remove('sp-show');
+        onOpen();
+      };
+      this.bannerEl.classList.add('sp-show');
+      clearTimeout(this.bannerTimer);
+      this.bannerTimer = setTimeout(() => this.bannerEl.classList.remove('sp-show'), 4000);
+    } else if (!this.visible) {
+      fill(this.outerBanner);
+      this.outerBanner.onclick = () => {
+        this.outerBanner.classList.add('sp-hidden');
+        this.show();
+        this.unlock();
+        onOpen();
+      };
+      this.outerBanner.classList.remove('sp-hidden');
+      clearTimeout(this.outerTimer);
+      this.outerTimer = setTimeout(() => this.outerBanner.classList.add('sp-hidden'), 5000);
+    } else if (this.locked) {
+      this.lock(); // 刷新锁屏上的通知
+    }
+  }
+
+  // ---------- 视图 ----------
+  /** 换聊天时整体重建。 */
+  /** 换聊天或展开/合上时整体重建：已运行的 App 按原顺序重新打开首页 */
+  rebuild(keepPages = true): void {
+    // 记下每个 App 打开到哪一页（包括宽屏右栏），重建后按新宽度恢复；换聊天时只保留 App，不保留页面
+    const snapshot = [...this.tasks.values()]
+      .filter(p => p.appId !== 'home')
+      .map(p => ({
+        appId: p.appId,
+        pages: keepPages ? p.stack.slice(1).map(v => v.factory).filter((f): f is ViewFactory => !!f) : [],
+        detail: keepPages ? p.stack[0]?.detailFactory : undefined,
+      }));
+    const mainId = this.mainPane?.appId;
+    const sideId = this.sidePane?.appId;
+    for (const p of this.tasks.values()) {
+      p.clear();
+      p.el.remove();
+    }
+    this.tasks.clear();
+    this.mainPane = undefined as unknown as Pane;
+    this.sidePane = null;
+    this.ensureHome();
+    for (const snap of snapshot) {
+      const root = this.appRoot?.(snap.appId);
+      if (!root) continue;
+      try {
+        const pane = this.openApp(snap.appId, root, { side: snap.appId === sideId });
+        if (snap.detail) this.openDetail(pane, snap.detail);
+        for (const f of snap.pages) this.openDetail(pane, f);
+      } catch (e) {
+        console.warn('[stphone] 恢复页面失败', e);
+      }
+    }
+    const main = mainId ? this.tasks.get(mainId) : undefined;
+    if (main) this.placePane(main, 'main');
+    else this.mainPane = this.tasks.get('home')!;
+    this.syncSlots();
+    this.layout();
+    if (this.locked) this.lock();
+  }
+
+  private relayoutPane(p: Pane): void {
+    const root = this.appRoot?.(p.appId);
+    if (!root) return;
+    const pages = p.stack.slice(1).map(v => v.factory).filter((f): f is ViewFactory => !!f);
+    const detail = p.stack[0]?.detailFactory;
+    p.clear();
+    p.wide = this.paneWidth(p) >= WIDE;
+    p.push(root);
+    if (detail) this.openDetail(p, detail);
+    for (const f of pages) this.openDetail(p, f);
+  }
+
+  /** 由 apps.ts 提供：App 的首页 */
+  appRoot?: (appId: string) => ViewFactory | undefined;
+
+  update(): void {
+    for (const p of this.tasks.values()) for (const v of p.stack) v.update?.();
+    if (this.mainPane) this.renderRail();
+  }
+
+  toast(text: string, ms = 2200): void {
+    this.toastEl.textContent = text;
+    this.toastEl.classList.add('sp-show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toastEl.classList.remove('sp-show'), ms);
+  }
+
+  destroy(): void {
+    for (const c of this.cleanups) c();
+    this.root.remove();
+    this.launcher.remove();
+    this.outerBanner.remove();
+  }
+}

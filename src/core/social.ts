@@ -1,0 +1,611 @@
+/**
+ * 群聊、朋友圈、转账与钱包。
+ * 这些状态都由“当前生效的事件”推导，不另存可写副本：切换回复、回退剧情时自动跟着变，
+ * 余额也不会因为某条回复被重新生成而留下半笔账。
+ */
+import { isEventEffective, newId, type ChatView } from './archive.ts';
+import { ensureDmConv, MAX_NAME, MAX_TEXT, normalizeForQuote, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
+import type { Proposal } from './protocol.ts';
+import type { Archive, Conversation, PhoneEvent } from './types.ts';
+
+// ---------- 推导状态 ----------
+
+export interface GroupState {
+  id: string;
+  name: string;
+  members: string[];
+  userIn: boolean;
+  createdSeq: number;
+  /** 群主：玩家建的群是 'user'；剧情里建立的群可能是某个人物或未知 */
+  owner: string | null;
+}
+
+export function groupConvId(groupId: string): string {
+  return `grp_${groupId}`;
+}
+
+function effective(a: Archive, chat: ChatView, types: string[]): PhoneEvent[] {
+  return a.events.filter(e => types.includes(e.type) && isEventEffective(a, e, chat));
+}
+
+export function groupStates(a: Archive, chat: ChatView): Map<string, GroupState> {
+  const out = new Map<string, GroupState>();
+  for (const e of effective(a, chat, ['group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename'])) {
+    const gid = String(e.payload.group);
+    if (e.type === 'group.create') {
+      const owner = e.actor === 'user' ? 'user' : typeof e.payload.owner === 'string' ? e.payload.owner : null;
+      out.set(gid, { id: gid, name: String(e.payload.name ?? '群聊'), members: [...((e.payload.members as string[]) ?? [])], userIn: true, createdSeq: e.seq, owner });
+      continue;
+    }
+    const g = out.get(gid);
+    if (!g) continue;
+    if (e.type === 'group.invite') {
+      for (const m of (e.payload.members as string[]) ?? []) if (m === 'user') g.userIn = true;
+      else if (!g.members.includes(m)) g.members.push(m);
+    } else if (e.type === 'group.leave') {
+      if (e.actor === 'user') g.userIn = false;
+      else g.members = g.members.filter(m => m !== e.actor);
+    } else if (e.type === 'group.kick') {
+      const out_ = (e.payload.members as string[]) ?? [];
+      if (out_.includes('user')) g.userIn = false;
+      g.members = g.members.filter(m => !out_.includes(m));
+    } else if (e.type === 'group.rename') {
+      g.name = String(e.payload.name ?? g.name);
+    }
+  }
+  return out;
+}
+
+export interface FriendRequest {
+  eventId: string;
+  /** 'user' 或人物 ID */
+  from: string;
+  to: string;
+  greeting: string;
+  status: 'pending' | 'accepted' | 'declined';
+  seq: number;
+}
+
+/** 好友申请：发出 → 对方接受或忽略。接受后才成为联系人。 */
+export function friendRequests(a: Archive, chat: ChatView): FriendRequest[] {
+  const out = new Map<string, FriendRequest>();
+  for (const e of effective(a, chat, ['contact.request', 'contact.respond'])) {
+    if (e.type === 'contact.request') {
+      out.set(e.id, { eventId: e.id, from: e.actor, to: String(e.payload.to), greeting: String(e.payload.greeting ?? ''), status: 'pending', seq: e.seq });
+      continue;
+    }
+    const r = out.get(String(e.payload.request));
+    if (r && r.status === 'pending') r.status = e.payload.action === 'accept' ? 'accepted' : 'declined';
+  }
+  return [...out.values()].sort((x, y) => y.seq - x.seq);
+}
+
+export type TransferStatus = 'pending' | 'accepted' | 'returned';
+
+export interface TransferState {
+  id: string;
+  eventId: string;
+  from: string;
+  to: string;
+  amount: number;
+  note: string;
+  status: TransferStatus;
+  seq: number;
+}
+
+export function transferStates(a: Archive, chat: ChatView): Map<string, TransferState> {
+  const out = new Map<string, TransferState>();
+  for (const e of effective(a, chat, ['transfer.send', 'transfer.accept', 'transfer.return'])) {
+    const id = String(e.payload.transfer);
+    if (e.type === 'transfer.send') {
+      out.set(id, { id, eventId: e.id, from: e.actor, to: String(e.payload.to), amount: Number(e.payload.amount), note: String(e.payload.note ?? ''), status: 'pending', seq: e.seq });
+      continue;
+    }
+    const t = out.get(id);
+    // 每笔转账只能被领取或退还一次；之后的回应不生效
+    if (!t || t.status !== 'pending') continue;
+    t.status = e.type === 'transfer.accept' ? 'accepted' : 'returned';
+  }
+  return out;
+}
+
+export interface WalletState {
+  initialized: boolean;
+  currency: string;
+  /** 账面余额（分） */
+  balance: number;
+  /** 冻结中（自己发出、对方尚未领取）（分） */
+  frozen: number;
+  available: number;
+  ledger: { seq: number; label: string; delta: number; status: 'done' | 'frozen' }[];
+}
+
+export function walletState(a: Archive, chat: ChatView): WalletState {
+  const w: WalletState = { initialized: false, currency: '¥', balance: 0, frozen: 0, available: 0, ledger: [] };
+  for (const e of effective(a, chat, ['wallet.init', 'wallet.adjust'])) {
+    if (e.type === 'wallet.init') {
+      if (w.initialized) continue;
+      w.initialized = true;
+      w.currency = String(e.payload.currency ?? '¥');
+      w.balance += Number(e.payload.amount);
+      w.ledger.push({ seq: e.seq, label: '初始余额', delta: Number(e.payload.amount), status: 'done' });
+    } else {
+      w.balance += Number(e.payload.amount);
+      w.ledger.push({ seq: e.seq, label: `修正：${String(e.payload.note ?? '')}`, delta: Number(e.payload.amount), status: 'done' });
+    }
+  }
+  for (const t of transferStates(a, chat).values()) {
+    const name = (pid: string) => a.people[pid]?.name ?? '对方';
+    if (t.from === 'user') {
+      if (t.status === 'pending') {
+        w.frozen += t.amount;
+        w.ledger.push({ seq: t.seq, label: `转账给 ${name(t.to)}（待领取）`, delta: -t.amount, status: 'frozen' });
+      } else if (t.status === 'accepted') {
+        w.balance -= t.amount;
+        w.ledger.push({ seq: t.seq, label: `转账给 ${name(t.to)}`, delta: -t.amount, status: 'done' });
+      }
+    } else if (t.to === 'user' && t.status === 'accepted') {
+      w.balance += t.amount;
+      w.ledger.push({ seq: t.seq, label: `收到 ${name(t.from)} 的转账`, delta: t.amount, status: 'done' });
+    }
+  }
+  w.available = w.balance - w.frozen;
+  w.ledger.sort((x, y) => y.seq - x.seq);
+  return w;
+}
+
+export function formatMoney(cents: number, currency = '¥'): string {
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  return `${sign}${currency}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** 严格解析金额（元）为整数分；不合法返回 null。 */
+export function parseAmount(input: string | number): number | null {
+  const s = String(input).trim();
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(s)) return null;
+  const [i, f = ''] = s.split('.');
+  const cents = Number(i) * 100 + Number(f.padEnd(2, '0'));
+  return cents > 0 ? cents : null;
+}
+
+export interface MomentComment {
+  eventId: string;
+  actor: string;
+  text: string;
+  replyTo?: string;
+  seq: number;
+}
+
+export interface Moment {
+  id: string;
+  actor: string;
+  text: string;
+  image?: string;
+  visibility: 'all' | 'private';
+  seq: number;
+  likes: string[];
+  comments: MomentComment[];
+}
+
+export function momentStates(a: Archive, chat: ChatView): Moment[] {
+  const posts = new Map<string, Moment>();
+  for (const e of effective(a, chat, ['moment.post', 'moment.like', 'moment.unlike', 'moment.comment'])) {
+    if (e.type === 'moment.post') {
+      posts.set(e.id, {
+        id: e.id,
+        actor: e.actor,
+        text: String(e.payload.text ?? ''),
+        ...(e.payload.image ? { image: String(e.payload.image) } : {}),
+        visibility: e.payload.visibility === 'private' ? 'private' : 'all',
+        seq: e.seq,
+        likes: [],
+        comments: [],
+      });
+      continue;
+    }
+    const m = posts.get(String(e.payload.post));
+    if (!m) continue;
+    if (e.type === 'moment.like' && !m.likes.includes(e.actor)) m.likes.push(e.actor);
+    else if (e.type === 'moment.unlike') m.likes = m.likes.filter(x => x !== e.actor);
+    else if (e.type === 'moment.comment' && !a.deletedEvents.includes(e.id))
+      m.comments.push({ eventId: e.id, actor: e.actor, text: String(e.payload.text ?? ''), ...(e.payload.replyTo ? { replyTo: String(e.payload.replyTo) } : {}), seq: e.seq });
+  }
+  return [...posts.values()].filter(m => !a.deletedEvents.includes(m.id)).sort((x, y) => y.seq - x.seq);
+}
+
+/** 玩家能在朋友圈看到的动态：自己的，以及未拉黑联系人的公开动态。 */
+export function visibleMoments(a: Archive, chat: ChatView): Moment[] {
+  return momentStates(a, chat).filter(m => m.actor === 'user' || (!!a.contacts[m.actor] && !a.contacts[m.actor]!.blocked && m.visibility === 'all'));
+}
+
+export function ensureGroupConv(a: Archive, groupId: string): Conversation {
+  const id = groupConvId(groupId);
+  let c = a.convs[id];
+  if (!c) {
+    c = { id, app: 'messages', kind: 'group', personId: groupId, readSeq: a.seq, clearedSeq: 0, hidden: false };
+    a.convs[id] = c;
+  }
+  return c;
+}
+
+// ---------- 模型提议 ----------
+
+interface Counters {
+  messages: () => number;
+  addMessage: () => void;
+  posts: number;
+  interactions: number;
+}
+
+type Resolve = (key: string | undefined) => string | undefined | 'failed';
+type R = { outcome: Outcome; eventId?: string; reason?: string };
+
+export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters: Counters, resolvePerson: Resolve, refGroups: Map<string, string>, ref: string): R {
+  const type = String(p.type ?? '');
+  const origin = p.origin === 'extracted' ? 'extracted' : 'npc_initiative';
+  const resolveGroup = (key: string | undefined): string | undefined => {
+    if (!key) return undefined;
+    if (key.startsWith('$')) return refGroups.get(key.slice(1));
+    return key;
+  };
+  const visibleContact = (pid: string) => !!a.contacts[pid] && !a.contacts[pid]!.blocked;
+
+  switch (type) {
+    case 'group.create': {
+      if (origin !== 'extracted') return { outcome: 'rejected', reason: '建群必须来自正文中明确发生的事件' };
+      const name = String(p.name ?? '').trim().slice(0, MAX_NAME) || '群聊';
+      const members: string[] = [];
+      for (const m of p.members ?? []) {
+        const pid = resolvePerson(m);
+        if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
+        if (pid && !members.includes(pid)) members.push(pid);
+      }
+      if (!members.length) return { outcome: 'rejected', reason: '群里没有可识别的成员' };
+      const gid = newId('g');
+      const ev = pushEvent(a, ctx, { type: 'group.create', origin, actor: 'system', payload: { group: gid, name, members } });
+      ensureGroupConv(a, gid);
+      refGroups.set(ref, gid);
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'group.send': {
+      const gid = resolveGroup(p.group);
+      const g = gid ? groupStates(a, ctx.chat).get(gid) : undefined;
+      if (!g) return { outcome: 'rejected', reason: '群聊不存在' };
+      if (!g.userIn) return { outcome: 'rejected', reason: '{{user}} 已不在这个群里，收不到新消息' };
+      const image = String(p.content?.image ?? '').trim();
+      const text = (image || String(p.content?.text ?? '')).trim();
+      if (!text) return { outcome: 'needs_info', reason: p.missing || '缺少消息内容' };
+      if (text.length > MAX_TEXT) return { outcome: 'rejected', reason: `消息超过 ${MAX_TEXT} 字` };
+      if (counters.messages() >= ctx.limits.maxMessages) return { outcome: 'rejected', reason: '超过本轮消息上限' };
+      let actor: string;
+      if (p.actor === 'user') {
+        if (origin !== 'extracted') return { outcome: 'rejected', reason: '模型不能替玩家主动发消息' };
+        const input = normalizeForQuote(ctx.userInput ?? '');
+        if (!input || !input.includes(normalizeForQuote(text))) {
+          const ev = pushEvent(a, ctx, { type: 'group.send', origin, actor: 'user', payload: { group: gid, text }, status: 'needs_info', reason: '玩家输入中没有这段原文，请确认要发送的内容' });
+          return { outcome: 'needs_info', eventId: ev.id, reason: ev.reason ?? '' };
+        }
+        actor = 'user';
+      } else {
+        const pid = resolvePerson(p.actor);
+        if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
+        if (!pid || !g.members.includes(pid)) return { outcome: 'rejected', reason: '发送者不是群成员' };
+        actor = pid;
+      }
+      const replyTo = p.replyTo && a.events.some(e => e.id === p.replyTo && e.type === 'group.send' && e.payload.group === gid) ? p.replyTo : undefined;
+      const ev = pushEvent(a, ctx, { type: 'group.send', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, text, ...(image ? { kind: 'image' } : {}), ...(replyTo ? { replyTo } : {}) } });
+      const conv = ensureGroupConv(a, gid!);
+      conv.hidden = false;
+      if (actor === 'user') conv.readSeq = ev.seq;
+      counters.addMessage();
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'group.leave': {
+      const gid = resolveGroup(p.group);
+      const g = gid ? groupStates(a, ctx.chat).get(gid) : undefined;
+      const pid = resolvePerson(p.actor);
+      if (!g || !pid || pid === 'failed' || !g.members.includes(pid)) return { outcome: 'rejected', reason: '不是这个群的成员' };
+      if (!String(p.basis ?? '').trim()) return { outcome: 'rejected', reason: '退群需要合理原因' };
+      const ev = pushEvent(a, ctx, { type: 'group.leave', origin, actor: pid, payload: { group: gid } });
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'contact.request': {
+      // 人物向玩家发好友申请：需要正文里有认识的契机，或合理的主动
+      const pid = resolvePerson(p.actor);
+      if (!pid || pid === 'failed') return { outcome: 'rejected', reason: '人物不存在' };
+      if (a.contacts[pid]) return { outcome: 'noop', reason: '已经是联系人' };
+      if (friendRequests(a, ctx.chat).some(r => r.status === 'pending' && (r.from === pid || r.to === pid))) return { outcome: 'noop', reason: '已有待处理的申请' };
+      const ev = pushEvent(a, ctx, { type: 'contact.request', origin, actor: pid, payload: { to: 'user', greeting: String(p.content?.text ?? '').slice(0, 60) } });
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'contact.respond': {
+      const pid = resolvePerson(p.actor);
+      if (!pid || pid === 'failed') return { outcome: 'rejected', reason: '人物不存在' };
+      const req = friendRequests(a, ctx.chat).find(r => r.status === 'pending' && r.from === 'user' && r.to === pid);
+      if (!req) return { outcome: 'rejected', reason: '没有发给这个人的待处理申请' };
+      const ev = pushEvent(a, ctx, { type: 'contact.respond', origin, actor: pid, payload: { request: req.eventId, action: p.action === 'accept' ? 'accept' : 'decline' } });
+      if (p.action === 'accept') a.contacts[pid] = { personId: pid, app: 'messages', blocked: false, pinned: false, muted: false, addedSeq: ev.seq, eventId: ev.id };
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'moment.post': {
+      if (p.actor === 'user') return { outcome: 'rejected', reason: '朋友圈只能由玩家自己发' };
+      const pid = resolvePerson(p.actor);
+      if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
+      if (!pid || !visibleContact(pid)) return { outcome: 'rejected', reason: '不是可见的联系人' };
+      if (counters.posts >= ctx.limits.maxPosts) return { outcome: 'rejected', reason: '超过本轮动态上限' };
+      const text = String(p.content?.text ?? '').trim().slice(0, MAX_TEXT);
+      const image = String(p.content?.image ?? '').trim().slice(0, 300);
+      if (!text && !image) return { outcome: 'rejected', reason: '动态内容为空' };
+      counters.posts += 1;
+      const ev = pushEvent(a, ctx, { type: 'moment.post', origin, actor: pid, payload: { text, ...(image ? { image } : {}), visibility: 'all' } });
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'moment.like':
+    case 'moment.comment': {
+      if (p.actor === 'user') return { outcome: 'rejected', reason: '模型不能替玩家点赞或评论' };
+      const pid = resolvePerson(p.actor);
+      if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
+      if (!pid || !visibleContact(pid)) return { outcome: 'rejected', reason: '不是可见的联系人' };
+      const post = momentStates(a, ctx.chat).find(m => m.id === p.post);
+      if (!post) return { outcome: 'rejected', reason: '动态不存在' };
+      // 只能看到玩家的公开动态，或其他联系人的公开动态
+      if (post.visibility === 'private' || (post.actor !== 'user' && !visibleContact(post.actor))) return { outcome: 'rejected', reason: '对方看不到这条动态' };
+      if (counters.interactions >= ctx.limits.maxInteractions) return { outcome: 'rejected', reason: '超过本轮互动上限' };
+      if (type === 'moment.like') {
+        if (post.likes.includes(pid)) return { outcome: 'noop', reason: '已经点过赞' };
+        counters.interactions += 1;
+        const ev = pushEvent(a, ctx, { type: 'moment.like', origin, actor: pid, payload: { post: post.id } });
+        return { outcome: 'committed', eventId: ev.id };
+      }
+      const text = String(p.content?.text ?? '').trim().slice(0, 500);
+      if (!text) return { outcome: 'rejected', reason: '评论为空' };
+      const replyTo = p.replyTo && post.comments.some(c => c.eventId === p.replyTo) ? p.replyTo : undefined;
+      counters.interactions += 1;
+      const ev = pushEvent(a, ctx, { type: 'moment.comment', origin, actor: pid, payload: { post: post.id, text, ...(replyTo ? { replyTo } : {}) } });
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'transfer.send': {
+      const cents = parseAmount(p.amount ?? '');
+      if (cents === null) return { outcome: 'needs_info', reason: '金额缺失或格式不对' };
+      if (p.actor === 'user') {
+        // 玩家的付款永远要玩家在手机里确认，模型只能提出“待确认”
+        if (origin !== 'extracted') return { outcome: 'rejected', reason: '模型不能替玩家付款' };
+        const pid = resolvePerson(p.to);
+        if (pid === 'failed' || !pid) return { outcome: 'needs_info', reason: '不清楚转给谁' };
+        const ev = pushEvent(a, ctx, {
+          type: 'transfer.send',
+          origin,
+          actor: 'user',
+          payload: { transfer: newId('tf'), to: pid, amount: cents, note: String(p.note ?? '').slice(0, 40) },
+          status: 'needs_info',
+          reason: '正文里提到要转账，请在手机里确认',
+        });
+        return { outcome: 'needs_info', eventId: ev.id, reason: ev.reason ?? '' };
+      }
+      const pid = resolvePerson(p.actor);
+      if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
+      if (!pid || !visibleContact(pid)) return { outcome: 'rejected', reason: '不是可见的联系人' };
+      if (p.to !== undefined && p.to !== 'user') return { outcome: 'rejected', reason: '只支持人物转给玩家' };
+      if (!String(p.basis ?? '').trim()) return { outcome: 'rejected', reason: '人物转账需要写明合理原因' };
+      if (cents > ctx.limits.maxNpcTransfer) return { outcome: 'rejected', reason: `超过人物单笔转账上限 ${formatMoney(ctx.limits.maxNpcTransfer)}` };
+      if (counters.messages() >= ctx.limits.maxMessages) return { outcome: 'rejected', reason: '超过本轮消息上限' };
+      const ev = pushEvent(a, ctx, { type: 'transfer.send', origin, actor: pid, payload: { transfer: newId('tf'), to: 'user', amount: cents, note: String(p.note ?? '').slice(0, 40) } });
+      const conv = ensureDmConv(a, pid);
+      conv.hidden = false;
+      counters.addMessage();
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'transfer.respond': {
+      const pid = resolvePerson(p.actor);
+      if (!pid || pid === 'failed') return { outcome: 'rejected', reason: '回应者不存在' };
+      const t = transferStates(a, ctx.chat).get(String(p.transfer));
+      if (!t || t.to !== pid) return { outcome: 'rejected', reason: '找不到转给这个人的转账' };
+      if (t.status !== 'pending') return { outcome: 'noop', reason: '这笔转账已经处理过' };
+      const ev = pushEvent(a, ctx, { type: p.action === 'return' ? 'transfer.return' : 'transfer.accept', origin, actor: pid, payload: { transfer: t.id } });
+      return { outcome: 'committed', eventId: ev.id };
+    }
+
+    default:
+      return { outcome: 'rejected', reason: `不支持的事件类型「${type}」` };
+  }
+}
+
+// ---------- 玩家操作 ----------
+
+const dup = (a: Archive, opId: string): OpResult | null => (a.ops[opId] ? { ok: true, eventId: a.ops[opId]!, duplicate: true } : null);
+const ok = (e: PhoneEvent): OpResult => ({ ok: true, eventId: e.id, duplicate: false });
+
+export function userCreateGroup(a: Archive, ctx: ApplyContext, opId: string, name: string, members: string[]): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const valid = members.filter(m => a.contacts[m] && !a.contacts[m]!.blocked);
+  if (valid.length < 2) return { ok: false, reason: '至少选择两位联系人' };
+  const gid = newId('g');
+  const title = name.trim().slice(0, MAX_NAME) || valid.map(m => a.people[m]?.name ?? '').slice(0, 3).join('、');
+  const e = pushEvent(a, ctx, { type: 'group.create', origin: 'user', actor: 'user', payload: { group: gid, name: title, members: valid }, opId });
+  ensureGroupConv(a, gid);
+  return ok(e);
+}
+
+export function userGroupSend(a: Archive, ctx: ApplyContext, opId: string, groupId: string, rawText: string, kind: 'text' | 'image' = 'text', replyTo?: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx.chat).get(groupId);
+  if (!g) return { ok: false, reason: '群聊不存在' };
+  if (!g.userIn) return { ok: false, reason: '你已退出这个群' };
+  const text = rawText.trim();
+  if (!text || text.length > MAX_TEXT) return { ok: false, reason: '消息为空或过长' };
+  const e = pushEvent(a, ctx, { type: 'group.send', origin: 'user', actor: 'user', payload: { group: groupId, text, ...(kind === 'image' ? { kind } : {}), ...(replyTo ? { replyTo } : {}) }, opId });
+  const conv = ensureGroupConv(a, groupId);
+  conv.hidden = false;
+  conv.readSeq = e.seq;
+  return ok(e);
+}
+
+export function userInviteToGroup(a: Archive, ctx: ApplyContext, opId: string, groupId: string, members: string[]): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx.chat).get(groupId);
+  if (!g || !g.userIn) return { ok: false, reason: '你不在这个群里' };
+  const add = members.filter(m => a.contacts[m] && !g.members.includes(m));
+  if (!add.length) return { ok: false, reason: '没有可邀请的新成员' };
+  return ok(pushEvent(a, ctx, { type: 'group.invite', origin: 'user', actor: 'user', payload: { group: groupId, members: add }, opId }));
+}
+
+/** 退群：保留此前的记录，之后收不到新消息；不会因为刷新自动重新加入。 */
+export function userLeaveGroup(a: Archive, ctx: ApplyContext, opId: string, groupId: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx.chat).get(groupId);
+  if (!g || !g.userIn) return { ok: false, reason: '你不在这个群里' };
+  return ok(pushEvent(a, ctx, { type: 'group.leave', origin: 'user', actor: 'user', payload: { group: groupId }, opId }));
+}
+
+export function userPostMoment(a: Archive, ctx: ApplyContext, opId: string, text: string, image: string, visibility: 'all' | 'private'): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const t = text.trim().slice(0, MAX_TEXT);
+  const img = image.trim().slice(0, 300);
+  if (!t && !img) return { ok: false, reason: '写点什么再发吧' };
+  return ok(pushEvent(a, ctx, { type: 'moment.post', origin: 'user', actor: 'user', payload: { text: t, ...(img ? { image: img } : {}), visibility }, opId }));
+}
+
+export function userToggleLike(a: Archive, ctx: ApplyContext, opId: string, postId: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const post = momentStates(a, ctx.chat).find(m => m.id === postId);
+  if (!post) return { ok: false, reason: '动态不存在' };
+  const liked = post.likes.includes('user');
+  return ok(pushEvent(a, ctx, { type: liked ? 'moment.unlike' : 'moment.like', origin: 'user', actor: 'user', payload: { post: postId }, opId }));
+}
+
+export function userComment(a: Archive, ctx: ApplyContext, opId: string, postId: string, text: string, replyTo?: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const post = momentStates(a, ctx.chat).find(m => m.id === postId);
+  if (!post) return { ok: false, reason: '动态不存在' };
+  const t = text.trim().slice(0, 500);
+  if (!t) return { ok: false, reason: '评论不能为空' };
+  return ok(pushEvent(a, ctx, { type: 'moment.comment', origin: 'user', actor: 'user', payload: { post: postId, text: t, ...(replyTo ? { replyTo } : {}) }, opId }));
+}
+
+/** 初始化钱包：每个存档（分支）只能初始化一次，之后的变化只能通过交易或修正记录。 */
+export function userInitWallet(a: Archive, ctx: ApplyContext, opId: string, amountText: string, currency: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  if (walletState(a, ctx.chat).initialized) return { ok: false, reason: '钱包已经设置过初始余额' };
+  const cents = amountText.trim() === '0' ? 0 : parseAmount(amountText);
+  if (cents === null) return { ok: false, reason: '金额格式不对，最多两位小数' };
+  return ok(pushEvent(a, ctx, { type: 'wallet.init', origin: 'user', actor: 'user', payload: { amount: cents, currency: currency.trim().slice(0, 4) || '¥' }, opId }));
+}
+
+/** 余额修正：留下可追踪的修正记录，而不是直接改数字。 */
+export function userAdjustWallet(a: Archive, ctx: ApplyContext, opId: string, deltaText: string, note: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const w = walletState(a, ctx.chat);
+  if (!w.initialized) return { ok: false, reason: '先设置初始余额' };
+  const neg = deltaText.trim().startsWith('-');
+  const cents = parseAmount(deltaText.trim().replace(/^[+-]/, ''));
+  if (cents === null) return { ok: false, reason: '金额格式不对' };
+  const delta = neg ? -cents : cents;
+  if (w.available + delta < 0) return { ok: false, reason: '修正后可用余额会小于 0' };
+  if (!note.trim()) return { ok: false, reason: '请写明修正原因' };
+  return ok(pushEvent(a, ctx, { type: 'wallet.adjust', origin: 'user', actor: 'user', payload: { amount: delta, note: note.trim().slice(0, 40) }, opId }));
+}
+
+export function userSendTransfer(a: Archive, ctx: ApplyContext, opId: string, personId: string, amountText: string, note: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const cents = parseAmount(amountText);
+  if (cents === null) return { ok: false, reason: '金额要大于 0，最多两位小数' };
+  const contact = a.contacts[personId];
+  if (!contact) return { ok: false, reason: '对方还不是联系人' };
+  if (contact.blocked) return { ok: false, reason: '你已在本 App 中拉黑对方' };
+  const w = walletState(a, ctx.chat);
+  if (!w.initialized) return { ok: false, reason: '先在钱包里设置初始余额' };
+  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
+  const e = pushEvent(a, ctx, { type: 'transfer.send', origin: 'user', actor: 'user', payload: { transfer: newId('tf'), to: personId, amount: cents, note: note.trim().slice(0, 40) }, opId });
+  const conv = ensureDmConv(a, personId);
+  conv.hidden = false;
+  conv.readSeq = e.seq;
+  return ok(e);
+}
+
+/** 确认正文里提到、尚待确认的转账：按最新余额重新校验。 */
+export function userConfirmTransfer(a: Archive, ctx: ApplyContext, eventId: string): OpResult {
+  const e = a.events.find(x => x.id === eventId);
+  if (!e || e.type !== 'transfer.send' || e.status !== 'needs_info' || e.actor !== 'user') return { ok: false, reason: '这笔转账不需要确认' };
+  const pid = String(e.payload.to);
+  const contact = a.contacts[pid];
+  if (!contact || contact.blocked) return { ok: false, reason: '对方不是可转账的联系人' };
+  const w = walletState(a, ctx.chat);
+  if (!w.initialized) return { ok: false, reason: '先在钱包里设置初始余额' };
+  if (Number(e.payload.amount) > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
+  e.status = 'committed';
+  delete e.reason;
+  ensureDmConv(a, pid).hidden = false;
+  return ok(e);
+}
+
+export function userRespondTransfer(a: Archive, ctx: ApplyContext, opId: string, transferId: string, action: 'accept' | 'return'): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const t = transferStates(a, ctx.chat).get(transferId);
+  if (!t || t.to !== 'user') return { ok: false, reason: '找不到这笔转账' };
+  if (t.status !== 'pending') return { ok: false, reason: '这笔转账已经处理过了' };
+  return ok(pushEvent(a, ctx, { type: action === 'accept' ? 'transfer.accept' : 'transfer.return', origin: 'user', actor: 'user', payload: { transfer: t.id }, opId }));
+}
+
+/** 移出群成员：只有群主可以。被移出的人此前的消息保留。 */
+export function userKickFromGroup(a: Archive, ctx: ApplyContext, opId: string, groupId: string, members: string[]): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx.chat).get(groupId);
+  if (!g || !g.userIn) return { ok: false, reason: '你不在这个群里' };
+  if (g.owner !== 'user') return { ok: false, reason: '只有群主可以移出成员' };
+  const out = members.filter(m => g.members.includes(m));
+  if (!out.length) return { ok: false, reason: '没有选择要移出的成员' };
+  return ok(pushEvent(a, ctx, { type: 'group.kick', origin: 'user', actor: 'user', payload: { group: groupId, members: out }, opId }));
+}
+
+export function userRenameGroup(a: Archive, ctx: ApplyContext, opId: string, groupId: string, name: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx.chat).get(groupId);
+  if (!g || !g.userIn) return { ok: false, reason: '你不在这个群里' };
+  const n = name.trim().slice(0, MAX_NAME);
+  if (!n || n === g.name) return { ok: false, reason: '群名没有变化' };
+  return ok(pushEvent(a, ctx, { type: 'group.rename', origin: 'user', actor: 'user', payload: { group: groupId, name: n }, opId }));
+}
+
+/** 玩家发好友申请：对方接受后才成为联系人（由人物按人设决定）。 */
+export function userSendFriendRequest(a: Archive, ctx: ApplyContext, opId: string, personId: string, greeting: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  if (!a.people[personId]) return { ok: false, reason: '人物不存在' };
+  if (a.contacts[personId]) return { ok: false, reason: '已经是联系人' };
+  if (friendRequests(a, ctx.chat).some(r => r.status === 'pending' && (r.to === personId || r.from === personId))) return { ok: false, reason: '已经有一条待处理的申请' };
+  return ok(pushEvent(a, ctx, { type: 'contact.request', origin: 'user', actor: 'user', payload: { to: personId, greeting: greeting.trim().slice(0, 60) }, opId }));
+}
+
+/** 玩家处理别人发来的好友申请 */
+export function userRespondFriendRequest(a: Archive, ctx: ApplyContext, opId: string, requestId: string, accept: boolean): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const req = friendRequests(a, ctx.chat).find(r => r.eventId === requestId);
+  if (!req || req.to !== 'user') return { ok: false, reason: '找不到这条申请' };
+  if (req.status !== 'pending') return { ok: false, reason: '这条申请已经处理过' };
+  const e = pushEvent(a, ctx, { type: 'contact.respond', origin: 'user', actor: 'user', payload: { request: requestId, action: accept ? 'accept' : 'decline' }, opId });
+  if (accept) a.contacts[req.from] = { personId: req.from, app: 'messages', blocked: false, pinned: false, muted: false, addedSeq: e.seq, eventId: e.id };
+  return ok(e);
+}

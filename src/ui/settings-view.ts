@@ -1,0 +1,331 @@
+import { saveSettings } from '../host/st.ts';
+import { ACCENTS, BODY_COLORS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FONTS, WALLPAPERS, type BubbleStyle } from '../settings.ts';
+import { colorWheel } from './colorwheel.ts';
+import { imageUrl, pickImage } from './assets.ts';
+import { CHARMS } from './charms.ts';
+import { h, icon } from './dom.ts';
+import type { Phone, View } from './phone.ts';
+
+export function settingsView(phone: Phone): View {
+  const pane = phone.creating;
+  const back = phone.backFn(pane);
+  const s = phone.settings;
+  const t = s.theme;
+  const changed = () => {
+    phone.applyTheme();
+    saveSettings();
+  };
+
+  const section = (title: string, ...rows: HTMLElement[]) => h('section', { class: 'sp-set-section' }, h('div', { class: 'sp-section-title' }, title), h('div', { class: 'sp-set-group' }, rows));
+  const row = (label: string, control: HTMLElement, note?: string) =>
+    h('label', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, label, note ? h('small', null, note) : null), control);
+
+  const slider = (min: number, max: number, step: number, get: () => number, set: (v: number) => void, unit = '') => {
+    const out = h('output', { class: 'sp-set-val' }, `${get()}${unit}`);
+    const input = h('input', { type: 'range', min, max, step, value: String(get()) }) as HTMLInputElement;
+    input.addEventListener('input', () => {
+      set(Number(input.value));
+      out.textContent = `${input.value}${unit}`;
+      changed();
+    });
+    return h('span', { class: 'sp-set-slider' }, input, out);
+  };
+  /** 颜色行：点右侧色块展开颜色转盘 */
+  const colorRow = (label: string, get: () => string, set: (v: string) => void, presets?: string[], note?: string) => {
+    const chip = h('button', { class: 'sp-set-color', style: { background: get() }, 'aria-label': `${label}：点开调色`, 'aria-expanded': 'false' });
+    const panel = h('div', { class: 'sp-wheel-panel sp-hidden' });
+    const apply = (v: string) => {
+      set(v);
+      chip.style.background = v;
+      changed();
+    };
+    const remember = (v: string) => {
+      s.recentColors = [v, ...s.recentColors.filter(c => c !== v)].slice(0, 10);
+      saveSettings();
+    };
+    chip.addEventListener('click', e => {
+      e.preventDefault();
+      const open = panel.classList.contains('sp-hidden');
+      if (open) panel.replaceChildren(colorWheel({ value: get(), recent: s.recentColors, onInput: apply, onCommit: remember }));
+      panel.classList.toggle('sp-hidden', !open);
+      chip.setAttribute('aria-expanded', String(open));
+    });
+    return h(
+      'div',
+      { class: 'sp-color-block' },
+      h(
+        'div',
+        { class: 'sp-set-row' },
+        h('span', { class: 'sp-set-label' }, label, note ? h('small', null, note) : null),
+        h(
+          'span',
+          { class: 'sp-color-ctl' },
+          presets
+            ? h(
+                'span',
+                { class: 'sp-swatches sp-mini' },
+                presets.map(v =>
+                  h('button', {
+                    class: 'sp-swatch',
+                    style: { background: v },
+                    'aria-label': `预设颜色 ${v}`,
+                    onclick: (e: Event) => {
+                      e.preventDefault();
+                      apply(v);
+                      remember(v);
+                      if (!panel.classList.contains('sp-hidden')) panel.replaceChildren(colorWheel({ value: v, recent: s.recentColors, onInput: apply, onCommit: remember }));
+                    },
+                  }),
+                ),
+              )
+            : null,
+          chip,
+        ),
+      ),
+      panel,
+    );
+  };
+  const toggle = (get: () => boolean, set: (v: boolean) => void) => {
+    const input = h('input', { type: 'checkbox', class: 'sp-switch', checked: get() }) as HTMLInputElement;
+    input.addEventListener('change', () => {
+      set(input.checked);
+      changed();
+    });
+    return input;
+  };
+  const select = <T extends string>(options: { label: string; value: T }[], get: () => T, set: (v: T) => void) => {
+    const el = h('select', { class: 'sp-set-select' }, options.map(o => h('option', { value: o.value, selected: o.value === get() }, o.label))) as HTMLSelectElement;
+    el.addEventListener('change', () => {
+      set(el.value as T);
+      changed();
+    });
+    return el;
+  };
+  const swatches = (values: string[], apply: (v: string) => void, kind: 'color' | 'bg') =>
+    h(
+      'div',
+      { class: 'sp-swatches' },
+      values.map(v =>
+        h('button', {
+          class: 'sp-swatch',
+          style: kind === 'color' ? { background: v } : { backgroundImage: v },
+          'aria-label': '选择',
+          onclick: (e: Event) => {
+            e.preventDefault();
+            apply(v);
+            changed();
+            refresh();
+          },
+        }),
+      ),
+    );
+
+  /** 图片行：上传 / 更换 / 移除；图片存在本机素材库 */
+  const imageRow = (label: string, get: () => string | null, set: (v: string | null) => void, note?: string) => {
+    const thumb = h('span', { class: 'sp-thumb' });
+    void imageUrl(get()).then(u => u && (thumb.style.backgroundImage = `url("${u}")`));
+    return h(
+      'div',
+      { class: 'sp-set-row' },
+      h('span', { class: 'sp-set-label' }, label, note ? h('small', null, note) : null),
+      h(
+        'span',
+        { class: 'sp-color-ctl' },
+        get() ? thumb : null,
+        h(
+          'button',
+          {
+            class: 'sp-mini-btn',
+            onclick: async (e: Event) => {
+              e.preventDefault();
+              try {
+                const id = await pickImage();
+                if (!id) return;
+                set(id);
+                changed();
+                refresh();
+              } catch (err) {
+                phone.toast((err as Error).message);
+              }
+            },
+          },
+          get() ? '更换' : '上传',
+        ),
+        get()
+          ? h('button', { class: 'sp-mini-btn sp-danger', onclick: (e: Event) => (e.preventDefault(), set(null), changed(), refresh()) }, '移除')
+          : null,
+      ),
+    );
+  };
+
+  const bubbleRows = (label: string, b: BubbleStyle) => [
+    colorRow(`${label}气泡颜色`, () => b.bg, v => (b.bg = v)),
+    row(`${label}气泡透明度`, slider(0, 100, 1, () => b.transparency, v => (b.transparency = v), '%'), '0% 不透明，100% 全透明'),
+    colorRow(`${label}文字颜色`, () => b.text, v => (b.text = v)),
+  ];
+
+  const preview = h(
+    'div',
+    { class: 'sp-preview' },
+    h('div', { class: 'sp-msg sp-other' }, h('div', { class: 'sp-bubble' }, '今天下雨了，记得带伞。')),
+    h('div', { class: 'sp-msg sp-mine' }, h('div', { class: 'sp-bubble' }, '收到～你也是')),
+  );
+
+  const body = h('div', { class: 'sp-app-body sp-settings' });
+  const refresh = () => {
+    body.replaceChildren(
+      section(
+        '整体风格',
+        row('深色模式', toggle(() => t.dark, v => (t.dark = v))),
+        colorRow('主题色', () => t.accent, v => (t.accent = v), ACCENTS, '按钮、链接、名字的颜色'),
+        colorRow('金额颜色', () => t.money, v => (t.money = v), ['#ff9500', '#fa9d3b', '#ff3b30', '#34c759'], '转账卡片、收入'),
+      ),
+      section(
+        '机身',
+        colorRow('机身颜色', () => t.bodyColor, v => (t.bodyColor = v), BODY_COLORS, '不装壳或透明壳时最明显'),
+      ),
+      section(
+        '手机壳',
+        row(
+          '款式',
+          select(
+            [
+              { label: '不装壳', value: 'none' as const },
+              { label: '纯色', value: 'solid' as const },
+              { label: '磨砂', value: 'frosted' as const },
+              { label: '透明壳', value: 'clear' as const },
+              { label: '毛绒大壳', value: 'plush' as const },
+              { label: '软胶大壳', value: 'jelly' as const },
+            ],
+            () => t.caseStyle,
+            v => {
+              t.caseStyle = v;
+              // 大壳默认更厚
+              if ((v === 'plush' || v === 'jelly') && t.caseThickness < 22) t.caseThickness = 26;
+              refresh();
+            },
+          ),
+        ),
+        ...(t.caseStyle === 'none'
+          ? []
+          : [
+              colorRow('壳的颜色', () => t.caseColor, v => (t.caseColor = v), CASE_COLORS),
+              row('透明度', slider(0, 100, 1, () => t.caseTransparency, v => (t.caseTransparency = v), '%'), '0% 不透明，100% 全透明'),
+              row('厚度', slider(4, 36, 1, () => t.caseThickness, v => (t.caseThickness = v), 'px')),
+              row(
+                '耳朵',
+                select(
+                  [
+                    { label: '无', value: 'none' as const },
+                    { label: '小熊耳', value: 'bear' as const },
+                    { label: '猫耳', value: 'cat' as const },
+                    { label: '兔耳', value: 'bunny' as const },
+                  ],
+                  () => t.caseEars,
+                  v => (t.caseEars = v),
+                ),
+              ),
+            ]),
+      ),
+      section(
+        '挂饰（链子、挂绳）',
+        row('款式', select(CHARMS, () => t.charm, v => ((t.charm = v), refresh()))),
+        ...(t.charm === 'none' ? [] : [colorRow('挂饰颜色', () => t.charmColor, v => (t.charmColor = v), ['#ff8fab', '#c89f7f', '#ffd166', '#8ecae6', '#b8b8ff'])]),
+      ),
+      section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => (t.wallpaper = v), 'bg'))),
+      section(
+        '聊天背景',
+        colorRow('背景颜色', () => t.chatBgColor, v => (t.chatBgColor = v), ['#ffffff', '#f2f2f7', '#fdf6ec', '#eef6f0', '#1c1c1e']),
+        row('背景透明度', slider(0, 100, 1, () => t.chatBgTransparency, v => (t.chatBgTransparency = v), '%'), '透出壁纸'),
+        imageRow('背景图片', () => t.chatBgImage, v => (t.chatBgImage = v), '单个会话可在会话菜单里单独设置'),
+        ...(t.chatBgImage ? [row('背景压暗', slider(0, 60, 1, () => t.chatBgDim, v => (t.chatBgDim = v), '%'), '让文字更清楚')] : []),
+      ),
+      section(
+        '聊天气泡',
+        h(
+          'div',
+          { class: 'sp-set-row' },
+          h('span', { class: 'sp-set-label' }, '一键样式'),
+          h(
+            'span',
+            { class: 'sp-color-ctl' },
+            CHAT_PRESETS.map(p =>
+              h('button', { class: 'sp-mini-btn', onclick: (e: Event) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) }, p.label),
+            ),
+          ),
+        ),
+        preview,
+        row('私聊显示双方头像', toggle(() => t.showAvatars, v => (t.showAvatars = v))),
+        ...bubbleRows('我的', t.mine),
+        imageRow('我的气泡图片', () => t.mineImage, v => (t.mineImage = v), '上传后代替颜色'),
+        ...bubbleRows('对方', t.other),
+        imageRow('对方气泡图片', () => t.otherImage, v => (t.otherImage = v)),
+        ...(t.mineImage || t.otherImage
+          ? [
+              row('图片边角保护', slider(4, 40, 1, () => t.bubbleSlice, v => (t.bubbleSlice = v), 'px'), '边角这一圈不会被拉伸变形'),
+              row('图片中间部分', select([{ label: '拉伸', value: 'stretch' }, { label: '平铺', value: 'repeat' }], () => (t.bubbleImageRepeat ? 'repeat' : 'stretch'), v => (t.bubbleImageRepeat = v === 'repeat'))),
+            ]
+          : []),
+        row('圆角', slider(0, 28, 1, () => t.bubbleRadius, v => (t.bubbleRadius = v), 'px')),
+        row('字号', slider(12, 22, 1, () => t.bubbleFontSize, v => (t.bubbleFontSize = v), 'px')),
+        row('最大宽度', slider(50, 90, 1, () => t.bubbleMaxWidth, v => (t.bubbleMaxWidth = v), '%')),
+        row('内边距', slider(4, 16, 1, () => t.bubblePadding, v => (t.bubblePadding = v), 'px')),
+      ),
+      section('字体', row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体')),
+      section(
+        '位置与大小',
+        row('自动适配窗口', toggle(() => s.scale === 0, v => (s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100))),
+        row('缩放', slider(40, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%')),
+        h('button', { class: 'sp-cell', onclick: () => phone.resetPosition() }, icon('reset', 18), ' 复位位置和大小'),
+      ),
+      section(
+        '行为',
+        row('显示约会 App', toggle(() => s.datingApp, v => (s.datingApp = v)), '可选的成年人交友模块，默认关闭'),
+        row('打开时显示锁屏', toggle(() => s.lockScreen, v => (s.lockScreen = v))),
+        row('新消息横幅', toggle(() => s.banners, v => (s.banners = v))),
+        row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),
+        row('发消息后对方自动回复', toggle(() => s.autoReply, v => (s.autoReply = v)), '每次会调用一次模型'),
+        row(
+          '正文后自动更新',
+          select(
+            [
+              { label: '智能（推荐）', value: 'smart' as const },
+              { label: '仅正文提到手机时', value: 'mention' as const },
+              { label: '每轮都检查', value: 'always' as const },
+              { label: '关闭', value: 'off' as const },
+            ],
+            () => s.autoUpdate,
+            v => ((s.autoUpdate = v), refresh()),
+          ),
+          '智能：提到手机、时间推进或每隔几轮检查一次，人物会按人设主动发消息、发圈。每次检查调用一次模型',
+        ),
+        ...(s.autoUpdate === 'smart' ? [row('最多隔几轮检查一次', slider(1, 10, 1, () => s.updateEvery, v => (s.updateEvery = v), ' 轮'))] : []),
+        row('把手机内容提供给正文', toggle(() => s.inject, v => (s.inject = v))),
+        row('正文显示手机卡片', toggle(() => s.receipts, v => (s.receipts = v))),
+        row('保存后回读确认', toggle(() => s.verifySave, v => (s.verifySave = v)), '更可靠，聊天很长时会稍慢'),
+      ),
+      h(
+        'button',
+        {
+          class: 'sp-cell sp-danger',
+          onclick: () => {
+            if (!confirm('把外观恢复为默认？（不影响聊天记录）')) return;
+            s.theme = structuredClone(DEFAULT_THEME);
+            changed();
+            back();
+          },
+        },
+        '恢复默认外观',
+      ),
+    );
+  };
+  refresh();
+
+  const el = h(
+    'div',
+    { class: 'sp-app-screen' },
+    h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '设置'), h('div', { class: 'sp-nav-right' })),
+    body,
+  );
+  return { el };
+}

@@ -1,0 +1,248 @@
+import { isCounted, isEventEffective, type ChatView } from './archive.ts';
+import { formatMoney, friendRequests, groupStates, momentStates, transferStates, walletState } from './social.ts';
+import { PROTOCOL_VERSION, type Anchor, type Archive, type PhoneEvent } from './types.ts';
+import { displayName } from './views.ts';
+
+// ---------- 事件的文字描述（注入与提示词共用） ----------
+
+const INJECT_TYPES = ['dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add'];
+
+function who(a: Archive, id: string): string {
+  return id === 'user' ? '{{user}}' : displayName(a, id);
+}
+
+function contentOf(e: PhoneEvent): string {
+  const t = String(e.payload.text ?? '');
+  return e.payload.kind === 'image' ? `[图片：${t}]` : t;
+}
+
+export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean; groupNames?: Map<string, string> } = {}): string {
+  const unread = opts.read === false && e.actor !== 'user' ? '（{{user}} 尚未查看）' : '';
+  const gname = (gid: unknown) => opts.groupNames?.get(String(gid)) ?? '群聊';
+  switch (e.type) {
+    case 'dm.send':
+      return e.actor === 'user' ? `私聊 {{user}} → ${who(a, String(e.payload.to))}：${contentOf(e)}` : `私聊 ${who(a, e.actor)} → {{user}}：${contentOf(e)}${unread}`;
+    case 'group.send':
+      return `群「${gname(e.payload.group)}」${who(a, e.actor)}：${contentOf(e)}${unread}`;
+    case 'transfer.send':
+      return `转账 ${who(a, e.actor)} → ${who(a, String(e.payload.to))} ${formatMoney(Number(e.payload.amount))}${e.payload.note ? `（备注：${String(e.payload.note)}）` : ''}${unread}`;
+    case 'transfer.accept':
+      return `${who(a, e.actor)} 收下了一笔转账`;
+    case 'transfer.return':
+      return `${who(a, e.actor)} 退还了一笔转账`;
+    case 'moment.post':
+      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ''}${e.payload.visibility === 'private' ? '（仅自己可见）' : ''}`;
+    case 'moment.comment':
+      return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? '')}`;
+    case 'moment.like':
+      return `朋友圈 ${who(a, e.actor)} 点了赞`;
+    case 'group.create':
+      return `建立了群聊「${String(e.payload.name ?? '')}」`;
+    case 'group.invite':
+      return `群「${gname(e.payload.group)}」有新成员加入`;
+    case 'group.leave':
+      return `${who(a, e.actor)} 退出了群「${gname(e.payload.group)}」`;
+    case 'group.kick':
+      return `${who(a, e.actor)} 把 ${((e.payload.members as string[]) ?? []).map(m => who(a, m)).join('、')} 移出了群「${gname(e.payload.group)}」`;
+    case 'group.rename':
+      return `${who(a, e.actor)} 把群名改成了「${String(e.payload.name ?? '')}」`;
+    case 'contact.request':
+      return `${who(a, e.actor)} 向 ${who(a, String(e.payload.to))} 发送了好友申请${e.payload.greeting ? `：“${String(e.payload.greeting)}”` : ''}`;
+    case 'contact.respond':
+      return `${who(a, e.actor)} ${e.payload.action === 'accept' ? '通过了' : '没有通过'}好友申请`;
+    case 'contact.add':
+      return `{{user}} 和 ${who(a, String(e.payload.personId))} 成为了联系人`;
+    default:
+      return '';
+  }
+}
+
+// ---------- 正文生成前注入 ----------
+
+export interface Injection {
+  text: string;
+  /** 本次作为“新事件”提供给正文的事件 ID；正文完成后标记为已计入 */
+  newEventIds: string[];
+}
+
+const MAX_NEW_IN_INJECTION = 40;
+const HISTORY_PER_CONV = 4;
+
+/**
+ * 给主模型的手机状态。新事件 = 生效且尚未被有效正文计入；之后只作为历史参考，避免重复结算。
+ */
+export function buildInjection(a: Archive, chat: ChatView): Injection {
+  const groups = groupStates(a, chat);
+  const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
+  const effective = a.events.filter(e => INJECT_TYPES.includes(e.type) && isEventEffective(a, e, chat));
+  const fresh = effective.filter(e => !isCounted(e, chat)).slice(-MAX_NEW_IN_INJECTION);
+  const freshIds = new Set(fresh.map(e => e.id));
+  const convOf = (e: PhoneEvent) => (e.type === 'group.send' ? `grp_${String(e.payload.group)}` : `dm_${e.actor === 'user' ? String(e.payload.to) : e.actor}`);
+  const isRead = (e: PhoneEvent) => e.seq <= (a.convs[convOf(e)]?.readSeq ?? 0);
+
+  const parts: string[] = [];
+  if (fresh.length) {
+    parts.push(
+      '【手机：本轮之前新发生的互动】',
+      '以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。',
+      ...fresh.map(e => `- ${describeEvent(a, e, { read: isRead(e), groupNames })}`),
+    );
+  }
+  const history: string[] = [];
+  for (const conv of Object.values(a.convs)) {
+    const msgs = effective
+      // 本地删除的消息不再作为历史原文注入；尚未计入的仍作为“已发生的事”交给正文一次
+      .filter(e => (e.type === 'dm.send' || e.type === 'group.send') && !freshIds.has(e.id) && !a.deletedEvents.includes(e.id) && e.seq > conv.clearedSeq && convOf(e) === conv.id)
+      .slice(-HISTORY_PER_CONV);
+    history.push(...msgs.map(e => `- ${describeEvent(a, e, { groupNames })}`));
+  }
+  const pending = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && !freshIds.has(t.eventId));
+  history.push(...pending.map(t => `- 仍待领取的转账：${who(a, t.from)} → ${who(a, t.to)} ${formatMoney(t.amount)}`));
+  if (history.length) parts.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
+  return { text: parts.join('\n'), newEventIds: fresh.map(e => e.id) };
+}
+
+export function markCounted(a: Archive, eventIds: string[], anchor: Anchor): boolean {
+  let changed = false;
+  for (const e of a.events) {
+    if (eventIds.includes(e.id) && (e.countedBy?.mid !== anchor.mid || e.countedBy?.swipe !== anchor.swipe)) {
+      e.countedBy = { ...anchor };
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// ---------- 后置更新请求 ----------
+
+export type UpdateMode = 'reply' | 'refresh' | 'phone_reply';
+
+export interface UpdateInput {
+  mode: UpdateMode;
+  charName: string;
+  userName: string;
+  /** 角色卡与世界书中与手机相关的设定摘录（由宿主层按预算准备） */
+  lore: string;
+  /** 最近几楼正文（旧 → 新） */
+  recentStory: { speaker: string; text: string }[];
+  /** mode=reply 时：本轮玩家输入与回复 */
+  userInput?: string;
+  replyText?: string;
+  /** 刷新/回应的范围：人物 ID、群 ID，或 'moments' */
+  scopePersonId?: string;
+  scopeGroupId?: string;
+  scopeMoments?: boolean;
+}
+
+const RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
+
+硬性规则：
+1. 只引用下方列出的 ID（人物、群、动态、转账、消息）；需要新人物时先用 person.create 提议，再用 "$ref" 在同批引用。
+2. 区分两类来源：
+   - origin "extracted"：正文里已经明确发生的手机动作，忠实提取，保留原文，不改写、不重复。
+   - origin "npc_initiative"：人物基于人设、关系和刚发生的事主动做的事。必须符合人设、所在时间地点和知识范围；不能替{{user}}承诺、消费，也不能编造未发生的共同经历。
+3. {{user}} 的发言只能来自正文或玩家输入中明确的内容（actor "user"，origin "extracted"，content.quote 为 true，text 为玩家原话）。“想发”“打了又删”“没有发”都不算。指代或内容不清时用 kind "unsure" 并写 missing。{{user}} 的转账只能提出待确认（actor "user"），由玩家自己在手机里确认。
+4. 提到过去已发生的消息时用 kind "refers"，refers 填事件 ID，不要当成新消息。
+5. 人物在消息里说“转给你了”只是文字，不产生到账；真正的转账要单独用 transfer.send，并在 basis 写明合理原因，金额符合人物经济状况。不要为了制造内容而发钱。
+6. 群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。
+7. 朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不能替{{user}}发圈、点赞或评论。
+8. 收到{{user}}的转账时，人物可以按人设用 transfer.respond 收下（accept）或退还（return），也可以暂时不处理。
+11. 收到{{user}}的好友申请时，人物按人设和与{{user}}的关系用 contact.respond 通过（accept）或不通过（decline），也可以暂时不处理；通过后可以接着发一句私聊。人物也可以在剧情里有认识契机时用 contact.request 向{{user}}发好友申请（不能直接成为联系人）。
+12. 群成员可以按人设退群（group.leave，basis 写原因），但不要随意让人退群。
+9. 没有合理的新内容就返回空数组。不是每个人每轮都要说话。图片只用文字描述，写在 content.image。
+10. 只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容。
+
+输出格式（只输出这一个块，不要其他文字）：
+<stphone_update>
+{"v":${PROTOCOL_VERSION},"proposals":[
+  {"ref":"m1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"text":"…"},"basis":"一句话依据"},
+  {"ref":"u1","type":"dm.send","kind":"new","origin":"extracted","actor":"user","to":"<人物ID>","content":{"text":"玩家原话","quote":true}},
+  {"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"},
+  {"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}},
+  {"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"},
+  {"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"},
+  {"ref":"t1","type":"transfer.send","origin":"npc_initiative","actor":"<人物ID>","to":"user","amount":52.5,"note":"奶茶钱","basis":"原因"},
+  {"ref":"r1","type":"transfer.respond","origin":"npc_initiative","actor":"<人物ID>","transfer":"<转账ID>","action":"accept"},
+  {"ref":"n1","type":"person.create","kind":"new","origin":"extracted","person":{"name":"…","summary":"一句设定"}},
+  {"ref":"k1","type":"contact.add","kind":"new","origin":"extracted","to":"$n1"},
+  {"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]},
+  {"ref":"f1","type":"contact.respond","origin":"npc_initiative","actor":"<人物ID>","action":"accept"},
+  {"ref":"f2","type":"contact.request","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"打招呼的话"}},
+  {"ref":"x1","type":"group.leave","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","basis":"原因"}
+]}
+</stphone_update>`;
+
+export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput): { system: string; user: string } {
+  const groups = groupStates(a, chat);
+  const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
+  const people = Object.values(a.people).map(p => {
+    const c = a.contacts[p.id];
+    const rel = c ? (c.blocked ? '联系人（本 App 已拉黑）' : '联系人') : '非联系人';
+    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join('、')}）` : ''}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}`;
+  });
+  const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
+
+  const recentDm: string[] = [];
+  for (const conv of Object.values(a.convs)) {
+    if (conv.kind === 'group') continue;
+    if (narrow && conv.personId !== input.scopePersonId) continue;
+    const msgs = a.events
+      .filter(e => (e.type === 'dm.send' || e.type === 'transfer.send') && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId))
+      .slice(-8);
+    if (!msgs.length) continue;
+    recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
+    for (const e of msgs) recentDm.push(`  [${e.id}] ${describeEvent(a, e, { groupNames })}`);
+  }
+
+  const groupLines: string[] = [];
+  for (const g of groups.values()) {
+    if (narrow && g.id !== input.scopeGroupId) continue;
+    groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
+    const msgs = a.events.filter(e => e.type === 'group.send' && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    for (const e of msgs) groupLines.push(`  [${e.id}] ${who(a, e.actor)}：${contentOf(e)}`);
+  }
+
+  const momentLines: string[] = [];
+  if (!narrow || input.scopeMoments) {
+    for (const m of momentStates(a, chat).slice(0, 6)) {
+      if (m.actor !== 'user' && (!a.contacts[m.actor] || a.contacts[m.actor]!.blocked)) continue;
+      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${m.image ? ` [图片：${m.image}]` : ''}${m.visibility === 'private' ? '（仅自己可见，别人看不到）' : ''}`);
+      if (m.likes.length) momentLines.push(`  赞：${m.likes.map(x => who(a, x)).join('、')}`);
+      for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
+    }
+  }
+
+  const pendingToNpc = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && t.from === 'user');
+  const pendingRequests = friendRequests(a, chat).filter(r => r.status === 'pending' && r.from === 'user');
+  const wallet = walletState(a, chat);
+
+  const task =
+    input.mode === 'reply'
+      ? '任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。'
+      : input.mode === 'refresh'
+        ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ''}」` : input.scopeMoments ? '朋友圈' : '全部会话'}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。`
+        : input.scopeGroupId
+          ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ''}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。`
+          : input.scopeMoments
+            ? '任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。'
+            : input.scopePersonId && pendingRequests.some(r => r.to === input.scopePersonId)
+              ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。`
+              : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : '对方'} 发了消息${pendingToNpc.some(t => t.to === input.scopePersonId) ? '（其中有待领取的转账）' : ''}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
+
+  const sections = [
+    `【角色与世界设定摘录】\n${input.lore || '（无）'}`,
+    `【人物列表】\n${people.length ? people.join('\n') : '（暂无人物）'}`,
+    `【私聊记录（最近）】\n${recentDm.length ? recentDm.join('\n') : '（暂无）'}`,
+  ];
+  if (groupLines.length) sections.push(`【群聊】\n${groupLines.join('\n')}`);
+  if (momentLines.length) sections.push(`【朋友圈（最近）】\n${momentLines.join('\n')}`);
+  if (pendingToNpc.length) sections.push(`【{{user}} 发出、对方尚未领取的转账】\n${pendingToNpc.map(t => `转账 ${t.id}｜给 ${displayName(a, t.to)}(${t.to})｜${formatMoney(t.amount, wallet.currency)}${t.note ? `｜备注：${t.note}` : ''}`).join('\n')}`);
+  if (pendingRequests.length)
+    sections.push(`【{{user}} 发出、对方尚未回应的好友申请】\n${pendingRequests.map(r => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ? `｜附言：${r.greeting}` : ''}`).join('\n')}`);
+  sections.push(`【最近剧情】\n${input.recentStory.map(m => `${m.speaker}：${m.text}`).join('\n') || '（无）'}`);
+  if (input.mode === 'reply') sections.push(`【本轮玩家输入】\n${input.userInput ?? '（无）'}`, `【本轮正文回复】\n${input.replyText ?? ''}`);
+  sections.push(task);
+
+  const sub = (s: string) => s.replaceAll('{{user}}', input.userName).replaceAll('{{char}}', input.charName);
+  return { system: sub(RULES), user: sub(sections.join('\n\n')) };
+}

@@ -1,0 +1,210 @@
+/**
+ * SillyTavern 宿主适配。只通过全局 SillyTavern.getContext() 访问酒馆，不直接 import 酒馆内部模块，
+ * 避免扩展安装路径不同导致导入失败。接口依据见 docs/host-notes.md。
+ */
+import { newId, type ChatView } from '../core/archive.ts';
+import type { Persister } from '../core/store.ts';
+import type { Anchor, Archive } from '../core/types.ts';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare global {
+  // eslint-disable-next-line no-var
+  var SillyTavern: { getContext(): any } | undefined;
+}
+
+export const META_KEY = 'stphone';
+export const SETTINGS_KEY = 'stphone';
+export const INJECT_KEY = 'stphone_state';
+
+export function ctx(): any {
+  const st = globalThis.SillyTavern;
+  if (!st) throw new Error('没有检测到 SillyTavern');
+  return st.getContext();
+}
+
+export function hasChat(): boolean {
+  const c = ctx();
+  return !!c.chatId && (c.characterId !== undefined || !!c.groupId);
+}
+
+export function chatKey(): string {
+  const c = ctx();
+  return c.groupId ? `g:${c.groupId}:${c.chatId}` : `c:${c.characterId}:${c.chatId}`;
+}
+
+export function integrity(): string {
+  return String(ctx().chatMetadata?.integrity ?? '');
+}
+
+/** 给每条楼层盖稳定 ID。放在消息对象顶层（extra 会随回复切换被替换），随聊天文件保存。 */
+export function chatView(): ChatView {
+  const chat: any[] = ctx().chat ?? [];
+  return {
+    messages: chat.map(m => {
+      if (!m.stphone_mid) m.stphone_mid = newId('m');
+      return {
+        mid: String(m.stphone_mid),
+        swipe: Number(m.swipe_id ?? 0),
+        isUser: !!m.is_user,
+        isSystem: !!m.is_system,
+        text: String(m.mes ?? ''),
+      };
+    }),
+  };
+}
+
+export function messageAt(index: number): any {
+  return ctx().chat?.[index];
+}
+
+/**
+ * 玩家手机操作、刷新、回应所依附的楼层：最后一条玩家消息（不区分回复序号）。
+ * 重新生成角色回复不会让它们消失；删除到这条玩家消息之前（剧情回退）才会失效。
+ */
+export function opsAnchor(): Anchor | null {
+  const view = chatView();
+  for (let i = view.messages.length - 1; i >= 0; i--) {
+    const m = view.messages[i];
+    if (m && m.isUser && !m.isSystem) return { mid: m.mid };
+  }
+  const first = view.messages[0];
+  return first ? { mid: first.mid } : null;
+}
+
+export function replyAnchor(index: number): Anchor | null {
+  const m = messageAt(index);
+  if (!m || m.is_user || m.is_system) return null;
+  chatView();
+  return { mid: String(m.stphone_mid), swipe: Number(m.swipe_id ?? 0) };
+}
+
+/** 回读服务器上的聊天文件头，确认存档版本确实写入。 */
+async function readSavedArchive(): Promise<{ archiveId?: string; rev?: number } | undefined> {
+  const c = ctx();
+  let res: Response;
+  if (c.groupId) {
+    res = await fetch('/api/chats/group/get', {
+      method: 'POST',
+      headers: c.getRequestHeaders(),
+      cache: 'no-cache',
+      body: JSON.stringify({ id: c.chatId }),
+    });
+  } else {
+    const ch = c.characters?.[c.characterId];
+    if (!ch) return undefined;
+    res = await fetch('/api/chats/get', {
+      method: 'POST',
+      headers: c.getRequestHeaders(),
+      cache: 'no-cache',
+      body: JSON.stringify({ ch_name: ch.name, file_name: c.chatId, avatar_url: ch.avatar }),
+    });
+  }
+  if (!res.ok) throw new Error(`回读失败（${res.status}）`);
+  const data = await res.json();
+  const header = Array.isArray(data) ? data[0] : undefined;
+  return header?.chat_metadata?.[META_KEY];
+}
+
+export function makePersister(opts: { verify: () => boolean }): Persister {
+  return {
+    async save(next: Archive, saveOpts?: { light?: boolean }) {
+      const c = ctx();
+      const meta = c.chatMetadata;
+      if (!meta) throw new Error('当前没有打开的聊天');
+      const prev = meta[META_KEY];
+      meta[META_KEY] = next;
+      try {
+        await c.saveMetadata();
+        if (ctx().chatMetadata !== meta) throw new Error('保存期间切换了聊天');
+        if (opts.verify() && !saveOpts?.light) {
+          const saved = await readSavedArchive();
+          if (!saved || saved.archiveId !== next.archiveId || saved.rev !== next.rev) {
+            throw new Error('聊天文件中没有找到刚保存的手机数据，可能保存失败');
+          }
+        }
+      } catch (e) {
+        if (ctx().chatMetadata === meta) meta[META_KEY] = prev;
+        throw e;
+      }
+    },
+  };
+}
+
+export async function generateQuiet(req: { system: string; user: string }): Promise<string> {
+  const out = await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user });
+  return String(out ?? '');
+}
+
+/** 注入到主模型的手机状态。position 1 = 聊天内指定深度，role 0 = system。 */
+export function setInjection(text: string, depth: number): void {
+  const c = ctx();
+  const value = text ? text.replaceAll('{{user}}', String(c.name1 ?? '{{user}}')) : '';
+  c.setExtensionPrompt(INJECT_KEY, value, 1, depth, false, 0);
+}
+
+export function names(): { user: string; char: string } {
+  const c = ctx();
+  return { user: String(c.name1 ?? '我'), char: String(c.name2 ?? '') };
+}
+
+/** 角色卡与人设摘录，按字数上限截断。世界书条目在后续版本接入。 */
+export function loreExcerpt(limit = 2500): string {
+  const c = ctx();
+  let fields: any = {};
+  try {
+    fields = c.getCharacterCardFields?.() ?? {};
+  } catch {
+    fields = {};
+  }
+  const parts = [
+    fields.description && `【角色】${fields.description}`,
+    fields.personality && `【性格】${fields.personality}`,
+    fields.scenario && `【场景】${fields.scenario}`,
+    fields.persona && `【{{user}} 人设】${fields.persona}`,
+  ].filter(Boolean) as string[];
+  const text = parts.join('\n');
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+export function recentStory(beforeIndex: number, count = 6, perMessage = 600): { speaker: string; text: string }[] {
+  const chat: any[] = ctx().chat ?? [];
+  const out: { speaker: string; text: string }[] = [];
+  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count; i--) {
+    const m = chat[i];
+    if (!m || m.is_system) continue;
+    const t = String(m.mes ?? '');
+    out.unshift({ speaker: String(m.name ?? (m.is_user ? '玩家' : '角色')), text: t.length > perMessage ? `${t.slice(0, perMessage)}…` : t });
+  }
+  return out;
+}
+
+export function lastUserTextBefore(index: number): string | undefined {
+  const chat: any[] = ctx().chat ?? [];
+  for (let i = index - 1; i >= 0; i--) {
+    const m = chat[i];
+    if (m?.is_user && !m.is_system) return String(m.mes ?? '');
+  }
+  return undefined;
+}
+
+export function getSettings<T extends object>(defaults: T): T {
+  const c = ctx();
+  const all = c.extensionSettings;
+  const cur = all[SETTINGS_KEY];
+  all[SETTINGS_KEY] = deepMerge(structuredClone(defaults), cur ?? {});
+  return all[SETTINGS_KEY] as T;
+}
+
+export function saveSettings(): void {
+  ctx().saveSettingsDebounced();
+}
+
+function deepMerge<T>(base: T, over: any): T {
+  if (!over || typeof over !== 'object' || Array.isArray(over)) return base;
+  const out: any = base;
+  for (const [k, v] of Object.entries(over)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object') out[k] = deepMerge(out[k], v);
+    else if (v !== undefined) out[k] = v;
+  }
+  return out;
+}

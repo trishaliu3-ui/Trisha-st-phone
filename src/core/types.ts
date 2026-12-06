@@ -1,0 +1,150 @@
+/**
+ * 小手机正式存档的数据结构。
+ * 存档保存在聊天元数据 chat_metadata.stphone 中，是该聊天唯一的正式剧情状态来源。
+ */
+
+export const ARCHIVE_VERSION = 1;
+export const PROTOCOL_VERSION = 1;
+
+/** 楼层锚点：插件给每条酒馆消息盖的稳定 ID（message.extra.stphone_mid）+ 回复序号。 */
+export interface Anchor {
+  mid: string;
+  /** 省略时表示锚定整条楼层，不区分回复序号（用于玩家手机操作及其回应）。 */
+  swipe?: number;
+}
+
+export type EventStatus = 'proposed' | 'needs_info' | 'committed' | 'rejected' | 'cancelled';
+
+export type SourceKind =
+  /** 正文回复完成后的自动更新 */
+  | 'reply'
+  /** 玩家在手机界面的按钮操作 */
+  | 'phone_op'
+  /** 对玩家手机操作的回应生成 */
+  | 'phone_reply'
+  /** 玩家点击刷新 */
+  | 'refresh';
+
+export interface EventSource {
+  kind: SourceKind;
+  /** 程序生成的请求或操作 ID */
+  requestId: string;
+  /** 事件依附的楼层；楼层不存在或回复序号不符时事件失效（不显示、不注入）。 */
+  anchor: Anchor | null;
+}
+
+export type Origin = 'user' | 'extracted' | 'npc_initiative' | 'system';
+
+export type EventType =
+  | 'dm.send'
+  | 'contact.add'
+  | 'contact.block'
+  | 'contact.unblock'
+  | 'person.create'
+  | 'group.create'
+  | 'group.invite'
+  | 'group.leave'
+  | 'group.kick'
+  | 'group.rename'
+  | 'contact.request'
+  | 'contact.respond'
+  | 'group.send'
+  | 'moment.post'
+  | 'moment.like'
+  | 'moment.unlike'
+  | 'moment.comment'
+  | 'transfer.send'
+  | 'transfer.accept'
+  | 'transfer.return'
+  | 'wallet.init'
+  | 'wallet.adjust';
+
+/** 消息内容类型：图片只保存文字描述 */
+export type MsgKind = 'text' | 'image';
+
+export interface PhoneEvent {
+  id: string;
+  /** 存档内单调递增序号，决定发生顺序 */
+  seq: number;
+  type: EventType;
+  status: EventStatus;
+  origin: Origin;
+  /** 'user' 或人物 ID */
+  actor: string;
+  payload: Record<string, unknown>;
+  source: EventSource;
+  /** 玩家操作的幂等 ID；同一 opId 只提交一次 */
+  opId?: string;
+  /** 拒绝或待补充的原因 */
+  reason?: string;
+  /** 已被哪条正文回复计入（用于 MVU 判断与防重复注入） */
+  countedBy?: Anchor;
+  createdAt: number;
+}
+
+export type PersonSource = 'manual' | 'worldbook' | 'character' | 'story' | 'generated';
+
+export interface Person {
+  id: string;
+  name: string;
+  aliases: string[];
+  source: PersonSource;
+  /** 一句人物设定 */
+  summary: string;
+  speechStyle?: string;
+  /** 自动生成的人物所属的楼层；手动创建的人物为空，不随重新生成删除 */
+  anchor?: Anchor | null;
+}
+
+export interface Contact {
+  personId: string;
+  app: 'messages';
+  remark?: string;
+  blocked: boolean;
+  pinned: boolean;
+  muted: boolean;
+  addedSeq: number;
+  /** 建立这条联系的事件；该事件失效（回复被重新生成等）时联系也失效 */
+  eventId?: string;
+}
+
+export interface Conversation {
+  id: string;
+  app: 'messages';
+  kind: 'dm' | 'group';
+  /** 私聊对象；群聊时为群 ID */
+  personId: string;
+  /** 玩家已读到的事件 seq */
+  readSeq: number;
+  /** 本地删除会话时的 seq：此前的消息不再显示 */
+  clearedSeq: number;
+  hidden: boolean;
+}
+
+export interface Lineage {
+  parentArchiveId: string;
+  forkedAt: number;
+}
+
+export interface Archive {
+  v: number;
+  archiveId: string;
+  /** 绑定的聊天文件 integrity；不一致说明是分支或复制来的 */
+  boundIntegrity: string;
+  lineage: Lineage[];
+  /** 运行代次：每次恢复/分叉 +1，使在途请求失效 */
+  epoch: number;
+  /** 状态版本：每次成功提交 +1 */
+  rev: number;
+  seq: number;
+  people: Record<string, Person>;
+  contacts: Record<string, Contact>;
+  convs: Record<string, Conversation>;
+  events: PhoneEvent[];
+  /** 本地删除的单条消息事件 ID */
+  deletedEvents: string[];
+  /** 撤销（作废）的事件 ID */
+  revokedEvents: string[];
+  /** opId → 事件 ID，防止重复提交 */
+  ops: Record<string, string>;
+}

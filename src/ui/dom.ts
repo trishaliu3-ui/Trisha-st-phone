@@ -1,0 +1,128 @@
+type Attrs = Record<string, unknown> & { class?: string; style?: Partial<CSSStyleDeclaration> | string; dataset?: Record<string, string> };
+type Child = Node | string | number | null | undefined | false;
+
+/** 极简 DOM 构造。文字一律作为文本节点插入，不解析 HTML，防止模型或玩家内容注入脚本。 */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs | null = null, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') el.className = String(v);
+      else if (k === 'style') {
+        if (typeof v === 'string') el.setAttribute('style', v);
+        else Object.assign(el.style, v);
+      } else if (k === 'dataset') Object.assign(el.dataset, v as Record<string, string>);
+      else if (k === 'value') (el as unknown as { value: string }).value = String(v);
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
+      else if (k in el && typeof v !== 'string') (el as unknown as Record<string, unknown>)[k] = v;
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** 由内置路径数据生成图标（内容是常量，不来自用户输入）。 */
+export function icon(name: keyof typeof ICONS, size = 22): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of ICONS[name]) {
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+export const ICONS = {
+  chat: ['M4 5h16v11H9l-5 4z'],
+  person: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6'],
+  gear: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19 12l2-1-1-3-2 .2-1.4-1.4.2-2-3-1-1 2h-2l-1-2-3 1 .2 2L5.6 7.2 3.6 7l-1 3 2 1v2l-2 1 1 3 2-.2 1.4 1.4-.2 2 3 1 1-2h2l1 2 3-1-.2-2 1.4-1.4 2 .2 1-3-2-1z'],
+  back: ['M15 5l-7 7 7 7'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 5v6h-6'],
+  more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
+  send: ['M5 12l14-7-6 14-2-6z'],
+  me: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M5 20h14'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
+  reset: ['M4 4v6h6', 'M4 10a8 8 0 1 1 2 6'],
+  minus: ['M5 12h14'],
+  grid: ['M5 5h5v5H5z', 'M14 5h5v5h-5z', 'M5 14h5v5H5z', 'M14 14h5v5h-5z'],
+  swap: ['M7 7h12l-3-3', 'M17 17H5l3 3'],
+  exchange: ['M6 9h12l-3.5-3.5', 'M18 15H6l3.5 3.5'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
+  undo: ['M9 7L5 11l4 4', 'M5 11h9a5 5 0 0 1 0 10h-2'],
+  heart2: ['M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'],
+  comment: ['M4 5h16v11H9l-5 4z'],
+  palette: ['M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.8-1.5 1.7-1.5H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z', 'M7.5 11h.01', 'M10 7h.01', 'M15 7.5h.01'],
+  split: ['M4 5h16v14H4z', 'M12 5v14'],
+  moments: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 3l3 9', 'M21 12l-9 3', 'M12 21l-3-9', 'M3 12l9-3'],
+  square: ['M9 4L7 20', 'M17 4l-2 16', 'M4 9h16', 'M3 15h16'],
+  wallet: ['M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4z', 'M4 7l11-3v3', 'M16 13h2'],
+  bag: ['M5 8h14l-1 12H6z', 'M9 8V6a3 3 0 0 1 6 0v2'],
+  calendar: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4'],
+  weather: ['M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11 2 3 3 0 0 0 1 6z', 'M16 4v2', 'M20 7l-1.5 1'],
+  photo: ['M4 5h16v14H4z', 'M4 16l5-5 4 4 3-3 4 4', 'M15.5 9h.01'],
+  star: ['M12 4l2.5 5.2 5.5.8-4 3.9 1 5.6L12 17l-5 2.5 1-5.6-4-3.9 5.5-.8z'],
+  note: ['M6 3h9l3 3v15H6z', 'M9 10h6', 'M9 14h6', 'M9 18h4'],
+  book: ['M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z', 'M5 17a3 3 0 0 1 3-3h11'],
+  search: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-4-4'],
+  heart: ['M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'],
+  unfold: ['M4 5h7v14H4z', 'M13 5h7v14h-7z'],
+  fold: ['M7 5h10v14H7z', 'M12 5v14'],
+  smile: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8', 'M9 9.5h.01', 'M15 9.5h.01'],
+  quote: ['M9 7H5v6h4l-2 4', 'M19 7h-4v6h4l-2 4'],
+} as const;
+
+/** 由名字生成稳定的头像底色。 */
+const AVATAR_PALETTE: [string, string][] = [
+  ['#ffb199', '#ff7a7a'],
+  ['#ffd27a', '#ff9f43'],
+  ['#9be7c4', '#3cc48d'],
+  ['#8fd3fe', '#4a9df8'],
+  ['#b9b4ff', '#7c6cf2'],
+  ['#ffaad8', '#f0679f'],
+  ['#a6e3e9', '#4fb3bf'],
+  ['#d7c4a8', '#a88b67'],
+];
+
+function seedIndex(seed: string): number {
+  let n = 0;
+  for (const ch of seed) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  return n % AVATAR_PALETTE.length;
+}
+
+/** 由名字生成稳定的头像底色（纯色，用于小图标） */
+export function avatarColor(seed: string): string {
+  return AVATAR_PALETTE[seedIndex(seed)]![1];
+}
+
+/** 柔和渐变头像：首字白色，圆角方形（与 iOS 图标同一种圆角） */
+export function avatar(name: string, size = 40): HTMLElement {
+  const [a, b] = AVATAR_PALETTE[seedIndex(name)]!;
+  return h(
+    'div',
+    {
+      class: 'sp-avatar',
+      style: { width: `${size}px`, height: `${size}px`, background: `linear-gradient(145deg, ${a}, ${b})`, fontSize: `${Math.round(size * 0.42)}px`, borderRadius: `${Math.round(size * 0.28)}px` },
+    },
+    Array.from(name)[0] ?? '?',
+  );
+}
+
+export function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(Math.max(v, lo), Math.max(lo, hi));
+}

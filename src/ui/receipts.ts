@@ -1,0 +1,82 @@
+import type { PhoneApp } from '../app.ts';
+import { isAnchorActive } from '../core/archive.ts';
+import { formatMoney, groupStates, transferStates } from '../core/social.ts';
+import type { PhoneEvent } from '../core/types.ts';
+import { displayName } from '../core/views.ts';
+import * as host from '../host/st.ts';
+import { avatarColor, h } from './dom.ts';
+
+const HOST_CLASS = 'stphone-receipt-host';
+const TYPES = ['dm.send', 'group.send', 'transfer.send', 'moment.post'];
+
+/**
+ * 正文里的只读手机卡片：内容直接取自正式事件，不含任何按钮、输入框或链接。
+ * 只处理插件自己的挂载节点，不动正文文字和其他扩展的内容。
+ */
+export function renderReceipts(app: PhoneApp, enabled: boolean): void {
+  const chatEl = document.getElementById('chat');
+  if (!chatEl) return;
+  const s = app.state;
+  const view = s ? app.chat() : null;
+  const groups = s && view ? groupStates(s, view) : new Map<string, { name: string }>();
+  const transfers = s && view ? transferStates(s, view) : new Map<string, { status: string }>();
+  for (const mes of Array.from(chatEl.querySelectorAll<HTMLElement>('.mes[mesid]'))) {
+    mes.querySelector(`:scope .${HOST_CLASS}`)?.remove();
+    if (!enabled || !s || !view) continue;
+    const msg = host.messageAt(Number(mes.getAttribute('mesid')));
+    if (!msg?.stphone_mid || msg.is_user) continue;
+    const anchor = { mid: String(msg.stphone_mid), swipe: Number(msg.swipe_id ?? 0) };
+    const events = s.events.filter(
+      e =>
+        TYPES.includes(e.type) &&
+        e.source.kind === 'reply' &&
+        e.source.anchor?.mid === anchor.mid &&
+        e.source.anchor?.swipe === anchor.swipe &&
+        (e.status === 'committed' || e.status === 'needs_info') &&
+        !s.revokedEvents.includes(e.id) &&
+        isAnchorActive(e.source.anchor, view),
+    );
+    if (!events.length) continue;
+    const byConv = new Map<string, PhoneEvent[]>();
+    for (const e of events) {
+      const key = e.type === 'group.send' ? `g:${String(e.payload.group)}` : e.type === 'moment.post' ? `m:${e.id}` : `d:${e.actor === 'user' ? String(e.payload.to) : e.actor}`;
+      byConv.set(key, [...(byConv.get(key) ?? []), e]);
+    }
+    const cards = [...byConv].map(([key, evs]) => {
+      const kind = key[0];
+      const id = key.slice(2);
+      const title = kind === 'g' ? (groups.get(id)?.name ?? '群聊') : kind === 'm' ? `${displayName(s, evs[0]!.actor)} 的朋友圈` : displayName(s, id);
+      const seed = kind === 'd' ? (s.people[id]?.name ?? title) : title;
+      const line = (e: PhoneEvent) => {
+        const after = e.status === 'needs_info' ? '待确认，尚未发送' : e.origin !== 'extracted' ? '这段正文之后收到' : '';
+        let content: HTMLElement;
+        if (e.type === 'transfer.send') {
+          const t = transfers.get(String(e.payload.transfer));
+          const st = e.status === 'needs_info' ? '待确认' : !t ? '' : t.status === 'pending' ? '待领取' : t.status === 'accepted' ? '已收款' : '已退还';
+          content = h('div', { class: 'spr-transfer' }, h('b', null, formatMoney(Number(e.payload.amount))), h('span', null, `转账 · ${st}`));
+        } else if (e.type === 'moment.post') {
+          content = h('div', { class: 'spr-bubble' }, String(e.payload.text ?? ''), e.payload.image ? `\n[图片：${String(e.payload.image)}]` : '');
+        } else {
+          content = h('div', { class: 'spr-bubble' }, e.payload.kind === 'image' ? `[图片：${String(e.payload.text ?? '')}]` : String(e.payload.text ?? ''));
+        }
+        return h(
+          'div',
+          { class: `spr-msg ${e.actor === 'user' ? 'spr-mine' : 'spr-other'}` },
+          kind === 'g' && e.actor !== 'user' ? h('div', { class: 'spr-sender' }, displayName(s, e.actor)) : null,
+          content,
+          after ? h('div', { class: `spr-note${e.status === 'needs_info' ? '' : ' spr-after'}` }, after) : null,
+        );
+      };
+      return h(
+        'div',
+        { class: 'stphone-receipt', role: 'figure', 'aria-label': `手机：${title}` },
+        h('div', { class: 'spr-head' }, h('span', { class: 'spr-av', style: { background: avatarColor(seed) } }, Array.from(title)[0] ?? '?'), h('span', { class: 'spr-name' }, title)),
+        h('div', { class: 'spr-body' }, evs.map(line)),
+      );
+    });
+    const hostEl = h('div', { class: HOST_CLASS }, cards);
+    const text = mes.querySelector('.mes_text');
+    if (text) text.after(hostEl);
+    else mes.querySelector('.mes_block')?.append(hostEl);
+  }
+}
