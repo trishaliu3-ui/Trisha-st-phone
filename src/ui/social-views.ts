@@ -51,7 +51,8 @@ export function sheet(
   check?: { label: string; key: string },
 ): Promise<string[] | null> {
   return new Promise(resolve => {
-    const pane = phone.creating;
+    // 弹窗在用户操作时打开：放在当前看得见的屏上
+    const pane = phone.activePane;
     const inputs = fields.map(f =>
       f.multiline
         ? (h('textarea', { class: 'sp-field', rows: 3, placeholder: f.placeholder ?? '', value: f.value ?? '' }) as HTMLTextAreaElement)

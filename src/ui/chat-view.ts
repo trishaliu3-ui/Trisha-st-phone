@@ -891,7 +891,7 @@ function convView(ref: ConvRef) {
 /** 聊天里的分享卡片 */
 export function shareCard(sh: ShareContent, onOpen: () => void): HTMLElement {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : 'link';
+  const glyph: Parameters<typeof icon>[0] = sh.source === 'moment' ? 'moments' : sh.source === 'chat' ? 'chat' : sh.source === 'square' ? 'square' : sh.source === 'calendar' ? 'calendar' : sh.source === 'shop' ? 'bag' : 'link';
   const lines = sh.items?.length ? sh.items.slice(0, 3).map(i => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     'button',
@@ -969,7 +969,8 @@ export function openShare(phone: Phone, share: ShareContent): void {
 /** 选一个人（拍一拍、@ 等） */
 export function pickPerson(phone: Phone, title: string, people: { id: string; name: string }[]): Promise<string | null> {
   return new Promise(resolve => {
-    const pane = phone.creating;
+    // 弹窗在用户操作时打开：放在当前看得见的屏上
+    const pane = phone.activePane;
     const close = (v: string | null) => {
       mask.remove();
       resolve(v);

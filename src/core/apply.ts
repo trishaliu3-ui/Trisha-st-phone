@@ -7,6 +7,7 @@ import { applyEvolve } from './persona.ts';
 import { applyClock, dmReadState } from './clock.ts';
 import { applyCalendar } from './calendar.ts';
 import { applySquare, type SquareBatch } from './square.ts';
+import { applyShop } from './shop.ts';
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -305,6 +306,10 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       }
 
       default: {
+        if (type.startsWith('shop.')) {
+          const r = applyShop(a, p, ctx, sqBatch.counts);
+          return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+        }
         if (type.startsWith('sq.')) {
           const r = applySquare(a, p, ctx, sqBatch, ref);
           return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });

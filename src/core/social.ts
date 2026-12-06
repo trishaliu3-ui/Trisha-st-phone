@@ -176,6 +176,20 @@ export function walletState(a: Archive, chat: ChatView): WalletState {
       }
     }
   }
+  // 商店：下单扣款、退款退回
+  for (const e of effective(a, chat, ['shop.order', 'shop.refund'])) {
+    if (e.type === 'shop.order') {
+      const total = Number(e.payload.total) || 0;
+      const lines = (e.payload.lines as { name: string }[]) ?? [];
+      const to = String(e.payload.to ?? 'user');
+      w.balance -= total;
+      w.ledger.push({ seq: e.seq, label: `购物：${lines.map(l => l.name).join('、').slice(0, 24)}${to !== 'user' ? `（送给 ${a.people[to]?.name ?? '对方'}）` : ''}`, delta: -total, status: 'done' });
+    } else {
+      const amount = Number(e.payload.amount) || 0;
+      w.balance += amount;
+      w.ledger.push({ seq: e.seq, label: '购物退款', delta: amount, status: 'done' });
+    }
+  }
   w.available = w.balance - w.frozen;
   w.ledger.sort((x, y) => y.seq - x.seq);
   return w;

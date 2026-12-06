@@ -6,6 +6,7 @@ import { recalledMap, redPacketStates, richLabel } from './wechat.ts';
 import { chatTimeLabel, parts, storyNow, timeline, timeStr, WEEKDAYS, type StoryTime } from './clock.ts';
 import { lunarOf, upcoming } from './calendar.ts';
 import { describeSquare, squareRelated, squareState, type SquareState } from './square.ts';
+import { describeOrder, shopState } from './shop.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -148,6 +149,12 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ''}」` : `给 ${who(a, p.to ?? '')}`}（已领 ${p.grabs.length}/${p.count}）`);
   }
   if (a.sqMe?.name && sq.posts.size) history.push(`- {{user}} 在广场（公开社交平台）的网名是「${a.sqMe.name}」@${a.sqMe.handle}，粉丝 ${sq.followers.size}；${a.sqMe.public ? '认识 {{user}} 的人知道这个账号是 TA' : '路人和认识的人都不知道这个账号是 {{user}}，除非剧情里公开过'}${a.sqMe.locked ? '；帖子受保护，只有关注者能看到' : ''}`);
+  // 商店：在路上的快递、最近三天送达的东西（礼物送达后对方知道）
+  const shop = shopState(a, chat);
+  for (const o of shop.orders.slice(0, 20)) {
+    const recent = o.stage !== 'delivered' || shop.now - (o.at + o.span) < 3 * 1440;
+    if (recent && !(o.refunded && o.to === 'user')) history.push(`- ${describeOrder(a, o, id => who(a, id), shop.now)}`);
+  }
   if (history.length) out.push('【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】', ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push('【手机日历：接下来 7 天】', ...soon.map(x => `- ${x}`));
@@ -190,6 +197,8 @@ export interface UpdateInput {
   memory?: string;
   /** 日历里是否包含现实节日 */
   festivals?: boolean;
+  /** 送给 scopePersonId 的礼物刚送到 */
+  giftArrived?: string;
 }
 
 const RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
@@ -316,6 +325,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
           ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ''}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。`
           : input.scopeMoments
             ? '任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。'
+            : input.giftArrived && input.scopePersonId
+              ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按人设、两人的关系和对方此刻的状态，判断 TA 会不会发消息回应、说什么（可以惊喜、害羞、嘴硬、追问为什么送、觉得太贵想退回，也可以先不回）。匿名送的，对方可能猜是谁，也可能问 {{user}}。`
             : input.scopePersonId && pendingRequests.some(r => r.to === input.scopePersonId)
               ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。`
               : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : '对方'} 发了消息${pendingToNpc.some(t => t.to === input.scopePersonId) ? '（其中有待领取的转账）' : ''}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
@@ -339,6 +350,11 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
         .map(p => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ''}」` : `发给 ${who(a, p.to ?? '')}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map(g => who(a, g.actor)).join('、')}）` : ''}`)
         .join('\n')}`,
     );
+  const gifts = shopState(a, chat).orders.filter(o => o.to !== 'user' && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  if (gifts.length) {
+    const now = shopState(a, chat).now;
+    sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】\n${gifts.map(o => describeOrder(a, o, id => `${displayName(a, id)}(${id})`, now)).join('\n')}`);
+  }
   if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】\n${input.stickers.join('、')}`);
   sections.push(`【最近剧情】\n${input.recentStory.map(m => `${m.speaker}：${m.text}`).join('\n') || '（无）'}`);
   if (input.mode === 'reply') sections.push(`【本轮玩家输入】\n${input.userInput ?? '（无）'}`, `【本轮正文回复】\n${input.replyText ?? ''}`);

@@ -1,5 +1,5 @@
 // src/core/wechat.ts
-var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程" };
+var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品" };
 function cleanShare(sh) {
   if (!sh) return null;
   const title = String(sh.title ?? "").trim().slice(0, 80);
@@ -407,6 +407,19 @@ function walletState(a, chat) {
         w.balance += g.amount;
         w.ledger.push({ seq: g.seq, label: `领取 ${name(p.from)} 的红包`, delta: g.amount, status: "done" });
       }
+    }
+  }
+  for (const e of effective(a, chat, ["shop.order", "shop.refund"])) {
+    if (e.type === "shop.order") {
+      const total = Number(e.payload.total) || 0;
+      const lines = e.payload.lines ?? [];
+      const to = String(e.payload.to ?? "user");
+      w.balance -= total;
+      w.ledger.push({ seq: e.seq, label: `购物：${lines.map((l) => l.name).join("、").slice(0, 24)}${to !== "user" ? `（送给 ${a.people[to]?.name ?? "对方"}）` : ""}`, delta: -total, status: "done" });
+    } else {
+      const amount = Number(e.payload.amount) || 0;
+      w.balance += amount;
+      w.ledger.push({ seq: e.seq, label: "购物退款", delta: amount, status: "done" });
     }
   }
   w.available = w.balance - w.frozen;
@@ -1146,8 +1159,8 @@ function applyCalendar(a, p, ctx2, resolvePerson) {
   const people = (p.members ?? []).map(resolvePerson).filter((x) => !!x && x !== "failed");
   const payload = cleanItem({ title: p.title ?? p.name ?? "", date: p.date ?? "", ...p.time ? { time: p.time } : {}, ...p.place ? { place: p.place } : {}, ...p.note ? { note: p.note } : {}, kind: "plan", people });
   if (typeof payload === "string") return { outcome: "rejected", reason: payload };
-  const dup3 = calendarItems(a, ctx2.chat).find((i) => i.title === payload.title && i.date === payload.date);
-  if (dup3) return { outcome: "noop", reason: "已经记在日历上了" };
+  const dup4 = calendarItems(a, ctx2.chat).find((i) => i.title === payload.title && i.date === payload.date);
+  if (dup4) return { outcome: "noop", reason: "已经记在日历上了" };
   const e = pushEvent(a, ctx2, { type: "calendar.add", origin: p.origin === "extracted" ? "extracted" : "npc_initiative", actor: "system", payload });
   return { outcome: "committed", eventId: e.id };
 }
@@ -1502,6 +1515,210 @@ function applySquare(a, p, ctx2, batch, ref) {
   }
 }
 
+// src/core/shop.ts
+var STAGE_LABEL = { paid: "待发货", shipped: "已发货", transit: "运输中", delivering: "派送中", delivered: "已签收" };
+var EXPRESS_FEE = 1200;
+var num2 = (v, d = 0) => Number.isFinite(Number(v)) ? Number(v) : d;
+function stagesFor(at, span) {
+  return [
+    { stage: "paid", at },
+    { stage: "shipped", at: at + Math.round(span * 0.15) },
+    { stage: "transit", at: at + Math.round(span * 0.35) },
+    { stage: "delivering", at: at + Math.round(span * 0.85) },
+    { stage: "delivered", at: at + span }
+  ];
+}
+function spanOf(days, ship) {
+  const d = Math.max(0.05, days) * (ship === "express" ? 0.5 : 1);
+  return Math.max(60, Math.round(d * 24 * 60));
+}
+function shopState(a, chat) {
+  const tl = timeline(a, chat);
+  const now2 = tl.now.minutes;
+  const st = { items: /* @__PURE__ */ new Map(), orders: [], now: now2 };
+  const byId = /* @__PURE__ */ new Map();
+  for (const e of a.events) {
+    if (!e.type.startsWith("shop.") || !isEventEffective(a, e, chat)) continue;
+    const p = e.payload;
+    if (e.type === "shop.item") {
+      st.items.set(String(p.item), {
+        id: String(p.item),
+        name: String(p.name ?? ""),
+        price: num2(p.price),
+        ...p.orig ? { orig: num2(p.orig) } : {},
+        shop: String(p.shop ?? ""),
+        desc: String(p.desc ?? ""),
+        image: String(p.image ?? ""),
+        category: String(p.category ?? ""),
+        tags: p.tags ?? [],
+        rating: num2(p.rating, 4.8),
+        sold: num2(p.sold),
+        options: p.options ?? [],
+        days: num2(p.days, 2),
+        reviews: p.reviews ?? [],
+        ...p.reason ? { reason: String(p.reason) } : {},
+        ...p.for ? { for: String(p.for) } : {},
+        ...p.query ? { query: String(p.query) } : {},
+        seq: e.seq
+      });
+    } else if (e.type === "shop.order") {
+      const at = tl.at.get(e.id) ?? now2;
+      const span = num2(p.span, 2880);
+      const steps = stagesFor(at, span);
+      const o = {
+        id: String(p.order),
+        lines: p.lines ?? [],
+        ship: p.ship === "express" ? "express" : "standard",
+        fee: num2(p.fee),
+        total: num2(p.total),
+        to: String(p.to ?? "user"),
+        ...p.note ? { note: String(p.note) } : {},
+        anonymous: !!p.anonymous,
+        ...p.address ? { address: String(p.address) } : {},
+        at,
+        span,
+        stage: "paid",
+        steps,
+        reviews: [],
+        seq: e.seq
+      };
+      byId.set(o.id, o);
+      st.orders.push(o);
+    } else if (e.type === "shop.refund") {
+      const o = byId.get(String(p.order));
+      if (o && !o.refunded) o.refunded = { amount: num2(p.amount), reason: String(p.reason ?? ""), at: tl.at.get(e.id) ?? now2 };
+    } else if (e.type === "shop.review") {
+      const o = byId.get(String(p.order));
+      if (o) o.reviews.push({ item: String(p.item), stars: num2(p.stars, 5), text: String(p.text ?? "") });
+    }
+  }
+  for (const o of st.orders) {
+    const t = o.refunded ? Math.min(now2, o.refunded.at) : now2;
+    o.stage = [...o.steps].reverse().find((s) => s.at <= t)?.stage ?? "paid";
+  }
+  st.orders.sort((x, y) => y.seq - x.seq);
+  return st;
+}
+function orderLabel(o) {
+  return o.lines.map((l) => `${l.name}${l.qty > 1 ? ` ×${l.qty}` : ""}`).join("、");
+}
+function orderStatus(o) {
+  if (o.refunded) return o.stage === "delivered" ? "已退货退款" : "已取消 · 已退款";
+  return STAGE_LABEL[o.stage];
+}
+var dup3 = (a, opId) => a.ops[opId] ? { ok: true, eventId: a.ops[opId], duplicate: true } : null;
+function userOrder(a, ctx2, opId, input, available) {
+  const d = dup3(a, opId);
+  if (d) return d;
+  const st = shopState(a, ctx2.chat);
+  if (!input.lines.length) return { ok: false, reason: "没有选择商品" };
+  if (input.to !== "user" && (!a.people[input.to] || a.people[input.to].status)) return { ok: false, reason: "收件人不存在或联系不上" };
+  const lines = [];
+  let days = 0;
+  for (const l of input.lines) {
+    const it = st.items.get(l.item);
+    if (!it) return { ok: false, reason: "有商品已经下架了" };
+    const qty = Math.max(1, Math.min(99, Math.round(l.qty)));
+    lines.push({ item: it.id, name: it.name, price: it.price, qty, ...l.option ? { option: l.option.slice(0, 40) } : {}, ...it.image ? { image: it.image } : {}, shop: it.shop });
+    days = Math.max(days, it.days);
+  }
+  const fee = input.ship === "express" ? EXPRESS_FEE : 0;
+  const total = lines.reduce((n, l) => n + l.price * l.qty, 0) + fee;
+  if (total > available) return { ok: false, reason: "钱包余额不足" };
+  const e = pushEvent(a, ctx2, {
+    type: "shop.order",
+    origin: "user",
+    actor: "user",
+    payload: {
+      order: newId("od"),
+      lines,
+      ship: input.ship,
+      fee,
+      total,
+      to: input.to,
+      span: spanOf(days, input.ship),
+      ...input.note?.trim() ? { note: input.note.trim().slice(0, 100) } : {},
+      ...input.anonymous ? { anonymous: true } : {},
+      ...input.address?.trim() ? { address: input.address.trim().slice(0, 80) } : {}
+    },
+    opId
+  });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function userRefund(a, ctx2, opId, orderId, reason) {
+  const d = dup3(a, opId);
+  if (d) return d;
+  const o = shopState(a, ctx2.chat).orders.find((x) => x.id === orderId);
+  if (!o) return { ok: false, reason: "订单不存在" };
+  if (o.refunded) return { ok: false, reason: "已经退款了" };
+  if (o.to !== "user" && o.stage === "delivered") return { ok: false, reason: "礼物已经送到对方手里了，不能退" };
+  const e = pushEvent(a, ctx2, { type: "shop.refund", origin: "user", actor: "user", payload: { order: orderId, amount: o.total, reason: reason.trim().slice(0, 60) || "不想要了" }, opId });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function userReview(a, ctx2, opId, orderId, item, stars2, text) {
+  const d = dup3(a, opId);
+  if (d) return d;
+  const o = shopState(a, ctx2.chat).orders.find((x) => x.id === orderId);
+  if (!o || o.stage !== "delivered" || o.refunded) return { ok: false, reason: "签收后才能评价" };
+  if (o.reviews.some((r) => r.item === item)) return { ok: false, reason: "已经评价过了" };
+  const e = pushEvent(a, ctx2, { type: "shop.review", origin: "user", actor: "user", payload: { order: orderId, item, stars: Math.max(1, Math.min(5, Math.round(stars2))), text: text.trim().slice(0, 200) }, opId });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function cartOf(a) {
+  a.shop ??= { cart: [], notified: [] };
+  return a.shop.cart;
+}
+function cartAdd(a, item, qty, option) {
+  const cart = cartOf(a);
+  const same2 = cart.find((c) => c.item === item && (c.option ?? "") === (option ?? ""));
+  if (same2) same2.qty = Math.min(99, same2.qty + qty);
+  else cart.unshift({ id: newId("ct"), item, qty: Math.max(1, Math.min(99, qty)), ...option ? { option } : {}, picked: true });
+}
+function applyShop(a, p, ctx2, counts) {
+  const type = String(p.type);
+  if (type !== "shop.item") return { outcome: "rejected", reason: `不支持的商店操作「${type}」` };
+  counts[type] = (counts[type] ?? 0) + 1;
+  if (counts[type] > 20) return { outcome: "rejected", reason: "超过本轮数量上限" };
+  const q = p.item ?? {};
+  const name = String(q.name ?? "").trim().slice(0, 60);
+  const price = Math.round(num2(q.price) * 100);
+  if (!name || !(price > 0) || price > 1e10) return { outcome: "rejected", reason: "商品缺少名称或价格" };
+  const orig = Math.round(num2(q.orig) * 100);
+  const forP = q.for && a.people[String(q.for)] ? String(q.for) : void 0;
+  const e = pushEvent(a, ctx2, {
+    type: "shop.item",
+    origin: "npc_initiative",
+    actor: "system",
+    payload: {
+      item: newId("it"),
+      name,
+      price,
+      ...orig > price ? { orig } : {},
+      shop: String(q.shop ?? "").slice(0, 30),
+      desc: String(q.desc ?? "").slice(0, 300),
+      image: String(q.image ?? "").slice(0, 160),
+      category: String(q.category ?? "").slice(0, 12),
+      tags: Array.isArray(q.tags) ? q.tags.slice(0, 5).map((t) => String(t).slice(0, 12)) : [],
+      rating: Math.max(1, Math.min(5, Math.round(num2(q.rating, 4.8) * 10) / 10)),
+      sold: Math.max(0, Math.round(num2(q.sold))),
+      options: Array.isArray(q.options) ? q.options.slice(0, 3).map((o) => ({ name: String(o?.name ?? "").slice(0, 10), values: (Array.isArray(o?.values) ? o.values : []).slice(0, 8).map((v) => String(v).slice(0, 20)) })).filter((o) => o.name && o.values.length) : [],
+      days: Math.max(0.05, Math.min(30, num2(q.days, 2))),
+      reviews: Array.isArray(q.reviews) ? q.reviews.slice(0, 4).map((r) => ({ name: String(r?.name ?? "匿名买家").slice(0, 20), stars: Math.max(1, Math.min(5, Math.round(num2(r?.stars, 5)))), text: String(r?.text ?? "").slice(0, 160) })) : [],
+      ...q.reason ? { reason: String(q.reason).slice(0, 100) } : {},
+      ...forP ? { for: forP } : {},
+      ...q.query ? { query: String(q.query).slice(0, 30) } : {}
+    }
+  });
+  return { outcome: "committed", eventId: e.id };
+}
+function describeOrder(a, o, who2, now2) {
+  const what = orderLabel(o);
+  const status = orderStatus(o);
+  if (o.to === "user") return `{{user}} 在网上买了：${what}（${status}）`;
+  const left = o.stage === "delivered" ? "" : `，预计 ${Math.max(1, Math.ceil((o.at + o.span - now2) / 60))} 小时后送到`;
+  return `{{user}} ${o.anonymous ? "匿名" : ""}给 ${who2(o.to)} 买了礼物：${what}${o.note ? `，附言“${o.note}”` : ""}（${status}${o.refunded ? "" : left}）${o.anonymous ? "。对方不知道是谁送的" : ""}`;
+}
+
 // src/core/apply.ts
 var MAX_TEXT = 1e3;
 var MAX_NAME = 40;
@@ -1709,6 +1926,10 @@ function applyProposals(a, proposals, ctx2) {
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
       }
       default: {
+        if (type.startsWith("shop.")) {
+          const r2 = applyShop(a, p, ctx2, sqBatch.counts);
+          return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
+        }
         if (type.startsWith("sq.")) {
           const r2 = applySquare(a, p, ctx2, sqBatch, ref);
           return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
@@ -2342,6 +2563,11 @@ function buildInjection(a, chat, opts = {}) {
     history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ""}」` : `给 ${who(a, p.to ?? "")}`}（已领 ${p.grabs.length}/${p.count}）`);
   }
   if (a.sqMe?.name && sq.posts.size) history.push(`- {{user}} 在广场（公开社交平台）的网名是「${a.sqMe.name}」@${a.sqMe.handle}，粉丝 ${sq.followers.size}；${a.sqMe.public ? "认识 {{user}} 的人知道这个账号是 TA" : "路人和认识的人都不知道这个账号是 {{user}}，除非剧情里公开过"}${a.sqMe.locked ? "；帖子受保护，只有关注者能看到" : ""}`);
+  const shop = shopState(a, chat);
+  for (const o of shop.orders.slice(0, 20)) {
+    const recent = o.stage !== "delivered" || shop.now - (o.at + o.span) < 3 * 1440;
+    if (recent && !(o.refunded && o.to === "user")) history.push(`- ${describeOrder(a, o, (id) => who(a, id), shop.now)}`);
+  }
   if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...history);
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push("【手机日历：接下来 7 天】", ...soon.map((x) => `- ${x}`));
@@ -2463,7 +2689,7 @@ function buildUpdatePrompt(a, chat, input) {
   const pendingRequests = friendRequests(a, chat).filter((r) => r.status === "pending" && r.from === "user");
   const wallet = walletState(a, chat);
   const openPackets = [...redPacketStates(a, chat).values()].filter((p) => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
-  const task = input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
+  const task = input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按人设、两人的关系和对方此刻的状态，判断 TA 会不会发消息回应、说什么（可以惊喜、害羞、嘴硬、追问为什么送、觉得太贵想退回，也可以先不回）。匿名送的，对方可能猜是谁，也可能问 {{user}}。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
   const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
   const sections = [
     `【当前剧情时间】
@@ -2493,6 +2719,12 @@ ${pendingRequests.map((r) => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ?
       `【还没领完的红包】
 ${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
     );
+  const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  if (gifts.length) {
+    const now2 = shopState(a, chat).now;
+    sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】
+${gifts.map((o) => describeOrder(a, o, (id) => `${displayName(a, id)}(${id})`, now2)).join("\n")}`);
+  }
   if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】
 ${input.stickers.join("、")}`);
   sections.push(`【最近剧情】
@@ -3154,6 +3386,66 @@ ${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无
   return { system: sub(RULES2), user: sub(sections.join("\n\n")) };
 }
 
+// src/core/shop-prompt.ts
+var RULES3 = `你是“小手机”插件里「商店」App 的商品生成器。你不写剧情，只按格式输出商品，程序校验后上架。
+
+规则：
+1. 商品、店铺、价格水平、配送方式都要符合剧情的世界观和时代（现代都市就是网购平台；古代、架空、末日、校园等世界按那个世界的“集市/商行/补给站/小卖部”来写，但仍然是能在手机上下单的形式）。货币按 {{user}} 钱包的币种和这个世界的物价，price 写“元”为单位的数字（可以带两位小数）。
+2. 商品要具体、有生活感：真实感的名称（品牌风格、规格、款式写进名称）、店铺名、一句卖点 desc、图片描述 image（像商品主图上看到的样子）、分类 category（2~4 个字）、标签 tags、评分 rating（3.5~5.0）、销量 sold、选项 options（如颜色、尺码、口味，没有就空数组）、标准配送天数 days（同城/跑腿可以是 0.1~0.3，普通 1~4 天，海外 7 天以上）。有折扣时给原价 orig。
+3. 每个商品带 2~3 条买家评价 reviews：网名、星级、评价内容，风格各不相同（认真长评、敷衍好评、带图党、吐槽差评、追评），符合这个世界的人说话的方式。
+4. 价格有高有低，同一批里不要全是同一类东西。不要出现违法、危险的商品。
+5. 送礼推荐时，要贴合收礼人的人设、喜好、和 {{user}} 的关系与当前剧情，reason 写为什么适合 TA（一句话，像朋友给建议）。只能基于资料里写到的信息，不要编造对方没有表现过的喜好。
+
+商品提议格式：
+{"type":"shop.item","origin":"npc_initiative","item":{"name":"…","price":39.9,"orig":59,"shop":"…","desc":"…","image":"…","category":"…","tags":["…"],"rating":4.8,"sold":2300,"options":[{"name":"颜色","values":["奶白","雾蓝"]}],"days":2,"reviews":[{"name":"…","stars":5,"text":"…"}],"reason":"（可选）","for":"（送礼时写人物ID）","query":"（搜索时写搜索词）"}}
+
+输出格式：只输出
+<stphone_update>{"v":${PROTOCOL_VERSION},"proposals":[...]}</stphone_update>
+不要输出其他文字。`;
+function buildShopPrompt(a, chat, input) {
+  const st = shopState(a, chat);
+  const w = walletState(a, chat);
+  const recent = [...st.items.values()].sort((x, y) => y.seq - x.seq).slice(0, 20).map((i) => `- ${i.name}｜${formatMoney(i.price, w.currency)}｜${i.category}`);
+  const bought = st.orders.slice(0, 8).map((o) => `- ${orderLabel(o)}${o.to !== "user" ? `（送给 ${displayName(a, o.to)}）` : ""}`);
+  let task;
+  switch (input.mode) {
+    case "home":
+      task = "任务：{{user}} 打开了商店首页。生成 8~10 个“猜你喜欢”的商品：结合 {{user}} 的身份、正在发生的剧情、季节天气和最近买过的东西，也混一些随手会买的日常好物。不要和已上架的重复。";
+      break;
+    case "search":
+      task = `任务：{{user}} 搜索了「${input.query ?? ""}」。生成 6~10 个符合搜索词的商品（不同价位、不同店铺，有爆款也有小众），每个商品写 "query":"${input.query ?? ""}"。如果这个东西在这个世界里不存在，就给最接近的替代品。`;
+      break;
+    case "category":
+      task = `任务：{{user}} 点开了「${input.category ?? ""}」分类。生成 6~8 个这个分类下的商品，category 写「${input.category ?? ""}」。`;
+      break;
+    case "gift": {
+      const p = input.person ? a.people[input.person] : void 0;
+      task = `任务：{{user}} 想给 ${p ? `${p.name}(${p.id})` : "TA"} 挑礼物。生成 6~8 个适合送给 TA 的商品，每个都写 "for":"${input.person ?? ""}" 和 reason。考虑 TA 的人设、年龄身份、最近剧情里发生的事、两人现在的关系（太贵重或太暧昧的礼物要符合关系阶段，也可以给几个稳妥的选择）。${p ? `
+TA 的资料：${p.summary}${p.speechStyle ? `；说话风格：${p.speechStyle}` : ""}${p.birthday ? `；生日 ${p.birthday}` : ""}` : ""}`;
+      break;
+    }
+  }
+  const sections = [
+    `【当前剧情时间】
+${describeNow(storyNow(a, chat))}`,
+    `【角色与世界设定摘录】
+${input.lore || "（无）"}`,
+    ...input.memory ? [`【长期记忆】
+${input.memory}`] : [],
+    `【{{user}} 的钱包】
+${w.initialized ? `币种 ${w.currency}，余额 ${formatMoney(w.available, w.currency)}` : "还没设置，按世界观常见的货币和物价来"}`,
+    `【已上架的商品（不要重复）】
+${recent.join("\n") || "（无）"}`,
+    `【{{user}} 最近买过】
+${bought.join("\n") || "（无）"}`,
+    `【最近剧情】
+${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无）"}`,
+    task
+  ];
+  const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
+  return { system: sub(RULES3), user: sub(sections.join("\n\n")) };
+}
+
 // src/app.ts
 function toDraft(j) {
   const name = String(j?.name ?? "").trim().slice(0, 40);
@@ -3210,6 +3502,7 @@ var PhoneApp = class _PhoneApp {
     return () => this.listeners.delete(fn);
   }
   emit() {
+    this.scheduleDeliveryCheck();
     for (const fn of this.listeners) {
       try {
         fn();
@@ -3438,7 +3731,7 @@ ${reply}`);
       ...scope.moments ? { scopeMoments: true } : {}
     };
   }
-  async requestReply(scope) {
+  async requestReply(scope, extra = {}) {
     if (!this.coord) return;
     const key = _PhoneApp.scopeKey(scope);
     const { user, char } = names();
@@ -3454,7 +3747,8 @@ ${reply}`);
         memory: memoryExcerpt(),
         festivals: this.settings.festivals,
         recentStory: recentStory(chat.length),
-        ...this.scopeInput(scope)
+        ...this.scopeInput(scope),
+        ...extra
       },
       source: { kind: "phone_reply", requestId: newId("rq"), anchor: opsAnchor() }
     });
@@ -3820,6 +4114,119 @@ ${lore}`);
     this.sqBusy.delete(key);
     if (quiet && res.status === "empty") return this.setStatus({ kind: "idle" });
     this.report(res, "广场");
+  }
+  // ---------- 商店 ----------
+  shopBusy = /* @__PURE__ */ new Set();
+  shop() {
+    return shopState(this.state, chatView());
+  }
+  shopBusyKey(mode, target = "") {
+    return `shop:${mode}:${target}`;
+  }
+  async shopGenerate(mode, opts = {}) {
+    if (!this.coord) return;
+    const key = this.shopBusyKey(mode, opts.query ?? opts.person ?? opts.category ?? "");
+    if (this.shopBusy.has(key)) return;
+    this.shopBusy.add(key);
+    this.setStatus({ kind: "busy", text: "商店加载中…" });
+    const { user, char } = names();
+    const chat = ctx().chat ?? [];
+    const input = { mode, charName: char, userName: user, lore: loreExcerpt(), memory: memoryExcerpt(), recentStory: recentStory(chat.length), ...opts };
+    const res = await this.coord.submit({
+      input: { mode: "phone_reply", charName: char, userName: user, lore: "", recentStory: [] },
+      source: { kind: "refresh", requestId: newId("rq"), anchor: opsAnchor() },
+      prompt: (a, c) => buildShopPrompt(a, c, input),
+      key
+    });
+    this.shopBusy.delete(key);
+    this.report(res, "商店");
+  }
+  /** 购物车、地址、搜索记录：不算剧情，直接改存档 */
+  local(fn) {
+    return this.op((d) => {
+      fn(d);
+      return { ok: true, eventId: "shop", duplicate: false };
+    });
+  }
+  cartAdd(item, qty, option) {
+    return this.local((d) => cartAdd(d, item, qty, option));
+  }
+  cartUpdate(lineId, patch) {
+    return this.local((d) => {
+      const cart = cartOf(d);
+      const i = cart.findIndex((c) => c.id === lineId);
+      if (i < 0) return;
+      if (patch.remove) cart.splice(i, 1);
+      else {
+        if (patch.qty !== void 0) cart[i].qty = Math.max(1, Math.min(99, patch.qty));
+        if (patch.picked !== void 0) cart[i].picked = patch.picked;
+      }
+    });
+  }
+  setShopAddress(address) {
+    return this.local((d) => {
+      cartOf(d);
+      d.shop.address = address.trim().slice(0, 80);
+    });
+  }
+  addSearchHistory(q) {
+    return this.local((d) => {
+      cartOf(d);
+      d.shop.history = [q, ...(d.shop.history ?? []).filter((x) => x !== q)].slice(0, 12);
+    });
+  }
+  clearSearchHistory() {
+    return this.local((d) => {
+      cartOf(d);
+      d.shop.history = [];
+    });
+  }
+  async shopOrder(input, cartLines = []) {
+    const r = await this.op((d, c) => {
+      const res = userOrder(d, c, newId("op"), input, walletState(d, c.chat).available);
+      if (res.ok && cartLines.length) d.shop.cart = cartOf(d).filter((x) => !cartLines.includes(x.id));
+      return res;
+    });
+    return r;
+  }
+  shopRefund(orderId, reason) {
+    return this.op((d, c) => userRefund(d, c, newId("op"), orderId, reason));
+  }
+  shopReview(orderId, item, stars2, text) {
+    return this.op((d, c) => userReview(d, c, newId("op"), orderId, item, stars2, text));
+  }
+  deliveryTimer;
+  scheduleDeliveryCheck() {
+    if (this.deliveryTimer || !this.state) return;
+    this.deliveryTimer = setTimeout(() => {
+      this.deliveryTimer = void 0;
+      void this.checkDeliveries();
+    }, 300);
+  }
+  /** 礼物按剧情时间送到后：请收礼人回应一次（按回复方式） */
+  async checkDeliveries() {
+    const s = this.state;
+    if (!s || !this.store) return;
+    const st = shopState(s, chatView());
+    const done = new Set(s.shop?.notified ?? []);
+    const fresh = st.orders.filter((o) => o.to !== "user" && o.stage === "delivered" && !o.refunded && !done.has(o.id) && this.state.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
+    if (!fresh.length) return;
+    await this.local((d) => {
+      cartOf(d);
+      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id)])].slice(-200);
+    });
+    for (const o of fresh) {
+      const scope = { personId: o.to };
+      const mode = this.replyModeOf(scope);
+      if (mode === "story") continue;
+      if (mode === "manual") {
+        this.awaiting.set(_PhoneApp.scopeKey(scope), scope);
+        continue;
+      }
+      const text = describeOrder(s, o, (id) => s.people[id]?.name ?? "", st.now);
+      setTimeout(() => void this.requestReply(scope, { giftArrived: text }), Math.max(1, this.settings.replyDelay || 6) * 1e3);
+    }
+    this.setStatus({ kind: "info", text: `${fresh.length} 份礼物已送达` });
   }
   // ---------- 我的资料 ----------
   setMe(patch) {
@@ -4437,6 +4844,10 @@ var ICONS = {
   home: ["M4 11l8-7 8 7", "M6 10v10h12V10"],
   globe: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M3 12h18", "M12 3c3 3 3 15 0 18", "M12 3c-3 3-3 15 0 18"],
   verified: ["M12 3l2.3 1.7 2.8-.3 1 2.7 2.5 1.4-.6 2.8 1 2.6-2.3 1.7-.3 2.8-2.8.4L12 21l-2.3-1.7-2.8.3-1-2.7-2.5-1.4.6-2.8-1-2.6 2.3-1.7.3-2.8 2.8-.4z", "M8.5 12l2.5 2.5 4.5-5"],
+  cart: ["M3 4h2l2.4 11h10.2L20 7H6.2", "M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z", "M17 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"],
+  truck: ["M3 6h11v10H3z", "M14 10h4l3 3v3h-7", "M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"],
+  gift: ["M4 10h16v10H4z", "M3 7h18v3H3z", "M12 7v13", "M12 7c-2-4-6-3-5 0", "M12 7c2-4 6-3 5 0"],
+  box: ["M4 8l8-4 8 4v8l-8 4-8-4z", "M4 8l8 4 8-4", "M12 12v8"],
   fire: ["M12 21c4 0 7-2.7 7-6.5 0-4-3-6-4-9.5-1.5 2-2 3.5-2 5-1.5-1-2.5-3-2.5-5C7 7 5 10.5 5 14.5 5 18.3 8 21 12 21z"]
 };
 var AVATAR_PALETTE = [
@@ -6405,10 +6816,10 @@ function buildSettings(phone, scope) {
     );
   };
   const stickerSection = () => {
-    const grid = h("div", { class: "sp-st-manage" });
+    const grid2 = h("div", { class: "sp-st-manage" });
     const fill = async () => {
       const list = await myStickers(phone);
-      grid.replaceChildren(
+      grid2.replaceChildren(
         ...list.length ? list.map((st) => {
           const img = h("span", { class: "sp-st-img" });
           void imageUrl(st.id).then((u) => u && (img.style.backgroundImage = `url("${u}")`));
@@ -6425,12 +6836,12 @@ function buildSettings(phone, scope) {
     void fill();
     return section(
       "我的表情",
-      h("div", { class: "sp-set-row sp-set-block" }, grid, h("button", { class: "sp-mini-btn", onclick: async () => await addStickers(phone) && void fill() }, "＋ 上传表情（可多选）")),
+      h("div", { class: "sp-set-row sp-set-block" }, grid2, h("button", { class: "sp-mini-btn", onclick: async () => await addStickers(phone) && void fill() }, "＋ 上传表情（可多选）")),
       h("p", { class: "sp-set-note" }, "含义是写给模型看的，人物发表情时按含义来选；没写含义的只有你自己能看到。删除表情在 设置 → 素材库。")
     );
   };
   const outfitSection = () => {
-    const card = (name, th, onClick, onEdit) => {
+    const card2 = (name, th, onClick, onEdit) => {
       const b = h(
         "button",
         { class: "sp-outfit", title: onEdit ? `${name}（右键编辑）` : name, onclick: onClick },
@@ -6481,7 +6892,7 @@ function buildSettings(phone, scope) {
           { class: "sp-outfits" },
           h("button", { class: "sp-outfit sp-outfit-add", onclick: () => void saveNew() }, h("span", { class: "sp-outfit-prev" }, icon("plus", 22)), h("span", { class: "sp-outfit-name" }, "保存当前")),
           ...s.outfits.map(
-            (o) => card(
+            (o) => card2(
               o.name,
               o.theme,
               () => apply(o.theme),
@@ -6492,7 +6903,7 @@ function buildSettings(phone, scope) {
               ]).then((act) => act === "apply" ? apply(o.theme) : act === "edit" ? void edit(o) : act === "del" ? del(o) : void 0)
             )
           ),
-          ...OUTFIT_PRESETS.map((p) => card(p.name, p.theme, () => apply(p.theme)))
+          ...OUTFIT_PRESETS.map((p) => card2(p.name, p.theme, () => apply(p.theme)))
         )
       ),
       h("p", { class: "sp-set-note" }, "装扮方案会保存整套外观：主题、壁纸、机身、手机壳、公仔、挂饰、气泡和你选的素材图。右键自己的方案可以改名、覆盖或删除。")
@@ -7014,7 +7425,7 @@ function convView(ref) {
       const t = m.transfer;
       const line = m.status === "needs_info" ? "待你确认" : !t ? "" : t.status === "pending" ? m.text || (m.mine ? "你发起了一笔转账" : "请收款") : t.status === "accepted" ? m.mine ? "已被接收" : "已收款" : m.mine ? "已被退还" : "已退还";
       const done = t && t.status !== "pending";
-      const card = h(
+      const card2 = h(
         "button",
         { class: `sp-transfer${done ? " sp-done" : ""}`, "aria-label": `转账 ${formatMoney(t?.amount ?? m.amount ?? 0, cur)}，${line}`, onclick: () => t && pane.push(transferDetailView(t.id)) },
         h(
@@ -7032,7 +7443,7 @@ function convView(ref) {
           h("button", { onclick: () => void app.confirmTransfer(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) }, "确认转账"),
           h("button", { onclick: () => void app.discardPending(m.eventId) }, "不转")
         );
-      return { card, extra: actions.length ? h("div", { class: "sp-pending-bar" }, actions) : null };
+      return { card: card2, extra: actions.length ? h("div", { class: "sp-pending-bar" }, actions) : null };
     };
     const packetCard = (m) => {
       const p = m.packet;
@@ -7602,7 +8013,7 @@ function convView(ref) {
 }
 function shareCard(sh, onOpen) {
   const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : "link";
+  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : "link";
   const lines = sh.items?.length ? sh.items.slice(0, 3).map((i) => `${i.name}：${i.text}`) : [sh.desc];
   return h(
     "button",
@@ -7671,7 +8082,7 @@ function openShare(phone, share) {
 }
 function pickPerson(phone, title, people) {
   return new Promise((resolve) => {
-    const pane = phone.creating;
+    const pane = phone.activePane;
     const close = (v) => {
       mask.remove();
       resolve(v);
@@ -7852,7 +8263,7 @@ function groupAvatar(names2, size = 46) {
 }
 function sheet(phone, title, fields, okText, check) {
   return new Promise((resolve) => {
-    const pane = phone.creating;
+    const pane = phone.activePane;
     const inputs = fields.map(
       (f) => f.multiline ? h("textarea", { class: "sp-field", rows: 3, placeholder: f.placeholder ?? "", value: f.value ?? "" }) : h("input", { class: "sp-field", placeholder: f.placeholder ?? "", value: f.value ?? "" })
     );
@@ -8422,16 +8833,16 @@ async function uploadAssets(phone, kind, multiple = true) {
 }
 function chooseImage(phone, kind, title = `选择${kindLabel(kind)}`, current) {
   return new Promise((resolve) => {
-    const pane = phone.creating;
+    const pane = phone.activePane;
     let showAll = false;
-    const grid = h("div", { class: "sp-lib-grid" });
+    const grid2 = h("div", { class: "sp-lib-grid" });
     const close = (v) => {
       mask.remove();
       resolve(v);
     };
     const render = async () => {
       const list = await listImages(showAll ? void 0 : kind);
-      grid.replaceChildren(
+      grid2.replaceChildren(
         h(
           "button",
           {
@@ -8468,7 +8879,7 @@ function chooseImage(phone, kind, title = `选择${kindLabel(kind)}`, current) {
         "div",
         { class: "sp-sheet sp-lib-sheet", role: "dialog", "aria-label": title },
         h("div", { class: "sp-sheet-title sp-row-between" }, h("span", null, title), h("button", { class: "sp-mini-btn", onclick: (e) => (showAll = !showAll, e.currentTarget.textContent = showAll ? `只看${kindLabel(kind)}` : "全部素材", void render()) }, "全部素材")),
-        grid,
+        grid2,
         h("p", { class: "sp-hint" }, "上传的图片会一直保存在这台设备的浏览器里，关掉网页也不会消失。右键图片可以改名或删除。"),
         h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"), current ? h("button", { class: "sp-btn-plain sp-danger", onclick: () => close("") }, "不用图片") : null)
       )
@@ -8480,14 +8891,14 @@ function chooseImage(phone, kind, title = `选择${kindLabel(kind)}`, current) {
 function libraryView(phone) {
   let kind = "all";
   const tabs = h("div", { class: "sp-lib-tabs" });
-  const grid = h("div", { class: "sp-lib-grid" });
+  const grid2 = h("div", { class: "sp-lib-grid" });
   const usage = h("p", { class: "sp-hint" });
   const render = async () => {
     tabs.replaceChildren(
       ...[{ id: "all", label: "全部" }, ...ASSET_KINDS].map((k) => h("button", { class: `sp-chip${kind === k.id ? " sp-on" : ""}`, onclick: () => (kind = k.id, void render()) }, k.label))
     );
     const list = await listImages(kind === "all" ? void 0 : kind);
-    grid.replaceChildren(
+    grid2.replaceChildren(
       h(
         "button",
         {
@@ -8526,7 +8937,7 @@ function libraryView(phone) {
       "div",
       { class: "sp-app-body sp-form" },
       tabs,
-      grid,
+      grid2,
       usage,
       h("div", { class: "sp-section-title" }, "备份与分享"),
       h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => void exportPack(phone) }, h("span", { class: "sp-cell-text" }, "导出素材和装扮方案")), h("button", { class: "sp-cell sp-cell-row", onclick: () => void importPack(phone).then(render) }, h("span", { class: "sp-cell-text" }, "导入（别人分享的或自己备份的）"))),
@@ -8580,7 +8991,7 @@ function importPack(phone) {
 var MEANING_CHIPS = ["开心", "大笑", "委屈", "哭哭", "生气", "无语", "害羞", "撒娇", "得意", "震惊", "疑惑", "思考", "困了", "摸鱼", "加油", "好的", "谢谢", "抱抱", "亲亲", "喜欢你", "晚安", "早安", "拜拜", "敷衍", "尴尬", "求求了"];
 function askMeaning(phone, id, current = "") {
   return new Promise((resolve) => {
-    const pane = phone.creating;
+    const pane = phone.activePane;
     const input = h("input", { class: "sp-field", value: current, placeholder: "这个表情是什么意思？", maxlength: 20 });
     const close = (v) => {
       mask.remove();
@@ -9426,11 +9837,510 @@ function wordsView(phone) {
   return { el: el2, update: render };
 }
 
+// src/ui/shop-app.ts
+var TABS2 = [
+  { id: "home", name: "首页", glyph: "bag" },
+  { id: "cart", name: "购物车", glyph: "cart" },
+  { id: "orders", name: "订单", glyph: "box" }
+];
+var DEFAULT_CATS = ["零食", "美妆", "服饰", "数码", "家居", "书籍", "鲜花", "运动", "文具", "宠物"];
+function ctxOf2(phone) {
+  const s = phone.app.state;
+  if (!s) return null;
+  const w = walletState(s, phone.app.chat());
+  return { phone, s, st: phone.app.shop(), w, money: (c) => formatMoney(c, w.currency) };
+}
+var go = (c, f) => {
+  const phone = "phone" in c ? c.phone : c;
+  phone.openDetail(phone.activePane, f);
+};
+function pic(it, size = "md") {
+  const base = avatarColor(it.category || it.name);
+  return h(
+    "div",
+    { class: `sp-shop-pic sp-shop-pic-${size}`, style: { background: `linear-gradient(140deg, color-mix(in srgb, ${base} 30%, #fff), color-mix(in srgb, ${base} 65%, #fff))` } },
+    icon("bag", size === "lg" ? 34 : size === "md" ? 24 : 18),
+    size === "sm" ? null : h("span", null, it.image || it.name)
+  );
+}
+function stars(n) {
+  return "★★★★★".slice(0, Math.round(n)) + "☆☆☆☆☆".slice(0, 5 - Math.round(n));
+}
+function soldLabel(n) {
+  return n >= 1e4 ? `已售 ${(n / 1e4).toFixed(1).replace(/\.0$/, "")}万+` : `已售 ${n}`;
+}
+function card(c, it) {
+  return h(
+    "button",
+    { class: "sp-shop-card", onclick: () => go(c, itemView(it.id)) },
+    pic(it),
+    h("div", { class: "sp-shop-card-name" }, it.name),
+    it.reason ? h("div", { class: "sp-shop-reason" }, it.reason) : null,
+    h("div", { class: "sp-shop-card-foot" }, h("b", { class: "sp-shop-price" }, c.money(it.price)), h("span", null, soldLabel(it.sold)))
+  );
+}
+function grid(c, items, empty) {
+  return items.length ? h("div", { class: "sp-shop-grid" }, items.map((it) => card(c, it))) : h("div", { class: "sp-empty" }, empty);
+}
+function busyRow2(text) {
+  return h("div", { class: "sp-sq-loading" }, h("span", { class: "sp-typing-dots" }, h("i"), h("i"), h("i")), text);
+}
+function giftPicker(c) {
+  const people = Object.values(c.s.people).filter((p) => c.s.contacts[p.id] && !p.status).map((p) => ({ id: p.id, name: c.s.contacts[p.id]?.remark || p.name }));
+  if (!people.length) return c.phone.toast("还没有联系人");
+  void pickPerson(c.phone, "给谁挑礼物？", people).then((id) => id && go(c, listView2("gift", id)));
+}
+function shopApp(phone) {
+  const pane = phone.creating;
+  const app = phone.app;
+  const wide = pane.width >= WIDE;
+  let tab = "home";
+  let orderTab = "all";
+  let autoTried = false;
+  const body = h("div", { class: "sp-app-body sp-shop-body" });
+  const right = h("div", { class: "sp-nav-right" });
+  const title = h("div", { class: "sp-nav-title" });
+  const tabs = h("nav", { class: "sp-tabbar sp-sq-tabbar" });
+  const foot = h("div", { class: "sp-shop-foot" });
+  const search = h("input", { class: "sp-shop-search-in", placeholder: "搜索商品", "aria-label": "搜索商品", enterkeyhint: "search" });
+  const doSearch = (q) => {
+    q = q.trim();
+    if (!q) return;
+    void app.addSearchHistory(q);
+    search.value = "";
+    open(listView2("search", q));
+  };
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) doSearch(search.value);
+  });
+  const master = h(
+    "div",
+    { class: "sp-master sp-shop-master" },
+    h("header", { class: "sp-nav sp-nav-plain" }, h("button", { class: "sp-nav-btn", "aria-label": "返回主屏幕", onclick: () => pane.pop() }, icon("back")), title, right),
+    body,
+    foot,
+    tabs
+  );
+  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty sp-shop-side-empty" }, icon("bag", 40), h("div", null, "点左边的商品或订单，详情会在这里打开"))) : null;
+  const el2 = h("div", { class: `sp-app-screen sp-shop${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
+  const open = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
+  const render = () => {
+    const c = ctxOf2(phone);
+    const keep = body.scrollTop;
+    right.replaceChildren();
+    foot.replaceChildren();
+    foot.classList.add("sp-hidden");
+    const cartN = c?.s.shop?.cart.length ?? 0;
+    tabs.replaceChildren(
+      ...TABS2.map(
+        (t) => h(
+          "button",
+          { class: `sp-tab${t.id === tab ? " sp-on" : ""}`, dataset: { tab: t.id }, onclick: () => (tab = t.id, body.scrollTop = 0, render()) },
+          icon(t.glyph, 22),
+          h("span", null, t.name),
+          t.id === "cart" && cartN ? h("i", { class: "sp-badge" }, String(cartN)) : null
+        )
+      )
+    );
+    title.textContent = tab === "home" ? "商店" : TABS2.find((t) => t.id === tab).name;
+    if (!c) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    const st = c.st;
+    if (tab === "home") {
+      right.append(h("button", { class: "sp-nav-btn", "aria-label": "换一批", title: "换一批推荐（调用一次模型）", onclick: () => void app.shopGenerate("home") }, icon("refresh")));
+      const cats = [.../* @__PURE__ */ new Set([...[...st.items.values()].map((i) => i.category).filter(Boolean), ...DEFAULT_CATS])].slice(0, 14);
+      const hist = c.s.shop?.history ?? [];
+      const home = [...st.items.values()].filter((i) => !i.for && !i.query).sort((x, y) => y.seq - x.seq);
+      const busy = app.shopBusy.has(app.shopBusyKey("home"));
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-shop-search" }, icon("search", 16), search, h("button", { class: "sp-shop-search-btn", onclick: () => doSearch(search.value) }, "搜索")),
+          hist.length ? h("div", { class: "sp-shop-hist" }, hist.map((q) => h("button", { class: "sp-chip", onclick: () => doSearch(q) }, q)), h("button", { class: "sp-shop-hist-clear", "aria-label": "清空搜索记录", onclick: () => void app.clearSearchHistory() }, icon("trash", 14))) : null,
+          h(
+            "button",
+            { class: "sp-shop-gift", onclick: () => giftPicker(c) },
+            h("span", { class: "sp-shop-gift-ic" }, icon("gift", 22)),
+            h("span", null, h("b", null, "给 TA 挑礼物"), h("small", null, "按对方的性格和你们的关系推荐，可以匿名送、写附言")),
+            icon("chevron", 16)
+          ),
+          h("div", { class: "sp-shop-cats" }, cats.map((k) => h("button", { class: "sp-chip", onclick: () => open(listView2("category", k)) }, k))),
+          h("div", { class: "sp-section-title" }, "猜你喜欢"),
+          busy ? busyRow2("正在挑选…") : null,
+          grid(c, home, busy ? "" : "还没有推荐，点右上角换一批")
+        )
+      );
+      if (!autoTried && !home.length && !busy) {
+        autoTried = true;
+        void app.shopGenerate("home");
+      }
+    } else if (tab === "cart") {
+      const cart = c.s.shop?.cart ?? [];
+      const lines = cart.map((l) => ({ l, it: st.items.get(l.item) }));
+      const picked = lines.filter((x) => x.l.picked && x.it);
+      const sum = picked.reduce((n, x) => n + x.it.price * x.l.qty, 0);
+      body.replaceChildren(
+        lines.length ? h(
+          "ul",
+          { class: "sp-shop-cart" },
+          lines.map(
+            ({ l, it }) => h(
+              "li",
+              { class: `sp-shop-cline${it ? "" : " sp-off"}` },
+              h("input", { type: "checkbox", class: "sp-check", checked: l.picked && !!it, disabled: !it, onchange: (e) => void app.cartUpdate(l.id, { picked: e.target.checked }) }),
+              h("button", { class: "sp-shop-cpic", onclick: () => it && open(itemView(it.id)) }, pic(it ?? { name: "已下架" }, "sm")),
+              h(
+                "div",
+                { class: "sp-shop-cmain" },
+                h("div", { class: "sp-shop-cname" }, it?.name ?? "商品已失效（剧情回退了）"),
+                l.option ? h("div", { class: "sp-row-sub" }, l.option) : null,
+                h(
+                  "div",
+                  { class: "sp-shop-crow" },
+                  it ? h("b", { class: "sp-shop-price" }, c.money(it.price)) : h("span"),
+                  stepper(l.qty, (q) => void app.cartUpdate(l.id, { qty: q }))
+                )
+              ),
+              h("button", { class: "sp-shop-cdel", "aria-label": "删除", onclick: () => void app.cartUpdate(l.id, { remove: true }) }, icon("close", 14))
+            )
+          )
+        ) : h("div", { class: "sp-empty" }, "购物车是空的，去首页逛逛吧")
+      );
+      if (lines.length) {
+        foot.classList.remove("sp-hidden");
+        foot.append(
+          h("span", { class: "sp-shop-sum" }, "合计 ", h("b", { class: "sp-shop-price" }, c.money(sum))),
+          h(
+            "button",
+            {
+              class: "sp-shop-buy",
+              disabled: !picked.length,
+              onclick: () => open(checkoutView(picked.map((x) => ({ item: x.l.item, qty: x.l.qty, ...x.l.option ? { option: x.l.option } : {}, cart: x.l.id }))))
+            },
+            `结算（${picked.length}）`
+          )
+        );
+      }
+    } else {
+      const segs = [["all", "全部"], ["going", "待收货"], ["done", "已签收"], ["refund", "退款"]];
+      const list = st.orders.filter(
+        (o) => orderTab === "all" ? true : orderTab === "refund" ? !!o.refunded : orderTab === "done" ? o.stage === "delivered" && !o.refunded : o.stage !== "delivered" && !o.refunded
+      );
+      body.replaceChildren(
+        h("div", { class: "sp-sq-seg" }, segs.map(([k, l]) => h("button", { class: orderTab === k ? "sp-on" : "", onclick: () => (orderTab = k, render()) }, l))),
+        list.length ? h("div", { class: "sp-shop-orders" }, list.map((o) => orderCard(c, o, () => open(orderView(o.id))))) : h("div", { class: "sp-empty" }, "还没有订单")
+      );
+    }
+    body.scrollTop = keep;
+  };
+  render();
+  return {
+    el: el2,
+    update: () => {
+      render();
+      side?.update();
+    },
+    destroy: () => side?.destroy(),
+    get detailFactory() {
+      return side?.top()?.factory;
+    },
+    ...side ? { showDetail: (f) => side.open(f) } : {}
+  };
+}
+function stepper(qty, set) {
+  return h(
+    "span",
+    { class: "sp-shop-step" },
+    h("button", { "aria-label": "减少", disabled: qty <= 1, onclick: (e) => (e.stopPropagation(), set(qty - 1)) }, "−"),
+    h("span", null, String(qty)),
+    h("button", { "aria-label": "增加", onclick: (e) => (e.stopPropagation(), set(qty + 1)) }, "+")
+  );
+}
+function orderCard(c, o, onOpen) {
+  const to = o.to === "user" ? "" : `送给 ${c.s.contacts[o.to]?.remark || c.s.people[o.to]?.name || "对方"}${o.anonymous ? "（匿名）" : ""}`;
+  return h(
+    "button",
+    { class: "sp-shop-ocard", onclick: onOpen },
+    h("div", { class: "sp-shop-ohead" }, h("span", null, o.lines[0]?.shop || "商店"), h("b", { class: `sp-shop-ostatus sp-st-${o.refunded ? "refund" : o.stage}` }, orderStatus(o))),
+    h("div", { class: "sp-shop-orow" }, pic({ name: o.lines[0]?.name ?? "", image: o.lines[0]?.image ?? "" }, "sm"), h("div", { class: "sp-shop-cmain" }, h("div", { class: "sp-shop-cname" }, orderLabel(o)), to ? h("div", { class: "sp-shop-to" }, icon("gift", 13), to) : null), h("b", null, c.money(o.total)))
+  );
+}
+function listView2(kind, key) {
+  return (phone) => {
+    const app = phone.app;
+    let tried = false;
+    const mode = kind === "gift" ? "gift" : kind;
+    const opts = kind === "search" ? { query: key } : kind === "category" ? { category: key } : { person: key };
+    const body = h("div", { class: "sp-app-body sp-shop-body" });
+    const titleText = () => kind === "search" ? `搜索「${key}」` : kind === "category" ? key : `送给 ${app.state?.contacts[key]?.remark || app.state?.people[key]?.name || "TA"} 的礼物`;
+    const el2 = h("div", { class: "sp-app-screen sp-shop" }, nav(phone, titleText(), h("button", { class: "sp-nav-btn", "aria-label": "再找一些", title: "再找一些（调用一次模型）", onclick: () => void app.shopGenerate(mode, opts) }, icon("refresh"))), body);
+    const render = () => {
+      const c = ctxOf2(phone);
+      if (!c) return;
+      const all = [...c.st.items.values()];
+      const k = key.toLowerCase();
+      const items = kind === "gift" ? all.filter((i) => i.for === key) : kind === "category" ? all.filter((i) => i.category === key) : all.filter((i) => i.query === key || i.name.toLowerCase().includes(k) || i.tags.some((t) => t.toLowerCase().includes(k)) || i.category === key);
+      items.sort((x, y) => y.seq - x.seq);
+      const busy = app.shopBusy.has(app.shopBusyKey(mode, key));
+      const p = kind === "gift" ? c.s.people[key] : void 0;
+      body.replaceChildren(
+        ...nn(
+          p ? h("div", { class: "sp-shop-forhead" }, pav(c.s, p.id, 40), h("div", null, h("b", null, c.s.contacts[p.id]?.remark || p.name), h("div", { class: "sp-row-sub" }, p.summary))) : null,
+          busy ? busyRow2(kind === "gift" ? "正在按 TA 的喜好挑…" : "正在找…") : null,
+          grid(c, items, busy ? "" : "没找到，点右上角再找一些")
+        )
+      );
+      if (!tried && items.length < 3 && !busy) {
+        tried = true;
+        void app.shopGenerate(mode, opts);
+      }
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+function itemView(id) {
+  return (phone) => {
+    const app = phone.app;
+    const picks = /* @__PURE__ */ new Map();
+    let qty = 1;
+    const body = h("div", { class: "sp-app-body sp-shop-item" });
+    const bar = h("div", { class: "sp-shop-bar" });
+    const el2 = h("div", { class: "sp-app-screen sp-shop" }, nav(phone, "商品详情"), body, bar);
+    const render = () => {
+      const c = ctxOf2(phone);
+      if (!c) return;
+      const it = c.st.items.get(id);
+      if (!it) return body.replaceChildren(h("div", { class: "sp-empty" }, "商品已失效（剧情回退了）"));
+      for (const o of it.options) if (!picks.has(o.name)) picks.set(o.name, o.values[0]);
+      const option = () => it.options.map((o) => `${o.name}：${picks.get(o.name)}`).join("，");
+      const forP = it.for ? c.s.people[it.for] : void 0;
+      body.replaceChildren(
+        ...nn(
+          pic(it, "lg"),
+          h(
+            "div",
+            { class: "sp-shop-pricebox" },
+            h("b", { class: "sp-shop-price sp-big" }, c.money(it.price)),
+            it.orig ? h("s", null, c.money(it.orig)) : null,
+            h("span", { class: "sp-shop-sold" }, soldLabel(it.sold))
+          ),
+          h("h2", { class: "sp-shop-title" }, it.name),
+          it.tags.length ? h("div", { class: "sp-shop-tags" }, it.tags.map((t) => h("span", null, t))) : null,
+          it.desc ? h("p", { class: "sp-shop-desc" }, it.desc) : null,
+          it.reason ? h("div", { class: "sp-shop-reasonbox" }, icon("gift", 15), h("span", null, forP ? `适合 ${c.s.contacts[forP.id]?.remark || forP.name}：` : "", it.reason)) : null,
+          it.options.length ? h(
+            "div",
+            { class: "sp-shop-opts" },
+            it.options.map(
+              (o) => h("div", { class: "sp-shop-opt" }, h("span", { class: "sp-shop-opt-name" }, o.name), h("div", { class: "sp-shop-opt-vals" }, o.values.map((v) => h("button", { class: `sp-chip${picks.get(o.name) === v ? " sp-on" : ""}`, onclick: () => (picks.set(o.name, v), render()) }, v))))
+            )
+          ) : null,
+          h("div", { class: "sp-shop-opt" }, h("span", { class: "sp-shop-opt-name" }, "数量"), stepper(qty, (q) => (qty = Math.max(1, Math.min(99, q)), render()))),
+          h("div", { class: "sp-shop-meta" }, h("span", null, icon("truck", 15), it.days < 0.5 ? `同城配送，约 ${Math.max(1, Math.round(it.days * 24))} 小时送达` : `预计 ${Math.ceil(it.days)} 天送达`), h("span", null, icon("bag", 15), it.shop || "店铺")),
+          h("div", { class: "sp-section-title" }, `评价 · ${it.rating.toFixed(1)} ${stars(it.rating)}`),
+          it.reviews.length ? h(
+            "ul",
+            { class: "sp-shop-reviews" },
+            it.reviews.map((r) => h("li", null, h("div", { class: "sp-shop-rhead" }, h("b", null, r.name), h("span", { class: "sp-shop-stars" }, stars(r.stars))), h("p", null, r.text)))
+          ) : h("div", { class: "sp-cal-none" }, "还没有评价")
+        )
+      );
+      bar.replaceChildren(
+        h("button", { class: "sp-shop-barbtn", "aria-label": "分享", onclick: () => openShare(phone, { source: "shop", title: it.name, desc: `${c.money(it.price)} · ${it.shop}
+${it.desc}` }) }, icon("share", 18), h("span", null, "分享")),
+        h("button", { class: "sp-shop-barbtn", "aria-label": "送人", onclick: () => go(c, checkoutView([{ item: it.id, qty, ...option() ? { option: option() } : {} }], it.for ?? "pick")) }, icon("gift", 18), h("span", null, "送人")),
+        h(
+          "button",
+          {
+            class: "sp-shop-add",
+            onclick: async () => {
+              const r = await app.cartAdd(it.id, qty, option() || void 0);
+              phone.toast(r.ok ? "已加入购物车" : r.reason);
+            }
+          },
+          "加入购物车"
+        ),
+        h("button", { class: "sp-shop-buy", onclick: () => go(c, checkoutView([{ item: it.id, qty, ...option() ? { option: option() } : {} }])) }, "立即购买")
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+function checkoutView(lines, presetTo) {
+  return (phone) => {
+    const app = phone.app;
+    const back = phone.backFn(phone.creating);
+    let to = presetTo && presetTo !== "pick" ? presetTo : "user";
+    let ship = "standard";
+    let anonymous = false;
+    const note = h("input", { class: "sp-field", placeholder: "写给 TA 的话（可选，会附在卡片上）" });
+    const address = h("input", { class: "sp-field", placeholder: "例如：青川一中 高二（3）班 / 学生宿舍 5 号楼", value: app.state?.shop?.address ?? "" });
+    const body = h("div", { class: "sp-app-body sp-form sp-shop-checkout" });
+    const bar = h("div", { class: "sp-shop-bar" });
+    const el2 = h("div", { class: "sp-app-screen sp-shop" }, nav(phone, "确认订单"), body, bar);
+    let paying = false;
+    const pay = async () => {
+      if (paying) return;
+      const c = ctxOf2(phone);
+      if (!c.w.initialized) {
+        phone.toast("先设置钱包余额");
+        return go(c, walletView);
+      }
+      if (to === "user" && address.value.trim()) void app.setShopAddress(address.value);
+      paying = true;
+      const r = await app.shopOrder(
+        { lines: lines.map((l) => ({ item: l.item, qty: l.qty, ...l.option ? { option: l.option } : {} })), ship, to, note: to === "user" ? "" : note.value, anonymous: to !== "user" && anonymous, address: to === "user" ? address.value : "" },
+        lines.map((l) => l.cart).filter((x) => !!x)
+      );
+      paying = false;
+      if (!r.ok) return phone.toast(r.reason);
+      phone.toast(to === "user" ? "支付成功，等待发货" : "支付成功，礼物会按剧情时间送到对方手里");
+      back();
+    };
+    const render = () => {
+      const c = ctxOf2(phone);
+      if (!c) return;
+      const rows = lines.map((l) => ({ l, it: c.st.items.get(l.item) })).filter((x) => x.it);
+      const goods = rows.reduce((n, x) => n + x.it.price * x.l.qty, 0);
+      const fee = ship === "express" ? EXPRESS_FEE : 0;
+      const total = goods + fee;
+      const days = Math.max(0, ...rows.map((x) => x.it.days));
+      const contacts = Object.values(c.s.people).filter((p) => c.s.contacts[p.id] && !p.status);
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-section-title" }, "收件人"),
+          h(
+            "div",
+            { class: "sp-shop-tos" },
+            h("button", { class: `sp-chip${to === "user" ? " sp-on" : ""}`, onclick: () => (to = "user", render()) }, "自己"),
+            contacts.map((p) => h("button", { class: `sp-chip sp-shop-to-chip${to === p.id ? " sp-on" : ""}`, onclick: () => (to = p.id, render()) }, pav(c.s, p.id, 18), c.s.contacts[p.id]?.remark || p.name))
+          ),
+          to === "user" ? h("label", { class: "sp-label" }, "收货地址（只用来显示，会记住）", address) : h(
+            "div",
+            { class: "sp-set-group" },
+            h("div", { class: "sp-set-row sp-set-block" }, note),
+            h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "匿名送出", h("small", null, "对方不知道是谁送的（可能会猜）")), switchEl(anonymous, (v) => anonymous = v))
+          ),
+          h("div", { class: "sp-section-title" }, "商品"),
+          h(
+            "ul",
+            { class: "sp-shop-cart" },
+            rows.map(({ l, it }) => h("li", { class: "sp-shop-cline" }, pic(it, "sm"), h("div", { class: "sp-shop-cmain" }, h("div", { class: "sp-shop-cname" }, it.name), l.option ? h("div", { class: "sp-row-sub" }, l.option) : null), h("span", { class: "sp-shop-cqty" }, `${c.money(it.price)} ×${l.qty}`)))
+          ),
+          h("div", { class: "sp-section-title" }, "配送"),
+          h(
+            "div",
+            { class: "sp-set-group" },
+            h("label", { class: "sp-set-row sp-shop-ship" }, h("input", { type: "radio", name: "ship", checked: ship === "standard", onchange: () => (ship = "standard", render()) }), h("span", { class: "sp-set-label" }, "标准配送", h("small", null, days < 0.5 ? "约几小时" : `约 ${Math.ceil(days)} 天`)), h("span", null, "免运费")),
+            h("label", { class: "sp-set-row sp-shop-ship" }, h("input", { type: "radio", name: "ship", checked: ship === "express", onchange: () => (ship = "express", render()) }), h("span", { class: "sp-set-label" }, "加急", h("small", null, "时间减半")), h("span", null, `+${c.money(EXPRESS_FEE)}`))
+          ),
+          h(
+            "div",
+            { class: "sp-shop-sumbox" },
+            h("div", null, h("span", null, "商品"), h("span", null, c.money(goods))),
+            h("div", null, h("span", null, "运费"), h("span", null, fee ? c.money(fee) : "免运费")),
+            h("div", null, h("span", null, "钱包可用"), h("span", { class: total > c.w.available ? "sp-danger" : "" }, c.w.initialized ? c.money(c.w.available) : "未设置"))
+          ),
+          h("p", { class: "sp-hint" }, "物流按剧情时间推进：剧情里时间往前走，快递才会到。送达前可以取消订单，钱会退回钱包。")
+        )
+      );
+      bar.replaceChildren(h("span", { class: "sp-shop-sum" }, "实付 ", h("b", { class: "sp-shop-price" }, c.money(total))), h("button", { class: "sp-shop-buy", onclick: () => void pay() }, c.w.initialized ? "支付" : "去设置钱包"));
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+function orderView(orderId) {
+  return (phone) => {
+    const app = phone.app;
+    const body = h("div", { class: "sp-app-body sp-form sp-shop-order" });
+    const el2 = h("div", { class: "sp-app-screen sp-shop" }, nav(phone, "订单详情"), body);
+    const render = () => {
+      const c = ctxOf2(phone);
+      if (!c) return;
+      const o = c.st.orders.find((x) => x.id === orderId);
+      if (!o) return body.replaceChildren(h("div", { class: "sp-empty" }, "订单已失效（剧情回退了）"));
+      const now2 = c.st.now;
+      const idx = o.steps.findIndex((s) => s.stage === o.stage);
+      const eta = o.at + o.span - now2;
+      const toName = o.to === "user" ? "" : c.s.contacts[o.to]?.remark || c.s.people[o.to]?.name || "对方";
+      const head = o.refunded ? "钱已退回钱包" : o.stage === "delivered" ? o.to === "user" ? "已签收" : `${toName} 已经收到了` : eta < 60 ? "马上就到" : eta < 1440 ? `预计 ${Math.ceil(eta / 60)} 小时后送达` : `预计 ${Math.ceil(eta / 1440)} 天后送达`;
+      const canRefund = !o.refunded && !(o.to !== "user" && o.stage === "delivered");
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: `sp-shop-ohero sp-st-${o.refunded ? "refund" : o.stage}` }, h("b", null, orderStatus(o)), h("span", null, head)),
+          h(
+            "ol",
+            { class: "sp-shop-track" },
+            [...o.steps].reverse().map((s, i, all) => {
+              const reached = all.length - 1 - i <= idx && !(o.refunded && s.at > o.refunded.at);
+              return h("li", { class: reached ? "sp-on" : "" }, h("i"), h("div", null, h("b", null, STAGE_LABEL[s.stage]), h("span", null, reached ? chatTimeLabel(s.at, now2) : "")));
+            }),
+            o.refunded ? h("li", { class: "sp-on sp-refund" }, h("i"), h("div", null, h("b", null, `已退款 ${c.money(o.refunded.amount)}`), h("span", null, `${chatTimeLabel(o.refunded.at, now2)} · ${o.refunded.reason}`))) : null
+          ),
+          o.to === "user" ? o.address ? h("div", { class: "sp-shop-addr" }, icon("location", 15), o.address) : null : h("div", { class: "sp-shop-addr" }, icon("gift", 15), `送给 ${toName}${o.anonymous ? "（匿名）" : ""}${o.note ? `：“${o.note}”` : ""}`),
+          h(
+            "ul",
+            { class: "sp-shop-cart" },
+            o.lines.map((l) => {
+              const rv = o.reviews.find((r) => r.item === l.item);
+              return h(
+                "li",
+                { class: "sp-shop-cline" },
+                pic({ name: l.name, image: l.image ?? "" }, "sm"),
+                h("div", { class: "sp-shop-cmain" }, h("div", { class: "sp-shop-cname" }, l.name), l.option ? h("div", { class: "sp-row-sub" }, l.option) : null, rv ? h("div", { class: "sp-row-sub" }, `我的评价：${stars(rv.stars)} ${rv.text}`) : null),
+                h("div", { class: "sp-shop-cqty" }, `${c.money(l.price)} ×${l.qty}`, o.to === "user" && o.stage === "delivered" && !o.refunded && !rv ? h("button", { class: "sp-btn-small", onclick: () => void review(phone, o.id, l.item, l.name) }, "评价") : null)
+              );
+            })
+          ),
+          h("div", { class: "sp-shop-sumbox" }, o.fee ? h("div", null, h("span", null, "加急运费"), h("span", null, c.money(o.fee))) : null, h("div", null, h("b", null, "实付"), h("b", null, c.money(o.total)))),
+          h(
+            "div",
+            { class: "sp-shop-oacts" },
+            h(
+              "button",
+              {
+                class: "sp-btn-small",
+                onclick: async () => {
+                  for (const l of o.lines) if (c.st.items.has(l.item)) await app.cartAdd(l.item, l.qty, l.option);
+                  phone.toast("已加入购物车");
+                }
+              },
+              "再买一次"
+            ),
+            canRefund ? h(
+              "button",
+              {
+                class: "sp-btn-small sp-danger",
+                onclick: async () => {
+                  const v = await sheet(phone, o.stage === "delivered" ? "退货退款" : "取消订单", [{ label: "原因", placeholder: "例如：不想要了 / 买错了 / 质量问题" }], "确定");
+                  if (!v) return;
+                  const r = await app.shopRefund(o.id, v[0] ?? "");
+                  phone.toast(r.ok ? "已退款到钱包" : r.reason);
+                }
+              },
+              o.stage === "delivered" ? "退货退款" : o.stage === "paid" ? "取消订单" : "申请退款"
+            ) : null
+          )
+        )
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+async function review(phone, orderId, item, name) {
+  const v = await sheet(phone, `评价「${name.slice(0, 16)}」`, [{ label: "星级（1~5）", value: "5" }, { label: "评价内容", multiline: true, placeholder: "说说用起来怎么样" }], "发布");
+  if (!v) return;
+  const r = await phone.app.shopReview(orderId, item, Number(v[0]) || 5, v[1] ?? "");
+  phone.toast(r.ok ? "评价已发布" : r.reason);
+}
+
 // src/ui/apps.ts
 var APPS = [
   { id: "messages", name: "消息", glyph: "chat", colors: ["#5ee07a", "#1fb34f"], root: () => messagesApp("chats"), dock: true },
   { id: "square", name: "广场", glyph: "square", colors: ["#5c6bff", "#2f2fb3"], root: () => squareApp, dock: true },
-  { id: "shop", name: "商店", glyph: "bag", colors: ["#ff9a8b", "#ff5e62"], stage: "第三阶段", plan: "随剧情推荐商品、搜索、购物车、下单、配送、退款，以及买礼物送人。", dock: true },
+  { id: "shop", name: "商店", glyph: "bag", colors: ["#ff9a8b", "#ff5e62"], root: () => shopApp, dock: true },
   { id: "settings", name: "设置", glyph: "gear", colors: ["#c4c9d0", "#7d858f"], root: () => settingsView, dock: true },
   { id: "wallet", name: "钱包", glyph: "wallet", colors: ["#3a3a3c", "#111"], root: () => walletView },
   { id: "calendar", name: "日历", glyph: "calendar", colors: ["#ffffff", "#ececec"], root: () => calendarView },
@@ -9492,7 +10402,7 @@ function homeView(phone) {
     );
   };
   const notice = h("div", { class: "sp-home-notice" });
-  const grid = h("div", { class: "sp-grid" });
+  const grid2 = h("div", { class: "sp-grid" });
   const dock = h("div", { class: "sp-dock" });
   let dating = null;
   const renderIcons = () => {
@@ -9500,10 +10410,10 @@ function homeView(phone) {
     dating = phone.settings.datingApp;
     badges.length = 0;
     const apps = APPS.filter((a) => !a.optional || a.optional === "dating" && dating);
-    grid.replaceChildren(...apps.filter((a) => !a.dock).map((a) => appIcon(a, false)));
+    grid2.replaceChildren(...apps.filter((a) => !a.dock).map((a) => appIcon(a, false)));
     dock.replaceChildren(...apps.filter((a) => a.dock).map((a) => appIcon(a, true)));
   };
-  const el2 = h("div", { class: "sp-home" }, notice, grid, dock);
+  const el2 = h("div", { class: "sp-home" }, notice, grid2, dock);
   const update = () => {
     renderIcons();
     const app = phone.app;
@@ -9530,7 +10440,7 @@ function homeView(phone) {
 function cellRow(glyph, text, onclick, extra) {
   return h("button", { class: "sp-cell sp-cell-row", onclick }, h("span", { class: "sp-cell-ic" }, icon(glyph, 18)), h("span", { class: "sp-cell-text" }, text), extra ?? null, h("span", { class: "sp-chev" }, icon("chevron", 15)));
 }
-var TABS2 = [
+var TABS3 = [
   { id: "chats", name: "消息", glyph: "chat" },
   { id: "contacts", name: "通讯录", glyph: "person" },
   { id: "discover", name: "发现", glyph: "moments" },
@@ -9581,11 +10491,11 @@ function messagesApp(initial) {
       const app = phone.app;
       const s = app.state;
       const selected = detail?.personId;
-      large.textContent = TABS2.find((x) => x.id === tab).name;
+      large.textContent = TABS3.find((x) => x.id === tab).name;
       title.textContent = "";
       right.replaceChildren();
       tabs.replaceChildren(
-        ...TABS2.map(
+        ...TABS3.map(
           (t) => h(
             "button",
             { class: `sp-tab${t.id === tab ? " sp-on" : ""}`, onclick: () => (tab = t.id, render()) },

@@ -34,6 +34,9 @@ import type { SendOpts } from './core/apply.ts';
 import { userSqDm, userSqFollow, userSqPost, userSqToggle, squareState, type SquareState } from './core/square.ts';
 import { buildSquarePrompt, type SquareMode } from './core/square-prompt.ts';
 import type { SqMe } from './core/types.ts';
+import { cartAdd, cartOf, describeOrder, shopState, userOrder, userRefund, userReview, type ShopState } from './core/shop.ts';
+import { buildShopPrompt, type ShopMode } from './core/shop-prompt.ts';
+import { walletState } from './core/social.ts';
 
 /** 模型生成的人物草稿（导入、生成、摇一摇共用） */
 export interface PersonDraft {
@@ -140,6 +143,7 @@ export class PhoneApp {
     return () => this.listeners.delete(fn);
   }
   emit(): void {
+    this.scheduleDeliveryCheck();
     for (const fn of this.listeners) {
       try {
         fn();
@@ -388,7 +392,7 @@ export class PhoneApp {
     };
   }
 
-  private async requestReply(scope: Scope): Promise<void> {
+  private async requestReply(scope: Scope, extra: { giftArrived?: string } = {}): Promise<void> {
     if (!this.coord) return;
     const key = PhoneApp.scopeKey(scope);
     const { user, char } = host.names();
@@ -398,7 +402,7 @@ export class PhoneApp {
     const res = await this.coord.submit({
       input: { mode: 'phone_reply', charName: char, userName: user, lore: host.loreExcerpt(),
         memory: host.memoryExcerpt(),
-        festivals: this.settings.festivals, recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
+        festivals: this.settings.festivals, recentStory: host.recentStory(chat.length), ...this.scopeInput(scope), ...extra },
       source: { kind: 'phone_reply', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     this.typing.delete(key);
@@ -808,6 +812,134 @@ export class PhoneApp {
     this.sqBusy.delete(key);
     if (quiet && res.status === 'empty') return this.setStatus({ kind: 'idle' });
     this.report(res, '广场');
+  }
+
+  // ---------- 商店 ----------
+  shopBusy = new Set<string>();
+
+  shop(): ShopState {
+    return shopState(this.state!, host.chatView());
+  }
+
+  shopBusyKey(mode: ShopMode, target = ''): string {
+    return `shop:${mode}:${target}`;
+  }
+
+  async shopGenerate(mode: ShopMode, opts: { query?: string; person?: string; category?: string } = {}): Promise<void> {
+    if (!this.coord) return;
+    const key = this.shopBusyKey(mode, opts.query ?? opts.person ?? opts.category ?? '');
+    if (this.shopBusy.has(key)) return;
+    this.shopBusy.add(key);
+    this.setStatus({ kind: 'busy', text: '商店加载中…' });
+    const { user, char } = host.names();
+    const chat: any[] = host.ctx().chat ?? [];
+    const input = { mode, charName: char, userName: user, lore: host.loreExcerpt(), memory: host.memoryExcerpt(), recentStory: host.recentStory(chat.length), ...opts };
+    const res = await this.coord.submit({
+      input: { mode: 'phone_reply', charName: char, userName: user, lore: '', recentStory: [] },
+      source: { kind: 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
+      prompt: (a, c) => buildShopPrompt(a, c, input),
+      key,
+    });
+    this.shopBusy.delete(key);
+    this.report(res, '商店');
+  }
+
+  /** 购物车、地址、搜索记录：不算剧情，直接改存档 */
+  private local(fn: (a: Archive) => void): Promise<OpResult> {
+    return this.op(d => {
+      fn(d);
+      return { ok: true, eventId: 'shop', duplicate: false };
+    });
+  }
+
+  cartAdd(item: string, qty: number, option?: string) {
+    return this.local(d => cartAdd(d, item, qty, option));
+  }
+
+  cartUpdate(lineId: string, patch: { qty?: number; picked?: boolean; remove?: boolean }) {
+    return this.local(d => {
+      const cart = cartOf(d);
+      const i = cart.findIndex(c => c.id === lineId);
+      if (i < 0) return;
+      if (patch.remove) cart.splice(i, 1);
+      else {
+        if (patch.qty !== undefined) cart[i]!.qty = Math.max(1, Math.min(99, patch.qty));
+        if (patch.picked !== undefined) cart[i]!.picked = patch.picked;
+      }
+    });
+  }
+
+  setShopAddress(address: string) {
+    return this.local(d => {
+      cartOf(d);
+      d.shop!.address = address.trim().slice(0, 80);
+    });
+  }
+
+  addSearchHistory(q: string) {
+    return this.local(d => {
+      cartOf(d);
+      d.shop!.history = [q, ...(d.shop!.history ?? []).filter(x => x !== q)].slice(0, 12);
+    });
+  }
+
+  clearSearchHistory() {
+    return this.local(d => {
+      cartOf(d);
+      d.shop!.history = [];
+    });
+  }
+
+  async shopOrder(input: Parameters<typeof userOrder>[3], cartLines: string[] = []): Promise<OpResult> {
+    const r = await this.op((d, c) => {
+      const res = userOrder(d, c, newId('op'), input, walletState(d, c.chat).available);
+      if (res.ok && cartLines.length) d.shop!.cart = cartOf(d).filter(x => !cartLines.includes(x.id));
+      return res;
+    });
+    return r;
+  }
+
+  shopRefund(orderId: string, reason: string) {
+    return this.op((d, c) => userRefund(d, c, newId('op'), orderId, reason));
+  }
+
+  shopReview(orderId: string, item: string, stars: number, text: string) {
+    return this.op((d, c) => userReview(d, c, newId('op'), orderId, item, stars, text));
+  }
+
+  private deliveryTimer: ReturnType<typeof setTimeout> | undefined;
+  private scheduleDeliveryCheck(): void {
+    if (this.deliveryTimer || !this.state) return;
+    this.deliveryTimer = setTimeout(() => {
+      this.deliveryTimer = undefined;
+      void this.checkDeliveries();
+    }, 300);
+  }
+
+  /** 礼物按剧情时间送到后：请收礼人回应一次（按回复方式） */
+  private async checkDeliveries(): Promise<void> {
+    const s = this.state;
+    if (!s || !this.store) return;
+    const st = shopState(s, host.chatView());
+    const done = new Set(s.shop?.notified ?? []);
+    const fresh = st.orders.filter(o => o.to !== 'user' && o.stage === 'delivered' && !o.refunded && !done.has(o.id) && this.state!.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
+    if (!fresh.length) return;
+    await this.local(d => {
+      cartOf(d);
+      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id)])].slice(-200);
+    });
+    for (const o of fresh) {
+      const scope = { personId: o.to };
+      const mode = this.replyModeOf(scope);
+      if (mode === 'story') continue;
+      if (mode === 'manual') {
+        this.awaiting.set(PhoneApp.scopeKey(scope), scope);
+        continue;
+      }
+      const text = describeOrder(s, o, id => s.people[id]?.name ?? '', st.now);
+      setTimeout(() => void this.requestReply(scope, { giftArrived: text }), Math.max(1, this.settings.replyDelay || 6) * 1000);
+    }
+    this.setStatus({ kind: 'info', text: `${fresh.length} 份礼物已送达` });
   }
 
   // ---------- 我的资料 ----------

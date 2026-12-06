@@ -17,6 +17,7 @@ import { popMenu } from './chat-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
 import { squareApp } from './square-app.ts';
+import { shopApp } from './shop-app.ts';
 
 // ---------- 主屏幕 ----------
 
@@ -40,7 +41,7 @@ interface AppDef {
 const APPS: AppDef[] = [
   { id: 'messages', name: '消息', glyph: 'chat', colors: ['#5ee07a', '#1fb34f'], root: () => messagesApp('chats'), dock: true },
   { id: 'square', name: '广场', glyph: 'square', colors: ['#5c6bff', '#2f2fb3'], root: () => squareApp, dock: true },
-  { id: 'shop', name: '商店', glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], stage: '第三阶段', plan: '随剧情推荐商品、搜索、购物车、下单、配送、退款，以及买礼物送人。', dock: true },
+  { id: 'shop', name: '商店', glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], root: () => shopApp, dock: true },
   { id: 'settings', name: '设置', glyph: 'gear', colors: ['#c4c9d0', '#7d858f'], root: () => settingsView, dock: true },
   { id: 'wallet', name: '钱包', glyph: 'wallet', colors: ['#3a3a3c', '#111'], root: () => walletView },
   { id: 'calendar', name: '日历', glyph: 'calendar', colors: ['#ffffff', '#ececec'], root: () => calendarView },

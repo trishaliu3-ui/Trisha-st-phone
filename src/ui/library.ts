@@ -54,7 +54,8 @@ export async function uploadAssets(phone: Phone, kind: string, multiple = true):
  */
 export function chooseImage(phone: Phone, kind: string, title = `选择${kindLabel(kind)}`, current?: string | null): Promise<string | null> {
   return new Promise(resolve => {
-    const pane = phone.creating;
+    // 弹窗在用户操作时打开：放在当前看得见的屏上
+    const pane = phone.activePane;
     let showAll = false;
     const grid = h('div', { class: 'sp-lib-grid' });
     const close = (v: string | null) => {
@@ -224,7 +225,8 @@ const MEANING_CHIPS = ['开心', '大笑', '委屈', '哭哭', '生气', '无语
 /** 给表情写含义：输入框 + 常用词，含义是模型唯一能看到的东西 */
 export function askMeaning(phone: Phone, id: string, current = ''): Promise<string | null> {
   return new Promise(resolve => {
-    const pane = phone.creating;
+    // 弹窗在用户操作时打开：放在当前看得见的屏上
+    const pane = phone.activePane;
     const input = h('input', { class: 'sp-field', value: current, placeholder: '这个表情是什么意思？', maxlength: 20 }) as HTMLInputElement;
     const close = (v: string | null) => {
       mask.remove();

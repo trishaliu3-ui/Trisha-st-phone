@@ -82,7 +82,12 @@ export type EventType =
   | 'sq.follow'
   | 'sq.unfollow'
   | 'sq.dm'
-  | 'sq.trend';
+  | 'sq.trend'
+  /** 商店 */
+  | 'shop.item'
+  | 'shop.order'
+  | 'shop.refund'
+  | 'shop.review';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
@@ -198,6 +203,17 @@ export interface Archive {
   me?: MeProfile;
   /** {{user}} 在广场上的网名账号 */
   sqMe?: SqMe;
+  /** 商店里不算剧情的东西：购物车、收货地址、已提醒过送达的订单 */
+  shop?: ShopLocal;
+}
+
+export interface ShopLocal {
+  cart: { id: string; item: string; qty: number; option?: string; picked: boolean }[];
+  /** 已经请对方回应过的送达礼物订单 */
+  notified: string[];
+  address?: string;
+  /** 最近搜索 */
+  history?: string[];
 }
 
 export interface SqMe {
