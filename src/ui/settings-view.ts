@@ -1,5 +1,6 @@
 import { WIDE } from './phone.ts';
 import { saveSettings } from '../host/st.ts';
+import { fmtChars, usageOn, usageRecent } from '../core/usage.ts';
 import { normalizeApi, type ApiFeatureKey, type ApiProfile, PATTERNS, ACCENTS, BODY_COLORS, CASE_CHARACTERS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, OUTFIT_PRESETS, WALLPAPERS, type BubbleStyle, type Settings, type Theme } from '../settings.ts';
 import { colorWheel } from './colorwheel.ts';
 import { imageUrl } from './assets.ts';
@@ -387,6 +388,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     return section(
       '剧情时间',
       h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '现在', h('small', null, `来源：${src}`)), h('span', { class: 'sp-color-ctl' }, h('span', { class: 'sp-set-val sp-wide' }, text), h('button', { class: 'sp-mini-btn', onclick: () => void clockSheet(phone).then(refresh) }, '修改'))),
+      row('从状态栏读时间', toggle(() => s.statusTime, v => (s.statusTime = v)), '正文后有状态栏、日历栏或摘要写了时间（例如 [Time|…]、[Current|…]），就直接用，不调用模型'),
       row('MVU 时间变量', pathInput(() => s.mvuTimePath, v => (s.mvuTimePath = v), '留空自动找，如 世界.时间'), '卡里有时间变量时，每段正文后自动读取，不调用模型'),
       row('MVU 地点变量', pathInput(() => s.mvuPlacePath, v => (s.mvuPlacePath = v), '留空自动找')),
       row('MVU 天气变量', pathInput(() => s.mvuWeatherPath, v => (s.mvuWeatherPath = v), '留空自动找')),
@@ -485,6 +487,23 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       ),
       ...(api.profiles.length ? [section('用哪个', row('手机里的内容都用', allSel), perFeature)] : []),
       section(
+        '用量',
+        h('p', { class: 'sp-set-note' }, `今天一共调用模型 ${feats.reduce((n, f) => n + usageOn(s.usage, f.key).calls, 0)} 次；最近 7 天 ${usageRecent(s.usage).calls} 次、来回约 ${fmtChars(usageRecent(s.usage).chars)}（字数包括发过去的设定和记录）。统计只在这台设备上，所有聊天合计。`),
+        ...feats.map(f => {
+          const u = usageOn(s.usage, f.key);
+          return row(
+            f.label,
+            select(
+              [{ label: '不限', value: '0' }, ...[10, 20, 50, 100, 200].map(n => ({ label: `每天最多 ${n} 次`, value: String(n) }))],
+              () => String(s.usageLimit?.[f.key] ?? 0),
+              v => ((s.usageLimit ??= {}), (s.usageLimit[f.key] = Number(v)), saveSettings()),
+            ),
+            `今天 ${u.calls} 次 · 约 ${fmtChars(u.chars)}`,
+          );
+        }),
+        h('p', { class: 'sp-set-note' }, '到了上限，这个功能当天就不再调用模型（会提示），第二天自动恢复。最费额度的通常是广场、商店和电话。'),
+      ),
+      section(
         '网络图片',
         row('商品用网上的图', toggle(() => s.webImages, v => (s.webImages = v)), '从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站'),
         h('p', { class: 'sp-set-note' }, '找到的图会存进素材库（标明来源），不喜欢可以在商品页点“换一张”或换成自己上传的。'),
@@ -560,7 +579,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       h('p', { class: 'sp-set-note' }, '每个会话也可以单独设置：会话右上角“···”→ 回复方式。'),
     );
     if (scope === 'chat') {
-      body.replaceChildren(chatPreview(), section(
+      body.replaceChildren(chatPreview(), h('p', { class: 'sp-set-note sp-set-cross' }, '这里只管聊天：背景、气泡、表情、通知和回复方式。手机的外观、主题、手机壳、API 在主屏幕的「设置」里。'), section(
         '聊天背景',
         colorRow('背景颜色', () => t.chatBgColor, v => (t.chatBgColor = v), ['#ffffff', '#f2f2f7', '#fdf6ec', '#eef6f0', '#1c1c1e']),
         row('背景透明度', slider(0, 100, 1, () => t.chatBgTransparency, v => (t.chatBgTransparency = v), '%'), '透出壁纸'),
@@ -820,6 +839,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     // 首页：预览 + 分类
     body.replaceChildren(
       systemPreview(),
+      h('p', { class: 'sp-set-note sp-set-cross' }, '这里管手机本身。聊天背景、气泡、表情、通知和回复方式在 消息 → 我 → 消息设置。'),
       ...CATS.map(group =>
         h(
           'div',

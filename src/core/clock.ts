@@ -179,6 +179,8 @@ export function parseStoryTime(raw: string, prev: number | null): number | null 
     if (pm && hh < 12) hh += 12;
     if (late && hh === 12) hh = 0;
     if (/中午/.test(s) && hh < 6) hh += 12;
+    if (/\b(PM|P\.M\.)\b/i.test(s) && hh < 12) hh += 12;
+    else if (/\b(AM|A\.M\.)\b/i.test(s) && hh === 12) hh = 0;
   }
   const hasDate = mo !== undefined && d !== undefined;
   if (!hasDate && hh === undefined) return null;

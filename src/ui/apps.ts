@@ -15,7 +15,7 @@ import { parts, realMinutes, storyNow, timeStr, WEEKDAYS } from '../core/clock.t
 import { lunarOf, upcoming } from '../core/calendar.ts';
 import { weatherGlyph, weatherOn } from '../core/weather.ts';
 import { calendarView, weatherView } from './time-views.ts';
-import { chatSettingsView, settingsView } from './settings-view.ts';
+import { chatSettingsView, settingsPage, settingsView } from './settings-view.ts';
 import { popMenu } from './chat-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, nav, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
@@ -160,6 +160,28 @@ export function homeView(phone: Phone): View {
     );
   };
   const notice = h('div', { class: 'sp-home-notice' });
+  // 新手引导：三件事做完（或点“不再显示”）就不再出现
+  const guide = h('div', { class: 'sp-guide sp-hidden' });
+  const renderGuide = () => {
+    const s = phone.app.state;
+    const set = phone.settings;
+    if (!s || set.guideDone) return guide.classList.add('sp-hidden');
+    const steps = [
+      { done: Object.keys(s.contacts).length > 0, label: '导入人物', hint: '消息 → 通讯录 → 从角色卡和世界书导入', go: () => phone.openApp('messages', appRoot('messages')!) },
+      { done: storyNow(s, phone.app.chat()).source !== 'real', label: '设好剧情时间', hint: '有 MVU 或状态栏会自动读；没有就手动设一次', go: () => phone.openDetail(phone.openApp('settings', settingsView), settingsPage('time')) },
+      { done: set.guideReply, label: '选回复方式', hint: '对方自动回、手动让 TA 回，还是跟正文一起回', go: () => { set.guideReply = true; saveSettings(); phone.openApp('messages', appRoot('messages')!).push(chatSettingsView); } },
+    ];
+    if (steps.every(x => x.done)) {
+      set.guideDone = true;
+      saveSettings();
+      return guide.classList.add('sp-hidden');
+    }
+    guide.classList.remove('sp-hidden');
+    guide.replaceChildren(
+      h('div', { class: 'sp-guide-top' }, h('b', null, '开始使用'), h('button', { class: 'sp-guide-x', onclick: () => ((set.guideDone = true), saveSettings(), renderGuide()) }, '不再显示')),
+      ...steps.map((x, i) => h('button', { class: `sp-guide-step${x.done ? ' sp-done' : ''}`, onclick: x.go }, h('span', { class: 'sp-guide-n' }, x.done ? icon('check', 12) : String(i + 1)), h('span', null, h('b', null, x.label), h('small', null, x.hint)))),
+    );
+  };
   const grid = h('div', { class: 'sp-grid' });
   const dock = h('div', { class: 'sp-dock' });
   let sig = '';
@@ -178,6 +200,7 @@ export function homeView(phone: Phone): View {
   const setEditing = (v: boolean) => {
     editing = v;
     el.classList.toggle('sp-editing', v);
+    renderGuide();
   };
   const saveOrder = () => {
     const ids = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('.sp-app')].map(b => b.dataset.app!);
@@ -250,6 +273,13 @@ export function homeView(phone: Phone): View {
     }
     e.preventDefault();
     placeGhost(e);
+    // 拖到图标区的上下边缘时自动滚动（图标多、看不全的时候）
+    const main = el.querySelector<HTMLElement>('.sp-home-main');
+    if (main) {
+      const r = main.getBoundingClientRect();
+      if (e.clientY > r.bottom - 36 && e.clientY < r.bottom + 10) main.scrollTop += 10;
+      else if (e.clientY < r.top + 36 && e.clientY > r.top - 10) main.scrollTop -= 10;
+    }
     const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
     const target = under?.closest<HTMLElement>('.sp-app[data-app]');
     const zone = under?.closest<HTMLElement>('.sp-dock, .sp-grid');
@@ -301,7 +331,7 @@ export function homeView(phone: Phone): View {
   // 小组件：时间天气、接下来的日程、继续阅读（展开时在左边一列，合上时在图标上方一排）
   const widgets = h('div', { class: 'sp-widgets' });
   const wide = pane.width >= WIDE;
-  const el = h('div', { class: `sp-home${wide ? ' sp-home-wide' : ''}` }, notice, doneBtn, h('div', { class: 'sp-home-main' }, widgets, grid), dock);
+  const el = h('div', { class: `sp-home${wide ? ' sp-home-wide' : ''}` }, notice, guide, doneBtn, h('div', { class: 'sp-home-main' }, widgets, grid), dock);
   el.addEventListener('pointerdown', onDown);
   el.addEventListener('pointermove', onMove);
   el.addEventListener('pointerup', onUp);
@@ -349,6 +379,7 @@ export function homeView(phone: Phone): View {
   const update = () => {
     renderIcons();
     renderWidgets();
+    renderGuide();
     const app = phone.app;
     const s = app.state;
     const unread = s ? totalUnread(s, app.chat()) : 0;
@@ -579,7 +610,7 @@ function messagesApp(initial: Tab) {
             h('div', { class: 'sp-me-text' }, h('div', { class: 'sp-me-name' }, me.nickname || host.names().user), h('div', { class: 'sp-row-sub' }, me.signature || '设置头像、签名和朋友圈封面')),
             h('span', { class: 'sp-chev' }, icon('chevron', 16)),
           ),
-          h('div', { class: 'sp-cells sp-grouped' }, cellRow('wallet', '服务 · 钱包', () => open(walletView), h('span', { class: 'sp-cell-val' }, w.initialized ? formatMoney(w.balance, w.currency) : '未设置'))),
+          h('div', { class: 'sp-cells sp-grouped' }, cellRow('wallet', '服务 · 钱包', () => void phone.openApp('wallet', walletView), h('span', { class: 'sp-cell-val' }, w.initialized ? formatMoney(w.balance, w.currency) : '未设置'))),
           h('div', { class: 'sp-cells sp-grouped' }, cellRow('palette', '消息设置', () => open(chatSettingsView), h('span', { class: 'sp-cell-val' }, '背景 · 气泡 · 表情'))),
         );
       }

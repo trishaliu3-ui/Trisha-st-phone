@@ -1,3 +1,4 @@
+import type { UsageData } from './core/usage.ts';
 /** 用户设置与外观（存在扩展设置里，按酒馆用户隔离；不随剧情回退）。 */
 
 export interface BubbleStyle {
@@ -116,6 +117,9 @@ export interface Settings {
   split: boolean;
   /** 约会 App（可选，成年人模块），默认不显示 */
   datingApp: boolean;
+  /** 新手引导：已关掉 / 看过回复方式 */
+  guideDone: boolean;
+  guideReply: boolean;
   lockScreen: boolean;
   banners: boolean;
   pos: { x: number; y: number } | null;
@@ -141,7 +145,13 @@ export interface Settings {
   /** 玩家上传的表情：图片在本机素材库，含义发给模型 */
   stickers: { id: string; meaning: string }[];
   /** MVU 变量路径（留空 = 自动找） */
+  /** 用量统计（这台设备上，所有聊天合计） */
+  usage: UsageData;
+  /** 每个功能每天最多调用几次，0 = 不限 */
+  usageLimit: Record<string, number>;
   mvuTimePath: string;
+  /** 没有 MVU 时，从正文后的状态栏 / 日历栏 / 摘要里读时间和地点 */
+  statusTime: boolean;
   mvuPlacePath: string;
   mvuWeatherPath: string;
   /** 日历显示现实节日（含农历） */
@@ -459,6 +469,8 @@ export const DEFAULT_SETTINGS: Settings = {
   folded: true,
   split: false,
   datingApp: false,
+  guideDone: false,
+  guideReply: false,
   lockScreen: true,
   banners: true,
   pos: null,
@@ -478,7 +490,10 @@ export const DEFAULT_SETTINGS: Settings = {
   verifySave: true,
   receipts: true,
   stickers: [],
+  usage: { days: {} },
+  usageLimit: {},
   mvuTimePath: '',
+  statusTime: true,
   mvuPlacePath: '',
   mvuWeatherPath: '',
   festivals: true,

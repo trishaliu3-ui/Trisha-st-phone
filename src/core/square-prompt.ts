@@ -45,13 +45,13 @@ ${SHARED_RULES}
 7. ago：帖子大概是多少分钟以前发的（0=刚刚）。likes / reposts：除了你单独列出的互动之外，帖子已有的点赞、转发数，按账号影响力给，普通人通常是 0~几十。
 
 可用提议（JSON）：
-- 新账号：{"ref":"a1","type":"sq.account","origin":"npc_initiative","account":{"handle":"英文/拼音用户名","name":"网名","bio":"简介","lang":"zh","region":"国家/地区","followers":123,"following":88,"verified":false,"person":"可选，人物ID","open":false}}
-- 发帖：{"ref":"p1","type":"sq.post","origin":"npc_initiative","actor":"账号ID或$ref","content":{"text":"原文","trans":"中文翻译（非中文时）","image":"可选，图片描述"},"lang":"en","tags":["话题"],"ago":30,"likes":12,"reposts":1}
+- 新账号：{"ref":"a1","type":"sq.account","origin":"npc_initiative","account":{"handle":"英文/拼音用户名","name":"网名","bio":"简介","lang":"<语言代码>","region":"国家/地区","followers":"<粉丝数>","following":"<关注数>","verified":false,"person":"可选，人物ID","open":false}}
+- 发帖：{"ref":"p1","type":"sq.post","origin":"npc_initiative","actor":"账号ID或$ref","content":{"text":"原文","trans":"中文翻译（非中文时）","image":"可选，图片描述"},"lang":"<语言代码>","tags":["话题"],"ago":"<几分钟前>","likes":"<点赞数>","reposts":"<转发数>"}
 - 回复：sq.post 加 "replyTo":"帖子ID"；引用转发：加 "quote":"帖子ID"
 - 点赞 / 转发：{"type":"sq.like","origin":"npc_initiative","actor":"账号ID","post":"帖子ID"}（sq.repost 同理）
 - 关注：{"type":"sq.follow","origin":"npc_initiative","actor":"账号ID","target":"user 或账号ID"}
 - 私信 {{user}}：{"type":"sq.dm","origin":"npc_initiative","actor":"账号ID","content":{"text":"…","trans":"…"}}
-- 热搜：{"type":"sq.trend","origin":"npc_initiative","topics":[{"tag":"话题","heat":123456,"desc":"一句话说明","story":false}]}（story=true 表示和剧情里正在发生的事有关）
+- 热搜：{"type":"sq.trend","origin":"npc_initiative","topics":[{"tag":"话题","heat":"<热度数字>","desc":"一句话说明","story":false}]}（story=true 表示和剧情里正在发生的事有关）
 
 输出格式：只输出
 <stphone_update>{"v":${PROTOCOL_VERSION},"proposals":[...]}</stphone_update>

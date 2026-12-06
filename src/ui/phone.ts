@@ -571,14 +571,16 @@ export class Phone {
   toggleFold(): void {
     if (this.root.classList.contains('sp-folding')) return;
     const folding = !this.settings.folded;
+    // 看着背面时：相机那一半不动（在左边），外屏那一半往后翻过去 / 翻回来，所以左边缘不动
+    const back = this.showingBack;
     const animate = this.visible && !this.decor && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const apply = () => {
       const before = this.caseSize().w;
       this.settings.folded = folding;
       const after = this.caseSize().w;
-      const pos = this.decor ? this.settings.decorPos : this.settings.pos;
-      const cur = pos ?? this.current;
-      const shifted = { x: cur.x + (before - after) * this.scale(), y: cur.y };
+      // 以眼前实际的位置为准（存的位置可能因为窗口太小被挤过）
+      const cur = this.current;
+      const shifted = { x: cur.x + (back ? 0 : (before - after) * this.scale()), y: cur.y };
       if (this.decor) this.settings.decorPos = shifted;
       else this.settings.pos = shifted;
       saveSettings();
@@ -589,7 +591,7 @@ export class Phone {
     this.root.classList.add('sp-folding');
     if (folding) {
       // 先在展开的样子上做翻页，翻完再换成合上的手机
-      const flap = this.makeFlap(0);
+      const flap = this.makeFlap(0, back);
       requestAnimationFrame(() => requestAnimationFrame(() => flap.turn(180)));
       setTimeout(() => {
         apply();
@@ -600,7 +602,7 @@ export class Phone {
       // 先换成展开的手机（左半边藏起来），再把外屏那一面翻回左边
       apply();
       requestAnimationFrame(() => {
-        const flap = this.makeFlap(180);
+        const flap = this.makeFlap(180, back);
         requestAnimationFrame(() => requestAnimationFrame(() => flap.turn(0)));
         setTimeout(() => {
           flap.remove();
@@ -611,7 +613,7 @@ export class Phone {
   }
 
   /** 折叠动画用的翻页：盖在展开手机的左半边，绕中间的转轴转 */
-  private makeFlap(start: 0 | 180): { turn: (deg: number) => void; remove: () => void } {
+  private makeFlap(start: 0 | 180, back = false): { turn: (deg: number) => void; remove: () => void } {
     const c = this.caseEl;
     const w = c.offsetWidth;
     const hgt = c.offsetHeight;
@@ -627,13 +629,15 @@ export class Phone {
     clone.style.width = `${w}px`;
     clone.style.height = `${hgt}px`;
     const time = this.statusBar.querySelector('.sp-time')?.textContent ?? '';
+    // 背面：翻的是右半边（外屏那一半），往后翻，翻过去以后被相机那一半挡住，所以只有一面
     const front = h('div', { class: 'sp-flap-face sp-flap-front' }, clone, h('i', { class: 'sp-flap-shade' }));
-    const back = h('div', { class: 'sp-flap-face sp-flap-back' }, h('div', { class: 'sp-flap-cover' }, h('span', { class: 'sp-flap-island' }), h('b', null, time)));
-    const flap = h('div', { class: 'sp-flap', style: { width: `${w / 2}px`, transform: `rotateY(${start}deg)` } }, front, back);
+    const cover = back ? null : h('div', { class: 'sp-flap-face sp-flap-back' }, h('div', { class: 'sp-flap-cover' }, h('span', { class: 'sp-flap-island' }), h('b', null, time)));
+    const flap = h('div', { class: `sp-flap${back ? ' sp-flap-rear' : ''}`, style: { width: `${w / 2}px`, transform: `rotateY(${start}deg)`, ...(back ? { left: `${w / 2}px` } : {}) } }, front, cover);
     const wrap = h('div', { class: 'sp-flap-wrap', 'aria-hidden': 'true', style: { left: `${c.offsetLeft}px`, top: `${c.offsetTop}px`, width: `${w}px`, height: `${hgt}px` } }, flap);
     this.root.append(wrap);
     for (const el of clone.querySelectorAll<HTMLElement>('[data-st]')) el.scrollTop = Number(el.dataset.st);
     this.root.classList.add('sp-flap-on');
+    this.root.classList.toggle('sp-flap-rear-on', back);
     return {
       turn: deg => {
         flap.classList.add('sp-flap-go');
@@ -642,7 +646,7 @@ export class Phone {
       },
       remove: () => {
         wrap.remove();
-        this.root.classList.remove('sp-flap-on');
+        this.root.classList.remove('sp-flap-on', 'sp-flap-rear-on');
       },
     };
   }

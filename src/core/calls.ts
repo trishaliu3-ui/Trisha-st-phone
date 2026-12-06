@@ -125,6 +125,7 @@ export function cleanSpoken(t: string): string {
   return t
     .replace(/\*[^*\n]{0,60}\*/g, '')
     .replace(/[（(][^）)\n]{0,30}[）)]/g, '')
+    .replace(/<[^<>\n]{0,30}>/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
     .slice(0, 200);
@@ -239,7 +240,7 @@ ${SHARED_RULES}
 
 电话里的额外要求：
 - 你就是这个人物本人，说的是嘴里说出来的话：口语、简短，会有停顿、重复、没说完的半句，一次说一到三句。不同的人打电话的习惯不同（有人话多，有人只回“嗯”，有人急着挂），按人设来。
-- 不写 *动作*、（动作）或旁白。对方听得到的环境声音写在 sound（客观的一句，例如“那边有地铁报站声”），没有就留空。
+- 不写 *动作*、（动作）或旁白。对方听得到的环境声音写在 sound（客观的一句，只写听到的声音，和此刻 TA 所在的地方相符），大多数时候留空。
 - 视频通话时，{{user}} 在屏幕上看到的你那边的画面写在 view（客观的一句，只写看得见的，不写内心），画面没变化就留空。不要描写{{user}}的长相和穿着，除非剧情里写过。
 - 你只知道自己经历过的和{{user}}在电话里说的；不要借电话突然表白、摊牌或说出剧情里还没揭晓的事。
 - 你有自己的生活：在忙、在外面、身边有人、很晚了，都会影响你能聊多久、说话方便不方便。要挂电话时 end 写 true（先自然地说再见或说明要挂了）。`;
@@ -277,10 +278,10 @@ export function buildCallPrompt(a: Archive, chat: ChatView, input: CallPromptInp
       ? `任务：{{user}} 正在给你打${kind}，手机在响。按你此刻在做什么、在哪、身边有没有人、和{{user}}的关系、你的性格，决定接不接：
 - answer "yes"：接起来，lines 写你接起来说的第一句（可以就是“喂？”，也可以按你的习惯）。
 - answer "no"：没接到或者不方便接（没听见、在忙、睡着了、不想接）。
-- answer "decline"：看到了，按掉了。可以在 after 里写按掉之后发给{{user}}的一条消息（例如说明在忙），不写也行。
+- answer "decline"：看到了，按掉了。可以在 after 里写按掉之后发给{{user}}的一条消息，不写也行。
 不要每次都接，也不要无理由地不接。`
       : `任务：{{user}} 刚在电话里说了最后那句。接着说你的话。`;
-  const format = input.phase === 'pickup' ? '{"answer":"yes | no | decline","lines":["……"],"sound":"","view":"","after":""}' : '{"lines":["……"],"sound":"","view":"","end":false}';
+  const format = input.phase === 'pickup' ? '{"answer":"yes | no | decline","lines":["<接起来说的第一句>"],"sound":"","view":"","after":""}' : '{"lines":["<你说的一到三句>"],"sound":"","view":"","end":false}';
   const user = [
     `【你扮演的人物】\n${p ? `${displayName(a, p.id)}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}${personNotes(p)}` : '（未知）'}`,
     `【现在】\n${describeNow(now)}${busy ? `\n你的日程：${busy}` : ''}`,

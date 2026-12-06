@@ -141,24 +141,36 @@ const FAV_LABEL: Record<FavKind, [string, Parameters<typeof icon>[0]]> = {
 
 export function favsApp(phone: Phone): View {
   const pane = phone.creating;
-  let kind: FavKind | 'all' = 'all';
+  let kind: FavKind | 'all' | 'marks' = 'all';
   const body = h('div', { class: 'sp-app-body sp-fav' });
   const el = h('div', { class: 'sp-app-screen' }, nav(phone, '收藏'), body);
+  // 阅读里划的线也在这里（书摘），不用再去每本书里找
+  let marks: { book: string; title: string; ch: string; text: string; at: number }[] = [];
+  const loadMarks = () =>
+    void listBooks()
+      .then(bs => {
+        marks = bs.flatMap(b => b.marks.map(m => ({ book: b.id, title: b.title, ch: b.chapters[m.ch] ?? '', text: m.text, at: m.at }))).sort((x, y) => y.at - x.at);
+        render();
+      })
+      .catch(() => {});
   const render = () => {
     const all = phone.app.state?.favs ?? [];
     const kinds = [...new Set(all.map(f => f.kind))];
     const list = all.filter(f => kind === 'all' || f.kind === kind);
     body.replaceChildren(
       ...nn(
-        kinds.length > 1
+        kinds.length > 1 || marks.length
           ? h(
               'div',
               { class: 'sp-shop-cats' },
               h('button', { class: `sp-chip${kind === 'all' ? ' sp-on' : ''}`, onclick: () => ((kind = 'all'), render()) }, '全部'),
               kinds.map(k => h('button', { class: `sp-chip${kind === k ? ' sp-on' : ''}`, onclick: () => ((kind = k), render()) }, FAV_LABEL[k][0])),
+              marks.length ? h('button', { class: `sp-chip${kind === 'marks' ? ' sp-on' : ''}`, onclick: () => ((kind = 'marks'), render()) }, `书摘 · ${marks.length}`) : null,
             )
           : null,
-        ...(list.length
+        ...(kind === 'marks'
+          ? marks.map(m => h('button', { class: 'sp-fav-item', onclick: () => pane.push(bookView(m.book)) }, h('div', { class: 'sp-fav-text' }, m.text), h('div', { class: 'sp-fav-meta' }, icon('book', 13), h('span', null, `《${m.title}》${m.ch ? ` · ${m.ch}` : ''}`.slice(0, 40)), h('time', null, fmtDate(m.at)))))
+          : list.length
           ? list.map(f =>
               h(
                 'button',
@@ -167,11 +179,12 @@ export function favsApp(phone: Phone): View {
                 h('div', { class: 'sp-fav-meta' }, icon(FAV_LABEL[f.kind][1], 13), h('span', null, [f.from, f.title].filter(Boolean).join(' · ').slice(0, 40)), h('time', null, fmtDate(f.at))),
               ),
             )
-          : [h('div', { class: 'sp-empty' }, '还没有收藏。聊天消息长按、朋友圈、广场帖子、商品、小说里选中文字，都可以收藏。')]),
+          : [h('div', { class: 'sp-empty' }, '还没有收藏。聊天消息长按、朋友圈、广场帖子、商品、小说里选中文字，都可以收藏；阅读里划的线会出现在“书摘”。')]),
       ),
     );
   };
   render();
+  loadMarks();
   return { el, update: render };
 }
 
@@ -263,7 +276,7 @@ export function photosApp(phone: Phone): View {
               return tile;
             }),
           )
-        : h('div', { class: 'sp-empty' }, '还没有照片。聊天、朋友圈里的图片会自动出现在这里，也可以点右上角加自己的照片。'),
+        : h('div', { class: 'sp-empty' }, '还没有照片。聊天、朋友圈里的图片会自动出现在这里，也可以点右上角加自己的照片。头像、壁纸、表情这些装扮用的图片在 设置 → 数据与存储 → 素材库。'),
     );
   };
   void render();

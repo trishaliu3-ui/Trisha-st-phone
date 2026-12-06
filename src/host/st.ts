@@ -3,6 +3,10 @@
  */
 import { newId, type ChatView } from '../core/archive.ts';
 import { callProfile, profileFor, type ApiFeature } from './api.ts';
+import { cleanStory, storyMeta } from '../core/storytext.ts';
+import { overLimit, recordUsage } from '../core/usage.ts';
+
+export const FEATURE_LABEL: Record<string, string> = { update: '消息和正文后更新', square: '广场', shop: '商店', people: '导入 / 生成人物', live: '电话、小游戏、收邮件、排课表' };
 import type { Settings } from '../settings.ts';
 import type { Persister } from '../core/store.ts';
 import type { Anchor, Archive } from '../core/types.ts';
@@ -134,10 +138,17 @@ export function makePersister(opts: { verify: () => boolean }): Persister {
 /** 按功能选择 API：设置里选了“备用 API”且已填好时走备用，否则用酒馆的主 API */
 export async function generateQuiet(req: { system: string; user: string; feature?: string }): Promise<string> {
   const settings = getSettingsRef();
-  const prof = profileFor(settings?.api, (req.feature ?? 'update') as ApiFeature);
-  if (prof) return callProfile(prof, req);
-  const out = await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user });
-  return String(out ?? '');
+  const feature = req.feature ?? 'update';
+  const block = overLimit(settings?.usage, settings?.usageLimit, feature, FEATURE_LABEL[feature] ?? feature);
+  if (block) throw new Error(block);
+  const prof = profileFor(settings?.api, feature as ApiFeature);
+  const out = prof ? await callProfile(prof, req) : String((await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user })) ?? '');
+  if (settings) {
+    settings.usage ??= { days: {} };
+    recordUsage(settings.usage, feature, req.system.length + req.user.length + out.length);
+    saveSettings();
+  }
+  return out;
 }
 
 function getSettingsRef(): Settings | undefined {
@@ -165,14 +176,12 @@ export function loreExcerpt(limit = 2500): string {
   } catch {
     fields = {};
   }
-  const parts = [
-    fields.description && `【角色】${fields.description}`,
-    fields.personality && `【性格】${fields.personality}`,
-    fields.scenario && `【场景】${fields.scenario}`,
-    fields.persona && `【{{user}} 人设】${fields.persona}`,
-  ].filter(Boolean) as string[];
-  const text = parts.join('\n');
-  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+  // 角色描述很长时不能把 {{user}} 人设挤掉：人设先留出位置，剩下的给角色
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const persona = fields.persona ? `【{{user}} 人设】${cut(String(fields.persona), Math.round(limit * 0.3))}` : '';
+  const rest = Math.max(400, limit - persona.length);
+  const char = [fields.description && `【角色】${fields.description}`, fields.personality && `【性格】${fields.personality}`, fields.scenario && `【场景】${fields.scenario}`].filter(Boolean).join('\n');
+  return [cut(char, rest), persona].filter(Boolean).join('\n');
 }
 
 export function recentStory(beforeIndex: number, count = 6, perMessage = 600): { speaker: string; text: string }[] {
@@ -181,7 +190,10 @@ export function recentStory(beforeIndex: number, count = 6, perMessage = 600): {
   for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count; i--) {
     const m = chat[i];
     if (!m || m.is_system) continue;
-    const t = String(m.mes ?? '');
+    // 只要正文：思考过程、状态栏、伏笔、选项不发给小手机的模型（会剧透，也浪费额度）
+    const raw = String(m.mes ?? '');
+    const t = cleanStory(raw) || storyMeta(raw).summary || '';
+    if (!t) continue;
     out.unshift({ speaker: String(m.name ?? (m.is_user ? '玩家' : '角色')), text: t.length > perMessage ? `${t.slice(0, perMessage)}…` : t });
   }
   return out;
@@ -191,7 +203,7 @@ export function lastUserTextBefore(index: number): string | undefined {
   const chat: any[] = ctx().chat ?? [];
   for (let i = index - 1; i >= 0; i--) {
     const m = chat[i];
-    if (m?.is_user && !m.is_system) return String(m.mes ?? '');
+    if (m?.is_user && !m.is_system) return cleanStory(String(m.mes ?? ''));
   }
   return undefined;
 }
@@ -294,6 +306,40 @@ export async function loreEntries(): Promise<LoreEntry[]> {
   });
 }
 
+/** 输出格式、状态栏、美化、数据表之类的条目：不是设定，读人物和摘设定时跳过 */
+export function isFormatEntry(e: LoreEntry): boolean {
+  if (/^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title)) return true;
+  if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
+  const head = e.content.slice(0, 300);
+  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head);
+}
+
+/** 世界书里的记忆 / 总结条目（例如数据库插件导出的“纪要”） */
+export function isMemoryEntry(e: LoreEntry): boolean {
+  return /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
+}
+
+let loreMemory = '';
+
+/** 读一次世界书里的记忆条目，留给 memoryExcerpt 用（世界书读取是异步的，所以先缓存） */
+export async function refreshLoreMemory(limit = 2400): Promise<void> {
+  try {
+    const list = (await loreEntries()).filter(isMemoryEntry);
+    const pieces: string[] = [];
+    let total = 0;
+    // 越后面的越新：从后往前取
+    for (const e of [...list].reverse()) {
+      const piece = e.content.trim().slice(0, 600);
+      if (total + piece.length > limit) break;
+      pieces.unshift(piece);
+      total += piece.length;
+    }
+    loreMemory = pieces.join('\n');
+  } catch {
+    loreMemory = '';
+  }
+}
+
 /** 角色卡全文字段（导入人物用，比 loreExcerpt 更完整） */
 export function characterCards(limitEach = 3000): { name: string; text: string }[] {
   return currentCharacters().map((ch: any) => {
@@ -335,6 +381,7 @@ export function memoryExcerpt(limit = 3000, each = 1500): string {
     parts.push(piece);
     total += piece.length;
   }
+  if (loreMemory && !parts.some(p => p.includes(loreMemory.slice(0, 40)))) parts.push(`（世界书里的记忆 / 纪要）\n${loreMemory.slice(0, Math.max(600, limit - total))}`);
   return parts.join('\n---\n');
 }
 

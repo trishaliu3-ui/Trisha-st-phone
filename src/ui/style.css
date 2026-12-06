@@ -2680,3 +2680,27 @@
 #stphone-root .sp-set-adv summary::after { content: ' ›'; display: inline-block; transition: transform 0.2s; }
 #stphone-root .sp-set-adv[open] summary::after { transform: rotate(90deg); }
 #stphone-root .sp-set-adv .sp-set-note { padding: 0 14px 6px; }
+/* 背面的折叠：外屏那一半（右边）绕左边的转轴往后翻 */
+#stphone-root .sp-flap.sp-flap-rear { transform-origin: left center; }
+#stphone-root .sp-flap-rear .sp-flap-shade { background: linear-gradient(270deg, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.45)); }
+#stphone-root.sp-flap-on.sp-flap-rear-on .sp-case { clip-path: inset(-60px 50% -60px -60px); }
+#stphone-root .sp-flap-rear .sp-flap-clone { left: -100% !important; }
+#stphone-root .sp-set-cross { margin: 4px 16px 8px; }
+/* 新手引导 */
+#stphone-root .sp-guide { margin: 0 4px 14px; padding: 10px 12px; border-radius: 18px; background: color-mix(in srgb, var(--sp-card) 82%, transparent); backdrop-filter: blur(16px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); color: var(--sp-text); }
+#stphone-root .sp-guide-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 14px; }
+#stphone-root .sp-guide-x { font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-guide-step { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 2px; text-align: left; }
+#stphone-root .sp-guide-step > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+#stphone-root .sp-guide-step b { font-size: 13.5px; font-weight: 600; }
+#stphone-root .sp-guide-step small { font-size: 11.5px; color: var(--sp-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-guide-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--sp-accent); }
+#stphone-root .sp-guide-step.sp-done { opacity: 0.55; }
+#stphone-root .sp-guide-step.sp-done .sp-guide-n { background: #34c759; }
+#stphone-root .sp-home-wide .sp-guide { max-width: 520px; }
+/* 主屏幕：图标区可以滚动，不会钻到 Dock 下面（引导卡片、图标多的时候） */
+#stphone-root .sp-home { display: flex; flex-direction: column; }
+#stphone-root .sp-home > .sp-home-notice, #stphone-root .sp-home > .sp-guide { flex: none; }
+#stphone-root .sp-home-main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-bottom: 118px; padding-top: 2px; scrollbar-width: none; }
+#stphone-root .sp-home-main::-webkit-scrollbar { display: none; }
+#stphone-root .sp-editing .sp-guide { opacity: 0.5; pointer-events: none; }

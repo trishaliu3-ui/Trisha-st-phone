@@ -1,5 +1,8 @@
 import { loadArchive, projectArchive } from './core/archive.ts';
+import { chatLines, cleanStory, storyMeta } from './core/storytext.ts';
+import { chatLineProposals } from './core/storychat.ts';
 import {
+  applyProposals,
   DEFAULT_LIMITS,
   ensureCharacterPerson,
   markConvRead,
@@ -179,6 +182,7 @@ export class PhoneApp {
 
   // ---------- 聊天切换 ----------
   loadChat(): void {
+    void host.refreshLoreMemory();
     this.unsub?.();
     this.store?.dispose();
     this.store = null;
@@ -236,9 +240,31 @@ export class PhoneApp {
         console.warn('[stphone] 标记已计入失败', e);
       }
     }
-    // MVU 变量里有剧情时间就直接用（不调用模型）
+    const rawReply = String(host.messageAt(index)?.mes ?? '');
+    void host.refreshLoreMemory();
+    const userInputEarly = host.lastUserTextBefore(index);
+    // 正文里固定格式的线上聊天：直接记进手机（不调用模型）
+    let parsedChat = 0;
+    const lines = ['normal', 'swipe', 'regenerate', undefined, ''].includes(type) ? chatLines(cleanStory(rawReply)) : [];
+    if (lines.length) {
+      try {
+        parsedChat = await store.commit(d => {
+          const c: ApplyContext = { chat: host.chatView(), source: { kind: 'reply', requestId: newId('rq'), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), ...(userInputEarly !== undefined ? { userInput: userInputEarly } : {}) };
+          const props = chatLineProposals(d, c.chat, lines, host.names());
+          if (!props.length) return { changed: false, value: 0 };
+          const r = applyProposals(d, props, c);
+          const n = r.filter(x => x.outcome === 'committed' || x.outcome === 'needs_info').length;
+          return { changed: n > 0, value: n };
+        });
+      } catch (e) {
+        console.warn('[stphone] 读取正文里的聊天失败', e);
+      }
+    }
+    // MVU 变量里有剧情时间就直接用；没有 MVU 时看正文后的状态栏 / 日历栏 / 摘要里写的时间（都不调用模型）
     try {
-      const mv = host.mvuClock(index, { time: this.settings.mvuTimePath, place: this.settings.mvuPlacePath, weather: this.settings.mvuWeatherPath });
+      const meta = storyMeta(rawReply);
+      const fromVar = host.mvuClock(index, { time: this.settings.mvuTimePath, place: this.settings.mvuPlacePath, weather: this.settings.mvuWeatherPath });
+      const mv = fromVar ?? (meta.time && this.settings.statusTime !== false ? { text: meta.time, ...(meta.place ? { place: meta.place.slice(0, 40) } : {}) } : null);
       if (mv) {
         await store.commit(d => {
           const c: ApplyContext = { chat: host.chatView(), source: { kind: 'reply', requestId: newId('rq'), anchor }, limits: DEFAULT_LIMITS, now: Date.now() };
@@ -246,7 +272,7 @@ export class PhoneApp {
           const minutes = parseStoryTime(mv.text, prev.source === 'real' ? null : prev.minutes);
           if (minutes === null) return { changed: false, value: null };
           const label = /\d/.test(mv.text) || /[月日点时]/.test(mv.text) ? undefined : mv.text;
-          const e = setClock(d, c, { minutes, source: 'mvu', ...(label ? { label } : {}), ...(mv.place ? { place: mv.place } : {}), ...(mv.weather ? { weather: mv.weather } : {}) });
+          const e = setClock(d, c, { minutes, source: fromVar ? 'mvu' : 'story', ...(label ? { label } : {}), ...(mv.place ? { place: mv.place } : {}), ...(mv.weather ? { weather: mv.weather } : {}) });
           return { changed: !!e, value: null };
         });
       }
@@ -254,10 +280,10 @@ export class PhoneApp {
       console.warn('[stphone] 读取 MVU 时间失败', e);
     }
     if (!['normal', 'swipe', 'regenerate', undefined, ''].includes(type)) return; // continue/impersonate 等不触发
+    const reply = cleanStory(rawReply);
+    const userInput = host.lastUserTextBefore(index);
     const mode = this.settings.autoUpdate;
     if (mode === 'off' || !this.coord) return;
-    const reply = String(host.messageAt(index)?.mes ?? '');
-    const userInput = host.lastUserTextBefore(index);
     const mentioned = PHONE_WORDS.test(`${userInput ?? ''}\n${reply}`);
     const timePassed = TIME_WORDS.test(reply);
     this.sinceUpdate += 1;
@@ -280,6 +306,7 @@ export class PhoneApp {
         festivals: this.settings.festivals,
         recentStory: host.recentStory(index),
         replyText: reply,
+        ...(parsedChat ? { parsedChat } : {}),
         ...(userInput !== undefined ? { userInput } : {}),
       },
       source,
@@ -1297,7 +1324,9 @@ export class PhoneApp {
     const cards = host.characterCards();
     let entries: host.LoreEntry[] = [];
     try {
-      entries = await host.loreEntries();
+      // 跳过输出格式、状态栏、美化、数据表这些条目；记忆 / 纪要放到最后
+      const all = (await host.loreEntries()).filter(e => !host.isFormatEntry(e));
+      entries = [...all.filter(e => !host.isMemoryEntry(e)), ...all.filter(e => host.isMemoryEntry(e))];
     } catch (e) {
       console.warn('[stphone] 读取世界书失败', e);
     }
@@ -1315,7 +1344,7 @@ export class PhoneApp {
 2. 不要列出 {{user}} 本人（{{user}} 的名字是「${user}」）。
 3. 资料里没写的内容不要编造；summary 用资料里的身份、性格概括（不超过 60 字），speechStyle 写说话特点（资料没有就留空），signature 写一句符合人设的个性签名（可以留空），relation 写资料里明确的与 {{user}} 的关系（没有就留空）。
 4. 已经在通讯录里的人不要重复：${this.knownNames()}
-5. status：这个人在当前剧情时间点的状态——"alive"（在世、能联系）、"dead"（已故）、"missing"（失踪、下落不明、被囚禁等联系不上）。资料里明确写了死亡或失踪才用 dead / missing。
+5. status：这个人在当前剧情时间点的状态——"alive"（在世、能联系）、"dead"（已故）、"missing"（失踪、下落不明、被囚禁等联系不上）。资料里明确写了死亡或失踪才用 dead / missing。死后复活、以别的形式回来、正在剧情里活动的人按现在的状态算（通常是 alive），但别人不一定知道 TA 回来了，写进 note。
 6. knows：按设定 {{user}} 现在认不认识这个人——"yes"（明确认识，例如同学、同事、家人、朋友）、"no"（明确不认识，或只是 {{char}} 的亲友而 {{user}} 没见过）、"unclear"（资料没交代）。不要因为人物出现在世界书里就当成认识。
 7. note：一句话说明 status 和 knows 的依据（不超过 30 字）。
 8. birthday：资料里明确写了生日才填，格式 MM-DD，否则留空。
