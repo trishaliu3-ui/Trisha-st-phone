@@ -79,7 +79,7 @@ test('电话：通话记录、未接留言、拒接后的消息、来电规则�
   const inj = buildInjection(a, chat).text;
   assert.match(inj, /通话 3 分钟/);
   assert.equal(callState(a, chat).calls[0]!.summary, '约好周六去图书馆');
-  assert.match(buildUpdatePrompt(a, chat, { mode: 'refresh', charName: 'c', userName: 'u', lore: '', recentStory: [] }).user, /【通话记录（最近）】/);
+  assert.match(buildUpdatePrompt(a, chat, { mode: 'refresh', charName: 'c', userName: 'u', lore: '', recentStory: [] }).user, /【通话记录（最近，只有通话的两个人知道）】/);
   userSetBlocked(a, ctx(), 'b', lin.id, true);
   assert.match(callBlocker(a, lin.id) ?? '', /拉黑/);
 });

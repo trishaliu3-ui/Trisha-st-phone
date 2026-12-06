@@ -31,7 +31,7 @@ const { chromium } = require('playwright');
     }, M);
     if (bad.length) console.log(`[${label}]\n  ` + bad.join('\n  '));
   };
-  const apps = ['settings', 'messages', 'square', 'shop', 'calendar', 'weather', 'wallet', 'reader', 'photos', 'favorites', 'notes', 'search', 'mail', 'games', 'phone'];
+  const apps = ['settings', 'messages', 'square', 'shop', 'calendar', 'weather', 'wallet', 'reader', 'photos', 'favorites', 'notes', 'search', 'mail', 'games', 'phone', 'music', 'dating'];
   for (const fold of ['合上', '展开']) {
     for (const a of apps) {
       await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar').catch(() => p.click('#stphone-root .sp-rail-home').catch(() => {}));
