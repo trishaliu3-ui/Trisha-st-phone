@@ -19,6 +19,10 @@ import { itemView, orderView } from './shop-app.ts';
 import { bookView } from './reader-app.ts';
 import { listBooks } from './books.ts';
 import { calendarView } from './time-views.ts';
+import { mailPartyName, mailState } from '../core/mail.ts';
+import { callState } from '../core/calls.ts';
+import { readView as mailReadView } from './mail-app.ts';
+import { callDetailView } from './calls-app.ts';
 
 const fmtDate = (ms: number) => {
   const d = new Date(ms);
@@ -322,7 +326,7 @@ function photoView(p: Photo): ViewFactory {
 
 export function searchApp(phone: Phone): View {
   const pane = phone.creating;
-  const input = h('input', { class: 'sp-shop-search-in', placeholder: '搜索联系人、聊天、动态、商品、日程、备忘录…', 'aria-label': '搜索' }) as HTMLInputElement;
+  const input = h('input', { class: 'sp-shop-search-in', placeholder: '搜索联系人、聊天、动态、商品、信件、通话、备忘录…', 'aria-label': '搜索' }) as HTMLInputElement;
   const body = h('div', { class: 'sp-app-body sp-srch' });
   const el = h('div', { class: 'sp-app-screen' }, nav(phone, '搜索'), h('div', { class: 'sp-srch-bar' }, h('div', { class: 'sp-shop-search' }, icon('search', 16), input)), body);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -350,6 +354,8 @@ export function searchApp(phone: Phone): View {
     const cal = calendarItems(a, chat).filter(c => has(c.title) || has(c.note) || has(c.place));
     const notes = (a.notes ?? []).filter(n => has(n.title) || has(n.text));
     const favs = (a.favs ?? []).filter(f => has(f.title) || has(f.desc));
+    const mails = mailState(a, chat).mails.filter(m => has(m.subject) || has(m.body) || has(m.translation) || has(m.ext?.name) || has(m.ext?.addr));
+    const calls = callState(a, chat).calls.filter(c => c.lines.some(l => has(l.text)) || has(c.voicemail?.text) || has(c.summary));
     const books = (await listBooks().catch(() => [])).filter(b => has(b.title) || has(b.author));
     const groups = nn(
       group('联系人', people.map(p => row(a.contacts[p.id]?.remark || p.name, mark(p.summary, q), () => phone.personViewFactory && pane.push(phone.personViewFactory(p.id)), 'person'))),
@@ -368,6 +374,8 @@ export function searchApp(phone: Phone): View {
       group('日程', cal.map(c => row(c.title, [c.date, c.place ? ` @${c.place}` : ''], () => pane.push(calendarView), 'calendar'))),
       group('备忘录', notes.map(n => row(n.title || '无标题', mark(n.text, q), () => pane.push(noteEditor(n.id)), 'note'))),
       group('收藏', favs.map(f => row(f.title, mark(f.desc, q), () => pane.push(favView(f.id)), 'star'))),
+      group('信件', mails.map(m => row(m.subject || '（无主题）', [`${mailPartyName(m, 'from', who, '我')} → ${mailPartyName(m, 'to', who, '我')}：`, ...mark(m.translation ?? m.body, q)], () => pane.push(mailReadView(m.id)), 'mail'))),
+      group('通话', calls.map(c => row(who(c.with), mark([c.summary, c.voicemail?.text, ...c.lines.map(l => l.text)].filter(Boolean).join(' / '), q), () => pane.push(callDetailView(c.id)), 'phone'))),
       group('书架', books.map(b => row(b.title, [b.author || `${b.chapters.length} 章`], () => pane.push(bookView(b.id)), 'book'))),
     );
     body.replaceChildren(...(groups.length ? groups : [h('div', { class: 'sp-empty' }, `没有找到「${q}」`)]));

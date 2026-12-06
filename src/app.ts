@@ -36,7 +36,9 @@ import { buildSquarePrompt, type SquareMode } from './core/square-prompt.ts';
 import type { Fav, GameKind, GameSession, SqMe } from './core/types.ts';
 import { cartAdd, cartOf, describeOrder, shopState, userOrder, userRefund, userReview, type ShopState } from './core/shop.ts';
 import { buildShopPrompt, type ShopMode } from './core/shop-prompt.ts';
-import { mailState, userSendMail } from './core/mail.ts';
+import { mailPartyName, mailState, userSendMail, type Mail } from './core/mail.ts';
+import { buildMailPrompt } from './core/mail-prompt.ts';
+import { buildCallPrompt, callBlocker, callState, userCallLog, type CallPromptInput } from './core/calls.ts';
 import { buildGamePrompt, gameOf, newGame, userGameResult } from './core/games.ts';
 import { parseAmount, walletState } from './core/social.ts';
 
@@ -395,7 +397,7 @@ export class PhoneApp {
     };
   }
 
-  private async requestReply(scope: Scope, extra: { giftArrived?: string; mailArrived?: { id: string; style: 'email' | 'letter'; text: string } } = {}): Promise<void> {
+  private async requestReply(scope: Scope, extra: { giftArrived?: string; mailArrived?: { id: string; style: 'email' | 'letter'; text: string }; callMissed?: string } = {}): Promise<void> {
     if (!this.coord) return;
     const key = PhoneApp.scopeKey(scope);
     const { user, char } = host.names();
@@ -934,21 +936,26 @@ export class PhoneApp {
   private async checkDeliveries(): Promise<void> {
     const s = this.state;
     if (!s || !this.store) return;
+    if (callState(s, host.chatView()).expired.some(r => !this.ringTried.has(r.ringId))) return void (await this.expireRings());
     const st = shopState(s, host.chatView());
     const done = new Set(s.shop?.notified ?? []);
     const fresh = st.orders.filter(o => o.to !== 'user' && o.stage === 'delivered' && !o.refunded && !done.has(o.id) && this.state!.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
     // 你写的信送到了：请收信人回应（按回复方式）；别人的信送到了：提醒
     const ms = mailState(s, host.chatView());
     const mailOut = ms.mails.filter(m => m.from === 'user' && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440 && s.people[m.to]);
+    const mailExt = ms.mails.filter(m => m.from === 'user' && m.to === 'ext' && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440);
     const mailIn = ms.mails.filter(m => m.to === 'user' && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440);
     // 别人送你的东西到了：提醒一下
     const got = st.received.filter(g => g.stage === 'delivered' && !done.has(g.id) && st.now - (g.at + g.span) < 3 * 1440);
-    if (!fresh.length && !got.length && !mailOut.length && !mailIn.length) return;
+    if (!fresh.length && !got.length && !mailOut.length && !mailIn.length && !mailExt.length) return;
     await this.local(d => {
       cartOf(d);
-      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id), ...got.map(g => g.id), ...mailOut.map(m => m.id), ...mailIn.map(m => m.id)])].slice(-300);
+      d.shop!.notified = [...new Set([...d.shop!.notified, ...fresh.map(o => o.id), ...got.map(g => g.id), ...mailOut.map(m => m.id), ...mailIn.map(m => m.id), ...mailExt.map(m => m.id)])].slice(-300);
     });
-    if (mailIn.length) this.setStatus({ kind: 'info', text: `收到 ${mailIn.length === 1 ? `${s.people[mailIn[0]!.from]?.name ?? '有人'}的${mailIn[0]!.style === 'email' ? '邮件' : '信'}` : `${mailIn.length} 封信`}，在“信件”里看看` });
+    // 自己点刷新收来的外部邮件不再另外提醒；人物的信和外部回信才提醒
+    const tell = mailIn.filter(m => m.from !== 'ext' || m.replyTo);
+    if (tell.length) this.setStatus({ kind: 'info', text: `收到 ${tell.length === 1 ? `${mailPartyName(tell[0]!, 'from', id => s.people[id]?.name ?? '有人')}的${tell[0]!.style === 'email' ? '邮件' : '信'}` : `${tell.length} 封信`}，在“信件”里看看` });
+    for (const m of mailExt) setTimeout(() => void this.extMailReply(m), Math.max(1, this.settings.replyDelay || 6) * 1000);
     for (const m of mailOut) {
       const scope = { personId: m.to };
       const mode = this.replyModeOf(scope);
@@ -981,7 +988,7 @@ export class PhoneApp {
     if (!p) return '人物不存在';
     const system = '你帮忙给一个角色排每周固定的课表或工作排班。只输出 JSON 数组，不要其他文字。每项：{"title":"课程或班次名","kind":"class 或 shift","weekday":1-7（1 是周一）,"start":"HH:mm","end":"HH:mm","place":"可选"}。按角色的身份（学生 / 上班族 / 其他）和世界观来排，合理、不要排满，课间和午休留空；不知道身份就返回空数组。';
     const user = `【世界观和角色设定】\n${host.loreExcerpt(1500)}\n\n【这个人】\n${p.name}：${p.summary}`;
-    const list = await this.askJson(system, user);
+    const list = await this.askJson(system, user, 'live');
     if (typeof list === 'string') return list;
     if (!Array.isArray(list) || !list.length) return '模型没有排出来（可能不知道 TA 的身份），可以手动添加';
     let n = 0;
@@ -1040,11 +1047,111 @@ export class PhoneApp {
     return this.op((d, c) => userSendMail(d, c, newId('op'), input));
   }
 
+  mailBusy = false;
+
+  /** 收邮件：学校、公司、平台、国外的人这些外部来信（0~3 封，可能没有） */
+  async fetchMail(): Promise<void> {
+    if (!this.coord || this.mailBusy) return;
+    this.mailBusy = true;
+    this.setStatus({ kind: 'busy', text: '正在收取邮件…' });
+    const res = await this.submitMail({ mode: 'inbox' }, 'mail:inbox');
+    this.mailBusy = false;
+    if (res.status === 'empty') return this.setStatus({ kind: 'info', text: '没有新邮件' });
+    this.report(res, '收邮件');
+  }
+
+  private submitMail(extra: { mode: 'inbox' | 'reply'; mail?: Mail }, key: string) {
+    const { user, char } = host.names();
+    const chat: any[] = host.ctx().chat ?? [];
+    const input = { charName: char, userName: user, lore: host.loreExcerpt(), persona: host.personaText(), recentStory: host.recentStory(chat.length), ...extra };
+    return this.coord!.submit({
+      input: { mode: 'phone_reply', charName: char, userName: user, lore: '', recentStory: [] },
+      source: { kind: extra.mode === 'reply' ? 'phone_reply' : 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
+      prompt: (a, c) => buildMailPrompt(a, c, input),
+      key,
+      feature: 'live',
+    });
+  }
+
+  /** 写给外部的邮件送到后：对方（机构或个人）可能回信 */
+  private async extMailReply(m: Mail): Promise<void> {
+    if (!this.coord) return;
+    const res = await this.submitMail({ mode: 'reply', mail: m }, `mail:reply:${m.id}`);
+    if (res.status === 'empty') return;
+    this.report(res, '回信');
+  }
+
   markMailRead(id: string): void {
     if (this.state?.mailRead?.includes(id)) return;
     void this.op(d => {
       d.mailRead = [...(d.mailRead ?? []), id].slice(-500);
       return { ok: true, eventId: 'mail', duplicate: false };
+    });
+  }
+
+  // ---------- 电话 ----------
+  calls() {
+    return callState(this.state!, host.chatView());
+  }
+
+  callBlocker(pid: string): string | null {
+    return this.state ? callBlocker(this.state, pid) : '先在酒馆里打开一个聊天';
+  }
+
+  /** 电话里请人物说话：pickup 决定接不接，talk 接着聊 */
+  async callAsk(input: Omit<CallPromptInput, 'recentStory' | 'names'>): Promise<Record<string, unknown> | string> {
+    if (!this.state) return '先在酒馆里打开一个聊天';
+    const chat: any[] = host.ctx().chat ?? [];
+    const prompt = buildCallPrompt(this.state, host.chatView(), { ...input, recentStory: host.recentStory(chat.length), names: host.names() });
+    const j = await this.askJson(prompt.system, prompt.user, 'live');
+    return typeof j === 'string' ? j : j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : '没有得到可用的结果';
+  }
+
+  /** 挂断后记通话记录；{{user}} 打过去没接到时，按回复方式请对方回应（回电、发消息或不理） */
+  async logCall(input: Parameters<typeof userCallLog>[3]): Promise<OpResult> {
+    const r = await this.op((d, c) => userCallLog(d, c, newId('op'), input));
+    if (r.ok && !r.duplicate && input.caller === 'user' && input.result === 'missed') {
+      const scope = { personId: input.with };
+      const mode = this.replyModeOf(scope);
+      if (mode === 'manual') this.awaiting.set(PhoneApp.scopeKey(scope), scope);
+      else if (mode === 'auto') {
+        const vm = input.voicemail?.text ? `{{user}} 留了言：“${input.voicemail.text}”` : '{{user}} 没有留言。';
+        setTimeout(() => void this.requestReply(scope, { callMissed: vm }), Math.max(1, this.settings.replyDelay || 6) * 1000);
+      }
+    }
+    return r;
+  }
+
+  private ringTried = new Set<string>();
+
+  /** 界面接管了这个来电（接听 / 拒接中），不要再自动记成未接 */
+  claimRing(id: string): boolean {
+    if (this.ringTried.has(id)) return false;
+    this.ringTried.add(id);
+    return true;
+  }
+
+  /** 响过没人接的来电：记成未接（带对方的留言） */
+  async expireRings(): Promise<void> {
+    if (!this.state) return;
+    const expired = this.calls().expired.filter(r => !this.ringTried.has(r.ringId));
+    for (const r of expired) this.ringTried.add(r.ringId);
+    for (const r of expired) await this.logCall({ caller: r.from, with: r.from, kind: r.kind, result: 'missed', secs: 0, lines: [], ring: r.ringId, ...(r.voicemail ? { voicemail: { who: 'them' as const, text: r.voicemail } } : {}) });
+  }
+
+  /** 未接来电数（没看过的） */
+  missedCalls(): number {
+    if (!this.state) return 0;
+    const seen = this.state.callSeen ?? 0;
+    return this.calls().calls.filter(c => c.caller !== 'user' && c.result !== 'done' && c.seq > seen).length;
+  }
+
+  markCallsSeen(): void {
+    const s = this.state;
+    if (!s || s.seq === s.callSeen || !this.missedCalls()) return;
+    void this.op(d => {
+      d.callSeen = d.seq;
+      return { ok: true, eventId: 'call', duplicate: false };
     });
   }
 
@@ -1079,7 +1186,7 @@ export class PhoneApp {
     if (!g) return '对局不存在';
     const { user, char } = host.names();
     const prompt = buildGamePrompt(this.state!, host.chatView(), g, task, format, { user, char });
-    const j = await this.askJson(prompt.system, prompt.user);
+    const j = await this.askJson(prompt.system, prompt.user, 'live');
     return typeof j === 'string' ? j : j && typeof j === 'object' ? (j as Record<string, unknown>) : '没有得到可用的结果';
   }
 
@@ -1166,9 +1273,9 @@ export class PhoneApp {
   }
 
   // ---------- 人物：导入、生成、摇一摇 ----------
-  private async askJson(system: string, user: string): Promise<any | string> {
+  private async askJson(system: string, user: string, feature: 'people' | 'live' = 'people'): Promise<any | string> {
     try {
-      const raw = await host.generateQuiet({ system, user, feature: 'people' });
+      const raw = await host.generateQuiet({ system, user, feature });
       const j = parseJson(raw);
       return j ?? '没有得到可用的结果，可以再试一次';
     } catch (e) {

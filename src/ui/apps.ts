@@ -26,6 +26,7 @@ import { listBooks } from './books.ts';
 import { shopApp } from './shop-app.ts';
 import { readerApp } from './reader-app.ts';
 import { mailApp } from './mail-app.ts';
+import { callsApp } from './calls-app.ts';
 import { gamesApp } from './games-app.ts';
 import { favsApp, notesApp, photosApp, searchApp } from './tools-apps.ts';
 
@@ -49,6 +50,7 @@ interface AppDef {
 }
 
 const APPS: AppDef[] = [
+  { id: 'phone', name: '电话', glyph: 'phone', colors: ['#6cf08a', '#22b84f'], root: () => callsApp, dock: true },
   { id: 'messages', name: '消息', glyph: 'chat', colors: ['#5ee07a', '#1fb34f'], root: () => messagesApp('chats'), dock: true },
   { id: 'square', name: '广场', glyph: 'square', colors: ['#5c6bff', '#2f2fb3'], root: () => squareApp, dock: true },
   { id: 'shop', name: '商店', glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], root: () => shopApp, dock: true },
@@ -145,7 +147,7 @@ export function homeView(phone: Phone): View {
   const badges: HTMLElement[] = [];
   const appIcon = (a: AppDef, dock: boolean) => {
     const badge = h('span', { class: 'sp-app-badge sp-hidden' });
-    if (a.id === 'messages' || a.id === 'square' || a.id === 'mail') badges.push(badge);
+    if (a.id === 'messages' || a.id === 'square' || a.id === 'mail' || a.id === 'phone') badges.push(badge);
     badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
@@ -361,7 +363,7 @@ export function homeView(phone: Phone): View {
       mailNew = mailState(s, app.chat()).mails.filter(m => m.to === 'user' && m.delivered && !read.has(m.id)).length;
     }
     for (const b of badges) {
-      const n = b.dataset.for === 'square' ? sqUnseen : b.dataset.for === 'mail' ? mailNew : unread;
+      const n = b.dataset.for === 'square' ? sqUnseen : b.dataset.for === 'mail' ? mailNew : b.dataset.for === 'phone' ? (s ? app.missedCalls() : 0) : unread;
       b.textContent = n ? String(Math.min(99, n)) : '';
       b.classList.toggle('sp-hidden', !n);
     }

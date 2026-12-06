@@ -93,7 +93,10 @@ export type EventType =
   /** 信件 / 邮件 */
   | 'mail.send'
   /** 小游戏的结果（提供给正文） */
-  | 'game.result';
+  | 'game.result'
+  /** 电话：人物打来（响铃）、通话记录 */
+  | 'call.ring'
+  | 'call.log';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';
@@ -221,6 +224,8 @@ export interface Archive {
   mailRead?: string[];
   /** 小游戏的进行中对局（不算剧情；结束后记一条 game.result） */
   games?: GameSession[];
+  /** 电话：看过的未接来电（seq） */
+  callSeen?: number;
   /** 记账：手动记的手机外的花销（现金、线下），以及月预算 */
   bills?: { items: ManualBill[]; budget?: number };
 }
@@ -301,6 +306,9 @@ export interface MeProfile {
   nickname?: string;
   /** 生日 MM-DD */
   birthday?: string;
+  /** 我的邮箱地址和签名 */
+  email?: string;
+  mailSign?: string;
 }
 
 export type GameKind = 'gomoku' | 'truth' | 'guess' | 'soup' | 'chain';

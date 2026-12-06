@@ -1279,6 +1279,11 @@ export class Phone {
     this.syncBackTime(text);
   }
 
+  /** 盖在整块屏幕上的一层（来电、通话），在锁屏之上 */
+  overlay(el: HTMLElement): void {
+    this.screen.append(el);
+  }
+
   toast(text: string, ms = 2200): void {
     this.toastEl.textContent = text;
     this.toastEl.classList.add('sp-show');

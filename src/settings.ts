@@ -200,7 +200,7 @@ export interface ApiProfile {
   models: string[];
 }
 
-export type ApiFeatureKey = 'update' | 'square' | 'shop' | 'people';
+export type ApiFeatureKey = 'update' | 'square' | 'shop' | 'people' | 'live';
 
 export interface ApiSettings {
   profiles: ApiProfile[];
@@ -489,7 +489,7 @@ export const DEFAULT_SETTINGS: Settings = {
   convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
-  api: { profiles: [], use: { update: 'main', square: 'main', shop: 'main', people: 'main' } },
+  api: { profiles: [], use: { update: 'main', square: 'main', shop: 'main', people: 'main', live: 'main' } },
   webImages: false,
   home: { grid: [], dock: [], hidden: [], custom: {} },
   reader: { theme: 'paper', fontSize: 18, lineHeight: 1.9, warm: 0, font: 'serif', tap: true },
@@ -536,7 +536,8 @@ export const OUTFIT_PRESETS: { name: string; theme: Partial<Theme> }[] = [
 /** 把 0.20 的单套“备用 API”迁移成配置列表 */
 export function normalizeApi(api: ApiSettings): ApiSettings {
   api.profiles ??= [];
-  api.use ??= { update: 'main', square: 'main', shop: 'main', people: 'main' };
+  api.use ??= { update: 'main', square: 'main', shop: 'main', people: 'main', live: 'main' };
+  api.use.live ??= 'main';
   if (api.url && !api.profiles.length) {
     api.profiles.push({ id: 'p_old', name: '备用 API', url: api.url, key: api.key ?? '', model: api.model ?? '', models: api.model ? [api.model] : [] });
     for (const k of Object.keys(api.use) as ApiFeatureKey[]) if ((api.use[k] as string) === 'alt') api.use[k] = 'p_old';

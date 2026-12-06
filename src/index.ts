@@ -2,6 +2,7 @@ import { PhoneApp } from './app.ts';
 import { totalUnread } from './core/views.ts';
 import * as host from './host/st.ts';
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts';
+import { installCallWatcher } from './ui/calls-app.ts';
 import { appMeta, appRoot, homeView, lockView, meViewFactory, openConversation, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
@@ -44,6 +45,7 @@ function init(): void {
   phone.meViewFactory = meViewFactory;
   phone.appMeta = appMeta;
   useHomeSettings(() => settings.home);
+  const offCalls = installCallWatcher(phone);
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
@@ -212,6 +214,7 @@ function init(): void {
     destroy() {
       clearInterval(clockTimer);
       for (const off of offs) off();
+      offCalls();
       menuItem.remove();
       phone.destroy();
       document.querySelectorAll('.stphone-receipt-host').forEach(n => n.remove());

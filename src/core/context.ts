@@ -8,13 +8,14 @@ import { busyLine, lunarOf, upcoming } from './calendar.ts';
 import { describeSquare, squareRelated, squareState, type SquareState } from './square.ts';
 import { describeGift, describeOrder, shopState } from './shop.ts';
 import { describeMail, mailState } from './mail.ts';
+import { callFromEvent, callState, describeCall } from './calls.ts';
 import { personNotes, SHARED_RULES } from './style.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
 const GAME_NAMES: Record<string, string> = { gomoku: '五子棋', truth: '真心话大冒险', guess: '你说我猜', soup: '海龟汤', chain: '接龙' };
 
-const INJECT_TYPES = ['game.result', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add'];
+const INJECT_TYPES = ['game.result', 'call.log', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add'];
 
 function who(a: Archive, id: string): string {
   return id === 'user' ? '{{user}}' : displayName(a, id);
@@ -80,6 +81,8 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `${who(a, e.actor)} 看了 {{user}} 的消息，暂时没有回复`;
     case 'game.result':
       return `{{user}} 和 ${who(a, String(e.payload.with))} 在手机上玩了${String(e.payload.kindName ?? GAME_NAMES[String(e.payload.kind)] ?? '小游戏')}：${String(e.payload.result ?? '')}${e.payload.highlight ? `（${String(e.payload.highlight)}）` : ''}`;
+    case 'call.log':
+      return describeCall(callFromEvent(e), id => who(a, id));
     case 'calendar.add':
       return `日历记下：${String(e.payload.date ?? '')}${e.payload.time ? ` ${String(e.payload.time)}` : ''} ${String(e.payload.title ?? '')}`;
     default:
@@ -208,6 +211,8 @@ export interface UpdateInput {
   festivals?: boolean;
   /** 送给 scopePersonId 的礼物刚送到 */
   giftArrived?: string;
+  /** {{user}} 给 scopePersonId 打电话没打通（附留言） */
+  callMissed?: string;
   /** {{user}} 写给 scopePersonId 的信刚送到 */
   mailArrived?: { id: string; style: 'email' | 'letter'; text: string };
 }
@@ -242,7 +247,8 @@ ${SHARED_RULES}
 21. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
 22. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
 23. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
-24. 信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。
+24. 信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。正文里明确写到{{user}}收到了学校、公司、平台等不在人物列表里的人或机构的邮件，用 origin "extracted"、actor "ext"、from 写 {"name":"…","addr":"…"}、cat 写 school / work / service / personal / other 记下来；人物列表里的人不能用 ext。
+25. 电话：人物可以按性格和处境给{{user}}打电话（call.ring，call 写 "voice" 语音或 "video" 视频，content.text 写接通后的第一句，voicemail 写没接通时的留言，可省略）。只在打电话比发消息更自然时才打：急事、说不清、想听声音、TA 本来就爱打电话、{{user}}之前打来没接到要回电；深夜、对方在上课上班时要有理由。很少用，一批最多一个。正文里明确写到打过的电话用 call.log（origin "extracted"，actor 是打电话的人，with 写另一方，summary 一句话概括），不要再提 call.ring。
 
 输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -273,6 +279,8 @@ ${SHARED_RULES}
   {"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
   {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":2},"note":"<附言，可省略>","basis":"<正文依据>"},
   {"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"letter","subject":"<主题>","days":2,"content":{"text":"<信的正文>"},"basis":"<依据>"},
+  {"ref":"w2","type":"mail.send","origin":"extracted","actor":"ext","from":{"name":"<机构或人>","addr":"<邮箱>"},"cat":"school","subject":"<主题>","content":{"text":"<正文>"},"basis":"<正文依据>"},
+  {"ref":"c2","type":"call.ring","origin":"npc_initiative","actor":"<人物ID>","call":"voice","content":{"text":"<接通后的第一句>"},"voicemail":"<没接时的留言，可省略>","basis":"<为什么打电话>"},
   {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
 ]}
 </stphone_update>`;
@@ -347,6 +355,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
             ? '任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。'
             : input.mailArrived && input.scopePersonId
               ? `任务：{{user}} 写给 ${displayName(a, input.scopePersonId)} 的${input.mailArrived.style === 'email' ? '邮件' : '信'}刚刚送到了。TA 什么时候看、看完怎么回，都按 TA 的性格、作息和两人的关系来：可以回一封（mail.send，style 用 "${input.mailArrived.style}"，${input.mailArrived.style === 'letter' ? '写 days 表示回信路上要几天，' : ''}replyTo 填 "${input.mailArrived.id}"，content.text 写正文，subject 可选），也可以只发条消息说收到了，或者暂时不回。回信要用 TA 写信时的口吻，比聊天正式、完整，但不要文绉绉地套模板。\n信的内容：\n${input.mailArrived.text}`
+            : input.callMissed && input.scopePersonId
+              ? `任务：{{user}} 刚才给 ${displayName(a, input.scopePersonId)} 打电话，TA 没接到。${input.callMissed}\nTA 什么时候看到未接来电、要不要回，按 TA 此刻的状态、性格和两人的关系来：可以回个电话（call.ring，第一句要接得上“刚才没接到”），可以发条消息，也可以暂时不理。`
             : input.giftArrived && input.scopePersonId
               ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。`
             : input.scopePersonId && pendingRequests.some(r => r.to === input.scopePersonId)
@@ -376,6 +386,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const mailLines = mailState(a, chat);
   const mailRecent = mailLines.mails.filter(m => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
   if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】\n${mailRecent.map(m => `[${m.eventId}] ${describeMail(m, id => `${displayName(a, id)}(${id})`, mailLines.now)}`).join('\n')}`);
+  const callsRecent = callState(a, chat).calls.filter(c => !narrow || c.with === input.scopePersonId).slice(0, 5);
+  if (callsRecent.length) sections.push(`【通话记录（最近）】\n${callsRecent.map(c => `[${c.id}] ${describeCall(c, id => `${displayName(a, id)}(${id})`)}`).join('\n')}`);
   const received = shopState(a, chat).received.filter(g => !narrow || g.from === input.scopePersonId).slice(0, 4);
   if (received.length) sections.push(`【人物给 {{user}} 买的东西】\n${received.map(g => describeGift(g, id => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join('\n')}`);
   if (gifts.length) {

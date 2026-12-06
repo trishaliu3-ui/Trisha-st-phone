@@ -9,9 +9,10 @@ import { applyCalendar } from './calendar.ts';
 import { applySquare, type SquareBatch } from './square.ts';
 import { applyShop } from './shop.ts';
 import { applyMail } from './mail.ts';
+import { applyCall } from './calls.ts';
 import { recentTexts, styleProblem } from './style.ts';
 
-const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter' };
+const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter', 'call.ring': 'chat' };
 
 export const MAX_TEXT = 1000;
 export const MAX_NAME = 40;
@@ -322,6 +323,10 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       }
 
       default: {
+        if (type === 'call.ring' || type === 'call.log') {
+          const r = applyCall(a, p, ctx, sqBatch.counts, resolvePerson);
+          return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+        }
         if (type === 'mail.send') {
           const r = applyMail(a, p, ctx, sqBatch.counts, resolvePerson);
           return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });

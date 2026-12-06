@@ -2577,3 +2577,106 @@
 #stphone-root .sp-gm-soup { padding: 12px 14px; border-radius: 14px; background: var(--sp-card); font-size: 14px; color: var(--sp-text); }
 #stphone-root .sp-gm-soup p { margin: 4px 0 0; line-height: 1.6; }
 #stphone-root .sp-gm-bar:empty { display: none; }
+
+/* 0.23：外部来信 */
+#stphone-root .sp-ml-chips { display: flex; gap: 6px; padding: 0 12px 6px; overflow-x: auto; scrollbar-width: none; flex: none; }
+#stphone-root .sp-ml-chips:empty { display: none; }
+#stphone-root .sp-ml-chips .sp-chip { flex: none; }
+#stphone-root .sp-ml-top b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stphone-root .sp-ml-top time { margin-left: auto; }
+#stphone-root .sp-ml-tag { flex: none; align-self: center; padding: 1px 6px; border-radius: 6px; font-size: 10.5px; font-weight: 600; color: var(--sp-sub); background: color-mix(in srgb, var(--sp-sub) 14%, transparent); }
+#stphone-root .sp-ml-tag[data-cat='school'] { color: #3b7bd8; background: rgba(59, 123, 216, 0.12); }
+#stphone-root .sp-ml-tag[data-cat='work'] { color: #c27a1a; background: rgba(194, 122, 26, 0.13); }
+#stphone-root .sp-ml-tag[data-cat='service'] { color: #6b7380; }
+#stphone-root .sp-ml-extav { border-radius: 10px !important; }
+#stphone-root .sp-ml-addr { display: block; font-size: 11.5px; color: var(--sp-sub); word-break: break-all; }
+#stphone-root .sp-ml-trans { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 10px; padding: 4px 10px; border-radius: 10px; font-size: 12px; color: var(--sp-accent); background: color-mix(in srgb, var(--sp-accent) 10%, transparent); }
+#stphone-root .sp-nav-btn.sp-spin svg { animation: sp-rot 0.9s linear infinite; }
+
+/* 0.23：电话 */
+#stphone-root .sp-cl { padding: 4px 12px 30px; }
+#stphone-root .sp-cl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+#stphone-root .sp-cl-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 4px; text-align: left; border-bottom: 0.5px solid var(--sp-line); color: var(--sp-text); }
+#stphone-root .sp-cl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#stphone-root .sp-cl-main b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-cl-main small { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--sp-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-cl-missed .sp-cl-main b { color: #ff3b30; }
+#stphone-root .sp-cl-row time { flex: none; font-size: 11.5px; color: var(--sp-sub); }
+#stphone-root .sp-cl-btns { flex: none; display: flex; gap: 4px; }
+#stphone-root .sp-cl-dial { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--sp-accent); background: color-mix(in srgb, var(--sp-accent) 10%, transparent); }
+#stphone-root .sp-cl-detail { padding: 16px 16px 30px; display: flex; flex-direction: column; gap: 12px; }
+#stphone-root .sp-cl-detail > * { flex: none; }
+#stphone-root .sp-cl-head { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--sp-text); }
+#stphone-root .sp-cl-head b { font-size: 20px; }
+#stphone-root .sp-cl-head small { font-size: 12.5px; color: var(--sp-sub); }
+#stphone-root .sp-cl-actions { justify-content: center; }
+#stphone-root .sp-cl-vm { padding: 12px 14px; border-radius: 14px; background: var(--sp-card); color: var(--sp-text); }
+#stphone-root .sp-cl-vm .sp-label { display: flex; align-items: center; gap: 2px; }
+#stphone-root .sp-cl-vm p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.6; }
+#stphone-root .sp-cl-transcript { max-height: none; padding: 10px; border-radius: 14px; background: var(--sp-card); }
+#stphone-root .sp-cl-transcript .sp-call-line { color: var(--sp-text); }
+#stphone-root .sp-cl-transcript .sp-call-them { background: color-mix(in srgb, var(--sp-sub) 14%, transparent); }
+#stphone-root .sp-cl-transcript .sp-call-user { background: color-mix(in srgb, var(--sp-accent) 18%, transparent); }
+
+#stphone-root .sp-call { position: absolute; inset: 0; z-index: 48; overflow: hidden; border-radius: inherit; color: #fff; background: #1c1c1e; animation: sp-call-in 0.25s ease-out; }
+#stphone-root .sp-call.sp-call-out { opacity: 0; transform: scale(1.03); transition: opacity 0.25s, transform 0.25s; }
+@keyframes sp-call-in { from { opacity: 0; transform: scale(0.98); } }
+#stphone-root .sp-call-bg { position: absolute; inset: -40px; display: grid; place-items: center; filter: blur(40px) saturate(1.3) brightness(0.55); }
+#stphone-root .sp-call-bg > * { width: 140% !important; height: 140% !important; border-radius: 0 !important; font-size: 0 !important; }
+#stphone-root .sp-call[data-kind='video'] .sp-call-bg { filter: blur(14px) brightness(0.62); }
+#stphone-root .sp-call-inner { position: relative; height: 100%; display: flex; flex-direction: column; padding: 64px 18px 26px; gap: 10px; }
+#stphone-root .sp-call-top { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+#stphone-root .sp-call-av > * { box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35); }
+#stphone-root .sp-call[data-phase='incoming'] .sp-call-av, #stphone-root .sp-call[data-phase='dialing'] .sp-call-av { animation: sp-call-pulse 1.6s ease-in-out infinite; }
+@keyframes sp-call-pulse { 50% { transform: scale(1.05); } }
+#stphone-root .sp-call-name { font-size: 26px; font-weight: 600; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+#stphone-root .sp-call-status { font-size: 15px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+#stphone-root .sp-call[data-kind='video'][data-phase='connected'] .sp-call-top { flex-direction: row; justify-content: flex-start; text-align: left; gap: 10px; }
+#stphone-root .sp-call[data-kind='video'][data-phase='connected'] .sp-call-name { font-size: 17px; }
+#stphone-root .sp-call[data-kind='video'][data-phase='connected'] .sp-call-status { font-size: 13px; }
+#stphone-root .sp-call-self { position: absolute; right: 16px; top: 58px; z-index: 2; width: 86px; height: 120px; border-radius: 14px; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); font-size: 11px; opacity: 0.95; }
+#stphone-root .sp-call[data-phase='incoming'] .sp-call-self, #stphone-root .sp-call[data-phase='ended'] .sp-call-self { display: none; }
+#stphone-root .sp-call-caption { flex: none; display: flex; flex-direction: column; gap: 6px; }
+#stphone-root .sp-call-caption:empty { display: none; }
+#stphone-root .sp-call-view { display: flex; gap: 6px; align-items: flex-start; padding: 8px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(8px); font-size: 13px; line-height: 1.5; }
+#stphone-root .sp-call-view svg { flex: none; margin-top: 3px; opacity: 0.8; }
+#stphone-root .sp-call-sound { font-size: 12px; font-style: italic; opacity: 0.75; text-align: center; }
+#stphone-root .sp-call-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; scrollbar-width: none; }
+#stphone-root .sp-call[data-phase='incoming'] .sp-call-log, #stphone-root .sp-call[data-phase='dialing'] .sp-call-log, #stphone-root .sp-call[data-phase='noanswer'] .sp-call-log { visibility: hidden; }
+#stphone-root .sp-call-line { max-width: 82%; padding: 7px 12px; border-radius: 16px; font-size: 14.5px; line-height: 1.5; word-break: break-word; }
+#stphone-root .sp-call-them { align-self: flex-start; background: rgba(255, 255, 255, 0.16); border-bottom-left-radius: 5px; }
+#stphone-root .sp-call-user { align-self: flex-end; background: rgba(52, 199, 89, 0.55); border-bottom-right-radius: 5px; }
+#stphone-root .sp-call-typing { opacity: 0.7; letter-spacing: 2px; }
+#stphone-root .sp-call-bar { flex: none; display: flex; flex-direction: column; gap: 6px; }
+#stphone-root .sp-call-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+#stphone-root .sp-call-quick .sp-chip { background: rgba(255, 255, 255, 0.14); color: #fff; border: 0; }
+#stphone-root .sp-call-say { display: flex; gap: 6px; align-items: flex-end; }
+#stphone-root .sp-call-input { flex: 1; min-height: 38px; max-height: 96px; resize: none; color: #fff !important; background: rgba(255, 255, 255, 0.14) !important; border: 0 !important; }
+#stphone-root .sp-call-input::placeholder { color: rgba(255, 255, 255, 0.55); }
+#stphone-root .sp-call-send { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #34c759; color: #fff; }
+#stphone-root .sp-call-wait { font-size: 12px; opacity: 0.7; }
+#stphone-root .sp-call-err { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #ffd0cc; }
+#stphone-root .sp-call-ctrls { flex: none; display: flex; justify-content: space-evenly; align-items: flex-start; padding-top: 6px; }
+#stphone-root .sp-call-ctrls:empty { display: none; }
+#stphone-root .sp-call-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #fff; min-width: 70px; }
+#stphone-root .sp-call-btn > span { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.18); backdrop-filter: blur(10px); transition: background 0.15s; }
+#stphone-root .sp-call-btn.sp-on > span { background: #fff; color: #1c1c1e; }
+#stphone-root .sp-call-btn small { font-size: 12px; opacity: 0.9; }
+#stphone-root .sp-call-hang > span { background: #ff3b30 !important; color: #fff !important; }
+#stphone-root .sp-call-hang svg { transform: rotate(135deg); }
+#stphone-root .sp-call-accept > span { background: #34c759 !important; color: #fff !important; }
+#stphone-root .sp-call[data-phase='incoming'] .sp-call-accept > span { animation: sp-call-pulse 1.2s ease-in-out infinite; }
+#stphone-root .sp-call[data-phase='incoming'] .sp-call-top, #stphone-root .sp-call[data-phase='dialing'] .sp-call-top, #stphone-root .sp-call[data-phase='noanswer'] .sp-call-top, #stphone-root .sp-call[data-phase='ended'] .sp-call-top { margin-top: 30px; }
+/* 展开（7.6 寸内屏）：左边头像和按钮，右边通话内容 */
+#stphone-root.sp-unfolded .sp-call-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto auto minmax(0, 1fr) auto; column-gap: 28px; padding: 56px 32px 26px; }
+#stphone-root.sp-unfolded .sp-call-top { grid-column: 1; grid-row: 1 / 3; align-self: center; }
+#stphone-root.sp-unfolded .sp-call[data-kind='video'][data-phase='connected'] .sp-call-top { flex-direction: column; text-align: center; justify-content: center; }
+#stphone-root.sp-unfolded .sp-call-ctrls { grid-column: 1; grid-row: 3 / 5; align-self: end; }
+#stphone-root.sp-unfolded .sp-call-caption { grid-column: 2; grid-row: 1; }
+#stphone-root.sp-unfolded .sp-call-log { grid-column: 2; grid-row: 2 / 4; }
+#stphone-root.sp-unfolded .sp-call-bar { grid-column: 2; grid-row: 4; }
+#stphone-root.sp-unfolded .sp-call[data-phase='noanswer'] .sp-call-bar { grid-column: 1 / 3; }
+#stphone-root .sp-call[data-kind='video'][data-phase='connected'] .sp-call-caption { margin-right: 96px; min-height: 60px; }
+#stphone-root.sp-unfolded .sp-call-self { right: auto; left: 28px; top: 56px; }
+#stphone-root.sp-unfolded .sp-call[data-kind='video'][data-phase='connected'] .sp-call-caption { margin-right: 0; min-height: 0; }
+#stphone-root .sp-call textarea.sp-call-input::placeholder { color: rgba(255, 255, 255, 0.6); opacity: 1; }
