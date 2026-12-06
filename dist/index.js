@@ -6647,21 +6647,85 @@ var Phone = class {
     return this.active && this.paneVisible(this.active) ? this.active : this.mainPane;
   }
   /** 合上 / 展开：右半屏像书页一样翻过来（或翻开），机身宽度跟着变 */
+  /**
+   * 书本式折叠（iPhone Duo）：转轴在中间、竖着。
+   * 合上：左半块绕转轴翻过来，盖在右半块上，翻过来的背面就是外屏；右边缘不动。
+   * 展开：反过来，外屏那一面绕转轴翻回左边，露出内屏的左半块。
+   * 动画期间用一块“翻页”盖住左半边：正面是内屏左半边的样子，背面是外屏。
+   */
   toggleFold() {
+    if (this.root.classList.contains("sp-folding")) return;
     const folding = !this.settings.folded;
-    this.root.classList.add("sp-folding", folding ? "sp-fold-in" : "sp-fold-out");
-    const before = this.caseSize().w;
-    this.settings.folded = folding;
-    const after = this.caseSize().w;
-    const pos = this.decor ? this.settings.decorPos : this.settings.pos;
-    const cur2 = pos ?? this.current;
-    const shifted = { x: cur2.x + (before - after) * this.scale(), y: cur2.y };
-    if (this.decor) this.settings.decorPos = shifted;
-    else this.settings.pos = shifted;
-    saveSettings();
-    this.syncFold(true);
-    clearTimeout(this.foldTimer);
-    this.foldTimer = setTimeout(() => this.root.classList.remove("sp-folding", "sp-fold-in", "sp-fold-out"), 560);
+    const animate = this.visible && !this.decor && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const apply = () => {
+      const before = this.caseSize().w;
+      this.settings.folded = folding;
+      const after = this.caseSize().w;
+      const pos = this.decor ? this.settings.decorPos : this.settings.pos;
+      const cur2 = pos ?? this.current;
+      const shifted = { x: cur2.x + (before - after) * this.scale(), y: cur2.y };
+      if (this.decor) this.settings.decorPos = shifted;
+      else this.settings.pos = shifted;
+      saveSettings();
+      this.syncFold(true);
+    };
+    if (!animate) return apply();
+    const DUR = 620;
+    this.root.classList.add("sp-folding");
+    if (folding) {
+      const flap = this.makeFlap(0);
+      requestAnimationFrame(() => requestAnimationFrame(() => flap.turn(180)));
+      setTimeout(() => {
+        apply();
+        flap.remove();
+        this.root.classList.remove("sp-folding");
+      }, DUR);
+    } else {
+      apply();
+      requestAnimationFrame(() => {
+        const flap = this.makeFlap(180);
+        requestAnimationFrame(() => requestAnimationFrame(() => flap.turn(0)));
+        setTimeout(() => {
+          flap.remove();
+          this.root.classList.remove("sp-folding");
+        }, DUR);
+      });
+    }
+  }
+  /** 折叠动画用的翻页：盖在展开手机的左半边，绕中间的转轴转 */
+  makeFlap(start2) {
+    const c = this.caseEl;
+    const w = c.offsetWidth;
+    const hgt = c.offsetHeight;
+    const clone = c.cloneNode(true);
+    const src = c.querySelectorAll("*");
+    const dst = clone.querySelectorAll("*");
+    src.forEach((el2, i) => {
+      if (el2.scrollTop && dst[i]) dst[i].dataset.st = String(el2.scrollTop);
+    });
+    clone.classList.add("sp-flap-clone");
+    clone.removeAttribute("title");
+    clone.style.width = `${w}px`;
+    clone.style.height = `${hgt}px`;
+    const time = this.statusBar.querySelector(".sp-time")?.textContent ?? "";
+    const front = h("div", { class: "sp-flap-face sp-flap-front" }, clone, h("i", { class: "sp-flap-shade" }));
+    const back = h("div", { class: "sp-flap-face sp-flap-back" }, h("div", { class: "sp-flap-cover" }, h("span", { class: "sp-flap-island" }), h("b", null, time)));
+    const flap = h("div", { class: "sp-flap", style: { width: `${w / 2}px`, transform: `rotateY(${start2}deg)` } }, front, back);
+    const wrap = h("div", { class: "sp-flap-wrap", "aria-hidden": "true", style: { left: `${c.offsetLeft}px`, top: `${c.offsetTop}px`, width: `${w}px`, height: `${hgt}px` } }, flap);
+    this.root.append(wrap);
+    for (const el2 of clone.querySelectorAll("[data-st]")) el2.scrollTop = Number(el2.dataset.st);
+    this.root.classList.add("sp-flap-on");
+    return {
+      turn: (deg) => {
+        flap.classList.add("sp-flap-go");
+        flap.style.transform = `rotateY(${deg}deg)`;
+        wrap.classList.toggle("sp-flap-closing", deg === 180);
+      },
+      remove: () => {
+        wrap.remove();
+        this.root.classList.remove("sp-flap-on");
+      }
+    };
   }
   foldTimer;
   flipTimer;
@@ -12910,10 +12974,27 @@ function buildSettings(phone, scope, page) {
       { key: "live", label: "电话、小游戏、收邮件、排课表" }
     ];
     const choices = [{ label: "酒馆主 API", value: "main" }, ...api.profiles.map((p) => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ""}`, value: p.id }))];
+    const keys = feats.map((f) => f.key);
+    const same2 = keys.every((k) => api.use[k] === api.use.update);
+    const setAll = (v) => {
+      if (!v) return;
+      for (const k of keys) api.use[k] = v;
+      saveSettings();
+      for (const el3 of perFeature.querySelectorAll("select")) el3.value = v;
+    };
+    const perFeature = h(
+      "details",
+      { class: "sp-set-adv", ...same2 ? {} : { open: true } },
+      h("summary", null, "按功能分别选（进阶）"),
+      h("p", { class: "sp-set-note" }, "例如广场、商店用便宜的小模型，消息更新用酒馆主 API。"),
+      ...feats.map((f) => row(f.label, select(choices, () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings(), allSel.value = keys.every((k) => api.use[k] === api.use.update) ? api.use.update : ""))))
+    );
+    const allSel = h("select", { class: "sp-set-select", onchange: (e) => setAll(e.target.value) }, ...same2 ? [] : [h("option", { value: "" }, "各功能不同")], ...choices.map((c) => h("option", { value: c.value }, c.label)));
+    allSel.value = same2 ? api.use.update : "";
     return [
       section(
-        "API 配置",
-        h("p", { class: "sp-set-note" }, "默认所有内容都用酒馆当前连接的 API。也可以在这里保存几套 OpenAI 兼容的 API（例如便宜的小模型），再给每个功能单独选择。"),
+        "API",
+        h("p", { class: "sp-set-note" }, "默认手机里的内容都用酒馆当前连接的 API，不用设置。想省额度或换个模型，可以新建一套 OpenAI 兼容的 API。"),
         ...api.profiles.map(
           (p) => h(
             "button",
@@ -12924,7 +13005,7 @@ function buildSettings(phone, scope, page) {
         ),
         h("button", { class: "sp-set-row sp-set-link sp-set-add", onclick: () => phone.openDetail(pane, apiEditView(null)) }, h("span", { class: "sp-set-label" }, "＋ 新建 API 配置"))
       ),
-      section("每个功能用哪个", ...feats.map((f) => row(f.label, select(choices, () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings()))))),
+      ...api.profiles.length ? [section("用哪个", row("手机里的内容都用", allSel), perFeature)] : [],
       section(
         "网络图片",
         row("商品用网上的图", toggle(() => s.webImages, (v) => s.webImages = v), "从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站"),
