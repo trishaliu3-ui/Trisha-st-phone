@@ -22,10 +22,35 @@ export const CASE_CHARACTERS: { value: CaseCharacter; label: string; ears: Theme
 ];
 
 /** 整套主题：决定界面底色、图标、启动按钮的风格 */
-export type Family = 'porcelain' | 'morandi' | 'noir';
+export type Family = 'porcelain' | 'morandi' | 'noir' | 'cream' | 'sakura' | 'mint' | 'mist' | 'film' | 'ink' | 'cyber' | 'starry';
+
+/** 界面底色：新主题直接给出整套颜色，不再为每套写一份样式 */
+export interface Palette {
+  bg: string;
+  card: string;
+  text: string;
+  sub: string;
+  line: string;
+  onWall: string;
+  /** 图标底色（彩色底以外的样式用） */
+  icon: string;
+  iconFg: string;
+}
 
 export interface Theme {
   family: Family;
+  /** 新主题的整套底色；旧的三套用样式表里的配色 */
+  palette?: Palette | null;
+  /** 花纹 */
+  pattern?: string;
+  patternOn?: 'both' | 'wall' | 'app';
+  patternStrength?: number;
+  /** 图标样式：线条 / 实心 / 手绘 / 彩色底 */
+  iconStyle?: 'line' | 'solid' | 'hand' | 'tile';
+  /** 圆角：圆润 / 标准 / 方正 */
+  corner?: 'round' | 'normal' | 'square';
+  /** 广场、商店等 App 的强调色：跟随主题 / 各自品牌色 */
+  appAccent?: 'theme' | 'brand';
   caseColor: string;
   caseTransparency: number;
   /** 壳厚度 px */
@@ -138,6 +163,10 @@ export interface Settings {
   square: SquarePrefs;
   /** 阅读器：护眼配色、字号、行距、暖色滤镜、翻页方式 */
   reader: ReaderPrefs;
+  /** 备用 API：OpenAI 兼容接口，按功能选择用主 API 还是它 */
+  api: { url: string; key: string; model: string; use: { update: 'main' | 'alt'; square: 'main' | 'alt'; shop: 'main' | 'alt'; people: 'main' | 'alt' } };
+  /** 商品用网上开放授权的图片 */
+  webImages: boolean;
 }
 
 export interface ReaderPrefs {
@@ -188,6 +217,29 @@ export const WALLPAPERS: { label: string; value: string }[] = [
   { label: '暮山', value: 'linear-gradient(170deg, #b9bfc9 0%, #8e95a3 55%, #5f6675 100%)' },
   { label: '黑金', value: 'radial-gradient(90% 60% at 75% 8%, #2c251a 0%, #141314 55%, #0a0a0b 100%)' },
   { label: '夜航', value: 'radial-gradient(100% 70% at 20% 0%, #1d2633 0%, #11151c 60%, #08090c 100%)' },
+  { label: '奶油', value: 'radial-gradient(110% 80% at 20% 0%, #fffaf0 0%, #fbefd9 55%, #f3e0c2 100%)' },
+  { label: '樱花', value: 'radial-gradient(110% 80% at 80% 0%, #fff4f6 0%, #fbdfe6 55%, #f1c3d0 100%)' },
+  { label: '薄荷', value: 'linear-gradient(165deg, #f1fbf6 0%, #d6f0e3 55%, #b5e0cc 100%)' },
+  { label: '雾蓝', value: 'linear-gradient(170deg, #eef3fa 0%, #d5e0ee 55%, #b6c6dc 100%)' },
+  { label: '胶片', value: 'linear-gradient(170deg, #efe3cf 0%, #d9c4a3 55%, #b79a73 100%)' },
+  { label: '水墨', value: 'radial-gradient(120% 90% at 70% 10%, #fbfaf7 0%, #ecebe6 50%, #d3d2cc 100%)' },
+  { label: '霓虹', value: 'radial-gradient(90% 70% at 80% 0%, #3a1a5c 0%, #160d2b 55%, #07060f 100%)' },
+  { label: '星空', value: 'radial-gradient(120% 80% at 30% 0%, #23305c 0%, #121a36 55%, #070a17 100%)' },
+];
+
+/** 花纹：全部用代码画，不用图片。C 会换成花纹颜色 */
+export const PATTERNS: { id: string; label: string; image: string; size: string }[] = [
+  { id: 'none', label: '无', image: 'none', size: 'auto' },
+  { id: 'dots', label: '波点', image: 'radial-gradient(C 1.6px, transparent 2px)', size: '16px 16px' },
+  { id: 'grid', label: '方格', image: 'linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)', size: '18px 18px' },
+  { id: 'gingham', label: '格纹布', image: 'repeating-linear-gradient(0deg, C 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, C 0 7px, transparent 7px 14px)', size: 'auto' },
+  { id: 'stripe', label: '斜条纹', image: 'repeating-linear-gradient(45deg, C 0 5px, transparent 5px 14px)', size: 'auto' },
+  { id: 'check', label: '棋盘格', image: 'conic-gradient(C 25%, transparent 0 50%, C 0 75%, transparent 0)', size: '22px 22px' },
+  { id: 'floral', label: '碎花', image: 'radial-gradient(circle at 20% 25%, C 2.4px, transparent 3px), radial-gradient(circle at 26% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 14% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 70% 70%, C 2.4px, transparent 3px), radial-gradient(circle at 76% 76%, C 1.6px, transparent 2px), radial-gradient(circle at 64% 76%, C 1.6px, transparent 2px)', size: '42px 42px' },
+  { id: 'wave', label: '波浪', image: 'radial-gradient(circle at 50% 0, transparent 7px, C 7.5px 8.5px, transparent 9px)', size: '20px 12px' },
+  { id: 'stars', label: '星点', image: 'radial-gradient(C 1px, transparent 1.4px), radial-gradient(C 0.7px, transparent 1.1px)', size: '37px 37px, 23px 23px' },
+  { id: 'lattice', label: '回纹', image: 'linear-gradient(C 2px, transparent 2px), linear-gradient(90deg, C 2px, transparent 2px), linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)', size: '32px 32px, 32px 32px, 8px 8px, 8px 8px' },
+  { id: 'paper', label: '纸纹', image: 'repeating-linear-gradient(0deg, C 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, transparent 0 2px, C 2px 3px, transparent 3px 7px)', size: 'auto' },
 ];
 
 /** 机身颜色：前两个是 iPhone Duo 的官方配色（星光白、夜空） */
@@ -263,7 +315,59 @@ export const FAMILIES: { id: Family; label: string; desc: string; swatch: [strin
       charmColor: '#c8a86b',
     },
   },
+  fam('cream', '奶油', '奶黄底、焦糖色，圆润软糯', 9, { bg: '#fbf4e8', card: '#fffbf3', text: '#4a3a2a', sub: '#a08c74', line: 'rgba(120, 90, 50, 0.14)', onWall: '#4a3a2a', icon: '#fff6e6', iconFg: '#c0844a' }, '#c0844a', '#d9963f', { pattern: 'dots', iconStyle: 'solid', corner: 'round', caseStyle: 'jelly', caseColor: '#f6e2c3', bodyColor: '#e8e4dc', mineText: '#ffffff' }),
+  fam('sakura', '樱花', '粉白底、樱花粉，碎花点缀', 10, { bg: '#fdf3f5', card: '#fffafb', text: '#4b3036', sub: '#b08a93', line: 'rgba(160, 80, 100, 0.13)', onWall: '#5a3440', icon: '#fff0f3', iconFg: '#e07a95' }, '#e07a95', '#e6a23c', { pattern: 'floral', iconStyle: 'line', corner: 'round', caseStyle: 'plush', caseColor: '#f7d3dc', bodyColor: '#e8e4dc', mineText: '#ffffff' }),
+  fam('mint', '薄荷', '薄荷绿、清爽干净', 11, { bg: '#eef8f3', card: '#fbfffd', text: '#22392f', sub: '#7c9a8c', line: 'rgba(40, 110, 80, 0.13)', onWall: '#22392f', icon: '#e3f5ec', iconFg: '#2f9e75' }, '#2f9e75', '#e08a3c', { pattern: 'gingham', iconStyle: 'solid', corner: 'normal', caseStyle: 'frosted', caseColor: '#cbeadb', bodyColor: '#e8e4dc', mineText: '#ffffff' }),
+  fam('mist', '雾蓝', '灰蓝调、安静理性', 12, { bg: '#eef2f7', card: '#fbfcfe', text: '#1f2a3a', sub: '#7f8ba0', line: 'rgba(40, 60, 100, 0.12)', onWall: '#1f2a3a', icon: '#f4f7fb', iconFg: '#4d6a92' }, '#4d6a92', '#c58a3a', { pattern: 'grid', iconStyle: 'line', corner: 'normal', caseStyle: 'solid', caseColor: '#cdd8e6', bodyColor: '#1f2b45', mineText: '#ffffff' }),
+  fam('film', '复古胶片', '牛皮纸色、旧照片的暖黄', 13, { bg: '#efe4d1', card: '#f8f0e1', text: '#3d2f22', sub: '#97836a', line: 'rgba(90, 60, 30, 0.16)', onWall: '#3d2f22', icon: '#f3e6cf', iconFg: '#8a5a32' }, '#8a5a32', '#b5552f', { pattern: 'paper', iconStyle: 'hand', corner: 'square', caseStyle: 'leather', caseColor: '#8a5a32', bodyColor: '#d6d0c6', mineText: '#fff8ec' }),
+  fam('ink', '水墨', '宣纸白、墨黑、朱砂红，回纹边', 14, { bg: '#f5f3ee', card: '#fdfcf9', text: '#1c1c1c', sub: '#86827a', line: 'rgba(0, 0, 0, 0.12)', onWall: '#1c1c1c', icon: '#fdfcf9', iconFg: '#1c1c1c' }, '#a8322d', '#a8322d', { pattern: 'lattice', iconStyle: 'hand', corner: 'square', caseStyle: 'fabric', caseColor: '#e9e4d8', bodyColor: '#e8e4dc', mineText: '#ffffff' }),
+  fam('cyber', '赛博霓虹', '深紫黑、霓虹粉蓝', 15, { bg: '#0d0a18', card: '#171228', text: '#ece6ff', sub: '#8a80b0', line: 'rgba(160, 120, 255, 0.2)', onWall: '#f1e9ff', icon: '#1e1736', iconFg: '#ff4fd8' }, '#ff4fd8', '#3de0ff', { pattern: 'grid', iconStyle: 'line', corner: 'square', caseStyle: 'clear', caseColor: '#2a1f4a', bodyColor: '#2b2b2d', mineText: '#120a1c', dark: true }),
+  fam('starry', '星空', '夜空蓝、星点、月光金', 16, { bg: '#0b1024', card: '#141b36', text: '#e7ecff', sub: '#8790b8', line: 'rgba(150, 170, 255, 0.16)', onWall: '#eef1ff', icon: '#1a2347', iconFg: '#f3d17a' }, '#f3d17a', '#f3d17a', { pattern: 'stars', iconStyle: 'solid', corner: 'round', caseStyle: 'solid', caseColor: '#1f2b45', bodyColor: '#1f2b45', mineText: '#141b36', dark: true }),
 ];
+
+// 旧的三套没有整套底色和花纹：切换回去时清掉新主题留下的设置
+for (const f of FAMILIES.slice(0, 3)) Object.assign(f.apply, { palette: null, pattern: 'none', iconStyle: 'line', corner: 'normal' });
+
+function fam(
+  id: Family,
+  label: string,
+  desc: string,
+  wall: number,
+  palette: Palette,
+  accent: string,
+  money: string,
+  o: { pattern: string; iconStyle: Theme['iconStyle']; corner: Theme['corner']; caseStyle: Theme['caseStyle']; caseColor: string; bodyColor: string; mineText: string; dark?: boolean },
+): (typeof FAMILIES)[number] {
+  return {
+    id,
+    label,
+    desc,
+    swatch: [palette.bg, accent, palette.text],
+    apply: {
+      family: id,
+      dark: !!o.dark,
+      palette,
+      wallpaper: WALLPAPERS[wall]!.value,
+      accent,
+      money,
+      mine: { bg: accent, transparency: 0, text: o.mineText },
+      other: { bg: palette.card, transparency: 0, text: palette.text },
+      chatBgColor: palette.bg,
+      caseStyle: o.caseStyle,
+      caseColor: o.caseColor,
+      caseTransparency: o.caseStyle === 'clear' ? 70 : 0,
+      caseThickness: o.caseStyle === 'plush' || o.caseStyle === 'jelly' ? 20 : 10,
+      bodyColor: o.bodyColor,
+      charmColor: accent,
+      pattern: o.pattern,
+      patternOn: 'both',
+      patternStrength: o.dark ? 14 : 18,
+      iconStyle: o.iconStyle,
+      corner: o.corner,
+      appAccent: 'theme',
+    },
+  };
+}
 
 export const DEFAULT_THEME: Theme = {
   family: 'porcelain',
@@ -342,6 +446,8 @@ export const DEFAULT_SETTINGS: Settings = {
   convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
+  api: { url: '', key: '', model: '', use: { update: 'main', square: 'main', shop: 'main', people: 'main' } },
+  webImages: false,
   reader: { theme: 'paper', fontSize: 18, lineHeight: 1.9, warm: 0, font: 'serif', tap: true },
   square: { autoTranslate: false, foreign: 'some', batch: 'medium', notify: { like: true, repost: true, reply: true, quote: true, follow: true, dm: true }, notifyFollowingOnly: false, fontSize: 14.5 },
 };

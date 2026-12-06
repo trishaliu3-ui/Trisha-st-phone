@@ -42,6 +42,8 @@ export interface ShopItem {
   for?: string;
   /** 由哪次搜索生成 */
   query?: string;
+  /** 搜图用的英文关键词 */
+  imgq?: string;
   seq: number;
 }
 
@@ -158,6 +160,7 @@ export function shopState(a: Archive, chat: ChatView): ShopState {
         ...(p.reason ? { reason: String(p.reason) } : {}),
         ...(p.for ? { for: String(p.for) } : {}),
         ...(p.query ? { query: String(p.query) } : {}),
+        ...(p.imgq ? { imgq: String(p.imgq) } : {}),
         seq: e.seq,
       });
     } else if (e.type === 'shop.order') {
@@ -352,6 +355,7 @@ export function applyShop(a: Archive, p: Proposal, ctx: ApplyContext, counts: Re
       ...(q.reason ? { reason: String(q.reason).slice(0, 100) } : {}),
       ...(forP ? { for: forP } : {}),
       ...(q.query ? { query: String(q.query).slice(0, 30) } : {}),
+      ...(q.imgq ? { imgq: String(q.imgq).replace(/[^\w\s-]/g, ' ').trim().slice(0, 60) } : {}),
     },
   });
   return { outcome: 'committed', eventId: e.id };

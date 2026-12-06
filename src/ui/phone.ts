@@ -1,6 +1,6 @@
 import type { PhoneApp } from '../app.ts';
 import { saveSettings } from '../host/st.ts';
-import { rgba, type Settings } from '../settings.ts';
+import { PATTERNS, rgba, type Settings } from '../settings.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon } from './dom.ts';
@@ -307,6 +307,29 @@ export class Phone {
     );
     this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
     this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': '特蕾莎小手机' }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
+    {
+    // 手绘图标用的抖动滤镜
+    const NS = 'http://www.w3.org/2000/svg';
+    const defs = document.createElementNS(NS, 'svg');
+    defs.setAttribute('width', '0');
+    defs.setAttribute('height', '0');
+    defs.setAttribute('aria-hidden', 'true');
+    defs.style.position = 'absolute';
+    const f = document.createElementNS(NS, 'filter');
+    f.id = 'sp-rough';
+    const turb = document.createElementNS(NS, 'feTurbulence');
+    turb.setAttribute('type', 'fractalNoise');
+    turb.setAttribute('baseFrequency', '0.05');
+    turb.setAttribute('numOctaves', '2');
+    turb.setAttribute('result', 'n');
+    const disp = document.createElementNS(NS, 'feDisplacementMap');
+    disp.setAttribute('in', 'SourceGraphic');
+    disp.setAttribute('in2', 'n');
+    disp.setAttribute('scale', '1.8');
+    f.append(turb, disp);
+    defs.append(f);
+    this.root.append(defs);
+    }
 
     this.badge = h('span', { class: 'sp-badge' });
     this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: '特蕾莎小手机（Alt+P）', 'aria-label': '打开特蕾莎小手机' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
@@ -542,7 +565,15 @@ export class Phone {
   toggleFold(): void {
     const folding = !this.settings.folded;
     this.root.classList.add('sp-folding', folding ? 'sp-fold-in' : 'sp-fold-out');
+    // 书本式：右半边不动，左半边合过来 / 翻出去，所以手机的右边缘保持在原位
+    const before = this.caseSize().w;
     this.settings.folded = folding;
+    const after = this.caseSize().w;
+    const pos = this.decor ? this.settings.decorPos : this.settings.pos;
+    const cur = pos ?? this.current;
+    const shifted = { x: cur.x + (before - after) * this.scale(), y: cur.y };
+    if (this.decor) this.settings.decorPos = shifted;
+    else this.settings.pos = shifted;
     saveSettings();
     this.syncFold(true);
     clearTimeout(this.foldTimer);
@@ -796,6 +827,32 @@ export class Phone {
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';
     this.outerBanner.dataset.family = t.family ?? 'porcelain';
+    // 新主题：整套底色直接写成变量（旧的三套由样式表决定）
+    const pal = t.palette;
+    const keys: [keyof NonNullable<typeof pal>, string][] = [['bg', '--sp-bg'], ['card', '--sp-card'], ['text', '--sp-text'], ['sub', '--sp-sub'], ['line', '--sp-line'], ['onWall', '--sp-on-wall'], ['icon', '--sp-icon-bg'], ['iconFg', '--sp-icon-fg']];
+    for (const [k, v] of keys) {
+      if (pal && !(t.dark && !t.family.match(/cyber|starry/) && (k === 'bg' || k === 'card' || k === 'text' || k === 'sub'))) s.setProperty(v, pal[k]);
+      else s.removeProperty(v);
+    }
+    this.root.classList.toggle('sp-palette', !!pal);
+    for (const el of [this.launcher, this.outerBanner]) {
+      if (pal) {
+        el.style.setProperty('--sp-card', pal.card);
+        el.style.setProperty('--sp-text', pal.text);
+        el.style.setProperty('--sp-accent', t.accent);
+      } else for (const v of ['--sp-card', '--sp-text', '--sp-accent']) el.style.removeProperty(v);
+    }
+    this.root.dataset.icon = t.iconStyle ?? 'line';
+    this.root.dataset.corner = t.corner ?? 'normal';
+    this.root.dataset.appAccent = t.appAccent ?? 'brand';
+    // 花纹：颜色跟着文字色，浓淡可调
+    const pt = PATTERNS.find(x => x.id === (t.pattern ?? 'none')) ?? PATTERNS[0]!;
+    const c = `color-mix(in srgb, var(--sp-text) ${t.patternStrength ?? 18}%, transparent)`;
+    const img = pt.image === 'none' ? 'none' : pt.image.replaceAll('C', c);
+    const on = t.patternOn ?? 'both';
+    s.setProperty('--sp-pat-w', on !== 'app' ? img : 'none');
+    s.setProperty('--sp-pat-a', on !== 'wall' ? img : 'none');
+    s.setProperty('--sp-pat-size', pt.size);
     this.charmEl.replaceChildren();
     if (t.charmImage) this.charmEl.append(h('span', { class: 'sp-charm-img' }));
     else if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));

@@ -806,7 +806,7 @@ export function sqSettingsView(phone: Phone): View {
       section(
         '内容偏好',
         row('自动显示翻译', switchEl(pref.autoTranslate, v => ((pref.autoTranslate = v), save())), '外语帖子直接显示中文翻译'),
-        row('外国网友', select<'few' | 'some' | 'many'>([['few', '很少'], ['some', '适中'], ['many', '很多']], () => pref.foreign, v => ((pref.foreign = v), save()))),
+        row('外地 / 外国网友', select<'few' | 'some' | 'many'>([['few', '很少'], ['some', '适中'], ['many', '很多']], () => pref.foreign, v => ((pref.foreign = v), save()))),
         row('每次刷新', select<'small' | 'medium' | 'large'>([['small', '少一点（省额度）'], ['medium', '适中'], ['large', '多一点']], () => pref.batch, v => ((pref.batch = v), save()))),
       ),
       section(

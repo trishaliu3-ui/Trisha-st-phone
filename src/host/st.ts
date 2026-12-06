@@ -1,8 +1,9 @@
-/**
- * SillyTavern 宿主适配。只通过全局 SillyTavern.getContext() 访问酒馆，不直接 import 酒馆内部模块，
+/** * SillyTavern 宿主适配。只通过全局 SillyTavern.getContext() 访问酒馆，不直接 import 酒馆内部模块，
  * 避免扩展安装路径不同导致导入失败。接口依据见 docs/host-notes.md。
  */
 import { newId, type ChatView } from '../core/archive.ts';
+import { altReady, callAlt, type ApiFeature } from './api.ts';
+import type { Settings } from '../settings.ts';
 import type { Persister } from '../core/store.ts';
 import type { Anchor, Archive } from '../core/types.ts';
 
@@ -130,9 +131,18 @@ export function makePersister(opts: { verify: () => boolean }): Persister {
   };
 }
 
-export async function generateQuiet(req: { system: string; user: string }): Promise<string> {
+/** 按功能选择 API：设置里选了“备用 API”且已填好时走备用，否则用酒馆的主 API */
+export async function generateQuiet(req: { system: string; user: string; feature?: string }): Promise<string> {
+  const settings = getSettingsRef();
+  const api = settings?.api;
+  const feature = (req.feature ?? 'update') as ApiFeature;
+  if (api && api.use?.[feature] === 'alt' && altReady(api)) return callAlt(api, req);
   const out = await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user });
   return String(out ?? '');
+}
+
+function getSettingsRef(): Settings | undefined {
+  return ctx().extensionSettings?.[SETTINGS_KEY] as Settings | undefined;
 }
 
 /** 注入到主模型的手机状态。position 1 = 聊天内指定深度，role 0 = system。 */
@@ -147,7 +157,7 @@ export function names(): { user: string; char: string } {
   return { user: String(c.name1 ?? '我'), char: String(c.name2 ?? '') };
 }
 
-/** 角色卡与人设摘录，按字数上限截断。世界书条目在后续版本接入。 */
+/** 角色卡、人设和世界书的摘录，按字数上限截断。 */
 export function loreExcerpt(limit = 2500): string {
   const c = ctx();
   let fields: any = {};

@@ -9,7 +9,7 @@ import type { EventSource } from './types.ts';
 
 export interface Generator {
   /** 复用酒馆当前连接发一次请求。被中止或失败时抛错。 */
-  generate(req: { system: string; user: string }): Promise<string>;
+  generate(req: { system: string; user: string; feature?: string }): Promise<string>;
 }
 
 export interface JobSpec {
@@ -19,6 +19,8 @@ export interface JobSpec {
   prompt?: (a: Archive, chat: ChatView) => { system: string; user: string };
   /** 自定义去重键 */
   key?: string;
+  /** 用哪个功能的 API 设置（update / square / shop / people） */
+  feature?: string;
 }
 
 export type JobResult =
@@ -116,14 +118,14 @@ export class Coordinator {
       : buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), { ...spec.input, stickers: spec.input.stickers ?? [...new Set(this.stickers().map(s => s.meaning))] });
     let raw: string;
     try {
-      raw = await this.gen.generate(prompt);
+      raw = await this.gen.generate({ ...prompt, feature: spec.feature ?? 'update' });
     } catch (e) {
       return { status: 'failed', error: `请求失败：${(e as Error).message || '已中止'}` };
     }
     let parsed = parseUpdate(raw);
     for (let i = 0; !parsed.ok && i < this.repairAttempts; i++) {
       try {
-        raw = await this.gen.generate({ system: prompt.system, user: `${prompt.user}\n\n${repairInstruction(parsed.error)}` });
+        raw = await this.gen.generate({ system: prompt.system, user: `${prompt.user}\n\n${repairInstruction(parsed.error)}`, feature: spec.feature ?? 'update' });
       } catch (e) {
         return { status: 'failed', error: `修复请求失败：${(e as Error).message || '已中止'}` };
       }

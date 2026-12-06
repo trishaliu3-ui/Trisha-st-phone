@@ -286,7 +286,8 @@ export class PhoneApp {
   private report(res: JobResult, label: string): void {
     if (res.status === 'failed') this.setStatus({ kind: 'error', text: `${label}失败：${res.error}` });
     else if (res.status === 'stale') this.setStatus({ kind: 'info', text: `${label}结果已过期，已丢弃` });
-    else if (res.status === 'empty') this.setStatus({ kind: 'info', text: '暂无新内容' });
+    // 后台自动检查没有新内容很正常，不弹提示；只有玩家点了刷新才告诉 TA
+    else if (res.status === 'empty') this.setStatus(label === '刷新' ? { kind: 'info', text: '暂无新内容' } : { kind: 'idle' });
     else {
       const n = res.results.filter(r => r.outcome === 'committed').length;
       const pending = res.results.filter(r => r.outcome === 'needs_info').length;
@@ -472,7 +473,7 @@ export class PhoneApp {
     const system = `你在帮玩家为角色扮演里的手机通讯录补全一个人物。只根据玩家给的一句话和角色设定摘录补全，不要编造与{{user}}的共同经历或确定关系。只输出 JSON：{"name":"姓名或称呼","summary":"一句人物设定（不超过60字）","speechStyle":"说话习惯（不超过40字）"}`.replaceAll('{{user}}', user);
     const prompt = `【角色设定摘录】\n${host.loreExcerpt(1500) || '（无）'}\n\n【玩家给的一句话】\n${seed}`;
     try {
-      const raw = await host.generateQuiet({ system, user: prompt });
+      const raw = await host.generateQuiet({ system, user: prompt, feature: 'people' });
       const m = raw.match(/\{[\s\S]*\}/);
       const j = m ? JSON.parse(m[0]) : null;
       if (!j || typeof j !== 'object') return '没有得到可用的结果，可以再试一次';
@@ -808,6 +809,7 @@ export class PhoneApp {
       source: { kind: mode === 'react' || mode === 'dm' ? 'phone_reply' : 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
       prompt: (a, c) => buildSquarePrompt(a, c, sqInput),
       key,
+      feature: 'square',
     });
     this.sqBusy.delete(key);
     if (quiet && res.status === 'empty') return this.setStatus({ kind: 'idle' });
@@ -839,6 +841,7 @@ export class PhoneApp {
       source: { kind: 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
       prompt: (a, c) => buildShopPrompt(a, c, input),
       key,
+      feature: 'shop',
     });
     this.shopBusy.delete(key);
     this.report(res, '商店');
@@ -880,6 +883,15 @@ export class PhoneApp {
     return this.local(d => {
       cartOf(d);
       d.shop!.history = [q, ...(d.shop!.history ?? []).filter(x => x !== q)].slice(0, 12);
+    });
+  }
+
+  setShopImage(itemId: string, v: { asset: string; credit: string; n: number } | null) {
+    return this.local(d => {
+      cartOf(d);
+      d.shop!.images ??= {};
+      if (v) d.shop!.images[itemId] = v;
+      else delete d.shop!.images[itemId];
     });
   }
 
@@ -1001,7 +1013,7 @@ export class PhoneApp {
   // ---------- 人物：导入、生成、摇一摇 ----------
   private async askJson(system: string, user: string): Promise<any | string> {
     try {
-      const raw = await host.generateQuiet({ system, user });
+      const raw = await host.generateQuiet({ system, user, feature: 'people' });
       const j = parseJson(raw);
       return j ?? '没有得到可用的结果，可以再试一次';
     } catch (e) {

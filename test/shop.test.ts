@@ -95,7 +95,8 @@ test('商店：购物车不算剧情；提示词按模式生成', () => {
   cartAdd(a, wrist!.id, 1, '颜色：黑');
   assert.deepEqual(cartOf(a).map(c => c.qty), [1, 3]);
   const g = buildShopPrompt(a, chat, { mode: 'gift', person: lin.id, charName: '林澈', userName: '小雨', lore: '', recentStory: [] });
-  assert.match(g.user, /爱打篮球/);
+  assert.doesNotMatch(g.user, /爱打篮球/); // 设定里的东西不是 {{user}} 亲眼见过的
+  assert.match(g.user, /知道的关于 TA 的事/);
   assert.match(g.user, /"for":"/);
   const s = buildShopPrompt(a, chat, { mode: 'search', query: '发夹', charName: '林澈', userName: '小雨', lore: '', recentStory: [] });
   assert.match(s.user, /搜索了「发夹」/);
@@ -128,4 +129,16 @@ test('人物给 {{user}} 买东西：单独列出，不进 {{user}} 的订单和
   assert.equal(shopState(a, chatOf(['m0', 0], ['m1', 0], ['m2', 1])).received.length, 0);
   // 提示词里告诉模型可以送礼
   assert.match(buildUpdatePrompt(a, chat, { mode: 'reply', charName: '林澈', userName: '小雨', lore: '', recentStory: [] }).system, /shop\.gift/);
+});
+
+test('提示词：商店不剧透、不夸张；更新规则有人设分寸，示例里没有具体台词', () => {
+  const { a } = seed();
+  const home = buildShopPrompt(a, chat, { mode: 'home', charName: '林澈', userName: '小雨', lore: '', recentStory: [{ speaker: '林澈', text: '其实我一直喜欢你' }] });
+  assert.doesNotMatch(home.user, /一直喜欢你/); // 首页推荐看不到剧情
+  assert.match(home.system, /不是旁白/);
+  const upd = buildUpdatePrompt(a, chat, { mode: 'reply', charName: '林澈', userName: '小雨', lore: '', recentStory: [] });
+  assert.match(upd.system, /人设与分寸/);
+  assert.doesNotMatch(upd.system, /奶茶钱|羊绒围巾|学校宿舍/);
+  const nums = [...upd.system.matchAll(/^(\d+)\. /gm)].map(m => Number(m[1]));
+  assert.deepEqual(nums, nums.map((_, i) => i + 1)); // 编号连续
 });

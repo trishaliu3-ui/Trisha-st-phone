@@ -245,6 +245,8 @@ export interface ShopLocal {
   address?: string;
   /** 最近搜索 */
   history?: string[];
+  /** 商品的网络配图：商品 ID → 素材 ID、来源、第几张 */
+  images?: Record<string, { asset: string; credit: string; n: number }>;
 }
 
 export interface SqMe {

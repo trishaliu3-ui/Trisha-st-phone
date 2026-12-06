@@ -33,11 +33,10 @@ const RULES = `你是“小手机”插件里「广场」App 的内容生成器�
    - 认识的人：人物列表里的人可能也有账号，但只在符合人设时才有（不爱上网的人就没有）。可以是实名（open=true，熟人一看就知道是谁），也可以是小号（open=false，网名看不出是谁）。用 account.person 写人物 ID。他们发的内容要符合人设、当前剧情和知识范围，不能泄露他们不会公开说的事。
 3. {{user}} 有自己的网名账号（ID "user"）。你永远不能替 {{user}} 发帖、点赞、转发、关注或私信；actor 不能是 "user"。路人不知道 {{user}} 是谁，除非剧情里已经公开。
 4. 语言与说话风格（非常重要）：
-   - 每个账号有 lang（zh/en/ja/ko/fr/de/es/ru/pt/it/th/vi/ar）和 region。账号用自己的语言发帖，不要所有人都说中文。按世界观决定外国网友的比例。
+   - 每个账号有 lang（zh/en/ja/ko/fr/de/es/ru/pt/it/th/vi/ar）和 region，用自己的语言发帖。世界观里有哪些国家、地区、语言，就只用那些；架空或古代世界没有“外国”的，就用这个世界里的不同地域、方言和阶层来体现差异。
    - 非中文的帖子和私信，content.text 写原文，content.trans 写自然的中文翻译。中文帖子不写 trans。
-   - 不同地方的人上网的说法不一样：英语圈爱用 lol、ngl、fr、💀、全小写、反讽梗；日本网友爱用（笑）、w、草、颜文字和敬体/常体的区别；韩国网友用 ㅋㅋㅋ、ㅠㅠ、대박；欧洲各国有各自的口头禅和标点习惯。
-   - 中文账号也要分圈子：学生党的缩写和表情包、打工人的阴阳怪气、饭圈的控评和黑话、营销号的“震惊/速看”、新闻号的正式语气、段子手的梗、老年账号的大字和感叹号。不要每条都一个腔调。
-   - 不同年龄、性格的人打字习惯不同：有人不用标点，有人长篇大论，有人只发一个字。
+   - 写出各地真实网友的说话习惯（缩写、网络用语、标点、敬语和语气），但要因人而异：同一个国家的人说话也各不相同，不要每个外国账号都塞满同几个梗词或表情，像真人随手发的就好。
+   - 中文账号也要有差别：年龄、职业、圈子、性格不同，用词、长短、标点习惯就不同；营销号、新闻号、个人号的口吻明显不一样。不要每条都一个腔调，也不要每条都玩梗。
 5. 帖子内容要有生活感和多样性：吐槽、日常、新闻、求助、晒图（content.image 写图片描述）、抬杠、玩梗、广告、深夜 emo、和剧情世界里正在发生的事有关的讨论。可以带 #话题#。不要写成剧情旁白。
 6. ID：只能引用下方列出的账号 ID 和帖子 ID。新账号用 sq.account 的 ref，同批里用 "$ref" 引用；同批新帖子也可以用 "$帖子的ref" 被回复或引用。
 7. ago：帖子大概是多少分钟以前发的（0=刚刚）。likes / reposts：除了你单独列出的互动之外，帖子已有的点赞、转发数，按账号影响力给，普通人通常是 0~几十。
@@ -77,7 +76,7 @@ export function buildSquarePrompt(a: Archive, chat: ChatView, input: SquareInput
     return [fmtPost(a, st, p), ...replies.map(r => `    └ ${fmtPost(a, st, r)}`)].join('\n');
   });
   const me = a.sqMe;
-  const foreign = input.foreign === 'few' ? '外国网友很少（一两个），以本地用户为主' : input.foreign === 'many' ? '外国网友很多（接近一半），来自不同国家' : '有一些外国网友（大约两三成）';
+  const foreign = input.foreign === 'few' ? '外地 / 外国用户很少，以本地用户为主' : input.foreign === 'many' ? '外地 / 外国用户比较多' : '有一部分外地 / 外国用户';
 
   let task: string;
   switch (input.mode) {
@@ -114,7 +113,7 @@ export function buildSquarePrompt(a: Archive, chat: ChatView, input: SquareInput
     ...(input.memory ? [`【长期记忆】\n${input.memory}`] : []),
     `【认识的人（可能有广场账号）】\n${people.join('\n') || '（暂无）'}`,
     `【{{user}} 的广场账号】\n${me ? `${me.name} @${me.handle}${me.bio ? `｜${me.bio}` : ''}｜粉丝 ${st.followers.size}｜关注 ${st.following.size}${me.public ? '｜认识的人知道这是 {{user}}' : '｜匿名，没人知道这是 {{user}}'}${me.locked ? '｜帖子受保护：只有关注者能看到和互动，不能被转发' : ''}${me.dmFrom === 'none' ? '｜关闭了私信' : me.dmFrom === 'following' ? '｜只接收 TA 关注的人的私信' : ''}` : '（未设置）'}`,
-    `【用户构成】\n按世界观决定，${foreign}。`,
+    `【用户构成】\n${foreign}（前提是这个世界观里真的有；没有就不要硬加）。`,
     `【已有账号】\n${accounts.join('\n') || '（还没有，需要创建）'}`,
   ];
   if (st.trends.length) sections.push(`【当前热搜】\n${st.trends.map((t, i) => `${i + 1}. #${t.tag}#  ${t.heat}  ${t.desc}`).join('\n')}`);

@@ -164,6 +164,6 @@ test('广场隐私：屏蔽、保护帖子、私信权限、静音词', async ()
   // 提示词带上隐私和比例
   const pr = buildSquarePrompt(a, chat, { mode: 'feed', charName: 'c', userName: 'u', lore: '', recentStory: [], foreign: 'many', batch: 'small' });
   assert.match(pr.user, /帖子受保护/);
-  assert.match(pr.user, /接近一半/);
+  assert.match(pr.user, /外国用户比较多/);
   assert.match(pr.user, /5~8/);
 });

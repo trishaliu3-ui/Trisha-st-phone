@@ -10,7 +10,7 @@ import { richLabel } from './core/wechat.ts';
 import { parts, realMinutes, storyNow, timeStr } from './core/clock.ts';
 import type { Archive } from './core/types.ts';
 import { formatMoney, groupStates } from './core/social.ts';
-import { settingsView } from './ui/settings-view.ts';
+import { settingsPage, settingsView } from './ui/settings-view.ts';
 import { isEventEffective } from './core/archive.ts';
 import { displayName } from './core/views.ts';
 import { Phone } from './ui/phone.ts';
@@ -46,7 +46,10 @@ function init(): void {
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
-    phone.openApp('settings', settingsView).popToRoot();
+    const pane = phone.openApp('settings', settingsView);
+    pane.popToRoot();
+    // 控制条上的“外观”直接进外观页
+    phone.openDetail(pane, settingsPage('look'));
   };
 
 

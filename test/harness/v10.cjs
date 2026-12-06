@@ -160,6 +160,7 @@ const out = process.argv[2] || './shots/';
   await p.click(L('.sp-dock [data-app="settings"]'));
   await p.waitForTimeout(200);
   await phoneShot('v18-settings-top');
+  await p.click(L('.sp-set-cat[data-cat="look"]')); await p.waitForTimeout(250);
   await p.evaluate(sel => (document.querySelector(sel + ' .sp-app-body').scrollTop = 2600), M);
   await phoneShot('v19-settings-behavior');
   await p.click(L('.sp-theme-card >> text=黑金'));
@@ -176,6 +177,8 @@ const out = process.argv[2] || './shots/';
   await phoneShot('v22-chat-noir');
   await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar');
   await p.click(L('.sp-dock [data-app="settings"]'));
+  await p.waitForTimeout(250);
+  if (!(await p.locator(L('.sp-theme-card')).count())) { await p.click(L('.sp-set-cat[data-cat="look"]')); await p.waitForTimeout(250); }
   await p.click(L('.sp-theme-card >> text=莫兰迪'));
   await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar');
   await p.waitForTimeout(200);

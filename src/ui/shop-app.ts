@@ -2,6 +2,8 @@
 import { chatTimeLabel } from '../core/clock.ts';
 import { EXPRESS_FEE, orderLabel, orderStatus, STAGE_LABEL, type Order, type ReceivedGift, type ShopItem, type ShopState } from '../core/shop.ts';
 import { openConversation } from './apps.ts';
+import { fetchToLibrary, imageUrl } from './webimg.ts';
+import { chooseImage } from './library.ts';
 import { formatMoney, walletState, type WalletState } from '../core/social.ts';
 import type { Archive } from '../core/types.ts';
 import { avatarColor, h, icon, switchEl } from './dom.ts';
@@ -27,6 +29,7 @@ interface Ctx {
 }
 
 function ctxOf(phone: Phone): Ctx | null {
+  cur = phone;
   const s = phone.app.state;
   if (!s) return null;
   const w = walletState(s, phone.app.chat());
@@ -38,15 +41,41 @@ const go = (c: Ctx | Phone, f: ViewFactory) => {
   phone.openDetail(phone.activePane, f);
 };
 
-/** 商品主图：没有真图，用分类配色 + 图片描述 */
-function pic(it: { image?: string; category?: string; name: string }, size: 'sm' | 'md' | 'lg' = 'md'): HTMLElement {
+/** 正在用商店的手机（给商品图懒加载用） */
+let cur: Phone | null = null;
+const loading = new Set<string>();
+
+/** 打开“网络图片”后：第一次显示时去开放图库搜一张，存进素材库，之后直接用 */
+function webPic(el: HTMLElement, id: string, q: string, name: string): void {
+  const phone = cur;
+  if (!phone || !phone.settings.webImages) return;
+  const rec = phone.app.state?.shop?.images?.[id];
+  if (rec) {
+    void imageUrl(rec.asset).then(u => {
+      if (!u) return;
+      el.style.backgroundImage = `url("${u}")`;
+      el.classList.add('sp-has-img');
+    });
+    return;
+  }
+  if (loading.has(id)) return;
+  loading.add(id);
+  void fetchToLibrary(q, 0, name).then(r => {
+    if (r) void phone.app.setShopImage(id, { asset: r.asset, credit: r.credit, n: 0 });
+  });
+}
+
+/** 商品主图：有网络配图用配图，否则用分类配色 + 图片描述 */
+function pic(it: { id?: string; imgq?: string; image?: string; category?: string; name: string }, size: 'sm' | 'md' | 'lg' = 'md'): HTMLElement {
   const base = avatarColor(it.category || it.name);
-  return h(
+  const el = h(
     'div',
     { class: `sp-shop-pic sp-shop-pic-${size}`, style: { background: `linear-gradient(140deg, color-mix(in srgb, ${base} 30%, #fff), color-mix(in srgb, ${base} 65%, #fff))` } },
     icon('bag', size === 'lg' ? 34 : size === 'md' ? 24 : 18),
     size === 'sm' ? null : h('span', null, it.image || it.name),
   );
+  if (it.id) webPic(el, it.id, it.imgq || it.name, it.name);
+  return el;
 }
 
 function stars(n: number): string {
@@ -269,7 +298,7 @@ function orderCard(c: Ctx, o: Order, onOpen: () => void): HTMLElement {
     'button',
     { class: 'sp-shop-ocard', onclick: onOpen },
     h('div', { class: 'sp-shop-ohead' }, h('span', null, o.lines[0]?.shop || '商店'), h('b', { class: `sp-shop-ostatus sp-st-${o.refunded ? 'refund' : o.stage}` }, orderStatus(o))),
-    h('div', { class: 'sp-shop-orow' }, pic({ name: o.lines[0]?.name ?? '', image: o.lines[0]?.image ?? '' }, 'sm'), h('div', { class: 'sp-shop-cmain' }, h('div', { class: 'sp-shop-cname' }, orderLabel(o)), to ? h('div', { class: 'sp-shop-to' }, icon('gift', 13), to) : null), h('b', null, c.money(o.total))),
+    h('div', { class: 'sp-shop-orow' }, pic({ id: o.lines[0]?.item, name: o.lines[0]?.name ?? '', image: o.lines[0]?.image ?? '' }, 'sm'), h('div', { class: 'sp-shop-cmain' }, h('div', { class: 'sp-shop-cname' }, orderLabel(o)), to ? h('div', { class: 'sp-shop-to' }, icon('gift', 13), to) : null), h('b', null, c.money(o.total))),
   );
 }
 
@@ -336,6 +365,38 @@ export function itemView(id: string): ViewFactory {
       body.replaceChildren(
         ...nn(
           pic(it, 'lg'),
+          phone.settings.webImages
+            ? h(
+                'div',
+                { class: 'sp-shop-credit' },
+                h('span', null, c.s.shop?.images?.[it.id] ? `图片：${c.s.shop.images[it.id]!.credit}` : '正在找配图…'),
+                h(
+                  'button',
+                  {
+                    class: 'sp-btn-small',
+                    onclick: async () => {
+                      const n = (c.s.shop?.images?.[it.id]?.n ?? 0) + 1;
+                      const r = await fetchToLibrary(it.imgq || it.name, n, it.name);
+                      if (!r) return phone.toast('没找到别的图');
+                      await app.setShopImage(it.id, { asset: r.asset, credit: r.credit, n });
+                    },
+                  },
+                  '换一张',
+                ),
+                h(
+                  'button',
+                  {
+                    class: 'sp-btn-small',
+                    onclick: async () => {
+                      const id = await chooseImage(phone, 'shop', '商品图', c.s.shop?.images?.[it.id]?.asset ?? null);
+                      if (id === null) return;
+                      await app.setShopImage(it.id, id ? { asset: id, credit: '自己上传', n: 0 } : null);
+                    },
+                  },
+                  '用自己的',
+                ),
+              )
+            : null,
           h(
             'div',
             { class: 'sp-shop-pricebox' },
@@ -535,7 +596,7 @@ export function orderView(orderId: string): ViewFactory {
               return h(
                 'li',
                 { class: 'sp-shop-cline' },
-                pic({ name: l.name, image: l.image ?? '' }, 'sm'),
+                pic({ id: l.item, name: l.name, image: l.image ?? '' }, 'sm'),
                 h('div', { class: 'sp-shop-cmain' }, h('div', { class: 'sp-shop-cname' }, l.name), l.option ? h('div', { class: 'sp-row-sub' }, l.option) : null, rv ? h('div', { class: 'sp-row-sub' }, `我的评价：${stars(rv.stars)} ${rv.text}`) : null),
                 h('div', { class: 'sp-shop-cqty' }, `${c.money(l.price)} ×${l.qty}`, o.to === 'user' && o.stage === 'delivered' && !o.refunded && !rv ? h('button', { class: 'sp-btn-small', onclick: () => void review(phone, o.id, l.item, l.name) }, '评价') : null),
               );

@@ -17,6 +17,8 @@ import { popMenu } from './chat-view.ts';
 import { chatView, createGroupView, groupAvatar, groupChatView, momentsView, newMomentsCount, nn, pav, sheet, transferView, walletView } from './social-views.ts';
 export { chatView } from './social-views.ts';
 import { squareApp } from './square-app.ts';
+import { squareState } from '../core/square.ts';
+import { listBooks } from './books.ts';
 import { shopApp } from './shop-app.ts';
 import { readerApp } from './reader-app.ts';
 import { favsApp, notesApp, photosApp, searchApp } from './tools-apps.ts';
@@ -60,7 +62,8 @@ const APPS: AppDef[] = [
 function appIconEl(a: AppDef, size = 28): HTMLElement {
   const svg = icon(a.glyph, size);
   svg.setAttribute('stroke-width', '1.5');
-  return h('span', { class: 'sp-app-icon', dataset: { app: a.id } }, svg);
+  // 彩色底图标用每个 App 自己的颜色
+  return h('span', { class: 'sp-app-icon', dataset: { app: a.id }, style: { '--ic-a': a.colors[0], '--ic-b': a.colors[1] } as Record<string, string> }, svg);
 }
 
 /** 应用栏需要的名称和图标 */
@@ -101,7 +104,8 @@ export function homeView(phone: Phone): View {
   const badges: HTMLElement[] = [];
   const appIcon = (a: AppDef, dock: boolean) => {
     const badge = h('span', { class: 'sp-app-badge sp-hidden' });
-    if (a.id === 'messages') badges.push(badge);
+    if (a.id === 'messages' || a.id === 'square') badges.push(badge);
+    badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
     if (!a.root) iconEl.append(h('span', { class: 'sp-app-wip', title: '建设中' }));
@@ -124,15 +128,65 @@ export function homeView(phone: Phone): View {
     grid.replaceChildren(...apps.filter(a => !a.dock).map(a => appIcon(a, false)));
     dock.replaceChildren(...apps.filter(a => a.dock).map(a => appIcon(a, true)));
   };
-  const el = h('div', { class: 'sp-home' }, notice, grid, dock);
+  // 小组件：时间天气、接下来的日程、继续阅读（展开时在左边一列，合上时在图标上方一排）
+  const widgets = h('div', { class: 'sp-widgets' });
+  const wide = pane.width >= WIDE;
+  const el = h('div', { class: `sp-home${wide ? ' sp-home-wide' : ''}` }, notice, h('div', { class: 'sp-home-main' }, widgets, grid), dock);
+  let readSig = '';
+  const renderWidgets = () => {
+    const app = phone.app;
+    const s = app.state as Archive | null;
+    const now = s ? storyNow(s, app.chat()) : { minutes: realMinutes(), source: 'real' as const };
+    const p = parts(now.minutes);
+    const w = s && now.source !== 'real' ? weatherOn(now.place ?? '', now.minutes, now.weather) : null;
+    const l = lunarOf(now.minutes);
+    const soon = s ? upcoming(s, app.chat(), now.minutes, 7, { real: phone.settings.festivals }).slice(0, wide ? 4 : 2) : [];
+    const clock = h(
+      'button',
+      { class: 'sp-widget sp-w-clock', onclick: () => phone.openApp('weather', appRoot('weather')!) },
+      h('div', { class: 'sp-w-time' }, timeStr(p)),
+      h('div', { class: 'sp-w-date' }, now.label || `${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}`),
+      l && !now.label ? h('div', { class: 'sp-w-sub' }, `农历${l.month}${l.day}`) : null,
+      w ? h('div', { class: 'sp-w-weather' }, icon(weatherGlyph(String(w.cond)), 15), `${now.place ? `${now.place} ` : ''}${w.cond} ${w.lo}°~${w.hi}°`) : h('div', { class: 'sp-w-sub' }, now.source === 'real' ? '还不知道剧情时间' : ''),
+    );
+    const cal = h(
+      'button',
+      { class: 'sp-widget sp-w-cal', onclick: () => phone.openApp('calendar', appRoot('calendar')!) },
+      h('div', { class: 'sp-w-title' }, icon('calendar', 14), '接下来'),
+      ...(soon.length
+        ? soon.map(u => h('div', { class: 'sp-w-item' }, h('b', null, u.inDays === 0 ? '今天' : u.inDays === 1 ? '明天' : `${u.inDays}天后`), h('span', null, u.item.title)))
+        : [h('div', { class: 'sp-w-sub' }, '这周没有安排')]),
+    );
+    const read = h('button', { class: 'sp-widget sp-w-read sp-hidden', onclick: () => phone.openApp('reader', appRoot('reader')!) });
+    widgets.replaceChildren(clock, cal, read);
+    void listBooks()
+      .then(books => {
+        const b = books.find(x => x.opened);
+        const sig = b ? `${b.id}|${b.progress.ch}` : '';
+        readSig = sig;
+        if (!b) return;
+        const pct = Math.min(100, Math.round(((b.progress.ch + b.progress.ratio) / Math.max(1, b.chapters.length)) * 100));
+        read.replaceChildren(h('div', { class: 'sp-w-title' }, icon('book', 14), '继续阅读'), h('div', { class: 'sp-w-book' }, b.title), h('div', { class: 'sp-w-sub' }, `${b.chapters[b.progress.ch] ?? ''} · ${pct}%`), h('div', { class: 'sp-w-bar' }, h('i', { style: { width: `${pct}%` } })));
+        read.classList.remove('sp-hidden');
+      })
+      .catch(() => {});
+    void readSig;
+  };
   const update = () => {
     renderIcons();
+    renderWidgets();
     const app = phone.app;
     const s = app.state;
     const unread = s ? totalUnread(s, app.chat()) : 0;
+    let sqUnseen = 0;
+    if (s?.sqMe?.name) {
+      const st = squareState(s, app.chat());
+      sqUnseen = st.notices.filter(n => n.seq > (s.sqMe?.seenSeq ?? 0) && !s.sqMe?.muted?.includes(n.actor) && !s.sqMe?.blocked?.includes(n.actor)).length;
+    }
     for (const b of badges) {
-      b.textContent = unread ? String(unread) : '';
-      b.classList.toggle('sp-hidden', !unread);
+      const n = b.dataset.for === 'square' ? sqUnseen : unread;
+      b.textContent = n ? String(Math.min(99, n)) : '';
+      b.classList.toggle('sp-hidden', !n);
     }
     // 只在需要注意时出现，平时不占位置
     const msg = app.loadError ? `存档无法读取：${app.loadError}` : !s ? '先在酒馆里打开一个聊天' : '';

@@ -53,6 +53,8 @@ const out = process.argv[2] || './shots/';
   await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar');
   await p.click(L('.sp-dock [data-app="settings"]'));
   await p.waitForTimeout(200);
+  await p.click(L('.sp-set-cat[data-cat="time"]')); await p.waitForTimeout(250);
+  await p.waitForTimeout(200);
   await p.evaluate(sel => { const b = document.querySelector(sel + ' .sp-app-body'); const t = [...b.querySelectorAll('.sp-section-title')].find(x => x.textContent === '剧情时间'); b.scrollTop = t.offsetTop - 60; }, M);
   await shot('t5-settings');
   const s = await state();

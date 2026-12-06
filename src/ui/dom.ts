@@ -10,7 +10,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs | 
       if (k === 'class') el.className = String(v);
       else if (k === 'style') {
         if (typeof v === 'string') el.setAttribute('style', v);
-        else Object.assign(el.style, v);
+        else for (const [sk, sv] of Object.entries(v as Record<string, string>)) sk.startsWith('--') ? el.style.setProperty(sk, sv) : ((el.style as unknown as Record<string, string>)[sk] = sv);
       } else if (k === 'dataset') Object.assign(el.dataset, v as Record<string, string>);
       else if (k === 'value') (el as unknown as { value: string }).value = String(v);
       else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);

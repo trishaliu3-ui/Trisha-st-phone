@@ -1,12 +1,15 @@
 import { WIDE } from './phone.ts';
 import { saveSettings } from '../host/st.ts';
-import { ACCENTS, BODY_COLORS, CASE_CHARACTERS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, OUTFIT_PRESETS, WALLPAPERS, type BubbleStyle, type Settings, type Theme } from '../settings.ts';
+import { PATTERNS, ACCENTS, BODY_COLORS, CASE_CHARACTERS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, OUTFIT_PRESETS, WALLPAPERS, type BubbleStyle, type Settings, type Theme } from '../settings.ts';
 import { colorWheel } from './colorwheel.ts';
 import { imageUrl } from './assets.ts';
 import { addStickers, chooseImage, editMeaning, libraryView, myStickers } from './library.ts';
 import { CHARMS } from './charms.ts';
 import { avatar, h, icon, switchEl } from './dom.ts';
-import type { Phone, View } from './phone.ts';
+import type { Phone, View, ViewFactory } from './phone.ts';
+import { split } from './split.ts';
+import { testApi } from '../host/api.ts';
+import { storageUsage } from './assets.ts';
 import { clockSheet } from './time-views.ts';
 import { sheet } from './social-views.ts';
 import { pickPerson } from './chat-view.ts';
@@ -17,12 +20,44 @@ export function settingsView(phone: Phone): View {
   return buildSettings(phone, 'system');
 }
 
+/** 数据与存储页的说明 */
+const DATA_NOTES: [string, string][] = [
+  ['聊天、联系人、朋友圈、广场、订单、日程', '存在聊天文件里，跟着聊天和分支走；剧情回退、换一条回复，这些也会跟着变。'],
+  ['备忘录、收藏、购物车、收货地址', '也存在聊天文件里，但不跟剧情回退，换回复不会丢。'],
+  ['外观、主题、阅读设置、广场显示偏好、备用 API', '存在酒馆的扩展设置里，所有聊天通用。备用 API 的密钥是明文保存的。'],
+  ['素材库图片（头像、表情、壁纸、相册照片……）', '存在这个浏览器的本地数据库里。换浏览器、换设备或清除网站数据会丢，可以在素材库里导出备份。'],
+  ['书架（导入的小说）', '也存在这个浏览器的本地数据库里，所有聊天共用。'],
+  ['哪些会发给模型', '人设、世界书摘录、最近的剧情和手机里的相关记录。图片本身、整本小说、备忘录、收藏不会发，除非你分享到聊天里。'],
+];
+
+type Page = 'look' | 'case' | 'deco' | 'place' | 'time' | 'model' | 'apps' | 'data';
+
+/** 设置首页的分类（像 iPhone 设置：先选大类，再进具体选项） */
+const CATS: { id: Page; label: string; hint: string; glyph: Parameters<typeof icon>[0]; color: string }[][] = [
+  [
+    { id: 'look', label: '外观与主题', hint: '配色 · 花纹 · 图标 · 壁纸', glyph: 'palette', color: '#ff7a59' },
+    { id: 'case', label: '机身与手机壳', hint: '颜色 · 材质 · 背面', glyph: 'split', color: '#8e8e93' },
+    { id: 'deco', label: '公仔与装饰', hint: '耳朵 · 大头 · 挂饰', glyph: 'heart', color: '#ff6fa3' },
+    { id: 'place', label: '位置与大小', hint: '缩放 · 收起后', glyph: 'resize', color: '#5e9cff' },
+  ],
+  [
+    { id: 'time', label: '剧情与时间', hint: '时间 · 地点 · 天气 · MVU', glyph: 'clock', color: '#34c759' },
+    { id: 'model', label: '模型与更新', hint: 'API · 自动更新 · 正文', glyph: 'sparkle', color: '#7a5cff' },
+    { id: 'apps', label: 'App 与锁屏', hint: '显示哪些 App', glyph: 'grid', color: '#ffb340' },
+    { id: 'data', label: '数据与存储', hint: '素材库 · 书架 · 说明', glyph: 'box', color: '#30b0c7' },
+  ],
+];
+
+export function settingsPage(page: Page) {
+  return (phone: Phone): View => buildSettings(phone, 'system', page);
+}
+
 /** 消息 App 自己的设置：聊天背景、气泡、表情、通知 */
 export function chatSettingsView(phone: Phone): View {
   return buildSettings(phone, 'chat');
 }
 
-function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
+function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): View {
   const pane = phone.creating;
   const back = phone.backFn(pane);
   const s = phone.settings;
@@ -361,6 +396,111 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
   };
 
   const body = h('div', { class: 'sp-app-body sp-settings' });
+  // 嵌在展开后的右栏里时，左边已经有预览了，分类页不再重复显示
+  const embedded = phone.embedding;
+  const sysPreview = () => (embedded ? h('span', { class: 'sp-hidden' }) : systemPreview());
+  // 设置首页在展开时用两栏
+  const side = scope === 'system' && !page && pane.width >= WIDE ? split(phone, pane, () => h('div', { class: 'sp-empty' }, '选左边的一个分类')) : null;
+  let current: Page | null = null;
+  const openPage = (id: Page) => {
+    current = id;
+    if (side) {
+      side.open(settingsPage(id), { replace: true });
+      for (const b of body.querySelectorAll<HTMLElement>('.sp-set-cat')) b.classList.toggle('sp-on', b.dataset.cat === id);
+    } else pane.push(settingsPage(id));
+  };
+  /** 外观里新增的：花纹、图标样式、App 配色 */
+  const lookSections = (): HTMLElement[] => [
+    section(
+      '花纹',
+      h(
+        'div',
+        { class: 'sp-set-row sp-set-block' },
+        h(
+          'div',
+          { class: 'sp-pattern-grid' },
+          PATTERNS.map(pt =>
+            h(
+              'button',
+              { class: `sp-pattern${(t.pattern ?? 'none') === pt.id ? ' sp-on' : ''}`, dataset: { pattern: pt.id }, title: pt.label, onclick: () => ((t.pattern = pt.id), changed(), refresh()) },
+              h('span', { class: 'sp-pattern-prev', dataset: { pattern: pt.id } }),
+              h('span', null, pt.label),
+            ),
+          ),
+        ),
+      ),
+      row('花纹用在', select([{ label: '壁纸和 App 背景', value: 'both' as const }, { label: '只在壁纸', value: 'wall' as const }, { label: '只在 App 背景', value: 'app' as const }], () => t.patternOn ?? 'both', v => (t.patternOn = v))),
+      row('花纹浓淡', slider(5, 60, 1, () => t.patternStrength ?? 18, v => (t.patternStrength = v), '%')),
+    ),
+    section(
+      '图标与 App',
+      row('图标样式', select([{ label: '线条', value: 'line' as const }, { label: '实心', value: 'solid' as const }, { label: '手绘', value: 'hand' as const }, { label: '彩色底（拟物）', value: 'tile' as const }], () => t.iconStyle ?? 'line', v => (t.iconStyle = v))),
+      row('圆角', select([{ label: '圆润', value: 'round' as const }, { label: '标准', value: 'normal' as const }, { label: '方正', value: 'square' as const }], () => t.corner ?? 'normal', v => (t.corner = v))),
+      row('广场、商店的颜色', select([{ label: '跟随主题', value: 'theme' as const }, { label: '各自的品牌色', value: 'brand' as const }], () => t.appAccent ?? 'theme', v => (t.appAccent = v)), '跟随主题：所有 App 统一用上面的主题色'),
+    ),
+  ];
+  /** 模型：主 API / 备用 API，网图 */
+  const modelSections = (): HTMLElement[] => {
+    const api = s.api;
+    const input = (get: () => string, set: (v: string) => void, ph: string, type = 'text') => {
+      const el = h('input', { class: 'sp-field sp-set-input', type, placeholder: ph, value: get() }) as HTMLInputElement;
+      el.addEventListener('change', () => (set(el.value.trim()), saveSettings()));
+      return el;
+    };
+    const feats: { key: keyof Settings['api']['use']; label: string }[] = [
+      { key: 'update', label: '消息、朋友圈、正文后的更新' },
+      { key: 'square', label: '广场（路人帖子、热搜）' },
+      { key: 'shop', label: '商店（商品、送礼推荐）' },
+      { key: 'people', label: '导入 / 生成人物、摇一摇' },
+    ];
+    return [
+      section(
+        '备用 API',
+        h('p', { class: 'sp-set-note' }, '默认所有内容都用酒馆当前的主 API。可以填一个 OpenAI 兼容的备用 API（例如便宜的小模型），按功能选择用哪个。'),
+        row('地址', input(() => api.url, v => (api.url = v), 'https://api.example.com/v1')),
+        row('密钥', input(() => api.key, v => (api.key = v), 'sk-…', 'password'), '明文保存在酒馆的扩展设置里，共享的酒馆请不要填'),
+        row('模型', input(() => api.model, v => (api.model = v), '例如 deepseek-chat')),
+        h(
+          'div',
+          { class: 'sp-set-row' },
+          h('span', { class: 'sp-set-label' }, '测试连接'),
+          h(
+            'button',
+            {
+              class: 'sp-btn-small',
+              onclick: async (e: Event) => {
+                const b = e.currentTarget as HTMLButtonElement;
+                b.textContent = '测试中…';
+                const r = await testApi(api);
+                b.textContent = '测试连接';
+                phone.toast(r, 4000);
+              },
+            },
+            '测试连接',
+          ),
+        ),
+        ...feats.map(f => row(f.label, select([{ label: '主 API', value: 'main' as const }, { label: '备用 API', value: 'alt' as const }], () => api.use[f.key], v => ((api.use[f.key] = v), saveSettings())))),
+      ),
+      section(
+        '网络图片',
+        row('商品用网上的图', toggle(() => s.webImages, v => (s.webImages = v)), '从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站'),
+        h('p', { class: 'sp-set-note' }, '找到的图会存进素材库（标明来源），不喜欢可以在商品页点“换一张”或换成自己上传的。'),
+      ),
+    ];
+  };
+  /** 数据与存储说明 */
+  const dataSections = (): HTMLElement[] => {
+    const usage = h('span', { class: 'sp-cell-val' }, '计算中…');
+    void storageUsage().then(u => (usage.textContent = u));
+    return [
+      h('div', { class: 'sp-cells sp-grouped sp-flush' }, h('button', { class: 'sp-cell sp-cell-row', onclick: () => pane.push(libraryView) }, h('span', { class: 'sp-cell-text' }, '素材库'), h('span', { class: 'sp-cell-val' }, '所有上传的图片'), h('span', { class: 'sp-chev' }, icon('chevron', 15)))),
+      section('本机占用', h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, '图片和书架'), usage)),
+      section(
+        '东西都存在哪',
+        ...DATA_NOTES.map(([k, v]) => h('div', { class: 'sp-set-row sp-data-row' }, h('span', { class: 'sp-set-label' }, k, h('small', null, v)))),
+      ),
+    ];
+  };
   const refresh = () => {
     const themeCards = h(
       'div',
@@ -380,7 +520,16 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
           h(
             'span',
             { class: 'sp-theme-prev', style: { backgroundImage: String(f.apply.wallpaper) } },
-            h('span', { class: 'sp-theme-mini', dataset: { family: f.id } }, h('i'), h('i'), h('i'), h('i')),
+            h(
+              'span',
+              { class: 'sp-theme-mini', dataset: { family: f.id } },
+              // 新主题：图标格子直接用它的配色和图标样式
+              ...[0, 1, 2, 3].map(i =>
+                f.apply.palette
+                  ? h('i', { style: { background: i === 0 || f.apply.iconStyle === 'solid' ? String(f.apply.accent) : f.apply.palette.icon, boxShadow: `inset 0 0 0 0.5px ${f.apply.palette.line}`, borderRadius: f.apply.corner === 'round' ? '8px' : f.apply.corner === 'square' ? '3px' : '6px' } })
+                  : h('i'),
+              ),
+            ),
           ),
           h('span', { class: 'sp-theme-name' }, f.label),
           h('span', { class: 'sp-theme-desc' }, f.desc),
@@ -457,10 +606,11 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
       ), stickerSection(), chatSection);
       return;
     }
-    body.replaceChildren(
-      systemPreview(),
-      outfitSection(),
-      h('div', { class: 'sp-cells sp-grouped sp-flush' }, h('button', { class: 'sp-cell sp-cell-row', onclick: () => pane.push(libraryView) }, h('span', { class: 'sp-cell-text' }, '素材库'), h('span', { class: 'sp-cell-val' }, '所有上传的图片'), h('span', { class: 'sp-chev' }, icon('chevron', 15)))),
+    const P = page;
+    switch (P) {
+      case 'look':
+        body.replaceChildren(
+          outfitSection(),
       section('主题', h('div', { class: 'sp-set-row sp-set-block' }, themeCards), h('p', { class: 'sp-set-note' }, '主题会一起换掉图标、配色、气泡、壁纸、手机壳和收起按钮；之后仍可在下面单独调整。')),
       section(
         '整体风格',
@@ -468,6 +618,14 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
         colorRow('主题色', () => t.accent, v => (t.accent = v), ACCENTS, '按钮、链接、名字的颜色'),
         colorRow('金额颜色', () => t.money, v => (t.money = v), ['#ff9500', '#fa9d3b', '#ff3b30', '#34c759'], '转账卡片、收入'),
       ),
+          ...lookSections(),
+      section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => ((t.wallpaper = v), (t.wallpaperImage = null)), 'bg')), imageRow('壁纸图片', 'wallpaper', () => t.wallpaperImage, v => (t.wallpaperImage = v), '从素材库选，或上传自己的图片')),
+      section('字体', row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体')),
+        );
+        return;
+      case 'case':
+        body.replaceChildren(
+          sysPreview(),
       section(
         '机身',
         colorRow('机身颜色', () => t.bodyColor, v => (t.bodyColor = v), BODY_COLORS, '不装壳或透明壳时最明显'),
@@ -505,6 +663,20 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
               colorRow('壳的颜色', () => t.caseColor, v => (t.caseColor = v), CASE_COLORS),
               row('透明度', slider(0, 100, 1, () => t.caseTransparency, v => (t.caseTransparency = v), '%'), '0% 不透明，100% 全透明'),
               row('厚度', slider(4, 30, 1, () => t.caseThickness, v => (t.caseThickness = v), 'px')),
+              imageRow('背面图片', 'back', () => t.backImage, v => (t.backImage = v), '上传一整张手机壳背面的照片（比如网上看中的公仔壳），翻面时显示它'),
+            ]),
+      ),
+        );
+        return;
+      case 'deco':
+        body.replaceChildren(
+          sysPreview(),
+          ...(t.caseStyle === 'none' ? [h('p', { class: 'sp-set-note' }, '公仔造型、耳朵和大头要装手机壳才有。先在“机身与手机壳”里选一个壳。')] : []),
+          ...(t.caseStyle === 'none'
+            ? []
+            : [
+                section(
+                  '公仔与耳朵',
               row(
                 '公仔造型',
                 select(
@@ -536,21 +708,22 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
                 ),
               ),
               ...(t.caseEars !== 'none' ? [row('耳朵大小', slider(40, 220, 5, () => Math.round((t.earScale || 1) * 100), v => (t.earScale = v / 100), '%'), '100% ≈ 流行毛绒壳的比例')] : []),
-              imageRow('背面图片', 'back', () => t.backImage, v => (t.backImage = v), '上传一整张手机壳背面的照片（比如网上看中的公仔壳），翻面时显示它'),
               row('正面公仔大头', toggle(() => t.plushHead, v => (t.plushHead = v)), '正面壳顶再露出一颗带脸的脑袋'),
               row('小尾巴', toggle(() => t.plushTail, v => (t.plushTail = v))),
               imageRow('耳朵图片', 'ear', () => t.earImage, v => ((t.earImage = v), v && t.caseEars === 'none' && (t.caseEars = 'bear')), '用自己找的图代替画的耳朵：上传左耳，右耳自动镜像。透明底 PNG 最好'),
               imageRow('公仔头图片', 'head', () => t.headImage, v => ((t.headImage = v), v && (t.plushHead = true)), '用自己的图代替画的大头，图片底部会被壳挡住一点'),
-            ]),
-      ),
+                ),
+              ]),
       section(
         '挂饰（链子、挂绳）',
         row('款式', select(CHARMS, () => t.charm, v => ((t.charm = v), refresh()))),
         imageRow('挂饰图片', 'charm', () => t.charmImage, v => (t.charmImage = v), '上传自己的挂饰图（竖长、透明底最好），会代替上面的款式'),
         ...(t.charm === 'none' ? [] : [colorRow('挂饰颜色', () => t.charmColor, v => (t.charmColor = v), ['#ff8fab', '#c89f7f', '#ffd166', '#8ecae6', '#b8b8ff'])]),
       ),
-      section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => ((t.wallpaper = v), (t.wallpaperImage = null)), 'bg')), imageRow('壁纸图片', 'wallpaper', () => t.wallpaperImage, v => (t.wallpaperImage = v), '从素材库选，或上传自己的图片')),
-      section('字体', row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体')),
+        );
+        return;
+      case 'place':
+        body.replaceChildren(
       section(
         '位置与大小',
         row('自动适配窗口', toggle(() => s.scale === 0, v => (s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100))),
@@ -571,11 +744,15 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
         row('缩放', slider(35, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%'), '也可以拖手机右下角的小角来调'),
         h('button', { class: 'sp-cell', onclick: () => phone.resetPosition() }, icon('reset', 18), ' 复位位置和大小'),
       ),
-      timeSection(),
+        );
+        return;
+      case 'time':
+        body.replaceChildren(timeSection());
+        return;
+      case 'model':
+        body.replaceChildren(
       section(
-        '行为',
-        row('显示约会 App', toggle(() => s.datingApp, v => (s.datingApp = v)), '可选的成年人交友模块，默认关闭'),
-        row('打开时显示锁屏', toggle(() => s.lockScreen, v => (s.lockScreen = v))),
+        '正文与自动更新',
         row(
           '正文后自动更新',
           select(
@@ -595,7 +772,42 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
         row('正文显示手机卡片', toggle(() => s.receipts, v => (s.receipts = v))),
         row('保存后回读确认', toggle(() => s.verifySave, v => (s.verifySave = v)), '更可靠，聊天很长时会稍慢'),
       ),
-      h('p', { class: 'sp-set-note' }, '聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里。'),
+          ...modelSections(),
+        );
+        return;
+      case 'apps':
+        body.replaceChildren(
+      section(
+        'App 与锁屏',
+        row('显示约会 App', toggle(() => s.datingApp, v => (s.datingApp = v)), '可选的成年人交友模块，默认关闭'),
+        row('打开时显示锁屏', toggle(() => s.lockScreen, v => (s.lockScreen = v))),
+      ),
+          h('p', { class: 'sp-set-note' }, '聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里；广场的隐私和通知在 广场 → 我 → 设置与隐私 里。'),
+        );
+        return;
+      case 'data':
+        body.replaceChildren(...dataSections());
+        return;
+    }
+    // 首页：预览 + 分类
+    body.replaceChildren(
+      systemPreview(),
+      ...CATS.map(group =>
+        h(
+          'div',
+          { class: 'sp-cells sp-grouped' },
+          group.map(c =>
+            h(
+              'button',
+              { class: 'sp-cell sp-cell-row sp-set-cat', dataset: { cat: c.id }, onclick: () => openPage(c.id) },
+              h('span', { class: 'sp-set-cat-ic', style: { background: c.color } }, icon(c.glyph, 16)),
+              h('span', { class: 'sp-cell-text' }, c.label),
+              h('span', { class: 'sp-cell-val' }, c.hint),
+              h('span', { class: 'sp-chev' }, icon('chevron', 15)),
+            ),
+          ),
+        ),
+      ),
       h(
         'button',
         {
@@ -612,33 +824,15 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat'): View {
     );
   };
   refresh();
+  if (side) openPage('look');
+  void current;
 
-  const header = h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, scope === 'chat' ? '消息设置' : '设置'), h('div', { class: 'sp-nav-right' }));
-  // 展开时：左边是分类目录，点一下跳到右边对应的设置；右边滚动时目录跟着高亮
-  if (pane.width >= WIDE) {
-    const index = h('nav', { class: 'sp-set-index' });
-    const titles = () => [...body.querySelectorAll<HTMLElement>('.sp-set-section > .sp-section-title, .sp-preview-block')];
-    const nameOf = (t: HTMLElement) => (t.classList.contains('sp-preview-block') ? '预览' : (t.textContent ?? ''));
-    const highlight = () => {
-      const list = titles();
-      let cur = 0;
-      const top = body.getBoundingClientRect().top + 40;
-      list.forEach((t, i) => t.getBoundingClientRect().top <= top && (cur = i));
-      [...index.children].forEach((b, i) => b.classList.toggle('sp-on', i === cur));
-    };
-    const build = () => {
-      index.replaceChildren(
-        ...titles().map(t =>
-          h('button', { class: 'sp-set-index-item', onclick: () => body.scrollTo({ top: (t.closest('section') ?? t).offsetTop - 8, behavior: 'smooth' }) }, nameOf(t)),
-        ),
-      );
-      requestAnimationFrame(highlight);
-    };
-    new MutationObserver(build).observe(body, { childList: true });
-    body.addEventListener('scroll', highlight, { passive: true });
-    build();
-    const el = h('div', { class: 'sp-app-screen sp-two-col sp-set-wide' }, h('div', { class: 'sp-master' }, header, index), h('div', { class: 'sp-detail' }, h('div', { class: 'sp-app-screen' }, body)));
-    return { el };
+  const title = page ? CATS.flat().find(c => c.id === page)!.label : scope === 'chat' ? '消息设置' : '设置';
+  const header = h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, title), h('div', { class: 'sp-nav-right' }));
+  // 展开时：左边是分类，右边是这个分类的设置
+  if (side) {
+    const el = h('div', { class: 'sp-app-screen sp-two-col sp-set-wide' }, h('div', { class: 'sp-master' }, header, body), side.el);
+    return { el, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f: ViewFactory) => side.open(f, { replace: true }), get detailFactory() { return side.top()?.factory; } };
   }
   const el = h('div', { class: 'sp-app-screen' }, header, body);
   return { el };
