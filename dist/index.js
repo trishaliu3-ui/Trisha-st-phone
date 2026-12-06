@@ -875,6 +875,7 @@ function timeline(a, chat, real = realMinutes()) {
       continue;
     }
     if (TICKS.has(e.type)) cur2 += e.actor === "user" ? 1 : 1 + hash(e.id) % 3;
+    else if (e.type === "call.log" && !e.payload.summary) cur2 += Math.max(1, Math.round((Number(e.payload.secs) || 0) / 60));
     at.set(e.id, cur2);
   }
   return { at, now: cur2 === null ? { minutes: real, source: "real" } : { minutes: cur2, ...meta } };
@@ -1344,12 +1345,12 @@ function squareRelated(a, st, e) {
   if (e.type === "sq.repost") return st.posts.get(String(e.payload.post))?.author === "user";
   return false;
 }
-function describeSquare(a, st, e, who2) {
+function describeSquare(a, st, e, who3) {
   const acct = (id) => {
     if (id === "user") return `{{user}}（广场网名「${a.sqMe?.name || "未设置"}」${a.sqMe?.public ? "" : "，别人不知道是 TA"}）`;
     const acc = st.accounts.get(id);
     if (!acc) return "某个账号";
-    return `${acc.name}(@${acc.handle})${acc.person ? `，是 ${who2(acc.person)} 的${acc.open ? "实名" : "小号（别人看不出是 TA）"}账号` : ""}`;
+    return `${acc.name}(@${acc.handle})${acc.person ? `，是 ${who3(acc.person)} 的${acc.open ? "实名" : "小号（别人看不出是 TA）"}账号` : ""}`;
   };
   const text = (p2) => `${String(p2.text ?? "")}${p2.trans ? `（中文：${String(p2.trans)}）` : ""}${p2.image ? ` [图片：${String(p2.image)}]` : ""}`;
   const postBrief = (id) => {
@@ -1760,12 +1761,12 @@ function applyShop(a, p, ctx2, counts, resolvePerson) {
   });
   return { outcome: "committed", eventId: e.id };
 }
-function describeOrder(a, o, who2, now2) {
+function describeOrder(a, o, who3, now2) {
   const what = orderLabel(o);
   const status = orderStatus(o);
   if (o.to === "user") return `{{user}} 在网上买了：${what}（${status}）`;
   const left = o.stage === "delivered" ? "" : `，预计 ${Math.max(1, Math.ceil((o.at + o.span - now2) / 60))} 小时后送到`;
-  return `{{user}} ${o.anonymous ? "匿名" : ""}给 ${who2(o.to)} 买了礼物：${what}${o.note ? `，附言“${o.note}”` : ""}（${status}${o.refunded ? "" : left}）${o.anonymous ? "。对方不知道是谁送的" : ""}`;
+  return `{{user}} ${o.anonymous ? "匿名" : ""}给 ${who3(o.to)} 买了礼物：${what}${o.note ? `，附言“${o.note}”` : ""}（${status}${o.refunded ? "" : left}）${o.anonymous ? "。对方不知道是谁送的" : ""}`;
 }
 function applyGift(a, p, ctx2, counts, resolvePerson) {
   counts["shop.gift"] = (counts["shop.gift"] ?? 0) + 1;
@@ -1798,9 +1799,9 @@ function applyGift(a, p, ctx2, counts, resolvePerson) {
   });
   return { outcome: "committed", eventId: e.id };
 }
-function describeGift(g, who2, now2) {
+function describeGift(g, who3, now2) {
   const status = g.stage === "delivered" ? "已经送到 {{user}} 手里" : `${STAGE_LABEL[g.stage]}，预计 ${Math.max(1, Math.ceil((g.at + g.span - now2) / 60))} 小时后送到`;
-  return `${who2(g.from)}${g.anonymous ? "（匿名）" : ""}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ""}（${status}）${g.anonymous ? "。{{user}} 不知道是谁送的" : ""}`;
+  return `${who3(g.from)}${g.anonymous ? "（匿名）" : ""}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ""}（${status}）${g.anonymous ? "。{{user}} 不知道是谁送的" : ""}`;
 }
 
 // src/core/mail.ts
@@ -1816,6 +1817,16 @@ var PAPERS = [
   { id: "floral", label: "花笺" },
   { id: "kraft", label: "牛皮纸" }
 ];
+var MAIL_CATS = { personal: "私人", school: "学校", work: "工作", service: "通知", other: "其他" };
+function party(v) {
+  const o = v;
+  const name = String(o?.name ?? "").trim().slice(0, 40);
+  const addr = String(o?.addr ?? "").trim().slice(0, 80);
+  return name || addr ? { name: name || addr, addr } : void 0;
+}
+function catOf(v) {
+  return v === "school" || v === "work" || v === "service" || v === "other" ? v : "personal";
+}
 function mailState(a, chat) {
   const tl = timeline(a, chat);
   const now2 = tl.now.minutes;
@@ -1824,7 +1835,7 @@ function mailState(a, chat) {
     if (e.type !== "mail.send" || !isEventEffective(a, e, chat) || a.deletedEvents.includes(e.id)) continue;
     const p = e.payload;
     const at = tl.at.get(e.id) ?? now2;
-    const span = Number(p.span) || 1;
+    const span = p.style === "letter" ? Number(p.span) || 1 : 0;
     mails.push({
       id: String(p.mail),
       eventId: e.id,
@@ -1838,7 +1849,10 @@ function mailState(a, chat) {
       arrive: at + span,
       delivered: at + span <= now2,
       ...p.replyTo ? { replyTo: String(p.replyTo) } : {},
-      seq: e.seq
+      seq: e.seq,
+      ...party(p.ext) ? { ext: party(p.ext) } : {},
+      cat: catOf(p.cat),
+      ...p.lang && p.translation ? { lang: String(p.lang), translation: String(p.translation) } : {}
     });
   }
   mails.sort((x, y) => y.seq - x.seq);
@@ -1846,8 +1860,14 @@ function mailState(a, chat) {
 }
 function userSendMail(a, ctx2, opId, input) {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
-  const p = a.people[input.to];
-  if (!p || p.status) return { ok: false, reason: "收信人不存在或联系不上" };
+  const ext = input.to === "ext" ? party(input.ext) : void 0;
+  if (input.to === "ext") {
+    if (!ext) return { ok: false, reason: "写上收件人的名字或地址" };
+    if (input.style === "email" && ext.addr && !/^[^\s@]+@[^\s@]+$/.test(ext.addr)) return { ok: false, reason: "邮箱地址格式不对，例如 name@example.com" };
+  } else {
+    const p = a.people[input.to];
+    if (!p || p.status) return { ok: false, reason: "收信人不存在或联系不上" };
+  }
   const body = input.body.trim().slice(0, 5e3);
   if (!body) return { ok: false, reason: "信里还没写内容" };
   const span = input.style === "email" ? 1 : DISTANCE[input.distance ?? "near"].minutes;
@@ -1863,21 +1883,23 @@ function userSendMail(a, ctx2, opId, input) {
       text: body,
       span,
       ...input.style === "letter" ? { paper: input.paper ?? "plain", distance: input.distance ?? "near" } : {},
-      ...input.replyTo ? { replyTo: input.replyTo } : {}
+      ...input.replyTo ? { replyTo: input.replyTo } : {},
+      ...ext ? { ext, cat: input.cat ?? "personal" } : {}
     },
     opId
   });
   return { ok: true, eventId: e.id, duplicate: false };
 }
 function applyMail(a, p, ctx2, counts, resolvePerson) {
+  if (p.actor === "user") return { outcome: "rejected", reason: "玩家的信要在手机里写" };
+  const q = p;
+  if (p.actor === "ext" || !p.actor && q.from) return applyExtMail(a, p, ctx2, counts);
   counts["mail.send"] = (counts["mail.send"] ?? 0) + 1;
   if (counts["mail.send"] > 2) return { outcome: "rejected", reason: "一次最多两封" };
-  if (p.actor === "user") return { outcome: "rejected", reason: "玩家的信要在手机里写" };
   const actor = resolvePerson(p.actor);
   if (!actor || actor === "failed" || !a.people[actor]) return { outcome: "rejected", reason: "写信的人不存在" };
   if (a.people[actor].status) return { outcome: "rejected", reason: "这个人已经不能写信了" };
   if (a.contacts[actor]?.blocked) return { outcome: "rejected", reason: "已被拉黑" };
-  const q = p;
   const body = String(p.content?.text ?? "").trim().slice(0, 5e3);
   if (body.length < 10) return { outcome: "rejected", reason: "信太短了，短话请发消息" };
   const style = q.style === "letter" ? "letter" : "email";
@@ -1891,12 +1913,172 @@ function applyMail(a, p, ctx2, counts, resolvePerson) {
   });
   return { outcome: "committed", eventId: e.id };
 }
-function describeMail(m, who2, now2) {
+function applyExtMail(a, p, ctx2, counts) {
+  counts["mail.ext"] = (counts["mail.ext"] ?? 0) + 1;
+  if (counts["mail.ext"] > 3) return { outcome: "rejected", reason: "一次最多三封外部邮件" };
+  const q = p;
+  const from = party(q.from);
+  if (!from) return { outcome: "rejected", reason: "缺少发件人" };
+  if (Object.values(a.people).some((x) => x.name === from.name)) return { outcome: "rejected", reason: "这是人物列表里的人，应该用人物 ID 写信" };
+  const body = String(p.content?.text ?? "").trim().slice(0, 5e3);
+  if (body.length < 10) return { outcome: "rejected", reason: "邮件太短了" };
+  const subject = String(q.subject ?? "").trim().slice(0, 60);
+  const style = q.style === "letter" ? "letter" : "email";
+  const days = Number(q.days);
+  const span = style === "email" ? 1 : Math.max(60, Math.round((Number.isFinite(days) && days > 0 ? Math.min(30, days) : 2) * 1440));
+  const lang = String(q.lang ?? "").trim().slice(0, 20);
+  const translation = String(q.translation ?? "").trim().slice(0, 5e3);
+  const e = pushEvent(a, ctx2, {
+    type: "mail.send",
+    origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
+    actor: "ext",
+    payload: { mail: newId("ml"), to: "user", style, subject, text: body, span, ext: from, cat: catOf(q.cat), ...lang && translation && !/^zh/i.test(lang) ? { lang, translation } : {}, ...style === "letter" ? { paper: "plain" } : {}, ...q.replyTo ? { replyTo: String(q.replyTo) } : {} }
+  });
+  return { outcome: "committed", eventId: e.id };
+}
+function mailPartyName(m, side, who3, me = "{{user}}") {
+  const id = side === "from" ? m.from : m.to;
+  if (id === "user") return me;
+  if (id === "ext") return m.ext?.name ?? "（外部）";
+  return who3(id);
+}
+function describeMail(m, who3, now2) {
   const kind = m.style === "email" ? "邮件" : "信";
-  const from = m.from === "user" ? "{{user}}" : who2(m.from);
-  const to = m.to === "user" ? "{{user}}" : who2(m.to);
+  const from = mailPartyName(m, "from", who3) + (m.from === "ext" ? `（${MAIL_CATS[m.cat]}${m.ext?.addr ? ` ${m.ext.addr}` : ""}）` : "");
+  const to = mailPartyName(m, "to", who3) + (m.to === "ext" && m.ext?.addr ? `（${m.ext.addr}）` : "");
   if (!m.delivered) return `${from}给${to}寄了一封${kind}${m.subject ? `「${m.subject}」` : ""}，还在路上（约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后送到），${to}还不知道内容`;
-  return `${from}给${to}的${kind}${m.subject ? `「${m.subject}」` : ""}已送到：${m.body.slice(0, 600)}${m.body.length > 600 ? "……" : ""}`;
+  return `${from}给${to}的${kind}${m.subject ? `「${m.subject}」` : ""}已送到：${m.body.replace(/\s*\n\s*/g, " / ").slice(0, 600)}${m.body.length > 600 ? "……" : ""}${m.translation ? `（中文意思：${m.translation.replace(/\s*\n\s*/g, " / ").slice(0, 300)}）` : ""}`;
+}
+
+// src/core/types.ts
+var ARCHIVE_VERSION = 1;
+var PROTOCOL_VERSION = 1;
+
+// src/core/views.ts
+function isPlainMessage(m) {
+  return ["text", "image", "voice", "location", "sticker", "share"].includes(m.kind) && !m.recalled;
+}
+function anchorOk(e, chat) {
+  const a = e.source.anchor;
+  if (!a) return true;
+  const m = chat.messages.find((x) => x.mid === a.mid);
+  return !!m && (a.swipe === void 0 || a.swipe === m.swipe);
+}
+function shown(a, e, chat) {
+  if (a.deletedEvents.includes(e.id) || a.revokedEvents.includes(e.id)) return false;
+  return isEventEffective(a, e, chat) || e.status === "needs_info" && e.actor === "user" && anchorOk(e, chat);
+}
+function preview(m, cur2 = "¥") {
+  if (m.recalled || m.kind === "system") return m.text;
+  if (m.kind === "image") return "[图片]";
+  if (m.kind === "voice") return `[语音] ${m.duration ?? 1}″`;
+  if (m.kind === "location") return `[位置] ${m.text}`;
+  if (m.kind === "sticker") return "[表情]";
+  if (m.kind === "share") return `[分享] ${m.share?.title ?? m.text}`;
+  if (m.kind === "redpacket") return `[红包] ${m.packet?.note ?? m.text}`;
+  if (m.kind === "transfer") return `[转账] ${cur2}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
+  return m.text;
+}
+function convMessages(a, chat, convId) {
+  const conv = a.convs[convId];
+  if (!conv) return [];
+  const key = conv.personId;
+  const transfers = conv.kind === "dm" ? transferStates(a, chat) : /* @__PURE__ */ new Map();
+  const byId = new Map(a.events.map((e) => [e.id, e]));
+  const recalled = recalledMap(a, chat);
+  const packets = redPacketStates(a, chat);
+  const name = (id) => id === "user" ? "你" : a.people[id]?.name ?? "某人";
+  const out = [];
+  for (const e of a.events) {
+    if (e.seq <= conv.clearedSeq || !shown(a, e, chat)) continue;
+    let belongs = false;
+    if (e.type === "redpacket.grab") {
+      const p = packets.get(String(e.payload.packet));
+      if (!p || !p.grabs.some((g) => g.eventId === e.id)) continue;
+      const inConv = conv.kind === "dm" ? !p.group && (p.from === key || p.to === key) : p.group === key;
+      if (!inConv || e.actor !== "user" && p.from !== "user") continue;
+      const text = e.actor === "user" ? p.from === "user" ? "你领取了自己发的红包" : `你领取了${name(p.from)}的红包` : `${name(e.actor)}领取了你的红包`;
+      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: e.actor, status: e.status, kind: "system", text });
+      continue;
+    }
+    if (conv.kind === "dm") {
+      belongs = ["dm.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
+    } else {
+      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
+    }
+    if (!belongs) continue;
+    const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
+    const rc = recalled.get(e.id);
+    if (rc) {
+      out.push({ ...base2, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
+      continue;
+    }
+    if (e.type === "pat") {
+      const t = String(e.payload.target);
+      const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
+      out.push({ ...base2, mine: false, kind: "system", text });
+      continue;
+    }
+    if (e.type === "redpacket.send") {
+      const p = packets.get(String(e.payload.packet));
+      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {} });
+      continue;
+    }
+    if (e.type === "transfer.send") {
+      const t = transfers.get(String(e.payload.transfer));
+      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {} });
+    } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
+      const who3 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
+      const members = (e.payload.members ?? []).map(name).join("、");
+      const text = e.type === "group.create" ? `${who3 ? `${who3}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who3}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who3}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who3}将群名改为「${String(e.payload.name ?? "")}」` : `${who3}退出了群聊`;
+      out.push({ ...base2, mine: false, kind: "system", text });
+    } else {
+      const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
+      const r = rid ? byId.get(rid) : void 0;
+      const k = String(e.payload.kind ?? "text");
+      out.push({
+        ...base2,
+        kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
+        ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
+        text: String(e.payload.text ?? ""),
+        ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
+        ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
+        ...r && !a.deletedEvents.includes(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}
+      });
+    }
+  }
+  return out;
+}
+function convList(a, chat) {
+  const groups = groupStates(a, chat);
+  const out = [];
+  for (const conv of Object.values(a.convs)) {
+    if (conv.hidden) continue;
+    let summary;
+    if (conv.kind === "group") {
+      const g = groups.get(conv.personId);
+      if (!g) continue;
+      summary = { conv, key: g.id, title: g.name, group: g, pinned: false };
+    } else {
+      const person = a.people[conv.personId];
+      if (!person) continue;
+      summary = { conv, key: person.id, title: displayName(a, person.id), person, pinned: a.contacts[person.id]?.pinned ?? false };
+    }
+    const msgs = convMessages(a, chat, conv.id);
+    const unread = msgs.filter((m) => !m.mine && m.kind !== "system" && m.status === "committed" && m.seq > conv.readSeq).length;
+    const last = [...msgs].reverse().find((m) => m.kind !== "system" || m.recalled) ?? msgs.at(-1);
+    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread });
+  }
+  return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
+}
+function totalUnread(a, chat) {
+  return convList(a, chat).reduce((n, c) => n + (c.person && a.contacts[c.person.id]?.muted ? 0 : c.unread), 0);
+}
+function displayName(a, personId) {
+  if (personId === "user") return a.me?.nickname || "我";
+  const p = a.people[personId];
+  if (!p) return "未知";
+  return a.contacts[personId]?.remark || p.name;
 }
 
 // src/core/style.ts
@@ -1947,8 +2129,523 @@ function styleProblem(text, recent, kind = "chat") {
   return null;
 }
 
+// src/core/context.ts
+var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
+var INJECT_TYPES = ["game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add"];
+function who(a, id) {
+  return id === "user" ? "{{user}}" : displayName(a, id);
+}
+function contentOf(e) {
+  return richLabel(e.payload);
+}
+function describeEvent(a, e, opts = {}) {
+  if (e.type.startsWith("sq.")) return opts.sq ? describeSquare(a, opts.sq, e, (id) => who(a, id)) : "";
+  const unread = opts.read === false && e.actor !== "user" ? "（{{user}} 尚未查看）" : "";
+  const gname = (gid) => opts.groupNames?.get(String(gid)) ?? "群聊";
+  switch (e.type) {
+    case "dm.send":
+      return e.actor === "user" ? `私聊 {{user}} → ${who(a, String(e.payload.to))}：${contentOf(e)}` : `私聊 ${who(a, e.actor)} → {{user}}：${contentOf(e)}${unread}`;
+    case "group.send":
+      return `群「${gname(e.payload.group)}」${who(a, e.actor)}：${contentOf(e)}${unread}`;
+    case "transfer.send":
+      return `转账 ${who(a, e.actor)} → ${who(a, String(e.payload.to))} ${formatMoney(Number(e.payload.amount))}${e.payload.note ? `（备注：${String(e.payload.note)}）` : ""}${unread}`;
+    case "transfer.accept":
+      return `${who(a, e.actor)} 收下了一笔转账`;
+    case "transfer.return":
+      return `${who(a, e.actor)} 退还了一笔转账`;
+    case "moment.post":
+      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}${e.payload.visibility === "private" ? "（仅自己可见）" : ""}`;
+    case "moment.comment":
+      return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? "")}`;
+    case "moment.like":
+      return `朋友圈 ${who(a, e.actor)} 点了赞`;
+    case "group.create":
+      return `建立了群聊「${String(e.payload.name ?? "")}」`;
+    case "group.invite":
+      return `群「${gname(e.payload.group)}」有新成员加入`;
+    case "group.leave":
+      return `${who(a, e.actor)} 退出了群「${gname(e.payload.group)}」`;
+    case "group.kick":
+      return `${who(a, e.actor)} 把 ${(e.payload.members ?? []).map((m) => who(a, m)).join("、")} 移出了群「${gname(e.payload.group)}」`;
+    case "group.rename":
+      return `${who(a, e.actor)} 把群名改成了「${String(e.payload.name ?? "")}」`;
+    case "contact.request":
+      return `${who(a, e.actor)} 向 ${who(a, String(e.payload.to))} 发送了好友申请${e.payload.greeting ? `：“${String(e.payload.greeting)}”` : ""}`;
+    case "contact.respond":
+      return `${who(a, e.actor)} ${e.payload.action === "accept" ? "通过了" : "没有通过"}好友申请`;
+    case "contact.add":
+      return `{{user}} 和 ${who(a, String(e.payload.personId))} 成为了联系人`;
+    case "msg.recall": {
+      const t = a.events.find((x) => x.id === e.payload.target);
+      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}；对方可能已经看到）` : ""}`;
+    }
+    case "pat": {
+      const t = String(e.payload.target);
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : "在私聊里";
+      return `${who(a, e.actor)} ${where}拍了拍${t === e.actor ? "自己" : who(a, t)}`;
+    }
+    case "redpacket.send": {
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === "lucky" ? "拼手气" : "普通"}红包（${Number(e.payload.count ?? 1)} 个）` : `给 ${who(a, String(e.payload.to))} 发了红包`;
+      return `${who(a, e.actor)} ${where}，共 ${formatMoney(Number(e.payload.amount))}「${String(e.payload.note ?? "")}」${unread}`;
+    }
+    case "redpacket.grab":
+      return `${who(a, e.actor)} 领取了红包`;
+    case "dm.read":
+      return `${who(a, e.actor)} 看了 {{user}} 的消息，暂时没有回复`;
+    case "game.result":
+      return `{{user}} 和 ${who(a, String(e.payload.with))} 在手机上玩了${String(e.payload.kindName ?? GAME_NAMES[String(e.payload.kind)] ?? "小游戏")}：${String(e.payload.result ?? "")}${e.payload.highlight ? `（${String(e.payload.highlight)}）` : ""}`;
+    case "call.log":
+      return describeCall(callFromEvent(e), (id) => who(a, id));
+    case "calendar.add":
+      return `日历记下：${String(e.payload.date ?? "")}${e.payload.time ? ` ${String(e.payload.time)}` : ""} ${String(e.payload.title ?? "")}`;
+    default:
+      return "";
+  }
+}
+function describeNow(t) {
+  if (t.source === "real") return "（还不知道剧情时间）";
+  const p = parts(t.minutes);
+  const l = lunarOf(t.minutes);
+  return `${t.label ? `${t.label}（约 ` : ""}${p.y}年${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}${t.label ? "）" : ""}${l ? ` 农历${l.month}${l.day}` : ""} ${timeStr(p)}${t.place ? `，地点：${t.place}` : ""}${t.weather ? `，天气：${t.weather}` : ""}`;
+}
+function upcomingLines(a, chat, now2, days, real) {
+  if (now2.source === "real") return [];
+  return upcoming(a, chat, now2.minutes, days, { real }).map((u) => {
+    const p = parts(u.minutes);
+    const when = u.inDays === 0 ? "今天" : u.inDays === 1 ? "明天" : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
+    const it = u.item;
+    const with_ = it.people?.length ? `，和 ${it.people.map((x) => displayName(a, x)).join("、")}` : "";
+    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.from === "user" ? "（{{user}} 自己记的，别人不一定知道）" : ""}${it.note ? `（${it.note}）` : ""}`;
+  });
+}
+var MAX_NEW_IN_INJECTION = 40;
+var HISTORY_PER_CONV = 4;
+function buildInjection(a, chat, opts = {}) {
+  const groups = groupStates(a, chat);
+  const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
+  const sq = squareState(a, chat);
+  const effective2 = a.events.filter((e) => (INJECT_TYPES.includes(e.type) || squareRelated(a, sq, e)) && isEventEffective(a, e, chat));
+  const fresh = effective2.filter((e) => !isCounted(e, chat)).slice(-MAX_NEW_IN_INJECTION);
+  const freshIds = new Set(fresh.map((e) => e.id));
+  const convOf = (e) => e.payload.group ? `grp_${String(e.payload.group)}` : `dm_${e.actor === "user" ? String(e.payload.to) : e.actor}`;
+  const recalled = recalledMap(a, chat);
+  const isRead = (e) => e.seq <= (a.convs[convOf(e)]?.readSeq ?? 0);
+  const out = [];
+  if (fresh.length) {
+    out.push(
+      "【手机：本轮之前新发生的互动】",
+      "以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。",
+      ...fresh.map((e) => `- ${describeEvent(a, e, { read: isRead(e), groupNames, sq })}`)
+    );
+  }
+  const history = [];
+  for (const conv of Object.values(a.convs)) {
+    const msgs = effective2.filter((e) => (e.type === "dm.send" || e.type === "group.send") && !freshIds.has(e.id) && !a.deletedEvents.includes(e.id) && !recalled.has(e.id) && e.seq > conv.clearedSeq && convOf(e) === conv.id).slice(-HISTORY_PER_CONV);
+    history.push(...msgs.map((e) => `- ${describeEvent(a, e, { groupNames })}`));
+  }
+  const pending = [...transferStates(a, chat).values()].filter((t) => t.status === "pending" && !freshIds.has(t.eventId));
+  history.push(...pending.map((t) => `- 仍待领取的转账：${who(a, t.from)} → ${who(a, t.to)} ${formatMoney(t.amount)}`));
+  for (const p of redPacketStates(a, chat).values()) {
+    if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
+    history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ""}」` : `给 ${who(a, p.to ?? "")}`}（已领 ${p.grabs.length}/${p.count}）`);
+  }
+  if (a.sqMe?.name && sq.posts.size) history.push(`- {{user}} 在广场（公开社交平台）的网名是「${a.sqMe.name}」@${a.sqMe.handle}，粉丝 ${sq.followers.size}；${a.sqMe.public ? "认识 {{user}} 的人知道这个账号是 TA" : "路人和认识的人都不知道这个账号是 {{user}}，除非剧情里公开过"}${a.sqMe.locked ? "；帖子受保护，只有关注者能看到" : ""}`);
+  const shop = shopState(a, chat);
+  for (const o of shop.orders.slice(0, 20)) {
+    const recent = o.stage !== "delivered" || shop.now - (o.at + o.span) < 3 * 1440;
+    if (recent && !(o.refunded && o.to === "user")) history.push(`- ${describeOrder(a, o, (id) => who(a, id), shop.now)}`);
+  }
+  const ms = mailState(a, chat);
+  for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, (id) => who(a, id), ms.now)}`);
+  for (const g of shop.received.slice(0, 10)) if (g.stage !== "delivered" || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, (id) => who(a, id), shop.now)}`);
+  if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...history);
+  const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
+  if (soon.length) out.push("【手机日历：接下来 7 天】", ...soon.map((x) => `- ${x}`));
+  return { text: out.join("\n"), newEventIds: fresh.map((e) => e.id) };
+}
+function markCounted(a, eventIds, anchor) {
+  let changed = false;
+  for (const e of a.events) {
+    if (eventIds.includes(e.id) && (e.countedBy?.mid !== anchor.mid || e.countedBy?.swipe !== anchor.swipe)) {
+      e.countedBy = { ...anchor };
+      changed = true;
+    }
+  }
+  return changed;
+}
+var RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
+
+${SHARED_RULES}
+
+硬性规则：
+1. 只引用下方列出的 ID（人物、群、动态、转账、消息）；需要新人物时先用 person.create 提议，再用 "$ref" 在同批引用。
+2. 区分两类来源：
+   - origin "extracted"：正文里已经明确发生的手机动作，忠实提取，保留原文，不改写、不重复。
+   - origin "npc_initiative"：人物基于人设、关系和刚发生的事主动做的事。必须符合人设、所在时间地点和知识范围；不能替{{user}}承诺、消费，也不能编造未发生的共同经历。
+3. {{user}} 的发言只能来自正文或玩家输入中明确的内容（actor "user"，origin "extracted"，content.quote 为 true，text 为玩家原话）。“想发”“打了又删”“没有发”都不算。指代或内容不清时用 kind "unsure" 并写 missing。{{user}} 的转账只能提出待确认（actor "user"），由玩家自己在手机里确认。
+4. 提到过去已发生的消息时用 kind "refers"，refers 填事件 ID，不要当成新消息。
+5. 人设与分寸：严格遵守上面的共用规则 A~E。另外，同一个人一轮里主动做的事一般不超过一两件；转账、红包、送礼、拍一拍、撤回、改人设都是偶尔才有的事。程序会自动丢掉带动作描写、过长、表情过多、和自己最近说过的话几乎一样的消息。
+6. 没有合理的新内容就返回空数组。不是每个人每轮都要说话。图片只用文字描述，写在 content.image。
+7. 只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容。
+8. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
+9. 群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。
+10. 朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不能替{{user}}发圈、点赞或评论。
+11. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评，像真的读过这段一样，就内容本身说话，不要硬扯到自己和{{user}}的关系上，只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。
+12. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
+13. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
+14. 人物在消息里说“转给你了”只是文字，不产生到账；真正的转账要单独用 transfer.send，并在 basis 写明合理原因，金额符合人物经济状况。不要为了制造内容而发钱。
+15. 收到{{user}}的转账时，人物可以按人设用 transfer.respond 收下（accept）或退还（return），也可以暂时不处理。
+16. 红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。
+17. 收到{{user}}的好友申请时，人物按人设和与{{user}}的关系用 contact.respond 通过（accept）或不通过（decline），也可以暂时不处理；通过后可以接着发一句私聊。人物也可以在剧情里有认识契机时用 contact.request 向{{user}}发好友申请（不能直接成为联系人）。
+18. 群成员可以按人设退群（group.leave，basis 写原因），但不要随意让人退群。
+19. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
+20. 人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。
+21. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
+22. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
+23. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
+24. 信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。正文里明确写到{{user}}收到了学校、公司、平台等不在人物列表里的人或机构的邮件，用 origin "extracted"、actor "ext"、from 写 {"name":"…","addr":"…"}、cat 写 school / work / service / personal / other 记下来；人物列表里的人不能用 ext。
+25. 电话：人物可以按性格和处境给{{user}}打电话（call.ring，call 写 "voice" 语音或 "video" 视频，content.text 写接通后的第一句，voicemail 写没接通时的留言，可省略）。只在打电话比发消息更自然时才打：急事、说不清、想听声音、TA 本来就爱打电话、{{user}}之前打来没接到要回电；深夜、对方在上课上班时要有理由。很少用，一批最多一个。正文里明确写到打过的电话用 call.log（origin "extracted"，actor 是打电话的人，with 写另一方，summary 一句话概括），不要再提 call.ring。
+
+输出格式（只输出这一个块，不要其他文字）：
+<stphone_update>
+{"v":${PROTOCOL_VERSION},"proposals":[
+  {"ref":"m1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"text":"…"},"basis":"一句话依据"},
+  {"ref":"u1","type":"dm.send","kind":"new","origin":"extracted","actor":"user","to":"<人物ID>","content":{"text":"玩家原话","quote":true}},
+  {"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"},
+  {"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}},
+  {"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"},
+  {"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"},
+  {"ref":"t1","type":"transfer.send","origin":"npc_initiative","actor":"<人物ID>","to":"user","amount":20,"note":"<备注>","basis":"<原因>"},
+  {"ref":"r1","type":"transfer.respond","origin":"npc_initiative","actor":"<人物ID>","transfer":"<转账ID>","action":"accept"},
+  {"ref":"n1","type":"person.create","kind":"new","origin":"extracted","person":{"name":"…","summary":"一句设定"}},
+  {"ref":"k1","type":"contact.add","kind":"new","origin":"extracted","to":"$n1"},
+  {"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]},
+  {"ref":"f1","type":"contact.respond","origin":"npc_initiative","actor":"<人物ID>","action":"accept"},
+  {"ref":"f2","type":"contact.request","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"打招呼的话"}},
+  {"ref":"x1","type":"group.leave","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","basis":"原因"},
+  {"ref":"v1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"voice":"语音里说的话"}},
+  {"ref":"s1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"sticker":"表情含义"}},
+  {"ref":"h1","type":"redpacket.send","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","amount":20,"count":3,"mode":"lucky","note":"<祝福语>","basis":"<原因>"},
+  {"ref":"h2","type":"redpacket.grab","origin":"npc_initiative","actor":"<人物ID>","packet":"<红包ID>"},
+  {"ref":"y1","type":"pat","origin":"npc_initiative","actor":"<人物ID>","target":"user"},
+  {"ref":"e1","type":"person.evolve","origin":"npc_initiative","actor":"<人物ID>","person":{"summary":"新的完整人设","speechStyle":"新的说话习惯（可省略）"},"basis":"剧情依据"},
+  {"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}},
+  {"ref":"t1","type":"clock.set","origin":"extracted","date":"2026-03-07","time":"21:30","place":"<地点>","weather":"<天气>","basis":"<正文依据>"},
+  {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
+  {"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
+  {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":2},"note":"<附言，可省略>","basis":"<正文依据>"},
+  {"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"letter","subject":"<主题>","days":2,"content":{"text":"<信的正文>"},"basis":"<依据>"},
+  {"ref":"w2","type":"mail.send","origin":"extracted","actor":"ext","from":{"name":"<机构或人>","addr":"<邮箱>"},"cat":"school","subject":"<主题>","content":{"text":"<正文>"},"basis":"<正文依据>"},
+  {"ref":"c2","type":"call.ring","origin":"npc_initiative","actor":"<人物ID>","call":"voice","content":{"text":"<接通后的第一句>"},"voicemail":"<没接时的留言，可省略>","basis":"<为什么打电话>"},
+  {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
+]}
+</stphone_update>`;
+function buildUpdatePrompt(a, chat, input) {
+  const groups = groupStates(a, chat);
+  const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
+  const nowForBusy = storyNow(a, chat);
+  const people = Object.values(a.people).map((p) => {
+    const busy = nowForBusy.source === "real" ? "" : busyLine(a, chat, p.id, nowForBusy.minutes);
+    const c = a.contacts[p.id];
+    const rel = p.status ? p.status === "dead" ? "已故（不能有任何手机行为）" : "失踪/联系不上（不能有任何手机行为）" : c ? c.blocked ? "联系人（本 App 已拉黑）" : "联系人" : "非联系人";
+    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join("、")}）` : ""}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${busy ? `｜${busy}（课表 / 排班，回消息要考虑）` : ""}${personNotes(p)}`;
+  });
+  const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
+  const tl = timeline(a, chat);
+  const stamp = (e) => {
+    const t = tl.at.get(e.id);
+    return t !== void 0 && tl.now.source !== "real" ? `(${chatTimeLabel(t, tl.now.minutes)}) ` : "";
+  };
+  const recentDm3 = [];
+  for (const conv of Object.values(a.convs)) {
+    if (conv.kind === "group" || !a.people[conv.personId]) continue;
+    if (narrow && conv.personId !== input.scopePersonId) continue;
+    const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
+    if (!msgs.length) continue;
+    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
+    for (const e of msgs) recentDm3.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
+  }
+  const groupLines = [];
+  for (const g of groups.values()) {
+    if (narrow && g.id !== input.scopeGroupId) continue;
+    groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}`);
+    const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
+  }
+  const momentLines = [];
+  if (!narrow || input.scopeMoments) {
+    for (const m of momentStates(a, chat).slice(0, 6)) {
+      if (m.actor !== "user" && (!a.contacts[m.actor] || a.contacts[m.actor].blocked)) continue;
+      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${m.image ? ` [图片：${m.image}]` : ""}${m.visibility === "private" ? "（仅自己可见，别人看不到）" : ""}`);
+      if (m.likes.length) momentLines.push(`  赞：${m.likes.map((x) => who(a, x)).join("、")}`);
+      for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
+    }
+  }
+  const unanswered = [];
+  for (const conv of Object.values(a.convs)) {
+    const evs = a.events.filter((e) => isEventEffective(a, e, chat) && ["dm.send", "group.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && (conv.kind === "group" ? e.payload.group === conv.personId : !e.payload.group && (e.actor === conv.personId || e.payload.to === conv.personId)));
+    const last = evs.at(-1);
+    if (last?.actor === "user") unanswered.push(conv.kind === "group" ? `群「${groupNames.get(conv.personId) ?? ""}」` : `${displayName(a, conv.personId)}(${conv.personId})`);
+  }
+  const pendingToNpc = [...transferStates(a, chat).values()].filter((t) => t.status === "pending" && t.from === "user");
+  const pendingRequests = friendRequests(a, chat).filter((r) => r.status === "pending" && r.from === "user");
+  const wallet = walletState(a, chat);
+  const openPackets = [...redPacketStates(a, chat).values()].filter((p) => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
+  const task = input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.mailArrived && input.scopePersonId ? `任务：{{user}} 写给 ${displayName(a, input.scopePersonId)} 的${input.mailArrived.style === "email" ? "邮件" : "信"}刚刚送到了。TA 什么时候看、看完怎么回，都按 TA 的性格、作息和两人的关系来：可以回一封（mail.send，style 用 "${input.mailArrived.style}"，${input.mailArrived.style === "letter" ? "写 days 表示回信路上要几天，" : ""}replyTo 填 "${input.mailArrived.id}"，content.text 写正文，subject 可选），也可以只发条消息说收到了，或者暂时不回。回信要用 TA 写信时的口吻，比聊天正式、完整，但不要文绉绉地套模板。
+信的内容：
+${input.mailArrived.text}` : input.callMissed && input.scopePersonId ? `任务：{{user}} 刚才给 ${displayName(a, input.scopePersonId)} 打电话，TA 没接到。${input.callMissed}
+TA 什么时候看到未接来电、要不要回，按 TA 此刻的状态、性格和两人的关系来：可以回个电话（call.ring，第一句要接得上“刚才没接到”），可以发条消息，也可以暂时不理。` : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
+  const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
+  const sections = [
+    `【当前剧情时间】
+${describeNow(tl.now)}${soon.length ? `
+日历（接下来两周）：
+${soon.map((x) => `- ${x}`).join("\n")}` : ""}`,
+    `【角色与世界设定摘录】
+${input.lore || "（无）"}`,
+    ...input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】
+${input.memory}`] : [],
+    `【人物列表】
+${people.length ? people.join("\n") : "（暂无人物）"}`,
+    `【私聊记录（最近）】
+${recentDm3.length ? recentDm3.join("\n") : "（暂无）"}`
+  ];
+  if (groupLines.length) sections.push(`【群聊】
+${groupLines.join("\n")}`);
+  if (momentLines.length) sections.push(`【朋友圈（最近）】
+${momentLines.join("\n")}`);
+  if (pendingToNpc.length) sections.push(`【{{user}} 发出、对方尚未领取的转账】
+${pendingToNpc.map((t) => `转账 ${t.id}｜给 ${displayName(a, t.to)}(${t.to})｜${formatMoney(t.amount, wallet.currency)}${t.note ? `｜备注：${t.note}` : ""}`).join("\n")}`);
+  if (pendingRequests.length)
+    sections.push(`【{{user}} 发出、对方尚未回应的好友申请】
+${pendingRequests.map((r) => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ? `｜附言：${r.greeting}` : ""}`).join("\n")}`);
+  if (openPackets.length)
+    sections.push(
+      `【还没领完的红包】
+${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
+    );
+  const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
+  const mailLines = mailState(a, chat);
+  const mailRecent = mailLines.mails.filter((m) => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
+  if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】
+${mailRecent.map((m) => `[${m.eventId}] ${describeMail(m, (id) => `${displayName(a, id)}(${id})`, mailLines.now)}`).join("\n")}`);
+  const callsRecent = callState(a, chat).calls.filter((c) => !narrow || c.with === input.scopePersonId).slice(0, 5);
+  if (callsRecent.length) sections.push(`【通话记录（最近）】
+${callsRecent.map((c) => `[${c.id}] ${describeCall(c, (id) => `${displayName(a, id)}(${id})`)}`).join("\n")}`);
+  const received = shopState(a, chat).received.filter((g) => !narrow || g.from === input.scopePersonId).slice(0, 4);
+  if (received.length) sections.push(`【人物给 {{user}} 买的东西】
+${received.map((g) => describeGift(g, (id) => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join("\n")}`);
+  if (gifts.length) {
+    const now2 = shopState(a, chat).now;
+    sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】
+${gifts.map((o) => describeOrder(a, o, (id) => `${displayName(a, id)}(${id})`, now2)).join("\n")}`);
+  }
+  if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】
+${input.stickers.join("、")}`);
+  sections.push(`【最近剧情】
+${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无）"}`);
+  if (input.mode === "reply") sections.push(`【本轮玩家输入】
+${input.userInput ?? "（无）"}`, `【本轮正文回复】
+${input.replyText ?? ""}`);
+  sections.push(task);
+  const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
+  return { system: sub(RULES), user: sub(sections.join("\n\n")) };
+}
+
+// src/core/calls.ts
+var RING_MS = 4e4;
+var MAX_LINES = 60;
+function lineList(v) {
+  if (!Array.isArray(v)) return [];
+  return v.map((x) => ({ who: x?.who === "user" ? "user" : "them", text: String(x?.text ?? "").slice(0, 300) })).filter((x) => x.text).slice(-MAX_LINES);
+}
+function callFromEvent(e, at = 0) {
+  const p = e.payload;
+  const vm = p.voicemail;
+  return {
+    id: e.id,
+    caller: String(p.caller ?? "user"),
+    with: String(p.with ?? ""),
+    kind: p.kind === "video" ? "video" : "voice",
+    result: ["done", "missed", "declined", "cancelled", "unreachable"].includes(String(p.result)) ? p.result : "done",
+    secs: Math.max(0, Number(p.secs) || 0),
+    lines: lineList(p.lines),
+    ...vm?.text ? { voicemail: { who: vm.who === "user" ? "user" : "them", text: String(vm.text) } } : {},
+    at,
+    seq: e.seq,
+    ...p.ring ? { ring: String(p.ring) } : {},
+    ...p.summary ? { summary: String(p.summary) } : {}
+  };
+}
+function callState(a, chat, nowMs = Date.now()) {
+  const tl = timeline(a, chat);
+  const calls = [];
+  const handled = /* @__PURE__ */ new Set();
+  const rings = [];
+  for (const e of a.events) {
+    if (e.type !== "call.log" && e.type !== "call.ring" || !isEventEffective(a, e, chat) || a.deletedEvents.includes(e.id)) continue;
+    const p = e.payload;
+    if (e.type === "call.ring") {
+      rings.push({ e: { ringId: e.id, from: e.actor, kind: p.kind === "video" ? "video" : "voice", open: String(p.open ?? ""), voicemail: String(p.voicemail ?? ""), createdAt: e.createdAt }, seq: e.seq });
+      continue;
+    }
+    if (p.ring) handled.add(String(p.ring));
+    calls.push(callFromEvent(e, tl.at.get(e.id) ?? tl.now.minutes));
+  }
+  calls.sort((x, y) => y.seq - x.seq);
+  const open = rings.filter((r) => !handled.has(r.e.ringId));
+  const ringing = open.filter((r) => nowMs - r.e.createdAt < RING_MS).at(-1)?.e ?? null;
+  const expired = open.filter((r) => nowMs - r.e.createdAt >= RING_MS).map((r) => r.e);
+  return { calls, ringing, expired, now: tl.now.minutes };
+}
+function callBlocker(a, pid) {
+  const p = a.people[pid];
+  if (!p) return "人物不存在";
+  if (p.status) return "您拨打的号码暂时无法接通";
+  const c = a.contacts[pid];
+  if (!c) return "还没有 TA 的联系方式";
+  if (c.blocked) return "你把 TA 拉黑了，先解除拉黑再打";
+  return null;
+}
+function cleanSpoken(t) {
+  return t.replace(/\*[^*\n]{0,60}\*/g, "").replace(/[（(][^）)\n]{0,30}[）)]/g, "").replace(/\s{2,}/g, " ").trim().slice(0, 200);
+}
+function userCallLog(a, ctx2, opId, input) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  if (!a.people[input.with]) return { ok: false, reason: "人物不存在" };
+  if (input.ring && a.events.some((e2) => e2.type === "call.log" && e2.payload.ring === input.ring)) return { ok: true, eventId: input.ring, duplicate: true };
+  const e = pushEvent(a, ctx2, {
+    type: "call.log",
+    origin: "user",
+    actor: "user",
+    payload: {
+      caller: input.caller,
+      with: input.with,
+      kind: input.kind,
+      result: input.result,
+      secs: Math.round(Math.max(0, input.secs)),
+      lines: input.lines.slice(-MAX_LINES).map((l) => ({ who: l.who, text: l.text.slice(0, 300) })),
+      ...input.voicemail?.text.trim() ? { voicemail: { who: input.voicemail.who, text: input.voicemail.text.trim().slice(0, 300) } } : {},
+      ...input.ring ? { ring: input.ring } : {}
+    },
+    opId
+  });
+  const after = cleanSpoken(input.after ?? "");
+  const c = a.contacts[input.with];
+  if (after && c && !c.blocked && !styleProblem(after, recentTexts(a, ctx2.chat, input.with), "chat")) {
+    pushEvent(a, ctx2, { type: "dm.send", origin: "npc_initiative", actor: input.with, payload: { to: "user", text: after } });
+  }
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function applyCall(a, p, ctx2, counts, resolvePerson) {
+  const q = p;
+  const kind = q.call === "video" ? "video" : "voice";
+  if (p.type === "call.log") {
+    if (p.origin !== "extracted") return { outcome: "rejected", reason: "通话记录只能来自正文里明确发生的通话" };
+    const caller = p.actor === "user" ? "user" : resolvePerson(p.actor);
+    const other = p.actor === "user" ? resolvePerson(String(q.with ?? p.to ?? "")) : caller;
+    if (!caller || caller === "failed" || !other || other === "failed" || !a.people[other]) return { outcome: "rejected", reason: "通话的人不存在" };
+    const e2 = pushEvent(a, ctx2, {
+      type: "call.log",
+      origin: "extracted",
+      actor: "user",
+      payload: { caller, with: other, kind, result: q.result === "missed" ? "missed" : "done", secs: 0, lines: [], summary: String(q.summary ?? p.content?.text ?? "").slice(0, 200) }
+    });
+    return { outcome: "committed", eventId: e2.id };
+  }
+  if (p.origin === "extracted") return { outcome: "rejected", reason: "正文里已经打过的电话用 call.log 记录，不要再响铃" };
+  counts["call.ring"] = (counts["call.ring"] ?? 0) + 1;
+  if (counts["call.ring"] > 1) return { outcome: "rejected", reason: "一次只能有一个来电" };
+  const pid = resolvePerson(p.actor);
+  if (!pid || pid === "failed" || !a.people[pid]) return { outcome: "rejected", reason: "打电话的人不存在" };
+  const block = callBlocker(a, pid);
+  if (block) return { outcome: "rejected", reason: block };
+  const now2 = ctx2.now;
+  if (a.events.some((e2) => e2.type === "call.ring" && now2 - e2.createdAt < 10 * 6e4 && isEventEffective(a, e2, ctx2.chat))) return { outcome: "rejected", reason: "刚刚已经有过来电" };
+  const open = cleanSpoken(String(p.content?.text ?? ""));
+  if (!open) return { outcome: "rejected", reason: "缺少接通后的第一句话" };
+  const e = pushEvent(a, ctx2, {
+    type: "call.ring",
+    origin: "npc_initiative",
+    actor: pid,
+    payload: { kind, open, voicemail: cleanSpoken(String(q.voicemail ?? "")).slice(0, 200) }
+  });
+  return { outcome: "committed", eventId: e.id };
+}
+function fmtSecs(n) {
+  const m = Math.floor(n / 60);
+  const s = Math.round(n % 60);
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+function describeCall(c, who3) {
+  const other = who3(c.with);
+  const kind = c.kind === "video" ? "视频" : "语音";
+  const dir = c.caller === "user" ? `{{user}} 给 ${other} 打${kind}电话` : `${other} 给 {{user}} 打${kind}电话`;
+  if (c.summary) return `${dir}：${c.summary}`;
+  const vm = c.voicemail ? `，${c.voicemail.who === "user" ? "{{user}}" : other}留言：“${c.voicemail.text}”` : "";
+  switch (c.result) {
+    case "missed":
+      return `${dir}，${c.caller === "user" ? `${other}没接` : "{{user}} 没接到"}${vm}`;
+    case "declined":
+      return `${dir}，被${c.caller === "user" ? other : "{{user}}"}挂断了${vm}`;
+    case "cancelled":
+      return `${dir}，还没接通就挂了`;
+    case "unreachable":
+      return `${dir}，没打通`;
+    default: {
+      const tail = c.lines.slice(-8).map((l) => `${l.who === "user" ? "{{user}}" : other}：${l.text}`).join(" / ");
+      return `${dir}，通话${c.secs < 60 ? "不到一分钟" : ` ${Math.round(c.secs / 60)} 分钟`}${tail ? `。最后几句：${tail}` : ""}`;
+    }
+  }
+}
+var CALL_RULES = `你在“小手机”的电话里扮演一个人物，正在和{{user}}打电话。只输出一个 JSON 对象，不要其他文字。
+
+${SHARED_RULES}
+
+电话里的额外要求：
+- 你就是这个人物本人，说的是嘴里说出来的话：口语、简短，会有停顿、重复、没说完的半句，一次说一到三句。不同的人打电话的习惯不同（有人话多，有人只回“嗯”，有人急着挂），按人设来。
+- 不写 *动作*、（动作）或旁白。对方听得到的环境声音写在 sound（客观的一句，例如“那边有地铁报站声”），没有就留空。
+- 视频通话时，{{user}} 在屏幕上看到的你那边的画面写在 view（客观的一句，只写看得见的，不写内心），画面没变化就留空。不要描写{{user}}的长相和穿着，除非剧情里写过。
+- 你只知道自己经历过的和{{user}}在电话里说的；不要借电话突然表白、摊牌或说出剧情里还没揭晓的事。
+- 你有自己的生活：在忙、在外面、身边有人、很晚了，都会影响你能聊多久、说话方便不方便。要挂电话时 end 写 true（先自然地说再见或说明要挂了）。`;
+function recentDm(a, chat, pid) {
+  return a.events.filter((e) => e.type === "dm.send" && !e.payload.group && (e.actor === pid || e.payload.to === pid) && isEventEffective(a, e, chat)).slice(-8).map((e) => `${e.actor === "user" ? "{{user}}" : "TA"}：${String(e.payload.text ?? e.payload.voice ?? "").slice(0, 60)}`).join("\n") || "（最近没聊什么）";
+}
+function buildCallPrompt(a, chat, input) {
+  const p = a.people[input.with];
+  const now2 = storyNow(a, chat);
+  const busy = now2.source === "real" ? "" : busyLine(a, chat, input.with, now2.minutes);
+  const prior = callState(a, chat).calls.filter((c) => c.with === input.with).slice(0, 3);
+  const kind = input.kind === "video" ? "视频通话" : "语音电话";
+  const task = input.phase === "pickup" ? `任务：{{user}} 正在给你打${kind}，手机在响。按你此刻在做什么、在哪、身边有没有人、和{{user}}的关系、你的性格，决定接不接：
+- answer "yes"：接起来，lines 写你接起来说的第一句（可以就是“喂？”，也可以按你的习惯）。
+- answer "no"：没接到或者不方便接（没听见、在忙、睡着了、不想接）。
+- answer "decline"：看到了，按掉了。可以在 after 里写按掉之后发给{{user}}的一条消息（例如说明在忙），不写也行。
+不要每次都接，也不要无理由地不接。` : `任务：{{user}} 刚在电话里说了最后那句。接着说你的话。`;
+  const format = input.phase === "pickup" ? '{"answer":"yes | no | decline","lines":["……"],"sound":"","view":"","after":""}' : '{"lines":["……"],"sound":"","view":"","end":false}';
+  const user = [
+    `【你扮演的人物】
+${p ? `${displayName(a, p.id)}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personNotes(p)}` : "（未知）"}`,
+    `【现在】
+${describeNow(now2)}${busy ? `
+你的日程：${busy}` : ""}`,
+    `【最近剧情（你只知道自己在场或听说过的部分）】
+${input.recentStory.slice(-4).map((m) => `${m.speaker}：${m.text.slice(0, 300)}`).join("\n") || "（无）"}`,
+    `【你们最近的聊天】
+${recentDm(a, chat, input.with)}`,
+    ...prior.length ? [`【之前的通话】
+${prior.map((c) => describeCall(c, () => "TA")).join("\n")}`] : [],
+    `【这通${kind}】${input.caller === "user" ? "{{user}} 打给你" : "你打给{{user}}"}${input.kind === "video" && input.userCamOff ? "（{{user}} 关了摄像头，你看不到 TA）" : ""}
+${input.lines.slice(-24).map((l) => `${l.who === "user" ? "{{user}}" : "你"}：${l.text}`).join("\n") || "（刚接通）"}`,
+    task,
+    `输出格式：${format}`
+  ].join("\n\n");
+  const sub = (s) => s.replaceAll("{{user}}", input.names.user).replaceAll("{{char}}", input.names.char);
+  return { system: sub(CALL_RULES), user: sub(user) };
+}
+
 // src/core/apply.ts
-var STYLE_CHECKED = { "dm.send": "chat", "group.send": "chat", "moment.comment": "chat", "moment.post": "post", "sq.post": "post", "sq.dm": "chat", "mail.send": "letter" };
+var STYLE_CHECKED = { "dm.send": "chat", "group.send": "chat", "moment.comment": "chat", "moment.post": "post", "sq.post": "post", "sq.dm": "chat", "mail.send": "letter", "call.ring": "chat" };
 var MAX_TEXT = 1e3;
 var MAX_NAME = 40;
 var DEFAULT_LIMITS = { maxMessages: 6, maxNewPeople: 1, maxPosts: 2, maxInteractions: 8, maxNpcTransfer: 1e5 };
@@ -2027,8 +2724,8 @@ function applyProposals(a, proposals, ctx2) {
     }
     if (p.origin !== "extracted" && p.actor && p.actor !== "user" && STYLE_CHECKED[type]) {
       const text = String(p.content?.text ?? p.content?.voice ?? "");
-      const who2 = resolvePerson(p.actor);
-      const id = who2 && who2 !== "failed" ? who2 : p.actor;
+      const who3 = resolvePerson(p.actor);
+      const id = who3 && who3 !== "failed" ? who3 : p.actor;
       const problem = styleProblem(text, recentTexts(a, ctx2.chat, id), STYLE_CHECKED[type]);
       if (problem) {
         done("rejected", { reason: `风格检查：${problem}` });
@@ -2165,6 +2862,10 @@ function applyProposals(a, proposals, ctx2) {
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
       }
       default: {
+        if (type === "call.ring" || type === "call.log") {
+          const r2 = applyCall(a, p, ctx2, sqBatch.counts, resolvePerson);
+          return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
+        }
         if (type === "mail.send") {
           const r2 = applyMail(a, p, ctx2, sqBatch.counts, resolvePerson);
           return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
@@ -2453,10 +3154,6 @@ function applyEvolve(a, p, ctx2, resolvePerson, done) {
   return { outcome: "committed", eventId: e.id };
 }
 
-// src/core/types.ts
-var ARCHIVE_VERSION = 1;
-var PROTOCOL_VERSION = 1;
-
 // src/core/archive.ts
 function newId(prefix) {
   const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -2561,447 +3258,6 @@ function hideInactive(a, chat) {
 function restoreHidden(a, hidden) {
   for (const [k, v] of Object.entries(hidden.people)) if (!a.people[k]) a.people[k] = v;
   for (const [k, v] of Object.entries(hidden.contacts)) if (!a.contacts[k]) a.contacts[k] = v;
-}
-
-// src/core/views.ts
-function isPlainMessage(m) {
-  return ["text", "image", "voice", "location", "sticker", "share"].includes(m.kind) && !m.recalled;
-}
-function anchorOk(e, chat) {
-  const a = e.source.anchor;
-  if (!a) return true;
-  const m = chat.messages.find((x) => x.mid === a.mid);
-  return !!m && (a.swipe === void 0 || a.swipe === m.swipe);
-}
-function shown(a, e, chat) {
-  if (a.deletedEvents.includes(e.id) || a.revokedEvents.includes(e.id)) return false;
-  return isEventEffective(a, e, chat) || e.status === "needs_info" && e.actor === "user" && anchorOk(e, chat);
-}
-function preview(m, cur2 = "¥") {
-  if (m.recalled || m.kind === "system") return m.text;
-  if (m.kind === "image") return "[图片]";
-  if (m.kind === "voice") return `[语音] ${m.duration ?? 1}″`;
-  if (m.kind === "location") return `[位置] ${m.text}`;
-  if (m.kind === "sticker") return "[表情]";
-  if (m.kind === "share") return `[分享] ${m.share?.title ?? m.text}`;
-  if (m.kind === "redpacket") return `[红包] ${m.packet?.note ?? m.text}`;
-  if (m.kind === "transfer") return `[转账] ${cur2}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
-  return m.text;
-}
-function convMessages(a, chat, convId) {
-  const conv = a.convs[convId];
-  if (!conv) return [];
-  const key = conv.personId;
-  const transfers = conv.kind === "dm" ? transferStates(a, chat) : /* @__PURE__ */ new Map();
-  const byId = new Map(a.events.map((e) => [e.id, e]));
-  const recalled = recalledMap(a, chat);
-  const packets = redPacketStates(a, chat);
-  const name = (id) => id === "user" ? "你" : a.people[id]?.name ?? "某人";
-  const out = [];
-  for (const e of a.events) {
-    if (e.seq <= conv.clearedSeq || !shown(a, e, chat)) continue;
-    let belongs = false;
-    if (e.type === "redpacket.grab") {
-      const p = packets.get(String(e.payload.packet));
-      if (!p || !p.grabs.some((g) => g.eventId === e.id)) continue;
-      const inConv = conv.kind === "dm" ? !p.group && (p.from === key || p.to === key) : p.group === key;
-      if (!inConv || e.actor !== "user" && p.from !== "user") continue;
-      const text = e.actor === "user" ? p.from === "user" ? "你领取了自己发的红包" : `你领取了${name(p.from)}的红包` : `${name(e.actor)}领取了你的红包`;
-      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: e.actor, status: e.status, kind: "system", text });
-      continue;
-    }
-    if (conv.kind === "dm") {
-      belongs = ["dm.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
-    } else {
-      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
-    }
-    if (!belongs) continue;
-    const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
-    const rc = recalled.get(e.id);
-    if (rc) {
-      out.push({ ...base2, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
-      continue;
-    }
-    if (e.type === "pat") {
-      const t = String(e.payload.target);
-      const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
-      out.push({ ...base2, mine: false, kind: "system", text });
-      continue;
-    }
-    if (e.type === "redpacket.send") {
-      const p = packets.get(String(e.payload.packet));
-      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {} });
-      continue;
-    }
-    if (e.type === "transfer.send") {
-      const t = transfers.get(String(e.payload.transfer));
-      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {} });
-    } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
-      const who2 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
-      const members = (e.payload.members ?? []).map(name).join("、");
-      const text = e.type === "group.create" ? `${who2 ? `${who2}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who2}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who2}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who2}将群名改为「${String(e.payload.name ?? "")}」` : `${who2}退出了群聊`;
-      out.push({ ...base2, mine: false, kind: "system", text });
-    } else {
-      const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
-      const r = rid ? byId.get(rid) : void 0;
-      const k = String(e.payload.kind ?? "text");
-      out.push({
-        ...base2,
-        kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
-        ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
-        text: String(e.payload.text ?? ""),
-        ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
-        ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
-        ...r && !a.deletedEvents.includes(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}
-      });
-    }
-  }
-  return out;
-}
-function convList(a, chat) {
-  const groups = groupStates(a, chat);
-  const out = [];
-  for (const conv of Object.values(a.convs)) {
-    if (conv.hidden) continue;
-    let summary;
-    if (conv.kind === "group") {
-      const g = groups.get(conv.personId);
-      if (!g) continue;
-      summary = { conv, key: g.id, title: g.name, group: g, pinned: false };
-    } else {
-      const person = a.people[conv.personId];
-      if (!person) continue;
-      summary = { conv, key: person.id, title: displayName(a, person.id), person, pinned: a.contacts[person.id]?.pinned ?? false };
-    }
-    const msgs = convMessages(a, chat, conv.id);
-    const unread = msgs.filter((m) => !m.mine && m.kind !== "system" && m.status === "committed" && m.seq > conv.readSeq).length;
-    const last = [...msgs].reverse().find((m) => m.kind !== "system" || m.recalled) ?? msgs.at(-1);
-    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread });
-  }
-  return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
-}
-function totalUnread(a, chat) {
-  return convList(a, chat).reduce((n, c) => n + (c.person && a.contacts[c.person.id]?.muted ? 0 : c.unread), 0);
-}
-function displayName(a, personId) {
-  if (personId === "user") return a.me?.nickname || "我";
-  const p = a.people[personId];
-  if (!p) return "未知";
-  return a.contacts[personId]?.remark || p.name;
-}
-
-// src/core/context.ts
-var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
-var INJECT_TYPES = ["game.result", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add"];
-function who(a, id) {
-  return id === "user" ? "{{user}}" : displayName(a, id);
-}
-function contentOf(e) {
-  return richLabel(e.payload);
-}
-function describeEvent(a, e, opts = {}) {
-  if (e.type.startsWith("sq.")) return opts.sq ? describeSquare(a, opts.sq, e, (id) => who(a, id)) : "";
-  const unread = opts.read === false && e.actor !== "user" ? "（{{user}} 尚未查看）" : "";
-  const gname = (gid) => opts.groupNames?.get(String(gid)) ?? "群聊";
-  switch (e.type) {
-    case "dm.send":
-      return e.actor === "user" ? `私聊 {{user}} → ${who(a, String(e.payload.to))}：${contentOf(e)}` : `私聊 ${who(a, e.actor)} → {{user}}：${contentOf(e)}${unread}`;
-    case "group.send":
-      return `群「${gname(e.payload.group)}」${who(a, e.actor)}：${contentOf(e)}${unread}`;
-    case "transfer.send":
-      return `转账 ${who(a, e.actor)} → ${who(a, String(e.payload.to))} ${formatMoney(Number(e.payload.amount))}${e.payload.note ? `（备注：${String(e.payload.note)}）` : ""}${unread}`;
-    case "transfer.accept":
-      return `${who(a, e.actor)} 收下了一笔转账`;
-    case "transfer.return":
-      return `${who(a, e.actor)} 退还了一笔转账`;
-    case "moment.post":
-      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}${e.payload.visibility === "private" ? "（仅自己可见）" : ""}`;
-    case "moment.comment":
-      return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? "")}`;
-    case "moment.like":
-      return `朋友圈 ${who(a, e.actor)} 点了赞`;
-    case "group.create":
-      return `建立了群聊「${String(e.payload.name ?? "")}」`;
-    case "group.invite":
-      return `群「${gname(e.payload.group)}」有新成员加入`;
-    case "group.leave":
-      return `${who(a, e.actor)} 退出了群「${gname(e.payload.group)}」`;
-    case "group.kick":
-      return `${who(a, e.actor)} 把 ${(e.payload.members ?? []).map((m) => who(a, m)).join("、")} 移出了群「${gname(e.payload.group)}」`;
-    case "group.rename":
-      return `${who(a, e.actor)} 把群名改成了「${String(e.payload.name ?? "")}」`;
-    case "contact.request":
-      return `${who(a, e.actor)} 向 ${who(a, String(e.payload.to))} 发送了好友申请${e.payload.greeting ? `：“${String(e.payload.greeting)}”` : ""}`;
-    case "contact.respond":
-      return `${who(a, e.actor)} ${e.payload.action === "accept" ? "通过了" : "没有通过"}好友申请`;
-    case "contact.add":
-      return `{{user}} 和 ${who(a, String(e.payload.personId))} 成为了联系人`;
-    case "msg.recall": {
-      const t = a.events.find((x) => x.id === e.payload.target);
-      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}；对方可能已经看到）` : ""}`;
-    }
-    case "pat": {
-      const t = String(e.payload.target);
-      const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : "在私聊里";
-      return `${who(a, e.actor)} ${where}拍了拍${t === e.actor ? "自己" : who(a, t)}`;
-    }
-    case "redpacket.send": {
-      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === "lucky" ? "拼手气" : "普通"}红包（${Number(e.payload.count ?? 1)} 个）` : `给 ${who(a, String(e.payload.to))} 发了红包`;
-      return `${who(a, e.actor)} ${where}，共 ${formatMoney(Number(e.payload.amount))}「${String(e.payload.note ?? "")}」${unread}`;
-    }
-    case "redpacket.grab":
-      return `${who(a, e.actor)} 领取了红包`;
-    case "dm.read":
-      return `${who(a, e.actor)} 看了 {{user}} 的消息，暂时没有回复`;
-    case "game.result":
-      return `{{user}} 和 ${who(a, String(e.payload.with))} 在手机上玩了${String(e.payload.kindName ?? GAME_NAMES[String(e.payload.kind)] ?? "小游戏")}：${String(e.payload.result ?? "")}${e.payload.highlight ? `（${String(e.payload.highlight)}）` : ""}`;
-    case "calendar.add":
-      return `日历记下：${String(e.payload.date ?? "")}${e.payload.time ? ` ${String(e.payload.time)}` : ""} ${String(e.payload.title ?? "")}`;
-    default:
-      return "";
-  }
-}
-function describeNow(t) {
-  if (t.source === "real") return "（还不知道剧情时间）";
-  const p = parts(t.minutes);
-  const l = lunarOf(t.minutes);
-  return `${t.label ? `${t.label}（约 ` : ""}${p.y}年${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}${t.label ? "）" : ""}${l ? ` 农历${l.month}${l.day}` : ""} ${timeStr(p)}${t.place ? `，地点：${t.place}` : ""}${t.weather ? `，天气：${t.weather}` : ""}`;
-}
-function upcomingLines(a, chat, now2, days, real) {
-  if (now2.source === "real") return [];
-  return upcoming(a, chat, now2.minutes, days, { real }).map((u) => {
-    const p = parts(u.minutes);
-    const when = u.inDays === 0 ? "今天" : u.inDays === 1 ? "明天" : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
-    const it = u.item;
-    const with_ = it.people?.length ? `，和 ${it.people.map((x) => displayName(a, x)).join("、")}` : "";
-    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.from === "user" ? "（{{user}} 自己记的，别人不一定知道）" : ""}${it.note ? `（${it.note}）` : ""}`;
-  });
-}
-var MAX_NEW_IN_INJECTION = 40;
-var HISTORY_PER_CONV = 4;
-function buildInjection(a, chat, opts = {}) {
-  const groups = groupStates(a, chat);
-  const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
-  const sq = squareState(a, chat);
-  const effective2 = a.events.filter((e) => (INJECT_TYPES.includes(e.type) || squareRelated(a, sq, e)) && isEventEffective(a, e, chat));
-  const fresh = effective2.filter((e) => !isCounted(e, chat)).slice(-MAX_NEW_IN_INJECTION);
-  const freshIds = new Set(fresh.map((e) => e.id));
-  const convOf = (e) => e.payload.group ? `grp_${String(e.payload.group)}` : `dm_${e.actor === "user" ? String(e.payload.to) : e.actor}`;
-  const recalled = recalledMap(a, chat);
-  const isRead = (e) => e.seq <= (a.convs[convOf(e)]?.readSeq ?? 0);
-  const out = [];
-  if (fresh.length) {
-    out.push(
-      "【手机：本轮之前新发生的互动】",
-      "以下是 {{user}} 手机上已经实际发生、尚未在剧情中体现的事。它们是既定事实，请在本轮剧情和变量判断中按角色设定自然考虑；不要重复描写成新发生，也不要让人物知道他们无从得知的内容。转账以记录状态为准。",
-      ...fresh.map((e) => `- ${describeEvent(a, e, { read: isRead(e), groupNames, sq })}`)
-    );
-  }
-  const history = [];
-  for (const conv of Object.values(a.convs)) {
-    const msgs = effective2.filter((e) => (e.type === "dm.send" || e.type === "group.send") && !freshIds.has(e.id) && !a.deletedEvents.includes(e.id) && !recalled.has(e.id) && e.seq > conv.clearedSeq && convOf(e) === conv.id).slice(-HISTORY_PER_CONV);
-    history.push(...msgs.map((e) => `- ${describeEvent(a, e, { groupNames })}`));
-  }
-  const pending = [...transferStates(a, chat).values()].filter((t) => t.status === "pending" && !freshIds.has(t.eventId));
-  history.push(...pending.map((t) => `- 仍待领取的转账：${who(a, t.from)} → ${who(a, t.to)} ${formatMoney(t.amount)}`));
-  for (const p of redPacketStates(a, chat).values()) {
-    if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
-    history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ""}」` : `给 ${who(a, p.to ?? "")}`}（已领 ${p.grabs.length}/${p.count}）`);
-  }
-  if (a.sqMe?.name && sq.posts.size) history.push(`- {{user}} 在广场（公开社交平台）的网名是「${a.sqMe.name}」@${a.sqMe.handle}，粉丝 ${sq.followers.size}；${a.sqMe.public ? "认识 {{user}} 的人知道这个账号是 TA" : "路人和认识的人都不知道这个账号是 {{user}}，除非剧情里公开过"}${a.sqMe.locked ? "；帖子受保护，只有关注者能看到" : ""}`);
-  const shop = shopState(a, chat);
-  for (const o of shop.orders.slice(0, 20)) {
-    const recent = o.stage !== "delivered" || shop.now - (o.at + o.span) < 3 * 1440;
-    if (recent && !(o.refunded && o.to === "user")) history.push(`- ${describeOrder(a, o, (id) => who(a, id), shop.now)}`);
-  }
-  const ms = mailState(a, chat);
-  for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, (id) => who(a, id), ms.now)}`);
-  for (const g of shop.received.slice(0, 10)) if (g.stage !== "delivered" || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, (id) => who(a, id), shop.now)}`);
-  if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...history);
-  const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
-  if (soon.length) out.push("【手机日历：接下来 7 天】", ...soon.map((x) => `- ${x}`));
-  return { text: out.join("\n"), newEventIds: fresh.map((e) => e.id) };
-}
-function markCounted(a, eventIds, anchor) {
-  let changed = false;
-  for (const e of a.events) {
-    if (eventIds.includes(e.id) && (e.countedBy?.mid !== anchor.mid || e.countedBy?.swipe !== anchor.swipe)) {
-      e.countedBy = { ...anchor };
-      changed = true;
-    }
-  }
-  return changed;
-}
-var RULES = `你是“小手机”插件的后台更新器。你不写剧情，只根据给定资料，判断{{user}}手机上是否需要新增内容，并按格式输出候选提议。程序会校验后才正式生效。
-
-${SHARED_RULES}
-
-硬性规则：
-1. 只引用下方列出的 ID（人物、群、动态、转账、消息）；需要新人物时先用 person.create 提议，再用 "$ref" 在同批引用。
-2. 区分两类来源：
-   - origin "extracted"：正文里已经明确发生的手机动作，忠实提取，保留原文，不改写、不重复。
-   - origin "npc_initiative"：人物基于人设、关系和刚发生的事主动做的事。必须符合人设、所在时间地点和知识范围；不能替{{user}}承诺、消费，也不能编造未发生的共同经历。
-3. {{user}} 的发言只能来自正文或玩家输入中明确的内容（actor "user"，origin "extracted"，content.quote 为 true，text 为玩家原话）。“想发”“打了又删”“没有发”都不算。指代或内容不清时用 kind "unsure" 并写 missing。{{user}} 的转账只能提出待确认（actor "user"），由玩家自己在手机里确认。
-4. 提到过去已发生的消息时用 kind "refers"，refers 填事件 ID，不要当成新消息。
-5. 人设与分寸：严格遵守上面的共用规则 A~E。另外，同一个人一轮里主动做的事一般不超过一两件；转账、红包、送礼、拍一拍、撤回、改人设都是偶尔才有的事。程序会自动丢掉带动作描写、过长、表情过多、和自己最近说过的话几乎一样的消息。
-6. 没有合理的新内容就返回空数组。不是每个人每轮都要说话。图片只用文字描述，写在 content.image。
-7. 只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容。
-8. 消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。
-9. 群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。
-10. 朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不能替{{user}}发圈、点赞或评论。
-11. 分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。人物也可以用 content.share（title、desc）分享自己看到的东西。{{user}}分享的小说片段，人物按自己的阅读口味和性格去读、去评，像真的读过这段一样，就内容本身说话，不要硬扯到自己和{{user}}的关系上，只能根据分享出来的内容说话，不要假装知道后面的情节，也不要替{{user}}剧透。
-12. 时间与作息：【当前剧情时间】就是手机上的“现在”。人物按作息和所处场景行动：深夜可能已经睡了，上课、上班、开会时回得慢或不回，早上可能道早安；不要在不合理的时间秒回。
-13. 已读不回：人物看到{{user}}的消息、但按性格暂时不想回或不方便回，可以用 dm.read。
-14. 人物在消息里说“转给你了”只是文字，不产生到账；真正的转账要单独用 transfer.send，并在 basis 写明合理原因，金额符合人物经济状况。不要为了制造内容而发钱。
-15. 收到{{user}}的转账时，人物可以按人设用 transfer.respond 收下（accept）或退还（return），也可以暂时不处理。
-16. 红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。
-17. 收到{{user}}的好友申请时，人物按人设和与{{user}}的关系用 contact.respond 通过（accept）或不通过（decline），也可以暂时不处理；通过后可以接着发一句私聊。人物也可以在剧情里有认识契机时用 contact.request 向{{user}}发好友申请（不能直接成为联系人）。
-18. 群成员可以按人设退群（group.leave，basis 写原因），但不要随意让人退群。
-19. 人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。
-20. 人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。
-21. 更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 地点，weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。
-22. 日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。
-23. 给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。
-24. 信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。
-
-输出格式（只输出这一个块，不要其他文字）：
-<stphone_update>
-{"v":${PROTOCOL_VERSION},"proposals":[
-  {"ref":"m1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"text":"…"},"basis":"一句话依据"},
-  {"ref":"u1","type":"dm.send","kind":"new","origin":"extracted","actor":"user","to":"<人物ID>","content":{"text":"玩家原话","quote":true}},
-  {"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"},
-  {"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}},
-  {"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"},
-  {"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"},
-  {"ref":"t1","type":"transfer.send","origin":"npc_initiative","actor":"<人物ID>","to":"user","amount":20,"note":"<备注>","basis":"<原因>"},
-  {"ref":"r1","type":"transfer.respond","origin":"npc_initiative","actor":"<人物ID>","transfer":"<转账ID>","action":"accept"},
-  {"ref":"n1","type":"person.create","kind":"new","origin":"extracted","person":{"name":"…","summary":"一句设定"}},
-  {"ref":"k1","type":"contact.add","kind":"new","origin":"extracted","to":"$n1"},
-  {"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]},
-  {"ref":"f1","type":"contact.respond","origin":"npc_initiative","actor":"<人物ID>","action":"accept"},
-  {"ref":"f2","type":"contact.request","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"打招呼的话"}},
-  {"ref":"x1","type":"group.leave","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","basis":"原因"},
-  {"ref":"v1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"voice":"语音里说的话"}},
-  {"ref":"s1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"sticker":"表情含义"}},
-  {"ref":"h1","type":"redpacket.send","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","amount":20,"count":3,"mode":"lucky","note":"<祝福语>","basis":"<原因>"},
-  {"ref":"h2","type":"redpacket.grab","origin":"npc_initiative","actor":"<人物ID>","packet":"<红包ID>"},
-  {"ref":"y1","type":"pat","origin":"npc_initiative","actor":"<人物ID>","target":"user"},
-  {"ref":"e1","type":"person.evolve","origin":"npc_initiative","actor":"<人物ID>","person":{"summary":"新的完整人设","speechStyle":"新的说话习惯（可省略）"},"basis":"剧情依据"},
-  {"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}},
-  {"ref":"t1","type":"clock.set","origin":"extracted","date":"2026-03-07","time":"21:30","place":"<地点>","weather":"<天气>","basis":"<正文依据>"},
-  {"ref":"d1","type":"dm.read","origin":"npc_initiative","actor":"<人物ID>"},
-  {"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"2026-03-09","time":"14:00","members":["<人物ID>"]},
-  {"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":2},"note":"<附言，可省略>","basis":"<正文依据>"},
-  {"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"letter","subject":"<主题>","days":2,"content":{"text":"<信的正文>"},"basis":"<依据>"},
-  {"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}
-]}
-</stphone_update>`;
-function buildUpdatePrompt(a, chat, input) {
-  const groups = groupStates(a, chat);
-  const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
-  const nowForBusy = storyNow(a, chat);
-  const people = Object.values(a.people).map((p) => {
-    const busy = nowForBusy.source === "real" ? "" : busyLine(a, chat, p.id, nowForBusy.minutes);
-    const c = a.contacts[p.id];
-    const rel = p.status ? p.status === "dead" ? "已故（不能有任何手机行为）" : "失踪/联系不上（不能有任何手机行为）" : c ? c.blocked ? "联系人（本 App 已拉黑）" : "联系人" : "非联系人";
-    return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join("、")}）` : ""}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${busy ? `｜${busy}（课表 / 排班，回消息要考虑）` : ""}${personNotes(p)}`;
-  });
-  const narrow = input.scopePersonId || input.scopeGroupId || input.scopeMoments;
-  const tl = timeline(a, chat);
-  const stamp = (e) => {
-    const t = tl.at.get(e.id);
-    return t !== void 0 && tl.now.source !== "real" ? `(${chatTimeLabel(t, tl.now.minutes)}) ` : "";
-  };
-  const recentDm2 = [];
-  for (const conv of Object.values(a.convs)) {
-    if (conv.kind === "group" || !a.people[conv.personId]) continue;
-    if (narrow && conv.personId !== input.scopePersonId) continue;
-    const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
-    if (!msgs.length) continue;
-    recentDm2.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：`);
-    for (const e of msgs) recentDm2.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
-  }
-  const groupLines = [];
-  for (const g of groups.values()) {
-    if (narrow && g.id !== input.scopeGroupId) continue;
-    groupLines.push(`群 ${g.id}｜${g.name}｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}`);
-    const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
-    for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
-  }
-  const momentLines = [];
-  if (!narrow || input.scopeMoments) {
-    for (const m of momentStates(a, chat).slice(0, 6)) {
-      if (m.actor !== "user" && (!a.contacts[m.actor] || a.contacts[m.actor].blocked)) continue;
-      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${m.image ? ` [图片：${m.image}]` : ""}${m.visibility === "private" ? "（仅自己可见，别人看不到）" : ""}`);
-      if (m.likes.length) momentLines.push(`  赞：${m.likes.map((x) => who(a, x)).join("、")}`);
-      for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
-    }
-  }
-  const unanswered = [];
-  for (const conv of Object.values(a.convs)) {
-    const evs = a.events.filter((e) => isEventEffective(a, e, chat) && ["dm.send", "group.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && (conv.kind === "group" ? e.payload.group === conv.personId : !e.payload.group && (e.actor === conv.personId || e.payload.to === conv.personId)));
-    const last = evs.at(-1);
-    if (last?.actor === "user") unanswered.push(conv.kind === "group" ? `群「${groupNames.get(conv.personId) ?? ""}」` : `${displayName(a, conv.personId)}(${conv.personId})`);
-  }
-  const pendingToNpc = [...transferStates(a, chat).values()].filter((t) => t.status === "pending" && t.from === "user");
-  const pendingRequests = friendRequests(a, chat).filter((r) => r.status === "pending" && r.from === "user");
-  const wallet = walletState(a, chat);
-  const openPackets = [...redPacketStates(a, chat).values()].filter((p) => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
-  const task = input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.mailArrived && input.scopePersonId ? `任务：{{user}} 写给 ${displayName(a, input.scopePersonId)} 的${input.mailArrived.style === "email" ? "邮件" : "信"}刚刚送到了。TA 什么时候看、看完怎么回，都按 TA 的性格、作息和两人的关系来：可以回一封（mail.send，style 用 "${input.mailArrived.style}"，${input.mailArrived.style === "letter" ? "写 days 表示回信路上要几天，" : ""}replyTo 填 "${input.mailArrived.id}"，content.text 写正文，subject 可选），也可以只发条消息说收到了，或者暂时不回。回信要用 TA 写信时的口吻，比聊天正式、完整，但不要文绉绉地套模板。
-信的内容：
-${input.mailArrived.text}` : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
-  const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
-  const sections = [
-    `【当前剧情时间】
-${describeNow(tl.now)}${soon.length ? `
-日历（接下来两周）：
-${soon.map((x) => `- ${x}`).join("\n")}` : ""}`,
-    `【角色与世界设定摘录】
-${input.lore || "（无）"}`,
-    ...input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】
-${input.memory}`] : [],
-    `【人物列表】
-${people.length ? people.join("\n") : "（暂无人物）"}`,
-    `【私聊记录（最近）】
-${recentDm2.length ? recentDm2.join("\n") : "（暂无）"}`
-  ];
-  if (groupLines.length) sections.push(`【群聊】
-${groupLines.join("\n")}`);
-  if (momentLines.length) sections.push(`【朋友圈（最近）】
-${momentLines.join("\n")}`);
-  if (pendingToNpc.length) sections.push(`【{{user}} 发出、对方尚未领取的转账】
-${pendingToNpc.map((t) => `转账 ${t.id}｜给 ${displayName(a, t.to)}(${t.to})｜${formatMoney(t.amount, wallet.currency)}${t.note ? `｜备注：${t.note}` : ""}`).join("\n")}`);
-  if (pendingRequests.length)
-    sections.push(`【{{user}} 发出、对方尚未回应的好友申请】
-${pendingRequests.map((r) => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ? `｜附言：${r.greeting}` : ""}`).join("\n")}`);
-  if (openPackets.length)
-    sections.push(
-      `【还没领完的红包】
-${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
-    );
-  const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
-  const mailLines = mailState(a, chat);
-  const mailRecent = mailLines.mails.filter((m) => (!narrow || m.from === input.scopePersonId || m.to === input.scopePersonId) && (!m.delivered || mailLines.now - m.arrive < 7 * 1440)).slice(0, 6);
-  if (mailRecent.length) sections.push(`【信件 / 邮件（没送到的，收信人不知道内容）】
-${mailRecent.map((m) => `[${m.eventId}] ${describeMail(m, (id) => `${displayName(a, id)}(${id})`, mailLines.now)}`).join("\n")}`);
-  const received = shopState(a, chat).received.filter((g) => !narrow || g.from === input.scopePersonId).slice(0, 4);
-  if (received.length) sections.push(`【人物给 {{user}} 买的东西】
-${received.map((g) => describeGift(g, (id) => `${displayName(a, id)}(${id})`, shopState(a, chat).now)).join("\n")}`);
-  if (gifts.length) {
-    const now2 = shopState(a, chat).now;
-    sections.push(`【{{user}} 送出的礼物（已签收的，收件人已经拿到；匿名的对方不知道是谁送的，可以猜）】
-${gifts.map((o) => describeOrder(a, o, (id) => `${displayName(a, id)}(${id})`, now2)).join("\n")}`);
-  }
-  if (input.stickers?.length) sections.push(`【可用表情（content.sticker 只能写这些含义）】
-${input.stickers.join("、")}`);
-  sections.push(`【最近剧情】
-${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无）"}`);
-  if (input.mode === "reply") sections.push(`【本轮玩家输入】
-${input.userInput ?? "（无）"}`, `【本轮正文回复】
-${input.replyText ?? ""}`);
-  sections.push(task);
-  const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
-  return { system: sub(RULES), user: sub(sections.join("\n\n")) };
 }
 
 // src/core/protocol.ts
@@ -3446,7 +3702,7 @@ var DEFAULT_SETTINGS = {
   convReply: {},
   themeRev: 2,
   theme: DEFAULT_THEME,
-  api: { profiles: [], use: { update: "main", square: "main", shop: "main", people: "main" } },
+  api: { profiles: [], use: { update: "main", square: "main", shop: "main", people: "main", live: "main" } },
   webImages: false,
   home: { grid: [], dock: [], hidden: [], custom: {} },
   reader: { theme: "paper", fontSize: 18, lineHeight: 1.9, warm: 0, font: "serif", tap: true },
@@ -3485,7 +3741,8 @@ var OUTFIT_PRESETS = [
 ];
 function normalizeApi(api) {
   api.profiles ??= [];
-  api.use ??= { update: "main", square: "main", shop: "main", people: "main" };
+  api.use ??= { update: "main", square: "main", shop: "main", people: "main", live: "main" };
+  api.use.live ??= "main";
   if (api.url && !api.profiles.length) {
     api.profiles.push({ id: "p_old", name: "备用 API", url: api.url, key: api.key ?? "", model: api.model ?? "", models: api.model ? [api.model] : [] });
     for (const k of Object.keys(api.use)) if (api.use[k] === "alt") api.use[k] = "p_old";
@@ -4091,6 +4348,63 @@ function knownAbout(a, chat, pid) {
   return lines.join("\n") || "（几乎不了解 TA，只能选通用的礼物）";
 }
 
+// src/core/mail-prompt.ts
+var RULES4 = `你是“小手机”里「信件」App 的收件服务器，模拟{{user}}这个人在这个世界里会收到的“外部来信”：不在手机通讯录里的人和机构写来的邮件。你不写剧情，只按格式输出，程序校验后放进收件箱。
+
+${SHARED_RULES}
+
+外部来信的要求：
+1. 发件人从{{user}}的身份和世界观里来：学生会收到学校（教务处、学院、导师、社团、图书馆）的邮件；上班族会收到公司（HR、部门、同事、客户、合作方）的邮件；在国外读书、工作或有国外朋友 / 合作方的，会收到外文邮件；也可以有平台和服务（快递、银行、订阅、报名确认），但要具体，不写广告垃圾邮件。按设定里能确定的身份来，确定不了就只写最普通、不会出错的那类（比如常用平台的账户通知），宁可少写。
+2. 发件人只知道自己那个身份能知道的事：学校只知道学籍和课程，公司只知道工作，平台只知道账户。不要让机构知道剧情里的私事、感情、秘密，也不要通过邮件透露剧情里还没揭晓的事。
+3. 【人物列表】里的人不要在这里写信（他们会用自己的身份写），也不要冒充他们。
+4. 内容要具体、像真的：有具体的日期、时间、地点、编号、附件名（写成“附件：xxx.pdf”），和【当前剧情时间】对得上（开学、期中、截止日、月底结算、节假日安排）。不同发件人的格式和语气要不同：正式通知、简短的同事邮件、热情的外国朋友、冷冰冰的系统通知，各有各的样子。不要套同一个模板，不要和收件箱里已有的主题重复。
+5. 外文邮件：发件人用自己的语言写（英文、日文等），lang 写语言代码（en、ja……），translation 写自然的中文翻译。中文邮件不写 lang 和 translation。
+6. 如果这个世界没有电子邮件（古代、奇幻、末日等），就用 style "letter" 写这个世界里会有的来信（官府文书、书院、商行、驿站），或者返回空数组。
+7. 不是每次都要有新邮件。没有合理的来信就返回空数组。`;
+var FORMAT = `输出格式：只输出
+<stphone_update>{"v":${PROTOCOL_VERSION},"proposals":[
+  {"type":"mail.send","origin":"npc_initiative","actor":"ext","from":{"name":"发件人或机构名","addr":"邮箱地址"},"cat":"school | work | service | personal | other","style":"email","subject":"主题","content":{"text":"正文"},"lang":"（外文时）en","translation":"（外文时）中文翻译","replyTo":"（回信时）原邮件事件 ID"}
+]}</stphone_update>
+不要输出其他文字。`;
+function buildMailPrompt(a, chat, input) {
+  const ms = mailState(a, chat);
+  const who3 = (id) => displayName(a, id);
+  const inbox = ms.mails.filter((m) => m.to === "user" && m.delivered).slice(0, 15).map((m) => `- ${mailPartyName(m, "from", who3)}${m.from === "ext" ? `（${MAIL_CATS[m.cat]}）` : ""}：${m.subject || m.body.slice(0, 20)}`);
+  const sent = ms.mails.filter((m) => m.from === "user" && m.to === "ext").slice(0, 6).map((m) => `- 给 ${mailPartyName(m, "to", who3)}${m.ext?.addr ? ` <${m.ext.addr}>` : ""}：${m.subject || m.body.slice(0, 20)}`);
+  const people = Object.values(a.people).map((p) => p.name).join("、") || "（无）";
+  let task;
+  if (input.mode === "reply" && input.mail) {
+    const m = input.mail;
+    task = `任务：{{user}} 写给 ${m.ext?.name ?? "对方"}${m.ext?.addr ? ` <${m.ext.addr}>` : ""} 的邮件刚刚送到了。按对方的身份判断会不会回、多久回、怎么回：机构按它的办事方式回（可能是自动回复、可能要过几天、可能只说“已收到”）；地址不像真实存在的，可以返回一封“退信”（发件人 Mail Delivery System）；个人按自己的语气和语言回。回信写 "replyTo":"${m.eventId}"，from 用对方的名字和地址，cat 和原来的对象相符。也可以不回（返回空数组）。
+{{user}} 寄出的内容：
+主题：${m.subject || "（无主题）"}
+${m.body.slice(0, 3e3)}`;
+  } else {
+    task = "任务：{{user}} 打开了邮箱、刷新收件箱。按上面的要求，判断此刻会不会有 0~3 封新的外部来信。";
+  }
+  const sections = [
+    `【当前剧情时间】
+${describeNow(storyNow(a, chat))}`,
+    `【{{user}} 的身份（用户设定）】
+${input.persona || "（没有写，只能从剧情和世界观推断）"}`,
+    `【世界观摘录】
+${input.lore ? input.lore.slice(0, 1500) : "（无）"}`,
+    `【最近剧情（只用来判断{{user}}现在的身份和处境，不要把剧情里的私事写进机构邮件）】
+${input.recentStory.slice(-4).map((x) => `${x.speaker}：${x.text.slice(0, 300)}`).join("\n") || "（无）"}`,
+    `【人物列表（这些人不在这里写信）】
+${people}`,
+    `【收件箱里已有的】
+${inbox.join("\n") || "（空）"}`,
+    `【{{user}} 写给外部的】
+${sent.join("\n") || "（无）"}`,
+    task
+  ];
+  const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
+  return { system: sub(`${RULES4}
+
+${FORMAT}`), user: sub(sections.join("\n\n")) };
+}
+
 // src/core/games.ts
 var GAME_INFO = {
   gomoku: { name: "五子棋", desc: "15×15 棋盘，先连成五子的赢。TA 按性格下：好胜的会认真，温柔的可能让你。" },
@@ -4110,8 +4424,8 @@ var DIRS = [
   [1, -1]
 ];
 function isWin(b, idx) {
-  const who2 = b[idx];
-  if (!who2) return false;
+  const who3 = b[idx];
+  if (!who3) return false;
   const x0 = idx % N;
   const y0 = Math.floor(idx / N);
   for (const [dx, dy] of DIRS) {
@@ -4119,7 +4433,7 @@ function isWin(b, idx) {
     for (const s of [1, -1]) {
       let x = x0 + dx * s;
       let y = y0 + dy * s;
-      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who2) {
+      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who3) {
         n++;
         x += dx * s;
         y += dy * s;
@@ -4129,7 +4443,7 @@ function isWin(b, idx) {
   }
   return false;
 }
-function lineScore(b, idx, who2) {
+function lineScore(b, idx, who3) {
   const x0 = idx % N;
   const y0 = Math.floor(idx / N);
   let total = 0;
@@ -4139,7 +4453,7 @@ function lineScore(b, idx, who2) {
     for (const s of [1, -1]) {
       let x = x0 + dx * s;
       let y = y0 + dy * s;
-      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who2) {
+      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who3) {
         n++;
         x += dx * s;
         y += dy * s;
@@ -4215,7 +4529,7 @@ ${SHARED_RULES}
 - 你就是这个人物本人，用 TA 平时在手机上打字的方式说话，一两句就好。
 - 游戏是轻松的事：不要借游戏突然表白、逼问、说出剧情里还没揭晓的秘密；真心话也只说这个人此刻愿意、也能说的程度，可以回避、开玩笑、反问。
 - 问题、大冒险和你出的题，都要和两人现在的关系相符，不要越界、不要涉及露骨内容。`;
-function recentDm(a, chat, pid) {
+function recentDm2(a, chat, pid) {
   const lines = a.events.filter((e) => e.type === "dm.send" && !e.payload.group && (e.actor === pid || e.payload.to === pid) && isEventEffective(a, e, chat)).slice(-8).map((e) => `${e.actor === "user" ? "{{user}}" : "TA"}：${String(e.payload.text ?? "").slice(0, 60)}`);
   return lines.join("\n") || "（最近没聊什么）";
 }
@@ -4225,7 +4539,7 @@ function buildGamePrompt(a, chat, g, task, format, names2) {
     `【你扮演的人物】
 ${p ? `${displayName(a, p.id)}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personNotes(p)}` : "（未知）"}`,
     `【你们最近的聊天】
-${recentDm(a, chat, g.with)}`,
+${recentDm2(a, chat, g.with)}`,
     `【这局${GAME_INFO[g.kind].name}到现在】
 ${g.log.slice(-16).map((l) => `${l.who === "user" ? "{{user}}" : "TA"}：${l.text}`).join("\n") || "（刚开始）"}`,
     `任务：${task}`,
@@ -5006,19 +5320,23 @@ ${lore}`);
   async checkDeliveries() {
     const s = this.state;
     if (!s || !this.store) return;
+    if (callState(s, chatView()).expired.some((r) => !this.ringTried.has(r.ringId))) return void await this.expireRings();
     const st = shopState(s, chatView());
     const done = new Set(s.shop?.notified ?? []);
     const fresh = st.orders.filter((o) => o.to !== "user" && o.stage === "delivered" && !o.refunded && !done.has(o.id) && this.state.people[o.to] && st.now - (o.at + o.span) < 3 * 1440);
     const ms = mailState(s, chatView());
     const mailOut = ms.mails.filter((m) => m.from === "user" && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440 && s.people[m.to]);
+    const mailExt = ms.mails.filter((m) => m.from === "user" && m.to === "ext" && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440);
     const mailIn = ms.mails.filter((m) => m.to === "user" && m.delivered && !done.has(m.id) && ms.now - m.arrive < 3 * 1440);
     const got = st.received.filter((g) => g.stage === "delivered" && !done.has(g.id) && st.now - (g.at + g.span) < 3 * 1440);
-    if (!fresh.length && !got.length && !mailOut.length && !mailIn.length) return;
+    if (!fresh.length && !got.length && !mailOut.length && !mailIn.length && !mailExt.length) return;
     await this.local((d) => {
       cartOf(d);
-      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id), ...got.map((g) => g.id), ...mailOut.map((m) => m.id), ...mailIn.map((m) => m.id)])].slice(-300);
+      d.shop.notified = [.../* @__PURE__ */ new Set([...d.shop.notified, ...fresh.map((o) => o.id), ...got.map((g) => g.id), ...mailOut.map((m) => m.id), ...mailIn.map((m) => m.id), ...mailExt.map((m) => m.id)])].slice(-300);
     });
-    if (mailIn.length) this.setStatus({ kind: "info", text: `收到 ${mailIn.length === 1 ? `${s.people[mailIn[0].from]?.name ?? "有人"}的${mailIn[0].style === "email" ? "邮件" : "信"}` : `${mailIn.length} 封信`}，在“信件”里看看` });
+    const tell = mailIn.filter((m) => m.from !== "ext" || m.replyTo);
+    if (tell.length) this.setStatus({ kind: "info", text: `收到 ${tell.length === 1 ? `${mailPartyName(tell[0], "from", (id) => s.people[id]?.name ?? "有人")}的${tell[0].style === "email" ? "邮件" : "信"}` : `${tell.length} 封信`}，在“信件”里看看` });
+    for (const m of mailExt) setTimeout(() => void this.extMailReply(m), Math.max(1, this.settings.replyDelay || 6) * 1e3);
     for (const m of mailOut) {
       const scope = { personId: m.to };
       const mode = this.replyModeOf(scope);
@@ -5055,7 +5373,7 @@ ${loreExcerpt(1500)}
 
 【这个人】
 ${p.name}：${p.summary}`;
-    const list = await this.askJson(system, user);
+    const list = await this.askJson(system, user, "live");
     if (typeof list === "string") return list;
     if (!Array.isArray(list) || !list.length) return "模型没有排出来（可能不知道 TA 的身份），可以手动添加";
     let n = 0;
@@ -5108,11 +5426,98 @@ ${p.name}：${p.summary}`;
   sendMail(input) {
     return this.op((d, c) => userSendMail(d, c, newId("op"), input));
   }
+  mailBusy = false;
+  /** 收邮件：学校、公司、平台、国外的人这些外部来信（0~3 封，可能没有） */
+  async fetchMail() {
+    if (!this.coord || this.mailBusy) return;
+    this.mailBusy = true;
+    this.setStatus({ kind: "busy", text: "正在收取邮件…" });
+    const res = await this.submitMail({ mode: "inbox" }, "mail:inbox");
+    this.mailBusy = false;
+    if (res.status === "empty") return this.setStatus({ kind: "info", text: "没有新邮件" });
+    this.report(res, "收邮件");
+  }
+  submitMail(extra, key) {
+    const { user, char } = names();
+    const chat = ctx().chat ?? [];
+    const input = { charName: char, userName: user, lore: loreExcerpt(), persona: personaText(), recentStory: recentStory(chat.length), ...extra };
+    return this.coord.submit({
+      input: { mode: "phone_reply", charName: char, userName: user, lore: "", recentStory: [] },
+      source: { kind: extra.mode === "reply" ? "phone_reply" : "refresh", requestId: newId("rq"), anchor: opsAnchor() },
+      prompt: (a, c) => buildMailPrompt(a, c, input),
+      key,
+      feature: "live"
+    });
+  }
+  /** 写给外部的邮件送到后：对方（机构或个人）可能回信 */
+  async extMailReply(m) {
+    if (!this.coord) return;
+    const res = await this.submitMail({ mode: "reply", mail: m }, `mail:reply:${m.id}`);
+    if (res.status === "empty") return;
+    this.report(res, "回信");
+  }
   markMailRead(id) {
     if (this.state?.mailRead?.includes(id)) return;
     void this.op((d) => {
       d.mailRead = [...d.mailRead ?? [], id].slice(-500);
       return { ok: true, eventId: "mail", duplicate: false };
+    });
+  }
+  // ---------- 电话 ----------
+  calls() {
+    return callState(this.state, chatView());
+  }
+  callBlocker(pid) {
+    return this.state ? callBlocker(this.state, pid) : "先在酒馆里打开一个聊天";
+  }
+  /** 电话里请人物说话：pickup 决定接不接，talk 接着聊 */
+  async callAsk(input) {
+    if (!this.state) return "先在酒馆里打开一个聊天";
+    const chat = ctx().chat ?? [];
+    const prompt = buildCallPrompt(this.state, chatView(), { ...input, recentStory: recentStory(chat.length), names: names() });
+    const j = await this.askJson(prompt.system, prompt.user, "live");
+    return typeof j === "string" ? j : j && typeof j === "object" && !Array.isArray(j) ? j : "没有得到可用的结果";
+  }
+  /** 挂断后记通话记录；{{user}} 打过去没接到时，按回复方式请对方回应（回电、发消息或不理） */
+  async logCall(input) {
+    const r = await this.op((d, c) => userCallLog(d, c, newId("op"), input));
+    if (r.ok && !r.duplicate && input.caller === "user" && input.result === "missed") {
+      const scope = { personId: input.with };
+      const mode = this.replyModeOf(scope);
+      if (mode === "manual") this.awaiting.set(_PhoneApp.scopeKey(scope), scope);
+      else if (mode === "auto") {
+        const vm = input.voicemail?.text ? `{{user}} 留了言：“${input.voicemail.text}”` : "{{user}} 没有留言。";
+        setTimeout(() => void this.requestReply(scope, { callMissed: vm }), Math.max(1, this.settings.replyDelay || 6) * 1e3);
+      }
+    }
+    return r;
+  }
+  ringTried = /* @__PURE__ */ new Set();
+  /** 界面接管了这个来电（接听 / 拒接中），不要再自动记成未接 */
+  claimRing(id) {
+    if (this.ringTried.has(id)) return false;
+    this.ringTried.add(id);
+    return true;
+  }
+  /** 响过没人接的来电：记成未接（带对方的留言） */
+  async expireRings() {
+    if (!this.state) return;
+    const expired = this.calls().expired.filter((r) => !this.ringTried.has(r.ringId));
+    for (const r of expired) this.ringTried.add(r.ringId);
+    for (const r of expired) await this.logCall({ caller: r.from, with: r.from, kind: r.kind, result: "missed", secs: 0, lines: [], ring: r.ringId, ...r.voicemail ? { voicemail: { who: "them", text: r.voicemail } } : {} });
+  }
+  /** 未接来电数（没看过的） */
+  missedCalls() {
+    if (!this.state) return 0;
+    const seen = this.state.callSeen ?? 0;
+    return this.calls().calls.filter((c) => c.caller !== "user" && c.result !== "done" && c.seq > seen).length;
+  }
+  markCallsSeen() {
+    const s = this.state;
+    if (!s || s.seq === s.callSeen || !this.missedCalls()) return;
+    void this.op((d) => {
+      d.callSeen = d.seq;
+      return { ok: true, eventId: "call", duplicate: false };
     });
   }
   // ---------- 小游戏 ----------
@@ -5143,7 +5548,7 @@ ${p.name}：${p.summary}`;
     if (!g) return "对局不存在";
     const { user, char } = names();
     const prompt = buildGamePrompt(this.state, chatView(), g, task, format, { user, char });
-    const j = await this.askJson(prompt.system, prompt.user);
+    const j = await this.askJson(prompt.system, prompt.user, "live");
     return typeof j === "string" ? j : j && typeof j === "object" ? j : "没有得到可用的结果";
   }
   endGame(id, result, highlight = "") {
@@ -5221,9 +5626,9 @@ ${p.name}：${p.summary}`;
     });
   }
   // ---------- 人物：导入、生成、摇一摇 ----------
-  async askJson(system, user) {
+  async askJson(system, user, feature = "people") {
     try {
-      const raw = await generateQuiet({ system, user, feature: "people" });
+      const raw = await generateQuiet({ system, user, feature });
       const j = parseJson(raw);
       return j ?? "没有得到可用的结果，可以再试一次";
     } catch (e) {
@@ -5336,6 +5741,196 @@ ${story || "（无）"}`);
     return Object.values(this.store?.state.people ?? {});
   }
 };
+
+// src/ui/dom.ts
+function h(tag, attrs = null, ...children) {
+  const el2 = document.createElement(tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === void 0 || v === null || v === false) continue;
+      if (k === "class") el2.className = String(v);
+      else if (k === "style") {
+        if (typeof v === "string") el2.setAttribute("style", v);
+        else for (const [sk, sv] of Object.entries(v)) sk.startsWith("--") ? el2.style.setProperty(sk, sv) : el2.style[sk] = sv;
+      } else if (k === "dataset") Object.assign(el2.dataset, v);
+      else if (k === "value") el2.value = String(v);
+      else if (k.startsWith("on") && typeof v === "function") el2.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k in el2 && typeof v !== "string") el2[k] = v;
+      else el2.setAttribute(k, v === true ? "" : String(v));
+    }
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === void 0 || c === false) continue;
+    el2.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el2;
+}
+var SVG_NS = "http://www.w3.org/2000/svg";
+function icon(name, size = 22) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const d of ICONS[name]) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+var ICONS = {
+  chat: ["M4 5h16v11H9l-5 4z"],
+  person: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"],
+  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19 12l2-1-1-3-2 .2-1.4-1.4.2-2-3-1-1 2h-2l-1-2-3 1 .2 2L5.6 7.2 3.6 7l-1 3 2 1v2l-2 1 1 3 2-.2 1.4 1.4-.2 2 3 1 1-2h2l1 2 3-1-.2-2 1.4-1.4 2 .2 1-3-2-1z"],
+  back: ["M15 5l-7 7 7 7"],
+  plus: ["M12 5v14", "M5 12h14"],
+  refresh: ["M20 11a8 8 0 1 0-2.3 5.7", "M20 5v6h-6"],
+  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+  send: ["M5 12l14-7-6 14-2-6z"],
+  me: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M5 20h14"],
+  close: ["M6 6l12 12", "M18 6L6 18"],
+  reset: ["M4 4v6h6", "M4 10a8 8 0 1 1 2 6"],
+  minus: ["M5 12h14"],
+  grid: ["M5 5h5v5H5z", "M14 5h5v5h-5z", "M5 14h5v5H5z", "M14 14h5v5h-5z"],
+  swap: ["M7 7h12l-3-3", "M17 17H5l3 3"],
+  exchange: ["M6 9h12l-3.5-3.5", "M18 15H6l3.5 3.5"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  undo: ["M9 7L5 11l4 4", "M5 11h9a5 5 0 0 1 0 10h-2"],
+  heart2: ["M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
+  comment: ["M4 5h16v11H9l-5 4z"],
+  palette: ["M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.8-1.5 1.7-1.5H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z", "M7.5 11h.01", "M10 7h.01", "M15 7.5h.01"],
+  split: ["M4 5h16v14H4z", "M12 5v14"],
+  moments: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 3l3 9", "M21 12l-9 3", "M12 21l-3-9", "M3 12l9-3"],
+  square: ["M9 4L7 20", "M17 4l-2 16", "M4 9h16", "M3 15h16"],
+  wallet: ["M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4z", "M4 7l11-3v3", "M16 13h2"],
+  bag: ["M5 8h14l-1 12H6z", "M9 8V6a3 3 0 0 1 6 0v2"],
+  calendar: ["M4 6h16v14H4z", "M4 10h16", "M8 3v4", "M16 3v4"],
+  weather: ["M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11 2 3 3 0 0 0 1 6z", "M16 4v2", "M20 7l-1.5 1"],
+  photo: ["M4 5h16v14H4z", "M4 16l5-5 4 4 3-3 4 4", "M15.5 9h.01"],
+  star: ["M12 4l2.5 5.2 5.5.8-4 3.9 1 5.6L12 17l-5 2.5 1-5.6-4-3.9 5.5-.8z"],
+  note: ["M6 3h9l3 3v15H6z", "M9 10h6", "M9 14h6", "M9 18h4"],
+  book: ["M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z", "M5 17a3 3 0 0 1 3-3h11"],
+  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "M20 20l-4-4"],
+  heart: ["M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
+  unfold: ["M4 5h7v14H4z", "M13 5h7v14h-7z"],
+  fold: ["M7 5h10v14H7z", "M12 5v14"],
+  smile: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8", "M9 9.5h.01", "M15 9.5h.01"],
+  quote: ["M9 7H5v6h4l-2 4", "M19 7h-4v6h4l-2 4"],
+  redpacket: ["M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M5 8.5c4 3 10 3 14 0", "M12 10.5v.01"],
+  mic: ["M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z", "M5.5 11a6.5 6.5 0 0 0 13 0", "M12 17.5V21"],
+  location: ["M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z", "M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"],
+  shake: ["M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M3.5 8.5c-1 2-1 5 0 7", "M20.5 8.5c1 2 1 5 0 7", "M11 18h2"],
+  copy: ["M9 9h10v11H9z", "M5 15V4h10"],
+  trash: ["M4 7h16", "M9 7V4h6v3", "M6.5 7l1 13h9l1-13"],
+  hand: ["M8 13V6a1.5 1.5 0 0 1 3 0v5", "M11 11V4.5a1.5 1.5 0 0 1 3 0V11", "M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L3.8 14a1.5 1.5 0 0 1 2.4-1.8L8 14"],
+  sparkle: ["M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"],
+  import: ["M5 4h9l5 5v11H5z", "M14 4v5h5", "M12 11v6", "M9.5 14.5L12 17l2.5-2.5"],
+  camera: ["M4 8h3l2-3h6l2 3h3v11H4z", "M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"],
+  keyboard: ["M3 6h18v12H3z", "M7 10h.01", "M11 10h.01", "M15 10h.01", "M8 14h8"],
+  edit: ["M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4"],
+  wave: ["M6 10v4", "M10 7v10", "M14 9v6", "M18 11v2"],
+  userplus: ["M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M3 20c1.3-3.6 4-5.5 7-5.5 1.6 0 3 .5 4.2 1.4", "M18 14v6", "M15 17h6"],
+  chevron: ["M9 6l6 6-6 6"],
+  resize: ["M20 10v10H10", "M20 20L13 13"],
+  link: ["M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"],
+  forward: ["M14 5l6 6-6 6", "M20 11H10a6 6 0 0 0-6 6v2"],
+  share: ["M12 4v11", "M8 8l4-4 4 4", "M5 13v6h14v-6"],
+  sun: ["M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z", "M12 2.5v2", "M12 19.5v2", "M2.5 12h2", "M19.5 12h2", "M5.3 5.3l1.4 1.4", "M17.3 17.3l1.4 1.4", "M5.3 18.7l1.4-1.4", "M17.3 6.7l1.4-1.4"],
+  cloud: ["M7 18h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 18z"],
+  rain: ["M7 15h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 15z", "M9 18l-1 2.5", "M13 18l-1 2.5", "M17 18l-1 2.5"],
+  snow: ["M7 14h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 14z", "M9 18h.01", "M12 20h.01", "M15 18h.01", "M12 17h.01"],
+  storm: ["M7 15h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 15z", "M12.5 15l-2 4h3l-2 3.5"],
+  fog: ["M4 9h16", "M6 13h12", "M4 17h16"],
+  clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7.5V12l3 2"],
+  cake: ["M5 11h14v9H5z", "M5 15c2.3 1.3 4.7 1.3 7 0s4.7-1.3 7 0", "M12 11V7.5", "M12 7.5c-1 0-1.5-.8-1.2-1.7L12 3.5l1.2 2.3c.3.9-.2 1.7-1.2 1.7z"],
+  history: ["M3 12a9 9 0 1 0 3-6.7", "M3 4v4h4", "M12 8v4l3 2"],
+  repost: ["M7 7h10l-3-3", "M17 7v5", "M17 17H7l3 3", "M7 17v-5"],
+  bell: ["M6 16V11a6 6 0 1 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0"],
+  mail: ["M4 6h16v12H4z", "M4 7l8 6 8-6"],
+  phone: ["M5 4h3.5l1.8 4.4-2.3 1.5a11 11 0 0 0 6.1 6.1l1.5-2.3L20 15.5V19a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"],
+  video: ["M3 7h12v10H3z", "M15 10.5l6-3.5v10l-6-3.5"],
+  voicemail: ["M6.5 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M17.5 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M6.5 15.5h11"],
+  micoff: ["M9 9V6a3 3 0 0 1 6 0v6a3 3 0 0 1-.6 1.8", "M5.5 11a6.5 6.5 0 0 0 10.4 5.2", "M12 17.5V21", "M4 4l16 16"],
+  speaker: ["M4 9h4l5-4v14l-5-4H4z", "M16.5 8.5a5 5 0 0 1 0 7", "M19 6a8.5 8.5 0 0 1 0 12"],
+  callin: ["M19 5l-6 6", "M13 6v5h5"],
+  callout: ["M13 11l6-6", "M14 5h5v5"],
+  hash: ["M9 4L7 20", "M17 4l-2 16", "M4 9h16", "M3 15h16"],
+  home: ["M4 11l8-7 8 7", "M6 10v10h12V10"],
+  globe: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M3 12h18", "M12 3c3 3 3 15 0 18", "M12 3c-3 3-3 15 0 18"],
+  verified: ["M12 3l2.3 1.7 2.8-.3 1 2.7 2.5 1.4-.6 2.8 1 2.6-2.3 1.7-.3 2.8-2.8.4L12 21l-2.3-1.7-2.8.3-1-2.7-2.5-1.4.6-2.8-1-2.6 2.3-1.7.3-2.8 2.8-.4z", "M8.5 12l2.5 2.5 4.5-5"],
+  cart: ["M3 4h2l2.4 11h10.2L20 7H6.2", "M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z", "M17 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"],
+  truck: ["M3 6h11v10H3z", "M14 10h4l3 3v3h-7", "M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"],
+  gift: ["M4 10h16v10H4z", "M3 7h18v3H3z", "M12 7v13", "M12 7c-2-4-6-3-5 0", "M12 7c2-4 6-3 5 0"],
+  box: ["M4 8l8-4 8 4v8l-8 4-8-4z", "M4 8l8 4 8-4", "M12 12v8"],
+  fire: ["M12 21c4 0 7-2.7 7-6.5 0-4-3-6-4-9.5-1.5 2-2 3.5-2 5-1.5-1-2.5-3-2.5-5C7 7 5 10.5 5 14.5 5 18.3 8 21 12 21z"]
+};
+var AVATAR_PALETTE = [
+  ["#dcbcab", "#b98f80"],
+  ["#dccba6", "#b9a57c"],
+  ["#b9c8b4", "#8fa18b"],
+  ["#b3c0cf", "#8597ab"],
+  ["#c7b9d0", "#9d8ca9"],
+  ["#dab5ba", "#b48a92"],
+  ["#adc5c7", "#7f9fa2"],
+  ["#cdbfac", "#a69580"]
+];
+function seedIndex(seed) {
+  let n = 0;
+  for (const ch of seed) n = n * 31 + ch.charCodeAt(0) >>> 0;
+  return n % AVATAR_PALETTE.length;
+}
+function avatarColor(seed) {
+  return AVATAR_PALETTE[seedIndex(seed)][1];
+}
+var urlCache = /* @__PURE__ */ new Map();
+var imageLoader = null;
+function setImageLoader(fn) {
+  imageLoader = fn;
+}
+function avatar(name, size = 40, img) {
+  const [a, b] = AVATAR_PALETTE[seedIndex(name)];
+  const el2 = h(
+    "div",
+    {
+      class: "sp-avatar",
+      style: { width: `${size}px`, height: `${size}px`, background: `linear-gradient(145deg, ${a}, ${b})`, fontSize: `${Math.round(size * 0.42)}px`, borderRadius: `${Math.round(size * 0.28)}px` }
+    },
+    Array.from(name)[0] ?? "?"
+  );
+  if (img && imageLoader) {
+    let p = urlCache.get(img);
+    if (!p) {
+      p = imageLoader(img);
+      urlCache.set(img, p);
+    }
+    void p.then((url) => {
+      if (!url) return;
+      el2.textContent = "";
+      el2.classList.add("sp-avatar-img");
+      el2.style.background = `center / cover no-repeat url("${url}")`;
+    });
+  }
+  return el2;
+}
+function clamp(v, lo, hi) {
+  return Math.min(Math.max(v, lo), Math.max(lo, hi));
+}
+function switchEl(on, onChange) {
+  const b = h("button", { class: "sp-switch", role: "switch", "aria-checked": String(on) });
+  b.addEventListener("click", (e) => {
+    e.preventDefault();
+    on = !on;
+    b.setAttribute("aria-checked", String(on));
+    onChange(on);
+  });
+  return b;
+}
 
 // src/ui/assets.ts
 var DB = "stphone-assets";
@@ -5506,224 +6101,6 @@ async function storageUsage() {
   } catch {
     return "未知";
   }
-}
-
-// src/ui/dom.ts
-function h(tag, attrs = null, ...children) {
-  const el2 = document.createElement(tag);
-  if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v === void 0 || v === null || v === false) continue;
-      if (k === "class") el2.className = String(v);
-      else if (k === "style") {
-        if (typeof v === "string") el2.setAttribute("style", v);
-        else for (const [sk, sv] of Object.entries(v)) sk.startsWith("--") ? el2.style.setProperty(sk, sv) : el2.style[sk] = sv;
-      } else if (k === "dataset") Object.assign(el2.dataset, v);
-      else if (k === "value") el2.value = String(v);
-      else if (k.startsWith("on") && typeof v === "function") el2.addEventListener(k.slice(2).toLowerCase(), v);
-      else if (k in el2 && typeof v !== "string") el2[k] = v;
-      else el2.setAttribute(k, v === true ? "" : String(v));
-    }
-  }
-  for (const c of children.flat()) {
-    if (c === null || c === void 0 || c === false) continue;
-    el2.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el2;
-}
-var SVG_NS = "http://www.w3.org/2000/svg";
-function icon(name, size = 22) {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  for (const d of ICONS[name]) {
-    const p = document.createElementNS(SVG_NS, "path");
-    p.setAttribute("d", d);
-    svg.append(p);
-  }
-  return svg;
-}
-var ICONS = {
-  chat: ["M4 5h16v11H9l-5 4z"],
-  person: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"],
-  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19 12l2-1-1-3-2 .2-1.4-1.4.2-2-3-1-1 2h-2l-1-2-3 1 .2 2L5.6 7.2 3.6 7l-1 3 2 1v2l-2 1 1 3 2-.2 1.4 1.4-.2 2 3 1 1-2h2l1 2 3-1-.2-2 1.4-1.4 2 .2 1-3-2-1z"],
-  back: ["M15 5l-7 7 7 7"],
-  plus: ["M12 5v14", "M5 12h14"],
-  refresh: ["M20 11a8 8 0 1 0-2.3 5.7", "M20 5v6h-6"],
-  more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
-  send: ["M5 12l14-7-6 14-2-6z"],
-  me: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M5 20h14"],
-  close: ["M6 6l12 12", "M18 6L6 18"],
-  reset: ["M4 4v6h6", "M4 10a8 8 0 1 1 2 6"],
-  minus: ["M5 12h14"],
-  grid: ["M5 5h5v5H5z", "M14 5h5v5h-5z", "M5 14h5v5H5z", "M14 14h5v5h-5z"],
-  swap: ["M7 7h12l-3-3", "M17 17H5l3 3"],
-  exchange: ["M6 9h12l-3.5-3.5", "M18 15H6l3.5 3.5"],
-  check: ["M5 12.5l4.5 4.5L19 7.5"],
-  undo: ["M9 7L5 11l4 4", "M5 11h9a5 5 0 0 1 0 10h-2"],
-  heart2: ["M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
-  comment: ["M4 5h16v11H9l-5 4z"],
-  palette: ["M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.8-1.5 1.7-1.5H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z", "M7.5 11h.01", "M10 7h.01", "M15 7.5h.01"],
-  split: ["M4 5h16v14H4z", "M12 5v14"],
-  moments: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 3l3 9", "M21 12l-9 3", "M12 21l-3-9", "M3 12l9-3"],
-  square: ["M9 4L7 20", "M17 4l-2 16", "M4 9h16", "M3 15h16"],
-  wallet: ["M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4z", "M4 7l11-3v3", "M16 13h2"],
-  bag: ["M5 8h14l-1 12H6z", "M9 8V6a3 3 0 0 1 6 0v2"],
-  calendar: ["M4 6h16v14H4z", "M4 10h16", "M8 3v4", "M16 3v4"],
-  weather: ["M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11 2 3 3 0 0 0 1 6z", "M16 4v2", "M20 7l-1.5 1"],
-  photo: ["M4 5h16v14H4z", "M4 16l5-5 4 4 3-3 4 4", "M15.5 9h.01"],
-  star: ["M12 4l2.5 5.2 5.5.8-4 3.9 1 5.6L12 17l-5 2.5 1-5.6-4-3.9 5.5-.8z"],
-  note: ["M6 3h9l3 3v15H6z", "M9 10h6", "M9 14h6", "M9 18h4"],
-  book: ["M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z", "M5 17a3 3 0 0 1 3-3h11"],
-  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "M20 20l-4-4"],
-  heart: ["M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
-  unfold: ["M4 5h7v14H4z", "M13 5h7v14h-7z"],
-  fold: ["M7 5h10v14H7z", "M12 5v14"],
-  smile: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8", "M9 9.5h.01", "M15 9.5h.01"],
-  quote: ["M9 7H5v6h4l-2 4", "M19 7h-4v6h4l-2 4"],
-  redpacket: ["M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M5 8.5c4 3 10 3 14 0", "M12 10.5v.01"],
-  mic: ["M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z", "M5.5 11a6.5 6.5 0 0 0 13 0", "M12 17.5V21"],
-  location: ["M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z", "M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"],
-  shake: ["M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M3.5 8.5c-1 2-1 5 0 7", "M20.5 8.5c1 2 1 5 0 7", "M11 18h2"],
-  copy: ["M9 9h10v11H9z", "M5 15V4h10"],
-  trash: ["M4 7h16", "M9 7V4h6v3", "M6.5 7l1 13h9l1-13"],
-  hand: ["M8 13V6a1.5 1.5 0 0 1 3 0v5", "M11 11V4.5a1.5 1.5 0 0 1 3 0V11", "M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L3.8 14a1.5 1.5 0 0 1 2.4-1.8L8 14"],
-  sparkle: ["M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"],
-  import: ["M5 4h9l5 5v11H5z", "M14 4v5h5", "M12 11v6", "M9.5 14.5L12 17l2.5-2.5"],
-  camera: ["M4 8h3l2-3h6l2 3h3v11H4z", "M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"],
-  keyboard: ["M3 6h18v12H3z", "M7 10h.01", "M11 10h.01", "M15 10h.01", "M8 14h8"],
-  edit: ["M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4"],
-  wave: ["M6 10v4", "M10 7v10", "M14 9v6", "M18 11v2"],
-  userplus: ["M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M3 20c1.3-3.6 4-5.5 7-5.5 1.6 0 3 .5 4.2 1.4", "M18 14v6", "M15 17h6"],
-  chevron: ["M9 6l6 6-6 6"],
-  resize: ["M20 10v10H10", "M20 20L13 13"],
-  link: ["M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"],
-  forward: ["M14 5l6 6-6 6", "M20 11H10a6 6 0 0 0-6 6v2"],
-  share: ["M12 4v11", "M8 8l4-4 4 4", "M5 13v6h14v-6"],
-  sun: ["M12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z", "M12 2.5v2", "M12 19.5v2", "M2.5 12h2", "M19.5 12h2", "M5.3 5.3l1.4 1.4", "M17.3 17.3l1.4 1.4", "M5.3 18.7l1.4-1.4", "M17.3 6.7l1.4-1.4"],
-  cloud: ["M7 18h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 18z"],
-  rain: ["M7 15h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 15z", "M9 18l-1 2.5", "M13 18l-1 2.5", "M17 18l-1 2.5"],
-  snow: ["M7 14h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 14z", "M9 18h.01", "M12 20h.01", "M15 18h.01", "M12 17h.01"],
-  storm: ["M7 15h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.2 3.2 0 0 0 7 15z", "M12.5 15l-2 4h3l-2 3.5"],
-  fog: ["M4 9h16", "M6 13h12", "M4 17h16"],
-  clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7.5V12l3 2"],
-  cake: ["M5 11h14v9H5z", "M5 15c2.3 1.3 4.7 1.3 7 0s4.7-1.3 7 0", "M12 11V7.5", "M12 7.5c-1 0-1.5-.8-1.2-1.7L12 3.5l1.2 2.3c.3.9-.2 1.7-1.2 1.7z"],
-  history: ["M3 12a9 9 0 1 0 3-6.7", "M3 4v4h4", "M12 8v4l3 2"],
-  repost: ["M7 7h10l-3-3", "M17 7v5", "M17 17H7l3 3", "M7 17v-5"],
-  bell: ["M6 16V11a6 6 0 1 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0"],
-  mail: ["M4 6h16v12H4z", "M4 7l8 6 8-6"],
-  hash: ["M9 4L7 20", "M17 4l-2 16", "M4 9h16", "M3 15h16"],
-  home: ["M4 11l8-7 8 7", "M6 10v10h12V10"],
-  globe: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M3 12h18", "M12 3c3 3 3 15 0 18", "M12 3c-3 3-3 15 0 18"],
-  verified: ["M12 3l2.3 1.7 2.8-.3 1 2.7 2.5 1.4-.6 2.8 1 2.6-2.3 1.7-.3 2.8-2.8.4L12 21l-2.3-1.7-2.8.3-1-2.7-2.5-1.4.6-2.8-1-2.6 2.3-1.7.3-2.8 2.8-.4z", "M8.5 12l2.5 2.5 4.5-5"],
-  cart: ["M3 4h2l2.4 11h10.2L20 7H6.2", "M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z", "M17 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"],
-  truck: ["M3 6h11v10H3z", "M14 10h4l3 3v3h-7", "M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"],
-  gift: ["M4 10h16v10H4z", "M3 7h18v3H3z", "M12 7v13", "M12 7c-2-4-6-3-5 0", "M12 7c2-4 6-3 5 0"],
-  box: ["M4 8l8-4 8 4v8l-8 4-8-4z", "M4 8l8 4 8-4", "M12 12v8"],
-  fire: ["M12 21c4 0 7-2.7 7-6.5 0-4-3-6-4-9.5-1.5 2-2 3.5-2 5-1.5-1-2.5-3-2.5-5C7 7 5 10.5 5 14.5 5 18.3 8 21 12 21z"]
-};
-var AVATAR_PALETTE = [
-  ["#dcbcab", "#b98f80"],
-  ["#dccba6", "#b9a57c"],
-  ["#b9c8b4", "#8fa18b"],
-  ["#b3c0cf", "#8597ab"],
-  ["#c7b9d0", "#9d8ca9"],
-  ["#dab5ba", "#b48a92"],
-  ["#adc5c7", "#7f9fa2"],
-  ["#cdbfac", "#a69580"]
-];
-function seedIndex(seed) {
-  let n = 0;
-  for (const ch of seed) n = n * 31 + ch.charCodeAt(0) >>> 0;
-  return n % AVATAR_PALETTE.length;
-}
-function avatarColor(seed) {
-  return AVATAR_PALETTE[seedIndex(seed)][1];
-}
-var urlCache = /* @__PURE__ */ new Map();
-var imageLoader = null;
-function setImageLoader(fn) {
-  imageLoader = fn;
-}
-function avatar(name, size = 40, img) {
-  const [a, b] = AVATAR_PALETTE[seedIndex(name)];
-  const el2 = h(
-    "div",
-    {
-      class: "sp-avatar",
-      style: { width: `${size}px`, height: `${size}px`, background: `linear-gradient(145deg, ${a}, ${b})`, fontSize: `${Math.round(size * 0.42)}px`, borderRadius: `${Math.round(size * 0.28)}px` }
-    },
-    Array.from(name)[0] ?? "?"
-  );
-  if (img && imageLoader) {
-    let p = urlCache.get(img);
-    if (!p) {
-      p = imageLoader(img);
-      urlCache.set(img, p);
-    }
-    void p.then((url) => {
-      if (!url) return;
-      el2.textContent = "";
-      el2.classList.add("sp-avatar-img");
-      el2.style.background = `center / cover no-repeat url("${url}")`;
-    });
-  }
-  return el2;
-}
-function clamp(v, lo, hi) {
-  return Math.min(Math.max(v, lo), Math.max(lo, hi));
-}
-function switchEl(on, onChange) {
-  const b = h("button", { class: "sp-switch", role: "switch", "aria-checked": String(on) });
-  b.addEventListener("click", (e) => {
-    e.preventDefault();
-    on = !on;
-    b.setAttribute("aria-checked", String(on));
-    onChange(on);
-  });
-  return b;
-}
-
-// src/core/bills.ts
-var BILL_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
-function catOf(label) {
-  if (/红包/.test(label)) return "红包";
-  if (/转账|收到 .* 的转账/.test(label)) return "转账";
-  if (/送给/.test(label)) return "送礼";
-  if (/购物退款/.test(label)) return "退款";
-  if (/购物/.test(label)) return "购物";
-  if (/修正/.test(label)) return "修正";
-  return "其他";
-}
-function billRows(a, chat) {
-  const w = walletState(a, chat);
-  const tl = timeline(a, chat);
-  const bySeq = new Map(a.events.map((e) => [e.seq, e.id]));
-  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: catOf(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
-  for (const b of a.bills?.items ?? []) {
-    rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });
-  }
-  const walletNotes = new Set((a.bills?.items ?? []).filter((b) => b.wallet).map((b) => `修正：记账·${b.note || b.cat}`));
-  return rows.filter((r) => r.manual || !walletNotes.has(r.label)).sort((x, y) => y.at - x.at);
-}
-function monthKey(minutes) {
-  const d = new Date(minutes * 6e4);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-function monthSummary(rows, month) {
-  const list = rows.filter((r) => monthKey(r.at) === month && !r.frozen);
-  const out = list.filter((r) => r.amount < 0).reduce((n, r) => n - r.amount, 0);
-  const inc = list.filter((r) => r.amount > 0).reduce((n, r) => n + r.amount, 0);
-  const m = /* @__PURE__ */ new Map();
-  for (const r of list) if (r.amount < 0) m.set(r.cat, (m.get(r.cat) ?? 0) - r.amount);
-  return { out, inc, cats: [...m.entries()].sort((x, y) => y[1] - x[1]), rows: list };
 }
 
 // src/ui/charms.ts
@@ -6928,6 +7305,10 @@ var Phone = class {
     if (el2 && el2.textContent !== text) el2.textContent = text;
     this.syncBackTime(text);
   }
+  /** 盖在整块屏幕上的一层（来电、通话），在锁屏之上 */
+  overlay(el2) {
+    this.screen.append(el2);
+  }
   toast(text, ms = 2200) {
     this.toastEl.textContent = text;
     this.toastEl.classList.add("sp-show");
@@ -6941,6 +7322,288 @@ var Phone = class {
     this.outerBanner.remove();
   }
 };
+
+// src/core/bills.ts
+var BILL_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
+function catOf2(label) {
+  if (/红包/.test(label)) return "红包";
+  if (/转账|收到 .* 的转账/.test(label)) return "转账";
+  if (/送给/.test(label)) return "送礼";
+  if (/购物退款/.test(label)) return "退款";
+  if (/购物/.test(label)) return "购物";
+  if (/修正/.test(label)) return "修正";
+  return "其他";
+}
+function billRows(a, chat) {
+  const w = walletState(a, chat);
+  const tl = timeline(a, chat);
+  const bySeq = new Map(a.events.map((e) => [e.seq, e.id]));
+  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: catOf2(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
+  for (const b of a.bills?.items ?? []) {
+    rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });
+  }
+  const walletNotes = new Set((a.bills?.items ?? []).filter((b) => b.wallet).map((b) => `修正：记账·${b.note || b.cat}`));
+  return rows.filter((r) => r.manual || !walletNotes.has(r.label)).sort((x, y) => y.at - x.at);
+}
+function monthKey(minutes) {
+  const d = new Date(minutes * 6e4);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+function monthSummary(rows, month) {
+  const list = rows.filter((r) => monthKey(r.at) === month && !r.frozen);
+  const out = list.filter((r) => r.amount < 0).reduce((n, r) => n - r.amount, 0);
+  const inc = list.filter((r) => r.amount > 0).reduce((n, r) => n + r.amount, 0);
+  const m = /* @__PURE__ */ new Map();
+  for (const r of list) if (r.amount < 0) m.set(r.cat, (m.get(r.cat) ?? 0) - r.amount);
+  return { out, inc, cats: [...m.entries()].sort((x, y) => y[1] - x[1]), rows: list };
+}
+
+// src/ui/library.ts
+var kindLabel = (k) => ASSET_KINDS.find((x) => x.id === k)?.label ?? "其他";
+function thumb(id, cls = "sp-lib-img") {
+  const el2 = h("span", { class: cls });
+  void imageUrl(id).then((u) => u && (el2.style.backgroundImage = `url("${u}")`));
+  return el2;
+}
+async function editAsset(phone, a, after) {
+  const fields = [{ label: "名字", value: a.name }, ...a.kind === "sticker" ? [{ label: "表情含义（模型只看得到这个）", value: a.meaning ?? "" }] : []];
+  const v = await sheet(phone, "编辑素材", fields, "保存", { label: "删除这张图片", key: "delete" });
+  if (!v) return;
+  if (v.at(-1) === "delete") {
+    if (!confirm(`删除「${a.name}」？正在使用它的地方会恢复默认。`)) return;
+    await deleteImage(a.id);
+    phone.settings.stickers = phone.settings.stickers.filter((s) => s.id !== a.id);
+    saveSettings();
+  } else {
+    await updateImage(a.id, { name: v[0] ?? a.name, ...a.kind === "sticker" ? { meaning: v[1] ?? "" } : {} });
+    if (a.kind === "sticker") {
+      const st = phone.settings.stickers.find((s) => s.id === a.id);
+      if (st && v[1]?.trim()) st.meaning = v[1].trim().slice(0, 20);
+      saveSettings();
+    }
+  }
+  after();
+}
+async function uploadAssets(phone, kind, multiple = true) {
+  try {
+    return await pickImages(kind, multiple);
+  } catch (e) {
+    phone.toast(e.message);
+    return [];
+  }
+}
+function chooseImage(phone, kind, title = `选择${kindLabel(kind)}`, current) {
+  return new Promise((resolve) => {
+    const pane = phone.activePane;
+    let showAll = false;
+    const grid2 = h("div", { class: "sp-lib-grid" });
+    const close = (v) => {
+      mask.remove();
+      resolve(v);
+    };
+    const render = async () => {
+      const list = await listImages(showAll ? void 0 : kind);
+      grid2.replaceChildren(
+        h(
+          "button",
+          {
+            class: "sp-lib-tile sp-lib-add",
+            onclick: async () => {
+              const ids = await uploadAssets(phone, kind);
+              if (ids.length === 1) return close(ids[0]);
+              void render();
+            }
+          },
+          h("span", { class: "sp-lib-img" }, icon("plus", 24)),
+          h("span", { class: "sp-lib-name" }, "上传新的")
+        ),
+        ...list.map((a) => {
+          const tile = h(
+            "button",
+            { class: `sp-lib-tile${a.id === current ? " sp-on" : ""}`, title: `${a.name}（右键编辑）`, onclick: () => close(a.id) },
+            thumb(a.id),
+            h("span", { class: "sp-lib-name" }, a.name || "未命名"),
+            showAll ? h("span", { class: "sp-lib-kind" }, kindLabel(a.kind)) : null
+          );
+          tile.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            void editAsset(phone, a, () => void render());
+          });
+          return tile;
+        })
+      );
+    };
+    const mask = h(
+      "div",
+      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(null) },
+      h(
+        "div",
+        { class: "sp-sheet sp-lib-sheet", role: "dialog", "aria-label": title },
+        h("div", { class: "sp-sheet-title sp-row-between" }, h("span", null, title), h("button", { class: "sp-mini-btn", onclick: (e) => (showAll = !showAll, e.currentTarget.textContent = showAll ? `只看${kindLabel(kind)}` : "全部素材", void render()) }, "全部素材")),
+        grid2,
+        h("p", { class: "sp-hint" }, "上传的图片会一直保存在这台设备的浏览器里，关掉网页也不会消失。右键图片可以改名或删除。"),
+        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"), current ? h("button", { class: "sp-btn-plain sp-danger", onclick: () => close("") }, "不用图片") : null)
+      )
+    );
+    pane.el.append(mask);
+    void render();
+  });
+}
+function libraryView(phone) {
+  let kind = "all";
+  const tabs = h("div", { class: "sp-lib-tabs" });
+  const grid2 = h("div", { class: "sp-lib-grid" });
+  const usage = h("p", { class: "sp-hint" });
+  const render = async () => {
+    tabs.replaceChildren(
+      ...[{ id: "all", label: "全部" }, ...ASSET_KINDS].map((k) => h("button", { class: `sp-chip${kind === k.id ? " sp-on" : ""}`, onclick: () => (kind = k.id, void render()) }, k.label))
+    );
+    const list = await listImages(kind === "all" ? void 0 : kind);
+    grid2.replaceChildren(
+      h(
+        "button",
+        {
+          class: "sp-lib-tile sp-lib-add",
+          onclick: async () => {
+            let k = kind;
+            if (k === "all") {
+              const v = await sheet(phone, "上传到哪一类？", [{ label: `分类：${ASSET_KINDS.map((x) => x.label).join(" / ")}`, value: "壁纸" }], "选择图片");
+              if (!v) return;
+              k = ASSET_KINDS.find((x) => x.label === v[0]?.trim())?.id ?? "other";
+            }
+            const ids = await uploadAssets(phone, k);
+            if (ids.length) phone.toast(`已保存 ${ids.length} 张`);
+            void render();
+          }
+        },
+        h("span", { class: "sp-lib-img" }, icon("plus", 24)),
+        h("span", { class: "sp-lib-name" }, "上传")
+      ),
+      ...list.map(
+        (a) => h("button", { class: "sp-lib-tile", title: "点击编辑", onclick: () => void editAsset(phone, a, () => void render()) }, thumb(a.id), h("span", { class: "sp-lib-name" }, a.name || "未命名"), kind === "all" ? h("span", { class: "sp-lib-kind" }, kindLabel(a.kind)) : null)
+      )
+    );
+    try {
+      const e = await navigator.storage?.estimate?.();
+      usage.textContent = `共 ${list.length} 张${e?.usage ? `，本站已用约 ${(e.usage / 1024 / 1024).toFixed(1)}MB` : ""}。图片保存在这台设备的浏览器里，关掉网页不会消失；换电脑或清除网站数据前请先导出。`;
+    } catch {
+      usage.textContent = "";
+    }
+  };
+  const el2 = h(
+    "div",
+    { class: "sp-app-screen" },
+    nav(phone, "素材库"),
+    h(
+      "div",
+      { class: "sp-app-body sp-form" },
+      tabs,
+      grid2,
+      usage,
+      h("div", { class: "sp-section-title" }, "备份与分享"),
+      h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => void exportPack(phone) }, h("span", { class: "sp-cell-text" }, "导出素材和装扮方案")), h("button", { class: "sp-cell sp-cell-row", onclick: () => void importPack(phone).then(render) }, h("span", { class: "sp-cell-text" }, "导入（别人分享的或自己备份的）"))),
+      h("p", { class: "sp-hint" }, "导出的是一个 .json 文件，包含所有图片、表情含义和装扮方案。发给别人后，对方在这里导入就能用。")
+    )
+  );
+  void render();
+  return { el: el2 };
+}
+async function exportPack(phone) {
+  const images = await exportImages();
+  const pack = { format: "stphone-pack", v: 1, images, stickers: phone.settings.stickers, outfits: phone.settings.outfits };
+  const blob = new Blob([JSON.stringify(pack)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `特蕾莎小手机素材-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
+  phone.toast(`已导出 ${images.length} 张图片、${phone.settings.outfits.length} 个装扮方案`);
+}
+function importPack(phone) {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return resolve();
+      try {
+        const pack = JSON.parse(await f.text());
+        if (pack?.format !== "stphone-pack") throw new Error("不是小手机的素材包");
+        const n = await importImages(Array.isArray(pack.images) ? pack.images : []);
+        const s = phone.settings;
+        for (const st of Array.isArray(pack.stickers) ? pack.stickers : []) if (st?.id && st.meaning && !s.stickers.some((x) => x.id === st.id)) s.stickers.push({ id: String(st.id), meaning: String(st.meaning).slice(0, 20) });
+        let m = 0;
+        for (const o of Array.isArray(pack.outfits) ? pack.outfits : []) {
+          if (!o?.id || !o.theme || s.outfits.some((x) => x.id === o.id)) continue;
+          s.outfits.push({ id: String(o.id), name: String(o.name ?? "导入的方案").slice(0, 20), theme: o.theme, created: Date.now() });
+          m++;
+        }
+        saveSettings();
+        phone.toast(`导入了 ${n} 张图片、${m} 个装扮方案`);
+      } catch (e) {
+        phone.toast(`导入失败：${e.message}`);
+      }
+      resolve();
+    };
+    input.click();
+  });
+}
+var MEANING_CHIPS = ["开心", "大笑", "委屈", "哭哭", "生气", "无语", "害羞", "撒娇", "得意", "震惊", "疑惑", "思考", "困了", "摸鱼", "加油", "好的", "谢谢", "抱抱", "亲亲", "喜欢你", "晚安", "早安", "拜拜", "敷衍", "尴尬", "求求了"];
+function askMeaning(phone, id, current = "") {
+  return new Promise((resolve) => {
+    const pane = phone.activePane;
+    const input = h("input", { class: "sp-field", value: current, placeholder: "这个表情是什么意思？", maxlength: 20 });
+    const close = (v) => {
+      mask.remove();
+      resolve(v);
+    };
+    const mask = h(
+      "div",
+      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(null) },
+      h(
+        "div",
+        { class: "sp-sheet", role: "dialog", "aria-label": "表情含义" },
+        h("div", { class: "sp-sheet-title" }, "这个表情是什么意思？"),
+        h("div", { class: "sp-meaning-head" }, thumb(id, "sp-lib-img sp-meaning-img"), h("p", { class: "sp-hint" }, "模型看不到图片，只能看到你写的含义，人物发表情时按含义来挑。可以点下面的常用词，也可以自己写。")),
+        input,
+        h("div", { class: "sp-chips" }, MEANING_CHIPS.map((c) => h("button", { class: "sp-chip", onclick: () => (input.value = c, input.focus()) }, c))),
+        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "先不写（只自己看）"), h("button", { class: "sp-btn-primary", onclick: () => close(input.value.trim() || null) }, "保存"))
+      )
+    );
+    pane.el.append(mask);
+    input.focus();
+  });
+}
+async function addStickers(phone) {
+  const ids = await uploadAssets(phone, "sticker");
+  let n = 0;
+  for (const id of ids) {
+    const meaning = await askMeaning(phone, id);
+    if (meaning) {
+      await updateImage(id, { meaning });
+      phone.settings.stickers = [{ id, meaning: meaning.slice(0, 20) }, ...phone.settings.stickers.filter((s) => s.id !== id)];
+      n++;
+    }
+  }
+  saveSettings();
+  return ids.length;
+}
+async function editMeaning(phone, id, current = "") {
+  const meaning = await askMeaning(phone, id, current);
+  if (!meaning) return null;
+  await updateImage(id, { meaning });
+  phone.settings.stickers = [{ id, meaning: meaning.slice(0, 20) }, ...phone.settings.stickers.filter((s) => s.id !== id)];
+  saveSettings();
+  return meaning;
+}
+async function myStickers(phone) {
+  const lib = await listImages("sticker");
+  const byId = new Map(phone.settings.stickers.map((s) => [s.id, s.meaning]));
+  const out = lib.map((a) => ({ id: a.id, name: a.name, meaning: byId.get(a.id) ?? a.meaning ?? "" }));
+  for (const s of phone.settings.stickers) if (!out.some((x) => x.id === s.id)) out.push({ id: s.id, name: s.meaning, meaning: s.meaning });
+  return out;
+}
 
 // src/ui/colorwheel.ts
 function hexToHsv(hex) {
@@ -7386,7 +8049,7 @@ function calendarView(phone) {
     const sl = lunarOf(sel);
     const dayItems = itemsOn(s, chat, sel, opts);
     const editable = new Set(calendarItems(s, chat).map((i) => i.id));
-    const who2 = (ids) => ids?.length ? `和 ${ids.map((x) => s.contacts[x]?.remark || s.people[x]?.name || "").filter(Boolean).join("、")}` : "";
+    const who3 = (ids) => ids?.length ? `和 ${ids.map((x) => s.contacts[x]?.remark || s.people[x]?.name || "").filter(Boolean).join("、")}` : "";
     const itemRow = (it, when) => h(
       "li",
       null,
@@ -7398,7 +8061,7 @@ function calendarView(phone) {
           "div",
           { class: "sp-row-main" },
           h("div", { class: "sp-row-name" }, it.title),
-          h("div", { class: "sp-row-sub" }, [when, it.time ? `${it.time}${it.end ? `–${it.end}` : ""}` : "", it.place ? `@${it.place}` : "", who2(it.people), REPEAT_LABEL[it.repeat], FROM_LABEL[it.from], it.note].filter(Boolean).join(" · "))
+          h("div", { class: "sp-row-sub" }, [when, it.time ? `${it.time}${it.end ? `–${it.end}` : ""}` : "", it.place ? `@${it.place}` : "", who3(it.people), REPEAT_LABEL[it.repeat], FROM_LABEL[it.from], it.note].filter(Boolean).join(" · "))
         ),
         editable.has(it.id) ? icon("chevron", 14) : null
       )
@@ -7630,2860 +8293,6 @@ function weatherView(phone) {
   };
   render();
   return { el: el2, update: render, dark: true };
-}
-
-// src/ui/settings-view.ts
-function settingsView(phone) {
-  return buildSettings(phone, "system");
-}
-var DATA_NOTES = [
-  ["聊天、联系人、朋友圈、广场、订单、日程", "存在聊天文件里，跟着聊天和分支走；剧情回退、换一条回复，这些也会跟着变。"],
-  ["备忘录、收藏、购物车、收货地址", "也存在聊天文件里，但不跟剧情回退，换回复不会丢。"],
-  ["外观、主题、阅读设置、广场显示偏好、备用 API", "存在酒馆的扩展设置里，所有聊天通用。备用 API 的密钥是明文保存的。"],
-  ["素材库图片（头像、表情、壁纸、相册照片……）", "存在这个浏览器的本地数据库里。换浏览器、换设备或清除网站数据会丢，可以在素材库里导出备份。"],
-  ["书架（导入的小说）", "也存在这个浏览器的本地数据库里，所有聊天共用。"],
-  ["哪些会发给模型", "人设、世界书摘录、最近的剧情和手机里的相关记录。图片本身、整本小说、备忘录、收藏不会发，除非你分享到聊天里。"]
-];
-var CATS = [
-  [
-    { id: "look", label: "外观与主题", hint: "配色 · 花纹 · 图标 · 壁纸", glyph: "palette", color: "#ff7a59" },
-    { id: "case", label: "机身与手机壳", hint: "颜色 · 材质 · 背面", glyph: "split", color: "#8e8e93" },
-    { id: "deco", label: "公仔与装饰", hint: "耳朵 · 大头 · 挂饰", glyph: "heart", color: "#ff6fa3" },
-    { id: "place", label: "位置与大小", hint: "缩放 · 收起后", glyph: "resize", color: "#5e9cff" }
-  ],
-  [
-    { id: "time", label: "剧情与时间", hint: "时间 · 地点 · 天气 · MVU", glyph: "clock", color: "#34c759" },
-    { id: "model", label: "模型与更新", hint: "API · 自动更新 · 正文", glyph: "sparkle", color: "#7a5cff" },
-    { id: "apps", label: "App 与锁屏", hint: "显示哪些 App", glyph: "grid", color: "#ffb340" },
-    { id: "data", label: "数据与存储", hint: "素材库 · 书架 · 说明", glyph: "box", color: "#30b0c7" }
-  ]
-];
-function settingsPage(page) {
-  return (phone) => buildSettings(phone, "system", page);
-}
-function chatSettingsView(phone) {
-  return buildSettings(phone, "chat");
-}
-function buildSettings(phone, scope, page) {
-  const pane = phone.creating;
-  const back = phone.backFn(pane);
-  const s = phone.settings;
-  const t = s.theme;
-  const changed = () => {
-    phone.applyTheme();
-    saveSettings();
-  };
-  const section = (title2, ...rows) => h("section", { class: "sp-set-section" }, h("div", { class: "sp-section-title" }, title2), h("div", { class: "sp-set-group" }, rows));
-  const row = (label, control, note) => h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null), control);
-  const slider = (min, max, step, get, set, unit = "") => {
-    const out = h("output", { class: "sp-set-val" }, `${get()}${unit}`);
-    const input = h("input", { type: "range", min, max, step, value: String(get()) });
-    const fill = () => input.style.setProperty("--p", `${(Number(input.value) - min) / (max - min) * 100}%`);
-    fill();
-    input.addEventListener("input", () => {
-      fill();
-      set(Number(input.value));
-      out.textContent = `${input.value}${unit}`;
-      changed();
-    });
-    return h("span", { class: "sp-set-slider" }, input, out);
-  };
-  const colorRow = (label, get, set, presets, note) => {
-    const chip = h("button", { class: "sp-set-color", style: { background: get() }, "aria-label": `${label}：点开调色`, "aria-expanded": "false" });
-    const panel = h("div", { class: "sp-wheel-panel sp-hidden" });
-    const apply = (v) => {
-      set(v);
-      chip.style.background = v;
-      changed();
-    };
-    const remember = (v) => {
-      s.recentColors = [v, ...s.recentColors.filter((c) => c !== v)].slice(0, 10);
-      saveSettings();
-    };
-    chip.addEventListener("click", (e) => {
-      e.preventDefault();
-      const open = panel.classList.contains("sp-hidden");
-      if (open) panel.replaceChildren(colorWheel({ value: get(), recent: s.recentColors, onInput: apply, onCommit: remember }));
-      panel.classList.toggle("sp-hidden", !open);
-      chip.setAttribute("aria-expanded", String(open));
-    });
-    return h(
-      "div",
-      { class: "sp-color-block" },
-      h(
-        "div",
-        { class: "sp-set-row" },
-        h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null),
-        h(
-          "span",
-          { class: "sp-color-ctl" },
-          presets ? h(
-            "span",
-            { class: "sp-swatches sp-mini" },
-            presets.map(
-              (v) => h("button", {
-                class: "sp-swatch",
-                style: { background: v },
-                "aria-label": `预设颜色 ${v}`,
-                onclick: (e) => {
-                  e.preventDefault();
-                  apply(v);
-                  remember(v);
-                  if (!panel.classList.contains("sp-hidden")) panel.replaceChildren(colorWheel({ value: v, recent: s.recentColors, onInput: apply, onCommit: remember }));
-                }
-              })
-            )
-          ) : null,
-          chip
-        )
-      ),
-      panel
-    );
-  };
-  const toggle = (get, set) => switchEl(get(), (v) => {
-    set(v);
-    changed();
-  });
-  const select = (options, get, set) => {
-    const el3 = h("select", { class: "sp-set-select" }, options.map((o) => h("option", { value: o.value, selected: o.value === get() }, o.label)));
-    el3.addEventListener("change", () => {
-      set(el3.value);
-      changed();
-    });
-    return el3;
-  };
-  const swatches = (values, apply, kind) => h(
-    "div",
-    { class: "sp-swatches" },
-    values.map(
-      (v) => h("button", {
-        class: "sp-swatch",
-        style: kind === "color" ? { background: v } : { backgroundImage: v },
-        "aria-label": "选择",
-        onclick: (e) => {
-          e.preventDefault();
-          apply(v);
-          changed();
-          refresh();
-        }
-      })
-    )
-  );
-  const imageRow = (label, kind, get, set, note) => {
-    const thumb2 = h("span", { class: "sp-thumb" });
-    void imageUrl(get()).then((u) => u && (thumb2.style.backgroundImage = `url("${u}")`));
-    return h(
-      "div",
-      { class: "sp-set-row" },
-      h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null),
-      h(
-        "span",
-        { class: "sp-color-ctl" },
-        get() ? thumb2 : null,
-        h(
-          "button",
-          {
-            class: "sp-mini-btn",
-            onclick: async (e) => {
-              e.preventDefault();
-              const id = await chooseImage(phone, kind, label, get());
-              if (id === null) return;
-              set(id || null);
-              changed();
-              refresh();
-            }
-          },
-          get() ? "更换" : "选择"
-        )
-      )
-    );
-  };
-  const bubbleRows = (label, b) => [
-    colorRow(`${label}气泡颜色`, () => b.bg, (v) => b.bg = v),
-    row(`${label}气泡透明度`, slider(0, 100, 1, () => b.transparency, (v) => b.transparency = v, "%"), "0% 不透明，100% 全透明"),
-    colorRow(`${label}文字颜色`, () => b.text, (v) => b.text = v)
-  ];
-  const preview2 = h(
-    "div",
-    { class: "sp-preview" },
-    h("div", { class: "sp-msg sp-other" }, h("div", { class: "sp-bubble" }, "今天下雨了，记得带伞。")),
-    h("div", { class: "sp-msg sp-mine" }, h("div", { class: "sp-bubble" }, "收到～你也是"))
-  );
-  const systemPreview = () => {
-    const icons = (ids) => ids.map((id) => phone.appMeta(id)?.iconEl()).filter((x) => !!x);
-    const mini = h(
-      "div",
-      { class: "sp-mini-home", "aria-hidden": "true" },
-      h("div", { class: "sp-mini-status" }, h("span", null, "9:41"), h("i")),
-      h("div", { class: "sp-mini-grid" }, icons(["wallet", "calendar", "weather", "photos", "favorites", "notes", "diary", "search"])),
-      h("div", { class: "sp-mini-dock" }, icons(["messages", "square", "shop", "settings"]))
-    );
-    const btn = (label, kind) => h("button", { class: "sp-mini-btn", onclick: () => phone.peek(kind) }, label);
-    return h(
-      "section",
-      { class: "sp-set-section sp-preview-block" },
-      mini,
-      h("div", { class: "sp-peek" }, h("div", { class: "sp-peek-title" }, "实时预览"), h("p", { class: "sp-set-note" }, "改动会马上显示在左边和手机上。想看完整效果："), btn("看看主屏", "home"), btn("看看锁屏", "lock"), btn("看看收起后", "decor"))
-    );
-  };
-  const chatPreview = () => {
-    const showAv = t.showAvatars;
-    const line = (mine, content) => h(
-      "div",
-      { class: `sp-msg ${mine ? "sp-mine" : "sp-other"} sp-run-first sp-run-last` },
-      showAv && !mine ? h("div", { class: "sp-msg-av" }, avatar("林", 36)) : null,
-      h("div", { class: "sp-msg-col" }, content),
-      showAv && mine ? h("div", { class: "sp-msg-av" }, avatar("我", 36)) : null
-    );
-    const bubble = (text) => h("div", { class: "sp-bubble" }, text);
-    return h(
-      "section",
-      { class: "sp-set-section" },
-      h(
-        "div",
-        { class: "sp-msgs-wrap sp-chat-bg sp-preview-chat", "aria-hidden": "true" },
-        h(
-          "div",
-          { class: "sp-msgs" },
-          h("div", { class: "sp-sysmsg" }, "“林澈”拍了拍我"),
-          line(false, bubble("今天下雨了，记得带伞。")),
-          line(true, bubble("收到～你也是")),
-          line(false, h("div", { class: "sp-bubble sp-voice", style: { width: "96px" } }, icon("wave", 18), h("span", null, "6″"))),
-          line(true, h("div", { class: "sp-sticker" }, "🫶"))
-        )
-      ),
-      h("p", { class: "sp-set-note" }, "下面的改动会立即显示在这段示例对话里。")
-    );
-  };
-  const stickerSection = () => {
-    const grid2 = h("div", { class: "sp-st-manage" });
-    const fill = async () => {
-      const list = await myStickers(phone);
-      grid2.replaceChildren(
-        ...list.length ? list.map((st) => {
-          const img = h("span", { class: "sp-st-img" });
-          void imageUrl(st.id).then((u) => u && (img.style.backgroundImage = `url("${u}")`));
-          return h(
-            "div",
-            { class: "sp-st-item" },
-            img,
-            h("span", { class: `sp-st-meaning${st.meaning ? "" : " sp-warn"}` }, st.meaning || "未写含义（不会发给模型）"),
-            h("button", { class: "sp-mini-btn", onclick: () => void editMeaning(phone, st.id, st.meaning).then((m) => m && void fill()) }, "改含义")
-          );
-        }) : [h("p", { class: "sp-set-note" }, "还没有上传表情。")]
-      );
-    };
-    void fill();
-    return section(
-      "我的表情",
-      h("div", { class: "sp-set-row sp-set-block" }, grid2, h("button", { class: "sp-mini-btn", onclick: async () => await addStickers(phone) && void fill() }, "＋ 上传表情（可多选）")),
-      h("p", { class: "sp-set-note" }, "含义是写给模型看的，人物发表情时按含义来选；没写含义的只有你自己能看到。删除表情在 设置 → 素材库。")
-    );
-  };
-  const outfitSection = () => {
-    const card2 = (name, th, onClick, onEdit) => {
-      const b = h(
-        "button",
-        { class: "sp-outfit", title: onEdit ? `${name}（右键编辑）` : name, onclick: onClick },
-        h("span", { class: "sp-outfit-prev", style: { background: th.wallpaper ?? "var(--sp-bg2)" } }, h("i", { style: { background: th.caseColor ?? "#ddd" } }), th.caseCharacter && th.caseCharacter !== "none" ? h("em", null, CASE_CHARACTERS.find((c) => c.value === th.caseCharacter)?.label.slice(-2) ?? "") : null),
-        h("span", { class: "sp-outfit-name" }, name)
-      );
-      if (onEdit)
-        b.addEventListener("contextmenu", (e) => {
-          e.preventDefault();
-          onEdit();
-        });
-      return b;
-    };
-    const apply = (th) => {
-      Object.assign(t, structuredClone(th));
-      changed();
-      refresh();
-    };
-    const saveNew = async () => {
-      const v = await sheet(phone, "保存当前装扮", [{ label: "方案名字", placeholder: "例如：冬天白熊、黑金皮革" }], "保存");
-      if (!v || !v[0]?.trim()) return;
-      s.outfits = [{ id: `of_${Date.now().toString(36)}`, name: v[0].trim().slice(0, 20), theme: structuredClone(t), created: Date.now() }, ...s.outfits];
-      saveSettings();
-      refresh();
-      phone.toast("已保存，之后可以随时换回来");
-    };
-    const edit = async (o) => {
-      const v = await sheet(phone, "编辑装扮方案", [{ label: "名字", value: o.name }], "保存", { label: "用现在的外观覆盖这个方案", key: "overwrite" });
-      if (!v) return;
-      o.name = (v[0] ?? o.name).trim().slice(0, 20) || o.name;
-      if (v[1] === "overwrite") o.theme = structuredClone(t);
-      saveSettings();
-      refresh();
-    };
-    const del = (o) => {
-      if (!confirm(`删除装扮方案「${o.name}」？`)) return;
-      s.outfits = s.outfits.filter((x) => x !== o);
-      saveSettings();
-      refresh();
-    };
-    return section(
-      "装扮方案",
-      h(
-        "div",
-        { class: "sp-set-row sp-set-block" },
-        h(
-          "div",
-          { class: "sp-outfits" },
-          h("button", { class: "sp-outfit sp-outfit-add", onclick: () => void saveNew() }, h("span", { class: "sp-outfit-prev" }, icon("plus", 22)), h("span", { class: "sp-outfit-name" }, "保存当前")),
-          ...s.outfits.map(
-            (o) => card2(
-              o.name,
-              o.theme,
-              () => apply(o.theme),
-              () => void pickPerson(phone, o.name, [
-                { id: "apply", name: "换上" },
-                { id: "edit", name: "改名 / 用现在的外观覆盖" },
-                { id: "del", name: "删除" }
-              ]).then((act) => act === "apply" ? apply(o.theme) : act === "edit" ? void edit(o) : act === "del" ? del(o) : void 0)
-            )
-          ),
-          ...OUTFIT_PRESETS.map((p) => card2(p.name, p.theme, () => apply(p.theme)))
-        )
-      ),
-      h("p", { class: "sp-set-note" }, "装扮方案会保存整套外观：主题、壁纸、机身、手机壳、公仔、挂饰、气泡和你选的素材图。右键自己的方案可以改名、覆盖或删除。")
-    );
-  };
-  const timeSection = () => {
-    const st = phone.app.state;
-    const now2 = st ? storyNow(st, phone.app.chat()) : null;
-    const src = { mvu: "MVU 变量", story: "正文判断", user: "手动设置", real: "还不知道（暂用现实时间）" }[now2?.source ?? "real"];
-    const text = now2 && now2.source !== "real" ? `${now2.label ? `${now2.label} · ` : ""}${dateStr(parts(now2.minutes))} ${timeStr(parts(now2.minutes))}${now2.place ? ` · ${now2.place}` : ""}${now2.weather ? ` · ${now2.weather}` : ""}` : "未设定";
-    const pathInput = (get, set, ph) => {
-      const i = h("input", { class: "sp-inline-field sp-path-field", value: get(), placeholder: ph });
-      i.addEventListener("change", () => (set(i.value.trim()), saveSettings()));
-      return i;
-    };
-    const importBtn = h("button", { class: "sp-mini-btn" }, "从世界书读取节日");
-    importBtn.addEventListener("click", async () => {
-      importBtn.disabled = true;
-      importBtn.textContent = "读取中…";
-      const r = await phone.app.importFestivals();
-      importBtn.disabled = false;
-      importBtn.textContent = "从世界书读取节日";
-      phone.toast(typeof r === "string" ? r : r ? `已加入 ${r} 个节日到日历` : "世界书里没有找到节日");
-    });
-    return section(
-      "剧情时间",
-      h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "现在", h("small", null, `来源：${src}`)), h("span", { class: "sp-color-ctl" }, h("span", { class: "sp-set-val sp-wide" }, text), h("button", { class: "sp-mini-btn", onclick: () => void clockSheet(phone).then(refresh) }, "修改"))),
-      row("MVU 时间变量", pathInput(() => s.mvuTimePath, (v) => s.mvuTimePath = v, "留空自动找，如 世界.时间"), "卡里有时间变量时，每段正文后自动读取，不调用模型"),
-      row("MVU 地点变量", pathInput(() => s.mvuPlacePath, (v) => s.mvuPlacePath = v, "留空自动找")),
-      row("MVU 天气变量", pathInput(() => s.mvuWeatherPath, (v) => s.mvuWeatherPath = v, "留空自动找")),
-      row("日历显示现实节日", toggle(() => s.festivals, (v) => s.festivals = v), "含农历节日；架空世界可以关掉，改用世界书节日"),
-      h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "世界书节日", h("small", null, "让模型从世界书找出节日，加进日历（调用一次模型）")), importBtn),
-      h("p", { class: "sp-set-note" }, "没有 MVU 时，正文后的自动更新会顺便判断时间；手机上聊天时，每条消息让时间往前走一两分钟。")
-    );
-  };
-  const body = h("div", { class: "sp-app-body sp-settings" });
-  const embedded = phone.embedding;
-  const sysPreview = () => embedded ? h("span", { class: "sp-hidden" }) : systemPreview();
-  const side = scope === "system" && !page && pane.width >= WIDE ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选左边的一个分类")) : null;
-  let current = null;
-  const openPage = (id) => {
-    current = id;
-    if (side) {
-      side.open(settingsPage(id), { replace: true });
-      for (const b of body.querySelectorAll(".sp-set-cat")) b.classList.toggle("sp-on", b.dataset.cat === id);
-    } else pane.push(settingsPage(id));
-  };
-  const lookSections = () => [
-    section(
-      "花纹",
-      h(
-        "div",
-        { class: "sp-set-row sp-set-block" },
-        h(
-          "div",
-          { class: "sp-pattern-grid" },
-          PATTERNS.map(
-            (pt) => h(
-              "button",
-              { class: `sp-pattern${(t.pattern ?? "none") === pt.id ? " sp-on" : ""}`, dataset: { pattern: pt.id }, title: pt.label, onclick: () => (t.pattern = pt.id, changed(), refresh()) },
-              h("span", { class: "sp-pattern-prev", dataset: { pattern: pt.id } }),
-              h("span", null, pt.label)
-            )
-          )
-        )
-      ),
-      row("花纹用在", select([{ label: "壁纸和 App 背景", value: "both" }, { label: "只在壁纸", value: "wall" }, { label: "只在 App 背景", value: "app" }], () => t.patternOn ?? "both", (v) => t.patternOn = v)),
-      row("花纹浓淡", slider(5, 60, 1, () => t.patternStrength ?? 18, (v) => t.patternStrength = v, "%"))
-    ),
-    section(
-      "图标与 App",
-      row("图标样式", select([{ label: "线条", value: "line" }, { label: "实心", value: "solid" }, { label: "手绘", value: "hand" }, { label: "彩色底（拟物）", value: "tile" }], () => t.iconStyle ?? "line", (v) => t.iconStyle = v)),
-      row("圆角", select([{ label: "圆润", value: "round" }, { label: "标准", value: "normal" }, { label: "方正", value: "square" }], () => t.corner ?? "normal", (v) => t.corner = v)),
-      row("广场、商店的颜色", select([{ label: "跟随主题", value: "theme" }, { label: "各自的品牌色", value: "brand" }], () => t.appAccent ?? "theme", (v) => t.appAccent = v), "跟随主题：所有 App 统一用上面的主题色")
-    )
-  ];
-  const modelSections = () => {
-    const api = normalizeApi(s.api);
-    const feats = [
-      { key: "update", label: "消息、朋友圈、正文后的更新" },
-      { key: "square", label: "广场（路人帖子、热搜）" },
-      { key: "shop", label: "商店（商品、送礼推荐）" },
-      { key: "people", label: "导入 / 生成人物、摇一摇" }
-    ];
-    const choices = [{ label: "酒馆主 API", value: "main" }, ...api.profiles.map((p) => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ""}`, value: p.id }))];
-    return [
-      section(
-        "API 配置",
-        h("p", { class: "sp-set-note" }, "默认所有内容都用酒馆当前连接的 API。也可以在这里保存几套 OpenAI 兼容的 API（例如便宜的小模型），再给每个功能单独选择。"),
-        ...api.profiles.map(
-          (p) => h(
-            "button",
-            { class: "sp-set-row sp-set-link", onclick: () => phone.openDetail(pane, apiEditView(p.id)) },
-            h("span", { class: "sp-set-label" }, p.name, h("small", null, `${p.model || "还没选模型"} · ${p.url.replace(/^https?:\/\//, "").slice(0, 32)}`)),
-            icon("chevron", 14)
-          )
-        ),
-        h("button", { class: "sp-set-row sp-set-link sp-set-add", onclick: () => phone.openDetail(pane, apiEditView(null)) }, h("span", { class: "sp-set-label" }, "＋ 新建 API 配置"))
-      ),
-      section("每个功能用哪个", ...feats.map((f) => row(f.label, select(choices, () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings()))))),
-      section(
-        "网络图片",
-        row("商品用网上的图", toggle(() => s.webImages, (v) => s.webImages = v), "从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站"),
-        h("p", { class: "sp-set-note" }, "找到的图会存进素材库（标明来源），不喜欢可以在商品页点“换一张”或换成自己上传的。")
-      )
-    ];
-  };
-  const dataSections = () => {
-    const usage = h("span", { class: "sp-cell-val" }, "计算中…");
-    void storageUsage().then((u) => usage.textContent = u);
-    return [
-      h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => phone.openDetail(pane, libraryView) }, h("span", { class: "sp-cell-text" }, "素材库"), h("span", { class: "sp-cell-val" }, "所有上传的图片"), h("span", { class: "sp-chev" }, icon("chevron", 15)))),
-      section("本机占用", h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "图片和书架"), usage)),
-      section(
-        "东西都存在哪",
-        ...DATA_NOTES.map(([k, v]) => h("div", { class: "sp-set-row sp-data-row" }, h("span", { class: "sp-set-label" }, k, h("small", null, v))))
-      )
-    ];
-  };
-  const refresh = () => {
-    const themeCards = h(
-      "div",
-      { class: "sp-theme-cards" },
-      FAMILIES.map(
-        (f) => h(
-          "button",
-          {
-            class: `sp-theme-card${t.family === f.id ? " sp-on" : ""}`,
-            "aria-pressed": String(t.family === f.id),
-            onclick: () => {
-              Object.assign(t, structuredClone(f.apply));
-              changed();
-              refresh();
-            }
-          },
-          h(
-            "span",
-            { class: "sp-theme-prev", style: { backgroundImage: String(f.apply.wallpaper) } },
-            h(
-              "span",
-              { class: "sp-theme-mini", dataset: { family: f.id } },
-              ...[0, 1, 2, 3].map(
-                (i) => f.apply.palette ? h("i", { style: { background: i === 0 || f.apply.iconStyle === "solid" ? String(f.apply.accent) : f.apply.palette.icon, boxShadow: `inset 0 0 0 0.5px ${f.apply.palette.line}`, borderRadius: f.apply.corner === "round" ? "8px" : f.apply.corner === "square" ? "3px" : "6px" } }) : h("i")
-              )
-            )
-          ),
-          h("span", { class: "sp-theme-name" }, f.label),
-          h("span", { class: "sp-theme-desc" }, f.desc)
-        )
-      )
-    );
-    const chatSection = section(
-      "消息",
-      row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
-      row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
-      row(
-        "对方什么时候回复",
-        select(
-          [
-            { label: "停顿后自动回复", value: "auto" },
-            { label: "手动（点按钮才回）", value: "manual" },
-            { label: "跟正文一起", value: "story" }
-          ],
-          () => s.autoReply ? s.replyMode : "manual",
-          (v) => (s.replyMode = v, s.autoReply = true, refresh())
-        ),
-        "自动：停顿后请求一次，连发几句会合并；手动：说完点“让对方回复”，最省额度；跟正文一起：不单独调用，下一段正文后统一回复"
-      ),
-      ...s.replyMode === "auto" && s.autoReply ? [row("停顿多久后回复", slider(2, 30, 1, () => s.replyDelay || 6, (v) => s.replyDelay = v, " 秒"), "在这段时间里接着打字不会被打断")] : [],
-      h("p", { class: "sp-set-note" }, "每个会话也可以单独设置：会话右上角“···”→ 回复方式。")
-    );
-    if (scope === "chat") {
-      body.replaceChildren(chatPreview(), section(
-        "聊天背景",
-        colorRow("背景颜色", () => t.chatBgColor, (v) => t.chatBgColor = v, ["#ffffff", "#f2f2f7", "#fdf6ec", "#eef6f0", "#1c1c1e"]),
-        row("背景透明度", slider(0, 100, 1, () => t.chatBgTransparency, (v) => t.chatBgTransparency = v, "%"), "透出壁纸"),
-        imageRow("背景图片", "chatbg", () => t.chatBgImage, (v) => t.chatBgImage = v, "单个会话可在会话菜单里单独设置"),
-        ...t.chatBgImage ? [row("背景压暗", slider(0, 60, 1, () => t.chatBgDim, (v) => t.chatBgDim = v, "%"), "让文字更清楚")] : []
-      ), section(
-        "聊天气泡",
-        h(
-          "div",
-          { class: "sp-set-row sp-set-block" },
-          h("span", { class: "sp-set-label" }, "一键样式"),
-          h(
-            "div",
-            { class: "sp-preset-grid" },
-            CHAT_PRESETS.map(
-              (p) => h(
-                "button",
-                { class: "sp-preset", title: p.label, onclick: (e) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
-                h(
-                  "span",
-                  { class: "sp-preset-prev", style: { background: p.apply.chatBgColor ?? "var(--sp-bg2)" } },
-                  h("i", { style: { background: p.apply.other?.bg ?? "#fff", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
-                  h("i", { style: { background: p.apply.mine?.bg ?? "#000", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } })
-                ),
-                h("span", null, p.label)
-              )
-            )
-          )
-        ),
-        preview2,
-        row("私聊显示双方头像", toggle(() => t.showAvatars, (v) => (t.showAvatars = v, refresh()))),
-        ...bubbleRows("我的", t.mine),
-        imageRow("我的气泡图片", "bubble", () => t.mineImage, (v) => t.mineImage = v, "上传后代替颜色"),
-        ...bubbleRows("对方", t.other),
-        imageRow("对方气泡图片", "bubble", () => t.otherImage, (v) => t.otherImage = v),
-        ...t.mineImage || t.otherImage ? [
-          row("图片边角保护", slider(4, 40, 1, () => t.bubbleSlice, (v) => t.bubbleSlice = v, "px"), "边角这一圈不会被拉伸变形"),
-          row("图片中间部分", select([{ label: "拉伸", value: "stretch" }, { label: "平铺", value: "repeat" }], () => t.bubbleImageRepeat ? "repeat" : "stretch", (v) => t.bubbleImageRepeat = v === "repeat"))
-        ] : [],
-        row("圆角", slider(0, 28, 1, () => t.bubbleRadius, (v) => t.bubbleRadius = v, "px")),
-        row("字号", slider(12, 22, 1, () => t.bubbleFontSize, (v) => t.bubbleFontSize = v, "px")),
-        row("最大宽度", slider(50, 90, 1, () => t.bubbleMaxWidth, (v) => t.bubbleMaxWidth = v, "%")),
-        row("内边距", slider(4, 16, 1, () => t.bubblePadding, (v) => t.bubblePadding = v, "px"))
-      ), stickerSection(), chatSection);
-      return;
-    }
-    const P = page;
-    switch (P) {
-      case "look":
-        body.replaceChildren(
-          outfitSection(),
-          section("主题", h("div", { class: "sp-set-row sp-set-block" }, themeCards), h("p", { class: "sp-set-note" }, "主题会一起换掉图标、配色、气泡、壁纸、手机壳和收起按钮；之后仍可在下面单独调整。")),
-          section(
-            "整体风格",
-            row("深色模式", toggle(() => t.dark, (v) => t.dark = v)),
-            colorRow("主题色", () => t.accent, (v) => t.accent = v, ACCENTS, "按钮、链接、名字的颜色"),
-            colorRow("金额颜色", () => t.money, (v) => t.money = v, ["#ff9500", "#fa9d3b", "#ff3b30", "#34c759"], "转账卡片、收入")
-          ),
-          ...lookSections(),
-          section("壁纸", h("div", { class: "sp-set-row" }, swatches(WALLPAPERS.map((w) => w.value), (v) => (t.wallpaper = v, t.wallpaperImage = null), "bg")), imageRow("壁纸图片", "wallpaper", () => t.wallpaperImage, (v) => t.wallpaperImage = v, "从素材库选，或上传自己的图片")),
-          section("字体", row("手机字体", select(FONTS, () => t.font, (v) => t.font = v), "系统里没有的字体会自动用备用字体"))
-        );
-        return;
-      case "case":
-        body.replaceChildren(
-          sysPreview(),
-          section(
-            "机身",
-            colorRow("机身颜色", () => t.bodyColor, (v) => t.bodyColor = v, BODY_COLORS, "不装壳或透明壳时最明显")
-          ),
-          section(
-            "手机壳",
-            row(
-              "款式",
-              select(
-                [
-                  { label: "不装壳", value: "none" },
-                  { label: "液态硅胶", value: "solid" },
-                  { label: "磨砂硬壳", value: "frosted" },
-                  { label: "透明壳", value: "clear" },
-                  { label: "皮革", value: "leather" },
-                  { label: "布纹", value: "fabric" },
-                  { label: "毛绒大壳", value: "plush" },
-                  { label: "软胶卡通壳", value: "jelly" }
-                ],
-                () => t.caseStyle,
-                (v) => {
-                  t.caseStyle = v;
-                  if ((v === "plush" || v === "jelly") && t.caseThickness < 18) t.caseThickness = 20;
-                  if (v !== "plush" && v !== "jelly" && t.caseThickness > 16) t.caseThickness = 10;
-                  if (v === "clear" && t.caseTransparency < 40) t.caseTransparency = 70;
-                  if (v !== "clear" && t.caseTransparency === 70) t.caseTransparency = 0;
-                  refresh();
-                }
-              )
-            ),
-            ...t.caseStyle === "none" ? [] : [
-              colorRow("壳的颜色", () => t.caseColor, (v) => t.caseColor = v, CASE_COLORS),
-              row("透明度", slider(0, 100, 1, () => t.caseTransparency, (v) => t.caseTransparency = v, "%"), "0% 不透明，100% 全透明"),
-              row("厚度", slider(4, 30, 1, () => t.caseThickness, (v) => t.caseThickness = v, "px")),
-              imageRow("背面图片", "back", () => t.backImage, (v) => t.backImage = v, "上传一整张手机壳背面的照片（比如网上看中的公仔壳），翻面时显示它")
-            ]
-          )
-        );
-        return;
-      case "deco":
-        body.replaceChildren(
-          sysPreview(),
-          ...t.caseStyle === "none" ? [h("p", { class: "sp-set-note" }, "公仔造型、耳朵和大头要装手机壳才有。先在“机身与手机壳”里选一个壳。")] : [],
-          ...t.caseStyle === "none" ? [] : [
-            section(
-              "公仔与耳朵",
-              row(
-                "公仔造型",
-                select(
-                  CASE_CHARACTERS,
-                  () => t.caseCharacter ?? "none",
-                  (v) => {
-                    t.caseCharacter = v;
-                    const c = CASE_CHARACTERS.find((x) => x.value === v);
-                    if (c && v !== "none") t.caseEars = c.ears;
-                    refresh();
-                  }
-                ),
-                "立体公仔在手机背面：点控制条的“翻面”或收起成摆件时能看到；配毛绒大壳、软胶壳最像"
-              ),
-              row(
-                "耳朵",
-                select(
-                  [
-                    { label: "无", value: "none" },
-                    { label: "小熊耳", value: "bear" },
-                    { label: "垂耳（小狗）", value: "dog" },
-                    { label: "猫耳", value: "cat" },
-                    { label: "兔耳", value: "bunny" },
-                    { label: "青蛙眼", value: "frog" },
-                    { label: "羊角卷", value: "sheep" }
-                  ],
-                  () => t.caseEars,
-                  (v) => (t.caseEars = v, refresh())
-                )
-              ),
-              ...t.caseEars !== "none" ? [row("耳朵大小", slider(40, 220, 5, () => Math.round((t.earScale || 1) * 100), (v) => t.earScale = v / 100, "%"), "100% ≈ 流行毛绒壳的比例")] : [],
-              row("正面公仔大头", toggle(() => t.plushHead, (v) => t.plushHead = v), "正面壳顶再露出一颗带脸的脑袋"),
-              row("小尾巴", toggle(() => t.plushTail, (v) => t.plushTail = v)),
-              imageRow("耳朵图片", "ear", () => t.earImage, (v) => (t.earImage = v, v && t.caseEars === "none" && (t.caseEars = "bear")), "用自己找的图代替画的耳朵：上传左耳，右耳自动镜像。透明底 PNG 最好"),
-              imageRow("公仔头图片", "head", () => t.headImage, (v) => (t.headImage = v, v && (t.plushHead = true)), "用自己的图代替画的大头，图片底部会被壳挡住一点")
-            )
-          ],
-          section(
-            "挂饰（链子、挂绳）",
-            row("款式", select(CHARMS, () => t.charm, (v) => (t.charm = v, refresh()))),
-            imageRow("挂饰图片", "charm", () => t.charmImage, (v) => t.charmImage = v, "上传自己的挂饰图（竖长、透明底最好），会代替上面的款式"),
-            ...t.charm === "none" ? [] : [colorRow("挂饰颜色", () => t.charmColor, (v) => t.charmColor = v, ["#ff8fab", "#c89f7f", "#ffd166", "#8ecae6", "#b8b8ff"])]
-          )
-        );
-        return;
-      case "place":
-        body.replaceChildren(
-          section(
-            "位置与大小",
-            row("自动适配窗口", toggle(() => s.scale === 0, (v) => s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100)),
-            row(
-              "收起后",
-              select(
-                [
-                  { label: "缩小成摆件", value: "decor" },
-                  { label: "只留小图标", value: "icon" }
-                ],
-                () => s.idle,
-                (v) => (s.idle = v, refresh())
-              ),
-              "摆件：收起后手机缩小显示锁屏，带壳和挂饰，可以拖动，点一下打开"
-            ),
-            ...s.idle === "decor" ? [row("摆件显示背面", toggle(() => s.decorBack, (v) => s.decorBack = v), "收起时露出手机背面和公仔壳，点一下翻过来打开")] : [],
-            ...s.idle === "decor" ? [row("摆件大小", slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), (v) => s.decorScale = v / 100, "%"), "收起时也可以拖摆件右下角的小角")] : [],
-            row("缩放", slider(35, 120, 1, () => Math.round(phone.scale() * 100), (v) => s.scale = v / 100, "%"), "也可以拖手机右下角的小角来调"),
-            h("button", { class: "sp-cell", onclick: () => phone.resetPosition() }, icon("reset", 18), " 复位位置和大小")
-          )
-        );
-        return;
-      case "time":
-        body.replaceChildren(timeSection());
-        return;
-      case "model":
-        body.replaceChildren(
-          section(
-            "正文与自动更新",
-            row(
-              "正文后自动更新",
-              select(
-                [
-                  { label: "智能（推荐）", value: "smart" },
-                  { label: "仅正文提到手机时", value: "mention" },
-                  { label: "每轮都检查", value: "always" },
-                  { label: "关闭", value: "off" }
-                ],
-                () => s.autoUpdate,
-                (v) => (s.autoUpdate = v, refresh())
-              ),
-              "智能：提到手机、时间推进或每隔几轮检查一次，人物会按人设主动发消息、发圈。每次检查调用一次模型"
-            ),
-            ...s.autoUpdate === "smart" ? [row("最多隔几轮检查一次", slider(1, 10, 1, () => s.updateEvery, (v) => s.updateEvery = v, " 轮"))] : [],
-            row("把手机内容提供给正文", toggle(() => s.inject, (v) => s.inject = v)),
-            row("正文显示手机卡片", toggle(() => s.receipts, (v) => s.receipts = v)),
-            row("保存后回读确认", toggle(() => s.verifySave, (v) => s.verifySave = v), "更可靠，聊天很长时会稍慢")
-          ),
-          ...modelSections()
-        );
-        return;
-      case "apps":
-        body.replaceChildren(
-          section(
-            "主屏幕",
-            h("p", { class: "sp-set-note" }, "长按（或右键）主屏幕上的任意图标进入编辑：拖动图标排序，也可以拖进或拖出底部的 Dock（最多 5 个）；点图标可以改名字、换图标或图片、改颜色、隐藏。"),
-            ...s.home.hidden.map((id) => {
-              const a = allApps().find((x) => x.id === id);
-              return a ? row(`已隐藏：${a.name}`, h("button", { class: "sp-btn-small", onclick: () => (s.home.hidden = s.home.hidden.filter((x) => x !== id), saveSettings(), phone.app.emit(), refresh()) }, "显示")) : h("span");
-            }),
-            h(
-              "button",
-              {
-                class: "sp-cell",
-                onclick: () => {
-                  if (!confirm("恢复默认的图标顺序和 Dock？（自己改的名字和图标会保留）")) return;
-                  s.home.grid = [];
-                  s.home.dock = [];
-                  s.home.hidden = [];
-                  saveSettings();
-                  phone.app.emit();
-                  refresh();
-                }
-              },
-              icon("reset", 16),
-              " 恢复默认排列"
-            )
-          ),
-          section(
-            "App 与锁屏",
-            row("显示约会 App", toggle(() => s.datingApp, (v) => s.datingApp = v), "可选的成年人交友模块，默认关闭"),
-            row("打开时显示锁屏", toggle(() => s.lockScreen, (v) => s.lockScreen = v))
-          ),
-          h("p", { class: "sp-set-note" }, "聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里；广场的隐私和通知在 广场 → 我 → 设置与隐私 里。")
-        );
-        return;
-      case "data":
-        body.replaceChildren(...dataSections());
-        return;
-    }
-    body.replaceChildren(
-      systemPreview(),
-      ...CATS.map(
-        (group) => h(
-          "div",
-          { class: "sp-cells sp-grouped" },
-          group.map(
-            (c) => h(
-              "button",
-              { class: "sp-cell sp-cell-row sp-set-cat", dataset: { cat: c.id }, onclick: () => openPage(c.id) },
-              h("span", { class: "sp-set-cat-ic", style: { background: c.color } }, icon(c.glyph, 16)),
-              h("span", { class: "sp-cell-text" }, c.label),
-              h("span", { class: "sp-cell-val" }, c.hint),
-              h("span", { class: "sp-chev" }, icon("chevron", 15))
-            )
-          )
-        )
-      ),
-      h(
-        "button",
-        {
-          class: "sp-cell sp-danger",
-          onclick: () => {
-            if (!confirm("把外观恢复为默认？（不影响聊天记录）")) return;
-            s.theme = structuredClone(DEFAULT_THEME);
-            changed();
-            back();
-          }
-        },
-        "恢复默认外观"
-      )
-    );
-  };
-  refresh();
-  if (side) openPage("look");
-  void current;
-  const title = page ? CATS.flat().find((c) => c.id === page).label : scope === "chat" ? "消息设置" : "设置";
-  const header = h("header", { class: "sp-nav" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, title), h("div", { class: "sp-nav-right" }));
-  if (side) {
-    const el3 = h("div", { class: "sp-app-screen sp-two-col sp-set-wide" }, h("div", { class: "sp-master" }, header, body), side.el);
-    return { el: el3, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f) => side.open(f), get detailFactory() {
-      return side.top()?.factory;
-    } };
-  }
-  const el2 = h("div", { class: "sp-app-screen" }, header, body);
-  return { el: el2, ...page === "model" || page === "apps" ? { update: () => refresh() } : {} };
-}
-function apiEditView(id) {
-  return (phone) => {
-    const back = phone.backFn(phone.creating);
-    const api = normalizeApi(phone.settings.api);
-    const orig = id ? api.profiles.find((p) => p.id === id) : void 0;
-    const draft = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: "", key: "", model: "", models: [] };
-    let dirty = false;
-    const field = (label, key, ph, type = "text") => {
-      const el3 = h("input", { class: "sp-field", type, placeholder: ph, value: draft[key], autocomplete: "off" });
-      el3.addEventListener("input", () => {
-        draft[key] = el3.value.trim();
-        dirty = true;
-        status.textContent = "有改动，还没保存";
-      });
-      return h("label", { class: "sp-label" }, label, el3);
-    };
-    const status = h("div", { class: "sp-hint sp-api-status" }, orig ? "已保存" : "新配置，填好后点保存");
-    const modelBox = h("div", { class: "sp-api-models" });
-    const drawModels = () => {
-      const manual = h("input", { class: "sp-field", placeholder: "或者手动填写模型名", value: draft.models.includes(draft.model) ? "" : draft.model });
-      manual.addEventListener("input", () => {
-        draft.model = manual.value.trim();
-        dirty = true;
-        status.textContent = "有改动，还没保存";
-      });
-      const sel = draft.models.length ? h(
-        "select",
-        { class: "sp-set-select sp-api-select" },
-        h("option", { value: "" }, `选择模型（共 ${draft.models.length} 个）`),
-        draft.models.map((m) => h("option", { value: m, selected: m === draft.model }, m))
-      ) : null;
-      sel?.addEventListener("change", () => {
-        draft.model = sel.value;
-        manual.value = "";
-        dirty = true;
-        status.textContent = "有改动，还没保存";
-      });
-      modelBox.replaceChildren(
-        h(
-          "div",
-          { class: "sp-api-row" },
-          h(
-            "button",
-            {
-              class: "sp-btn-small",
-              onclick: async (e) => {
-                const b = e.currentTarget;
-                b.textContent = "获取中…";
-                try {
-                  draft.models = await fetchModels(draft);
-                  dirty = true;
-                  status.textContent = `获取到 ${draft.models.length} 个模型，选一个后点保存`;
-                  drawModels();
-                } catch (err) {
-                  status.textContent = err.message;
-                  b.textContent = "获取模型列表";
-                }
-              }
-            },
-            "获取模型列表"
-          ),
-          sel
-        ),
-        manual
-      );
-    };
-    drawModels();
-    const save = () => {
-      if (!draft.url) return phone.toast("先填地址");
-      const i = api.profiles.findIndex((p) => p.id === draft.id);
-      if (i >= 0) api.profiles[i] = draft;
-      else api.profiles.push(draft);
-      saveSettings();
-      dirty = false;
-      status.textContent = "已保存";
-      phone.toast("已保存");
-      phone.app.emit();
-    };
-    const el2 = h(
-      "div",
-      { class: "sp-app-screen" },
-      nav(phone, orig ? "编辑 API" : "新建 API", h("button", { class: "sp-nav-text", onclick: save }, "保存")),
-      h(
-        "div",
-        { class: "sp-app-body sp-form sp-api-edit" },
-        field("名称", "name", "例如：DeepSeek / 便宜的小模型"),
-        field("地址", "url", "https://api.example.com/v1"),
-        field("密钥", "key", "sk-…", "password"),
-        h("div", { class: "sp-label" }, "模型"),
-        modelBox,
-        status,
-        h(
-          "div",
-          { class: "sp-api-row" },
-          h("button", { class: "sp-btn-primary", onclick: save }, "保存"),
-          h(
-            "button",
-            {
-              class: "sp-btn-plain",
-              onclick: async () => {
-                status.textContent = "测试中…";
-                status.textContent = await testProfile(draft);
-              }
-            },
-            "测试连接"
-          )
-        ),
-        h("p", { class: "sp-hint" }, "密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。有的服务商不允许浏览器直接调用（跨域），测试连接会告诉你。"),
-        orig ? h(
-          "button",
-          {
-            class: "sp-cell sp-danger",
-            onclick: () => {
-              if (!confirm(`删除「${orig.name}」？用它的功能会改回酒馆主 API。`)) return;
-              api.profiles = api.profiles.filter((p) => p.id !== orig.id);
-              normalizeApi(api);
-              saveSettings();
-              phone.app.emit();
-              back();
-            }
-          },
-          "删除这套配置"
-        ) : null
-      )
-    );
-    return { el: el2, destroy: () => void (dirty && phone.toast("改动没有保存")) };
-  };
-}
-
-// src/ui/chat-view.ts
-var draftKey = (key) => `stphone:draft:${chatKey()}:${key}`;
-function loadDraft(key) {
-  try {
-    return localStorage.getItem(draftKey(key)) ?? "";
-  } catch {
-    return "";
-  }
-}
-function saveDraft(key, text) {
-  try {
-    if (text) localStorage.setItem(draftKey(key), text);
-    else localStorage.removeItem(draftKey(key));
-  } catch {
-  }
-}
-function chatView2(personId) {
-  return convView({ kind: "dm", id: personId });
-}
-function groupChatView(groupId) {
-  return convView({ kind: "group", id: groupId });
-}
-function popMenu(phone, pane, anchor, items) {
-  pane.el.querySelector(".sp-pop")?.remove();
-  if (!items.length) return;
-  const s = phone.scale();
-  const r = anchor.getBoundingClientRect();
-  const pr = pane.el.getBoundingClientRect();
-  const x = (r.left + r.width / 2 - pr.left) / s;
-  const top = (r.top - pr.top) / s;
-  const below = top < 110;
-  const pop = h(
-    "div",
-    { class: `sp-pop${below ? " sp-pop-below" : ""}`, role: "menu" },
-    items.map(
-      (it) => h(
-        "button",
-        {
-          role: "menuitem",
-          class: it.danger ? "sp-danger" : "",
-          onclick: (e) => {
-            e.stopPropagation();
-            pop.remove();
-            it.run();
-          }
-        },
-        icon(it.glyph, 18),
-        h("span", null, it.label)
-      )
-    )
-  );
-  const width = pane.el.clientWidth;
-  const w = Math.min(items.length * 54 + 12, width - 16);
-  pop.style.left = `${Math.max(8, Math.min(width - w - 8, x - w / 2))}px`;
-  pop.style.width = `${w}px`;
-  pop.style.top = below ? `${top + r.height / s + 8}px` : `${top - 8}px`;
-  pane.el.append(pop);
-  const close = (e) => {
-    if (pop.contains(e.target)) return;
-    pop.remove();
-    pane.el.removeEventListener("pointerdown", close, true);
-  };
-  setTimeout(() => pane.el.addEventListener("pointerdown", close, true));
-}
-function onLongPress(el2, fn) {
-  let timer;
-  let start2 = null;
-  let fired = false;
-  const cancel = () => {
-    clearTimeout(timer);
-    start2 = null;
-  };
-  el2.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    fired = false;
-    start2 = { x: e.clientX, y: e.clientY };
-    timer = setTimeout(() => {
-      fired = true;
-      fn();
-    }, 450);
-  });
-  el2.addEventListener("pointermove", (e) => {
-    if (start2 && Math.hypot(e.clientX - start2.x, e.clientY - start2.y) > 8) cancel();
-  });
-  el2.addEventListener("pointerup", cancel);
-  el2.addEventListener("pointerleave", cancel);
-  el2.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    cancel();
-    fn();
-  });
-  el2.addEventListener(
-    "click",
-    (e) => {
-      if (fired) {
-        e.stopPropagation();
-        e.preventDefault();
-        fired = false;
-      }
-    },
-    true
-  );
-}
-function convView(ref) {
-  return (phone) => {
-    const pane = phone.creating;
-    const back = phone.backFn(pane);
-    const app = phone.app;
-    const isGroup = ref.kind === "group";
-    const where = isGroup ? { group: ref.id } : { dm: ref.id };
-    const convId = isGroup ? groupConvId(ref.id) : dmConvId(ref.id);
-    const title = h("button", { class: "sp-nav-title sp-nav-title-btn", onclick: () => openInfo() });
-    const typing = h("div", { class: "sp-typing sp-hidden" }, isGroup ? "有人正在输入…" : "对方正在输入…");
-    const list = h("div", { class: "sp-msgs", role: "log", "aria-live": "polite" });
-    const newPill = h("button", { class: "sp-newpill sp-hidden", onclick: () => scrollBottom(true) }, "有新消息 ↓");
-    const input = h("textarea", { class: "sp-input", rows: 1, placeholder: "", "aria-label": "输入消息" });
-    input.value = loadDraft(convId);
-    const sendBtn = h("button", { class: "sp-send", "aria-label": "发送" }, "发送");
-    const plusBtn = h("button", { class: "sp-round-btn sp-plus", "aria-label": "更多功能", "aria-expanded": "false" }, icon("plus", 20));
-    const smileBtn = h("button", { class: "sp-round-btn", "aria-label": "表情", "aria-expanded": "false" }, icon("smile", 21));
-    const voiceBtn = h("button", { class: "sp-round-btn", "aria-label": "语音", title: "切换语音消息（发送后显示为语音，内容作为转写）" }, icon("mic", 20));
-    const note = h("div", { class: "sp-blocked sp-hidden" });
-    const menu = h("div", { class: "sp-menu sp-hidden", role: "menu" });
-    const replyBar = h("div", { class: "sp-replybar sp-hidden" });
-    let replyTo;
-    let voiceMode = false;
-    const openVoice = /* @__PURE__ */ new Set();
-    const toolBtn = (glyph, label, run) => h("button", { class: "sp-tool", onclick: () => (togglePanel(null), run()) }, h("span", { class: "sp-tool-ic" }, icon(glyph, 24)), label);
-    const tools = h(
-      "div",
-      { class: "sp-tools sp-hidden" },
-      toolBtn("photo", "图片", () => void sendImage()),
-      toolBtn("location", "位置", () => void sendLocation()),
-      toolBtn("redpacket", "红包", () => pane.push(redPacketComposeView(where))),
-      isGroup ? null : toolBtn("wallet", "转账", () => pane.push(transferView(ref.id))),
-      toolBtn("link", "链接", () => void shareLink()),
-      toolBtn("hand", "拍一拍", () => void patSomeone())
-    );
-    const stickerPanel = h("div", { class: "sp-sticker-panel sp-hidden" });
-    const wrap = h("div", { class: "sp-msgs-wrap sp-chat-bg" }, list, newPill);
-    const composer = h("div", { class: "sp-composer" }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
-    const askBar = h("div", { class: "sp-askbar sp-hidden" });
-    let selecting = null;
-    const selectBar = h("div", { class: "sp-selectbar sp-hidden" });
-    const renderSelectBar = () => {
-      selectBar.classList.toggle("sp-hidden", !selecting);
-      composer.classList.toggle("sp-hidden", !!selecting);
-      if (!selecting) return;
-      selectBar.replaceChildren(
-        h("button", { class: "sp-btn-plain", onclick: () => exitSelect() }, "取消"),
-        h("span", { class: "sp-selectbar-n" }, `已选 ${selecting.size} 条`),
-        h("button", { class: "sp-mini-btn sp-solid", disabled: !selecting.size, onclick: () => forwardSelected() }, "合并转发")
-      );
-    };
-    const exitSelect = () => {
-      selecting = null;
-      el2.classList.remove("sp-selecting");
-      rendered.clear();
-      renderSelectBar();
-      update();
-    };
-    const el2 = h(
-      "div",
-      { class: "sp-app-screen sp-chat" },
-      nav(phone, title, h("button", { class: "sp-nav-btn", title: "刷新这个会话（调用一次模型）", "aria-label": "刷新", onclick: () => doRefresh() }, icon("refresh")), h("button", { class: "sp-nav-btn", "aria-label": "更多", onclick: () => toggleMenu() }, icon("more"))),
-      menu,
-      wrap,
-      typing,
-      note,
-      replyBar,
-      askBar,
-      composer,
-      selectBar,
-      tools,
-      stickerPanel
-    );
-    const openInfo = () => {
-      if (isGroup) pane.push(groupInfoView(ref.id));
-      else phone.openDetail(pane, phone.personViewFactory(ref.id));
-    };
-    const openProfile = (actor) => {
-      if (actor === "user") phone.meViewFactory && pane.push(phone.meViewFactory);
-      else if (phone.personViewFactory) pane.push(phone.personViewFactory(actor));
-    };
-    const bgKey = `${chatKey()}|${convId}`;
-    const applyConvBg = async () => {
-      const id = phone.settings.convBgs[bgKey];
-      const url = id ? await imageUrl(id) : null;
-      if (url) wrap.style.setProperty("--sp-chat-img", `url("${url}")`);
-      else wrap.style.removeProperty("--sp-chat-img");
-    };
-    void applyConvBg();
-    let rendered = /* @__PURE__ */ new Map();
-    let atBottom = true;
-    let composing = false;
-    const scrollBottom = (smooth = false) => {
-      list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
-      newPill.classList.add("sp-hidden");
-    };
-    list.addEventListener("scroll", () => {
-      atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-      if (atBottom) newPill.classList.add("sp-hidden");
-    });
-    const transferCard = (m) => {
-      const s = app.state;
-      const cur2 = walletState(s, app.chat()).currency;
-      const t = m.transfer;
-      const line = m.status === "needs_info" ? "待你确认" : !t ? "" : t.status === "pending" ? m.text || (m.mine ? "你发起了一笔转账" : "请收款") : t.status === "accepted" ? m.mine ? "已被接收" : "已收款" : m.mine ? "已被退还" : "已退还";
-      const done = t && t.status !== "pending";
-      const card2 = h(
-        "button",
-        { class: `sp-transfer${done ? " sp-done" : ""}`, "aria-label": `转账 ${formatMoney(t?.amount ?? m.amount ?? 0, cur2)}，${line}`, onclick: () => t && pane.push(transferDetailView(t.id)) },
-        h(
-          "div",
-          { class: "sp-transfer-top" },
-          h("span", { class: "sp-transfer-ic" }, icon(done ? t?.status === "accepted" ? "check" : "undo" : "exchange", 22)),
-          h("div", { class: "sp-transfer-txt" }, h("div", { class: "sp-transfer-amt" }, formatMoney(t?.amount ?? m.amount ?? 0, cur2)), h("div", { class: "sp-transfer-note" }, line))
-        ),
-        h("div", { class: "sp-transfer-foot" }, "转账")
-      );
-      const actions = [];
-      if (m.status === "needs_info" && m.mine)
-        actions.push(
-          h("span", null, m.reason ?? "需要确认"),
-          h("button", { onclick: () => void app.confirmTransfer(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) }, "确认转账"),
-          h("button", { onclick: () => void app.discardPending(m.eventId) }, "不转")
-        );
-      return { card: card2, extra: actions.length ? h("div", { class: "sp-pending-bar" }, actions) : null };
-    };
-    const packetCard = (m) => {
-      const p = m.packet;
-      const mineGrab = p?.grabs.find((g) => g.actor === "user");
-      const finished = !!p && p.grabs.length >= p.shares.length;
-      const status = mineGrab ? "已领取" : finished ? p.to ? "已被领取" : "已被领完" : "";
-      return h(
-        "button",
-        { class: `sp-packet${status ? " sp-done" : ""}`, "aria-label": `红包：${m.text}${status ? `，${status}` : ""}`, onclick: () => p && openPacket(p.id) },
-        h("div", { class: "sp-packet-top" }, h("span", { class: "sp-packet-ic" }, icon("redpacket", 22)), h("div", { class: "sp-packet-txt" }, h("div", { class: "sp-packet-note" }, m.text || "恭喜发财，大吉大利"), status ? h("div", { class: "sp-packet-st" }, status) : null)),
-        h("div", { class: "sp-packet-foot" }, p?.mode === "lucky" ? "拼手气红包" : "红包")
-      );
-    };
-    const stickerEl = (m) => {
-      const glyph = builtinGlyph(m.sticker);
-      if (glyph) return h("div", { class: "sp-sticker", title: m.text }, glyph);
-      if (m.sticker) {
-        const box = h("div", { class: "sp-sticker sp-sticker-img", title: m.text });
-        void imageUrl(m.sticker).then((u) => {
-          if (u) box.style.backgroundImage = `url("${u}")`;
-          else box.replaceChildren(h("span", { class: "sp-sticker-text" }, `[${m.text}]`));
-        });
-        return box;
-      }
-      return h("div", { class: "sp-sticker sp-sticker-text" }, `[表情] ${m.text}`);
-    };
-    const voiceEl = (m) => {
-      const d = m.duration ?? 1;
-      const open = openVoice.has(m.eventId);
-      const b = h(
-        "div",
-        { class: "sp-bubble sp-voice", style: { width: `${Math.min(220, 70 + d * 4)}px` }, tabindex: 0, title: "点按显示/隐藏文字" },
-        h("span", { class: "sp-voice-wave" }, icon("wave", 18)),
-        h("span", null, `${d}″`)
-      );
-      b.addEventListener("click", () => {
-        if (openVoice.has(m.eventId)) openVoice.delete(m.eventId);
-        else openVoice.add(m.eventId);
-        rendered.clear();
-        update();
-      });
-      return h("div", { class: "sp-voice-wrap" }, b, open ? h("div", { class: "sp-voice-text" }, m.text) : null);
-    };
-    const locationEl = (m) => h("div", { class: "sp-loc" }, h("div", { class: "sp-loc-head" }, h("div", { class: "sp-loc-title" }, m.text), h("div", { class: "sp-loc-sub" }, "位置")), h("div", { class: "sp-loc-map" }, h("span", { class: "sp-loc-pin" }, icon("location", 22))));
-    const sameRun = (x, y) => !!x && !!y && x.kind !== "system" && y.kind !== "system" && x.actor === y.actor;
-    const avatarBtn = (s, actor) => {
-      const b = h("button", { class: "sp-msg-avbtn", "aria-label": `${displayName(s, actor)}的资料（双击拍一拍）` }, pav(s, actor, 38));
-      let t;
-      b.addEventListener("click", () => {
-        clearTimeout(t);
-        t = setTimeout(() => openProfile(actor), 260);
-      });
-      b.addEventListener("dblclick", () => {
-        clearTimeout(t);
-        void doPat(actor);
-      });
-      return b;
-    };
-    const bubble = (m, prev, next) => {
-      const s = app.state;
-      if (m.kind === "system") {
-        const line = h("div", { class: "sp-sysmsg" }, m.text);
-        if (m.recalledText)
-          line.append(
-            h(
-              "button",
-              {
-                class: "sp-sys-link",
-                onclick: () => {
-                  input.value = m.recalledText ?? "";
-                  autosize();
-                  input.focus();
-                }
-              },
-              "重新编辑"
-            )
-          );
-        return line;
-      }
-      const runCls = `${sameRun(prev, m) ? "" : " sp-run-first"}${sameRun(m, next) ? "" : " sp-run-last"}`;
-      const pending = m.status === "needs_info";
-      const avatars = isGroup || phone.settings.theme.showAvatars;
-      const firstOfRun = !sameRun(prev, m);
-      let body;
-      let extra = null;
-      let flat = false;
-      if (m.kind === "transfer") {
-        const t = transferCard(m);
-        body = t.card;
-        extra = t.extra;
-        flat = true;
-      } else if (m.kind === "redpacket") {
-        body = packetCard(m);
-        flat = true;
-      } else if (m.kind === "sticker") {
-        body = stickerEl(m);
-        flat = true;
-      } else if (m.kind === "location") {
-        body = locationEl(m);
-        flat = true;
-      } else if (m.kind === "share" && m.share) {
-        const sh = m.share;
-        body = shareCard(sh, () => pane.push(shareDetailView(sh)));
-        flat = true;
-      } else if (m.kind === "voice") {
-        body = voiceEl(m);
-      } else {
-        body = h(
-          "div",
-          { class: `sp-bubble${m.kind === "image" ? " sp-imgmsg" : ""}`, tabindex: 0 },
-          m.replyTo ? h("div", { class: "sp-quote" }, `${displayName(s, m.replyTo.actor)}：${m.replyTo.text}`) : null,
-          m.kind === "image" ? h("span", { class: "sp-imgmsg-label" }, icon("photo", 13), "图片") : null,
-          m.text
-        );
-      }
-      onLongPress(body, () => msgMenu(m, body));
-      const selectable = !!selecting && isPlainMessage(m) && m.status === "committed";
-      const check = selectable ? h("input", { type: "checkbox", class: "sp-msg-check", checked: selecting.has(m.eventId), "aria-label": "选择这条消息" }) : null;
-      check?.addEventListener("change", () => {
-        if (check.checked) selecting.add(m.eventId);
-        else selecting.delete(m.eventId);
-        renderSelectBar();
-      });
-      const node = h(
-        "div",
-        { class: `sp-msg ${m.mine ? "sp-mine" : "sp-other"}${pending ? " sp-pending" : ""}${isGroup ? " sp-ingroup" : ""}${flat ? " sp-flat" : ""}${runCls}`, dataset: { id: m.eventId } },
-        check,
-        avatars && !m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
-        h("div", { class: "sp-msg-col" }, firstOfRun && isGroup && !m.mine ? h("div", { class: "sp-msg-name" }, displayName(s, m.actor)) : null, body, extra),
-        avatars && m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, "user") : null) : null
-      );
-      if (pending && m.kind !== "transfer") {
-        node.querySelector(".sp-msg-col")?.append(
-          h(
-            "div",
-            { class: "sp-pending-bar" },
-            h("span", null, m.reason ?? "需要确认"),
-            h("button", { onclick: () => void app.confirmPending(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) }, "确认发送"),
-            h("button", { onclick: () => void app.discardPending(m.eventId) }, "不发")
-          )
-        );
-      }
-      return node;
-    };
-    const msgMenu = (m, target) => {
-      const plain2 = isPlainMessage(m) && m.status === "committed";
-      const items = [];
-      if (plain2 && (m.kind === "text" || m.kind === "voice" || m.kind === "location"))
-        items.push({
-          label: "复制",
-          glyph: "copy",
-          run: () => {
-            void navigator.clipboard?.writeText(m.text).then(
-              () => phone.toast("已复制"),
-              () => phone.toast("复制失败")
-            );
-          }
-        });
-      if (plain2) items.push({ label: "转发", glyph: "forward", run: () => forwardOne(m) });
-      if (plain2) items.push({ label: "引用", glyph: "quote", run: () => setReply(m) });
-      if (plain2 && m.kind !== "sticker")
-        items.push({
-          label: "收藏",
-          glyph: "star",
-          run: () => {
-            const s = app.state;
-            const who2 = m.mine ? "我" : displayName(s, m.actor);
-            const f = m.share ? { kind: "link", title: m.share.title, desc: m.share.desc, from: who2, ref: m.eventId } : { kind: m.kind === "image" ? "photo" : "msg", title: `${who2}${m.kind === "image" ? "发的图片" : m.kind === "voice" ? "的语音" : m.kind === "location" ? "的位置" : "的消息"}`, desc: m.text, from: who2, ref: m.eventId };
-            void app.addFav(f).then((r) => phone.toast(r.ok ? "已收藏" : r.reason));
-          }
-        });
-      if (plain2)
-        items.push({
-          label: "多选",
-          glyph: "check",
-          run: () => {
-            selecting = /* @__PURE__ */ new Set([m.eventId]);
-            el2.classList.add("sp-selecting");
-            togglePanel(null);
-            rendered.clear();
-            renderSelectBar();
-            update();
-          }
-        });
-      if (plain2 && m.mine)
-        items.push({
-          label: "撤回",
-          glyph: "undo",
-          run: () => void app.recall(m.eventId).then((r) => !r.ok && phone.toast(r.reason))
-        });
-      if (!m.mine) items.push({ label: "拍一拍", glyph: "hand", run: () => void doPat(m.actor) });
-      if (!m.mine && m.status === "committed")
-        items.push({
-          label: "不像 TA",
-          glyph: "edit",
-          run: async () => {
-            const v = await sheet(phone, "这条不像 TA", [{ label: "哪里不像？写一句，以后生成都会注意（例如：TA 不会撒娇 / TA 不知道这件事）", multiline: true }], "记下", { label: "同时删掉这条消息", key: "del" });
-            if (!v) return;
-            const r = await app.addDont(m.actor, v[0] ?? "");
-            if (!r.ok) return phone.toast(r.reason);
-            if (v[1] === "del") await app.deleteMessage(m.eventId);
-            phone.toast("已记下，可以在 TA 的资料卡里查看和删除");
-          }
-        });
-      items.push({ label: "删除", glyph: "trash", run: () => void app.deleteMessage(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) });
-      items.push({
-        label: "作废",
-        glyph: "close",
-        danger: true,
-        run: async () => {
-          if (!confirm("把这条互动当作没发生过？\n（和“撤回”不同：撤回是剧情里的动作，对方可能看到过；作废会从记录里抹掉，人物也不会知道。）")) return;
-          const r = await app.revoke(m.eventId);
-          if (r.needsRollback) {
-            if (confirm("这条互动已经被之后的正文计入（可能已影响好感等变量）。\n精确撤销需要回退剧情到它之前。\n\n仍然只作废手机里的这条记录吗？")) await app.revoke(m.eventId, true);
-          } else if (!r.ok && r.reason) phone.toast(r.reason);
-        }
-      });
-      popMenu(phone, pane, target, items);
-    };
-    const setReply = (m) => {
-      replyTo = m?.eventId;
-      replyBar.classList.toggle("sp-hidden", !m);
-      if (m) {
-        const s = app.state;
-        const t = m.kind === "text" ? m.text : m.kind === "image" ? "[图片]" : m.kind === "voice" ? "[语音]" : m.kind === "sticker" ? "[表情]" : `[位置] ${m.text}`;
-        replyBar.replaceChildren(h("span", null, `${displayName(s, m.actor)}：${t}`), h("button", { "aria-label": "取消引用", onclick: () => setReply(null) }, icon("close", 14)));
-        input.focus();
-      }
-    };
-    const closeMenu = () => menu.classList.add("sp-hidden");
-    const replyModeItem = () => {
-      const cur2 = app.replyModeOf(scope);
-      const label = { auto: "停顿后自动回复", manual: "手动（点按钮才回）", story: "跟正文一起回复" }[cur2];
-      return h(
-        "button",
-        {
-          role: "menuitem",
-          onclick: async () => {
-            closeMenu();
-            const v = await pickPerson(phone, "这个会话的回复方式", [
-              { id: "auto", name: "停顿后自动回复" },
-              { id: "manual", name: "手动：点“让对方回复”才回（省额度）" },
-              { id: "story", name: "跟正文一起：等下一段正文后再回" },
-              { id: "default", name: "跟随消息设置里的默认方式" }
-            ]);
-            if (!v) return;
-            app.setConvReplyMode(scope, v === "default" ? null : v);
-            phone.toast("已设置");
-          }
-        },
-        `回复方式：${label}`
-      );
-    };
-    const bgItems = () => [
-      replyModeItem(),
-      h("button", { role: "menuitem", onclick: () => (closeMenu(), pane.push(chatSettingsView)) }, "聊天背景与气泡（所有会话）"),
-      h(
-        "button",
-        {
-          role: "menuitem",
-          onclick: async () => {
-            closeMenu();
-            const id = await chooseImage(phone, "chatbg", "本会话背景图", phone.settings.convBgs[bgKey]);
-            if (id === null) return;
-            if (id) phone.settings.convBgs[bgKey] = id;
-            else delete phone.settings.convBgs[bgKey];
-            saveSettings();
-            void applyConvBg();
-          }
-        },
-        "设置本会话背景图"
-      ),
-      phone.settings.convBgs[bgKey] ? h(
-        "button",
-        {
-          role: "menuitem",
-          onclick: () => {
-            closeMenu();
-            delete phone.settings.convBgs[bgKey];
-            saveSettings();
-            void applyConvBg();
-          }
-        },
-        "恢复默认背景"
-      ) : null
-    ];
-    const deleteConv = h(
-      "button",
-      {
-        role: "menuitem",
-        onclick: () => {
-          closeMenu();
-          if (confirm("删除这个会话？只从你的手机移除，不改变已发生的剧情。")) void app.deleteConversation(convId).then(() => back());
-        }
-      },
-      "删除会话"
-    );
-    const toggleMenu = () => {
-      const s = app.state;
-      if (!s) return;
-      if (isGroup) {
-        const g = groupStates(s, app.chat()).get(ref.id);
-        menu.replaceChildren(
-          ...nn(
-            h("button", { role: "menuitem", onclick: () => (closeMenu(), pane.push(groupInfoView(ref.id))) }, `群聊信息 · 成员（${(g?.members.length ?? 0) + (g?.userIn ? 1 : 0)}）`),
-            ...bgItems(),
-            g?.userIn ? h(
-              "button",
-              {
-                role: "menuitem",
-                class: "sp-danger",
-                onclick: () => {
-                  closeMenu();
-                  if (confirm("退出群聊？此前的聊天记录会保留，之后收不到这个群的新消息。")) void app.leaveGroup(ref.id).then((r) => phone.toast(r.ok ? "已退出群聊" : r.reason));
-                }
-              },
-              "退出群聊"
-            ) : null,
-            deleteConv,
-            h("button", { role: "menuitem", onclick: () => closeMenu() }, "取消")
-          )
-        );
-      } else {
-        const blocked = !!s.contacts[ref.id]?.blocked;
-        menu.replaceChildren(
-          ...nn(
-            h("button", { role: "menuitem", onclick: () => (closeMenu(), openInfo()) }, "联系人资料"),
-            ...bgItems(),
-            h(
-              "button",
-              { role: "menuitem", onclick: () => (closeMenu(), void app.setBlocked(ref.id, !blocked).then((r) => phone.toast(r.ok ? blocked ? "已解除拉黑" : "已拉黑（只在本 App 生效）" : r.reason))) },
-              blocked ? "解除拉黑" : "拉黑（只在本 App）"
-            ),
-            deleteConv,
-            h("button", { role: "menuitem", onclick: () => closeMenu() }, "取消")
-          )
-        );
-      }
-      menu.classList.toggle("sp-hidden");
-    };
-    const scope = isGroup ? { groupId: ref.id } : { personId: ref.id };
-    const doRefresh = () => {
-      const wait = app.refreshWait(scope);
-      if (wait > 0) return phone.toast(`刷新冷却中，${Math.ceil(wait / 1e3)} 秒后再试`);
-      void app.refresh(scope);
-    };
-    const sendRich = async (text, kind, sticker) => {
-      const opId = newId("op");
-      const opts = { ...replyTo ? { replyTo } : {}, ...sticker ? { sticker } : {} };
-      const r = isGroup ? await app.groupSend(ref.id, text, opId, kind, opts) : await app.send(ref.id, text, opId, kind, opts);
-      if (r.ok) {
-        setReply(null);
-        scrollBottom(true);
-      } else phone.toast(r.reason);
-      return r;
-    };
-    const send = async () => {
-      const text = input.value;
-      if (!text.trim()) return;
-      sendBtn.toggleAttribute("disabled", true);
-      const r = await sendRich(text, voiceMode ? "voice" : "text");
-      sendBtn.toggleAttribute("disabled", false);
-      if (r.ok) {
-        if (input.value === text) input.value = "";
-        saveDraft(convId, input.value);
-        autosize();
-      }
-    };
-    const sendImage = async () => {
-      const v = await sheet(phone, "发送图片", [{ label: "用一句话描述这张图片", placeholder: "例如：窗外的晚霞，橘粉色的云", multiline: true }], "发送");
-      const desc = v?.[0]?.trim();
-      if (desc) await sendRich(desc, "image");
-    };
-    const sendLocation = async () => {
-      const v = await sheet(phone, "发送位置", [{ label: "地点", placeholder: "例如：学校东门的便利店" }], "发送");
-      const place = v?.[0]?.trim();
-      if (place) await sendRich(place, "location");
-    };
-    const doPat = async (target) => {
-      const r = await app.pat(where, target);
-      if (!r.ok) phone.toast(r.reason);
-    };
-    const patSomeone = async () => {
-      const s = app.state;
-      if (!s) return;
-      if (!isGroup) return doPat(ref.id);
-      const g = groupStates(s, app.chat()).get(ref.id);
-      if (!g) return;
-      const v = await pickPerson(phone, "拍一拍谁？", g.members.map((id) => ({ id, name: displayName(s, id) })));
-      if (v) await doPat(v);
-    };
-    const openPacket = (packetId) => {
-      const s = app.state;
-      const p = s ? redPacketStates(s, app.chat()).get(packetId) : void 0;
-      if (!s || !p) return;
-      const blocked = grabBlocker(s, app.chat(), p, "user");
-      if (p.from === "user" && p.to) return pane.push(redPacketDetailView(packetId));
-      if (blocked) return pane.push(redPacketDetailView(packetId));
-      openEnvelope(phone, pane, s, p.from, p.note, async () => {
-        const r = await app.grabRedPacket(packetId);
-        if (!r.ok) phone.toast(r.reason);
-        pane.push(redPacketDetailView(packetId));
-      });
-    };
-    const shareLink = async () => {
-      const v = await sheet(
-        phone,
-        "分享链接 / 文章",
-        [
-          { label: "标题", placeholder: "例如：一首歌、一篇文章、一个视频的名字" },
-          { label: "内容摘要（对方“看到”的就是这些）", placeholder: "写下文章要点、歌词大意、视频讲了什么……", multiline: true },
-          { label: "附言（可选）", placeholder: "你看这个！" }
-        ],
-        "发送"
-      );
-      if (!v || !(v[0]?.trim() || v[1]?.trim())) return;
-      const r = await app.sendShare(where, { source: "link", title: v[0]?.trim() || v[1].trim().slice(0, 20), desc: v[1]?.trim() ?? "" }, v[2] ?? "");
-      if (!r.ok) phone.toast(r.reason);
-      else scrollBottom(true);
-    };
-    const chatTitle = () => {
-      const s = app.state;
-      return isGroup ? `${groupStates(s, app.chat()).get(ref.id)?.name ?? "群聊"}的聊天记录` : `我和${displayName(s, ref.id)}的聊天记录`;
-    };
-    const itemOf = (m) => {
-      const s = app.state;
-      const t = m.kind === "text" ? m.text : m.kind === "image" ? `[图片：${m.text}]` : m.kind === "voice" ? `[语音：${m.text}]` : m.kind === "location" ? `[位置：${m.text}]` : m.kind === "sticker" ? `[表情：${m.text}]` : `[分享：${m.share?.title ?? m.text}]`;
-      return { name: m.mine ? s.me?.nickname || names().user : displayName(s, m.actor), text: t };
-    };
-    const forwardOne = (m) => {
-      pane.push(
-        shareTargetView("转发给", async (target, note2) => {
-          const opId = newId("op");
-          const opts = { ...m.sticker ? { sticker: m.sticker } : {}, ...m.share ? { share: m.share } : {} };
-          const kind = m.kind;
-          const r = target.group ? await app.groupSend(target.group, m.text, opId, kind, opts) : await app.send(target.dm, m.text, opId, kind, opts);
-          if (r.ok && note2.trim()) await (target.group ? app.groupSend(target.group, note2, newId("op")) : app.send(target.dm, note2, newId("op")));
-          return r;
-        })
-      );
-    };
-    const forwardSelected = () => {
-      const s = app.state;
-      if (!s || !selecting?.size) return;
-      const msgs = convMessages(s, app.chat(), convId).filter((m) => selecting.has(m.eventId));
-      const share = { source: "chat", title: chatTitle(), desc: "", items: msgs.map(itemOf) };
-      exitSelect();
-      openShare(phone, share);
-    };
-    const togglePanel = (which) => {
-      const want = which && (which === "tools" ? tools : stickerPanel).classList.contains("sp-hidden") ? which : null;
-      tools.classList.toggle("sp-hidden", want !== "tools");
-      stickerPanel.classList.toggle("sp-hidden", want !== "stickers");
-      plusBtn.setAttribute("aria-expanded", String(want === "tools"));
-      smileBtn.setAttribute("aria-expanded", String(want === "stickers"));
-      if (want === "stickers") void renderStickers();
-    };
-    const renderStickers = async () => {
-      const mine = await myStickers(phone);
-      const tile = (content, label, run, onEdit) => {
-        const b = h("button", { class: "sp-st-tile", title: onEdit ? `${label}（右键改含义）` : label, "aria-label": `表情：${label}`, onclick: run }, content, h("span", { class: "sp-st-label" }, label));
-        if (onEdit)
-          b.addEventListener("contextmenu", (e) => {
-            e.preventDefault();
-            onEdit();
-          });
-        return b;
-      };
-      const userTiles = mine.map((st) => {
-        const img = h("span", { class: "sp-st-img" });
-        void imageUrl(st.id).then((u) => u && (img.style.backgroundImage = `url("${u}")`));
-        const edit = () => void editMeaning(phone, st.id, st.meaning).then((m) => m && void renderStickers());
-        return tile(img, st.meaning || "未写含义", () => {
-          if (!st.meaning) return edit();
-          togglePanel(null);
-          void sendRich(st.meaning, "sticker", st.id);
-        }, edit);
-      });
-      const add = h(
-        "button",
-        {
-          class: "sp-st-tile sp-st-add",
-          title: "上传表情（可以一次选多张）",
-          onclick: async () => {
-            const n = await addStickers(phone);
-            if (n) void renderStickers();
-          }
-        },
-        h("span", { class: "sp-st-img sp-st-plus" }, icon("plus", 22)),
-        h("span", { class: "sp-st-label" }, "添加")
-      );
-      stickerPanel.replaceChildren(
-        h("div", { class: "sp-st-grid" }, add, ...userTiles, ...BUILTIN_STICKERS.map((st) => tile(h("span", { class: "sp-st-glyph" }, st.glyph), st.meaning, () => (togglePanel(null), void sendRich(st.meaning, "sticker", st.id))))),
-        h("div", { class: "sp-st-hint" }, "上传的表情一直保存在这台设备；模型只看得到你写的含义。右键自己的表情可以改含义，删除在 设置 → 素材库。")
-      );
-    };
-    plusBtn.addEventListener("click", () => togglePanel("tools"));
-    smileBtn.addEventListener("click", () => togglePanel("stickers"));
-    voiceBtn.addEventListener("click", () => {
-      voiceMode = !voiceMode;
-      el2.classList.toggle("sp-voice-mode", voiceMode);
-      voiceBtn.replaceChildren(icon(voiceMode ? "keyboard" : "mic", 20));
-      input.placeholder = voiceMode ? "说点什么（发送后显示为语音）" : "";
-      input.focus();
-    });
-    sendBtn.addEventListener("click", () => void send());
-    input.addEventListener("focus", () => togglePanel(null));
-    input.addEventListener("compositionstart", () => composing = true);
-    input.addEventListener("compositionend", () => composing = false);
-    input.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || composing || e.isComposing || e.keyCode === 229) return;
-      const sendKey = phone.settings.enterToSend ? !e.shiftKey && !e.ctrlKey : e.ctrlKey || e.metaKey;
-      if (sendKey) {
-        e.preventDefault();
-        void send();
-      }
-    });
-    const autosize = () => {
-      input.style.height = "auto";
-      input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
-      el2.classList.toggle("sp-has-text", !!input.value.trim());
-    };
-    input.addEventListener("input", () => {
-      saveDraft(convId, input.value);
-      autosize();
-    });
-    const update = () => {
-      const s = app.state;
-      if (!s) return;
-      let blockedText = "";
-      if (isGroup) {
-        const g = groupStates(s, app.chat()).get(ref.id);
-        title.textContent = g ? `${g.name}（${g.members.length + 1}）` : "群聊";
-        if (g && !g.userIn) blockedText = "你已退出这个群，之后收不到新消息；此前的记录仍然保留。";
-      } else {
-        title.textContent = displayName(s, ref.id);
-        if (s.contacts[ref.id]?.blocked) blockedText = "你已在本 App 拉黑对方，解除后才能发消息。";
-      }
-      note.textContent = blockedText;
-      note.classList.toggle("sp-hidden", !blockedText);
-      input.disabled = !!blockedText;
-      for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute("disabled", !!blockedText);
-      typing.classList.toggle("sp-hidden", !app.typing.has(ref.id));
-      const waiting = app.awaiting.has(ref.id);
-      askBar.classList.toggle("sp-hidden", !waiting);
-      if (waiting) {
-        const story = app.replyModeOf(scope) === "story";
-        askBar.replaceChildren(
-          h("span", null, story ? "会在下一段正文之后回复" : "想说的都说完了？"),
-          h("button", { class: "sp-mini-btn sp-solid", onclick: () => app.replyNow(scope) }, icon("sparkle", 14), story ? "现在就回" : "让对方回复")
-        );
-      }
-      const msgs = convMessages(s, app.chat(), convId);
-      const readNow = isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id));
-      const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : "-"}`;
-      const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
-      const same2 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
-      if (!same2) {
-        const hadNew = msgs.some((m) => !rendered.has(m.eventId) && !m.mine);
-        const wasBottom = atBottom;
-        const keep = list.scrollTop;
-        const tl = timeline(s, app.chat());
-        const readSt = isGroup ? null : dmReadState(s, app.chat(), ref.id);
-        const nodes = [];
-        let lastT = null;
-        msgs.forEach((m, i) => {
-          const t = tl.at.get(m.eventId);
-          if (t !== void 0 && (lastT === null || t - lastT >= 5)) nodes.push(h("div", { class: "sp-timesep" }, chatTimeLabel(t, tl.now.minutes)));
-          if (t !== void 0) lastT = t;
-          const node = bubble(m, msgs[i - 1], msgs[i + 1]);
-          if (readSt?.lastMine === m.eventId && m.status === "committed") node.querySelector(".sp-msg-col")?.append(h("div", { class: `sp-read${readSt.read ? " sp-on" : ""}` }, readSt.read ? "已读" : "送达"));
-          nodes.push(node);
-        });
-        list.replaceChildren(...msgs.length ? nodes : [h("div", { class: "sp-empty sp-chat-empty" }, "还没有消息，打个招呼吧")]);
-        rendered = next;
-        if (wasBottom) scrollBottom();
-        else {
-          list.scrollTop = keep;
-          if (hadNew) newPill.classList.remove("sp-hidden");
-        }
-      }
-      if (phone.paneVisible(pane) && atBottom) void app.markRead(convId);
-    };
-    update();
-    requestAnimationFrame(() => {
-      autosize();
-      scrollBottom();
-    });
-    return { el: el2, update, detail: true, personId: ref.id };
-  };
-}
-function shareCard(sh, onOpen) {
-  const src = SHARE_SOURCES[sh.source] ?? sh.source;
-  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : sh.source === "book" ? "book" : sh.source === "note" ? "note" : sh.source === "photo" ? "photo" : sh.source === "fav" ? "star" : "link";
-  const lines = sh.items?.length ? sh.items.slice(0, 3).map((i) => `${i.name}：${i.text}`) : [sh.desc];
-  return h(
-    "button",
-    { class: "sp-share", onclick: onOpen, "aria-label": `分享：${sh.title}` },
-    h("div", { class: "sp-share-title" }, sh.title),
-    h("div", { class: "sp-share-body" }, h("div", { class: "sp-share-desc" }, lines.filter(Boolean).join("\n")), sh.items?.length ? null : h("span", { class: "sp-share-ic" }, icon(glyph, 20))),
-    h("div", { class: "sp-share-foot" }, sh.author ? `${src} · ${sh.author}` : src)
-  );
-}
-function shareDetailView(sh) {
-  return (phone) => {
-    const src = SHARE_SOURCES[sh.source] ?? sh.source;
-    const el2 = h(
-      "div",
-      { class: "sp-app-screen" },
-      nav(phone, src),
-      h(
-        "div",
-        { class: "sp-app-body sp-form sp-share-detail" },
-        h("h2", { class: "sp-share-h" }, sh.title),
-        sh.author ? h("div", { class: "sp-hint" }, `来自 ${sh.author}`) : null,
-        sh.items?.length ? h("ul", { class: "sp-list sp-rounded" }, sh.items.map((i) => h("li", null, h("div", { class: "sp-row sp-row-compact sp-row-top-align" }, avatar(i.name, 32), h("div", { class: "sp-row-main" }, h("div", { class: "sp-row-sub" }, i.name), h("div", { class: "sp-wrap" }, i.text)))))) : h("p", { class: "sp-share-text" }, sh.desc || "（没有更多内容）"),
-        h("button", { class: "sp-btn-primary", onclick: () => openShare(phone, sh) }, "转发给朋友")
-      )
-    );
-    return { el: el2 };
-  };
-}
-function shareTargetView(title, send) {
-  return (phone) => {
-    const pane = phone.creating;
-    const back = phone.backFn(pane);
-    const app = phone.app;
-    const s = app.state;
-    const body = h("div", { class: "sp-app-body" });
-    const pick = async (where, name) => {
-      const v = await sheet(phone, `发送给 ${name}`, [{ label: "附言（可选）", placeholder: "说点什么" }], "发送");
-      if (!v) return;
-      const r = await send(where, v[0] ?? "");
-      if (!r.ok) return phone.toast(r.reason ?? "发送失败");
-      phone.toast("已发送");
-      back();
-    };
-    if (!s) body.append(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
-    else {
-      const convs = convList(s, app.chat()).filter((c) => c.group ? c.group.userIn : c.person && s.contacts[c.person.id] && !s.contacts[c.person.id].blocked);
-      const inConv = new Set(convs.filter((c) => !c.group).map((c) => c.key));
-      const others = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !inConv.has(p.id));
-      const row = (av, name, onclick) => h("li", null, h("button", { class: "sp-row sp-row-compact", onclick }, av, h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, name))));
-      body.append(
-        ...nn(
-          convs.length ? h("div", { class: "sp-section-title sp-pad" }, "最近聊天") : null,
-          convs.length ? h("ul", { class: "sp-list" }, convs.map((c) => row(c.group ? groupAvatar(c.group.members.map((m) => s.people[m]?.name ?? "?"), 40) : pav(s, c.key, 40), c.title, () => void pick(c.group ? { group: c.key } : { dm: c.key }, c.title)))) : null,
-          others.length ? h("div", { class: "sp-section-title sp-pad" }, "联系人") : null,
-          others.length ? h("ul", { class: "sp-list" }, others.map((p) => row(pav(s, p.id, 40), displayName(s, p.id), () => void pick({ dm: p.id }, displayName(s, p.id))))) : null,
-          !convs.length && !others.length ? h("div", { class: "sp-empty" }, "还没有可以分享的联系人") : null
-        )
-      );
-    }
-    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, title), body);
-    return { el: el2 };
-  };
-}
-function openShare(phone, share) {
-  phone.activePane.push(shareTargetView("分享给", (where, note) => phone.app.sendShare(where, share, note)));
-}
-function pickPerson(phone, title, people) {
-  return new Promise((resolve) => {
-    const pane = phone.activePane;
-    const close = (v) => {
-      mask.remove();
-      resolve(v);
-    };
-    const mask = h(
-      "div",
-      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(null) },
-      h(
-        "div",
-        { class: "sp-sheet sp-action-sheet", role: "dialog", "aria-label": title },
-        h("div", { class: "sp-sheet-title" }, title),
-        h("div", { class: "sp-action-list" }, people.map((p) => h("button", { class: "sp-action-item", onclick: () => close(p.id) }, p.name))),
-        h("button", { class: "sp-action-item sp-action-cancel", onclick: () => close(null) }, "取消")
-      )
-    );
-    pane.el.append(mask);
-  });
-}
-function openEnvelope(phone, pane, s, from, note, onOpen) {
-  const openBtn = h("button", { class: "sp-env-open", "aria-label": "开" }, "開");
-  const mask = h(
-    "div",
-    { class: "sp-sheet-mask sp-env-mask", onclick: (e) => e.target === mask && mask.remove() },
-    h(
-      "div",
-      { class: "sp-env", role: "dialog", "aria-label": "红包" },
-      h("button", { class: "sp-env-close", "aria-label": "关闭", onclick: () => mask.remove() }, icon("close", 18)),
-      h("div", { class: "sp-env-from" }, pav(s, from, 30), h("span", null, `${displayName(s, from)}发出的红包`)),
-      h("div", { class: "sp-env-note" }, note || "恭喜发财，大吉大利"),
-      openBtn
-    )
-  );
-  openBtn.addEventListener("click", async () => {
-    openBtn.disabled = true;
-    openBtn.classList.add("sp-spin");
-    await onOpen();
-    mask.remove();
-  });
-  pane.el.append(mask);
-}
-function redPacketComposeView(where) {
-  return (phone) => {
-    const pane = phone.creating;
-    const back = phone.backFn(pane);
-    const app = phone.app;
-    const s = app.state;
-    const w = s ? walletState(s, app.chat()) : null;
-    const isGroup = !!where.group;
-    const g = s && where.group ? groupStates(s, app.chat()).get(where.group) : void 0;
-    let mode = "lucky";
-    const amount = h("input", { class: "sp-rp-input", inputmode: "decimal", placeholder: "0.00", "aria-label": "金额" });
-    const count = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
-    const noteInput = h("input", { class: "sp-rp-note", placeholder: "恭喜发财，大吉大利", maxlength: 30 });
-    const total = h("div", { class: "sp-rp-total" });
-    const modeLabel = h("span", { class: "sp-rp-label" });
-    const modeBtn = h("button", { class: "sp-link sp-rp-mode" });
-    const opId = newId("op");
-    const cur2 = w?.currency ?? "¥";
-    const calc = () => {
-      const a = Number(amount.value) || 0;
-      const n = isGroup ? Math.max(1, Math.floor(Number(count.value) || 1)) : 1;
-      const sum = isGroup && mode === "normal" ? a * n : a;
-      total.textContent = `${cur2}${sum.toFixed(2)}`;
-      modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : "单个金额" : "金额";
-      modeBtn.textContent = mode === "lucky" ? "当前为拼手气红包，改为普通红包" : "当前为普通红包，改为拼手气红包";
-      return { sum, n };
-    };
-    modeBtn.addEventListener("click", () => {
-      mode = mode === "lucky" ? "normal" : "lucky";
-      calc();
-    });
-    amount.addEventListener("input", calc);
-    count.addEventListener("input", calc);
-    calc();
-    const submit = h("button", { class: "sp-btn-primary sp-btn-packet" }, "塞钱进红包");
-    submit.addEventListener("click", async () => {
-      const { sum, n } = calc();
-      if (!(sum > 0)) return phone.toast("请填写金额");
-      if (!confirm(`从零钱支付 ${cur2}${sum.toFixed(2)}？`)) return;
-      submit.disabled = true;
-      const r = await app.sendRedPacket(where, sum.toFixed(2), n, mode, noteInput.value, opId);
-      submit.disabled = false;
-      if (!r.ok) return phone.toast(r.reason);
-      back();
-    });
-    const el2 = h(
-      "div",
-      { class: "sp-app-screen sp-rp-screen" },
-      nav(phone, "发红包"),
-      h(
-        "div",
-        { class: "sp-app-body sp-form" },
-        !w?.initialized ? h("p", { class: "sp-hint" }, "还没有设置零钱余额，先去“我 → 钱包”设置。") : null,
-        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count, h("span", { class: "sp-rp-unit" }, "个")) : null,
-        h("label", { class: "sp-rp-row" }, modeLabel, h("span", { class: "sp-rp-unit" }, cur2), amount),
-        isGroup ? modeBtn : null,
-        h("label", { class: "sp-rp-row" }, noteInput),
-        total,
-        submit,
-        w?.initialized ? h("p", { class: "sp-hint sp-center" }, `零钱可用 ${formatMoney(w.available, cur2)}`) : null,
-        h("p", { class: "sp-hint sp-center" }, "未被领取的部分在零钱里显示为“冻结”。")
-      )
-    );
-    requestAnimationFrame(() => amount.focus());
-    return { el: el2 };
-  };
-}
-function redPacketDetailView(packetId) {
-  return (phone) => {
-    const app = phone.app;
-    const body = h("div", { class: "sp-app-body sp-rp-detail" });
-    const el2 = h("div", { class: "sp-app-screen sp-rp-screen-detail" }, nav(phone, ""), body);
-    const render = () => {
-      const s = app.state;
-      const p = s ? redPacketStates(s, app.chat()).get(packetId) : void 0;
-      if (!s || !p) return body.replaceChildren(h("div", { class: "sp-empty" }, "这个红包已不存在（可能剧情已回退）"));
-      const cur2 = walletState(s, app.chat()).currency;
-      const mine = p.grabs.find((g) => g.actor === "user");
-      const finished = p.grabs.length >= p.shares.length;
-      const best = finished && p.mode === "lucky" && p.count > 1 ? p.grabs.reduce((x, y) => y.amount > x.amount ? y : x, p.grabs[0]) : void 0;
-      const got = p.grabs.reduce((n, g) => n + g.amount, 0);
-      body.replaceChildren(
-        ...nn(
-          h("div", { class: "sp-rp-head" }),
-          h("div", { class: "sp-rp-from" }, pav(s, p.from, 44), h("div", { class: "sp-rp-from-name" }, `${displayName(s, p.from)}发出的红包`), p.mode === "lucky" && p.count > 1 ? h("span", { class: "sp-rp-tag" }, "拼") : null),
-          h("div", { class: "sp-rp-note2" }, p.note),
-          mine ? h("div", { class: "sp-rp-big" }, formatMoney(mine.amount, cur2)) : null,
-          mine ? h("div", { class: "sp-rp-sub" }, "已存入零钱") : !finished && p.from !== "user" ? null : null,
-          h("div", { class: "sp-rp-summary" }, `${p.count} 个红包共 ${formatMoney(p.total, cur2)}，${finished ? "已全部领完" : `已领取 ${p.grabs.length}/${p.count} 个，共 ${formatMoney(got, cur2)}`}`),
-          p.grabs.length ? h(
-            "ul",
-            { class: "sp-list sp-rounded" },
-            p.grabs.map(
-              (g) => h(
-                "li",
-                null,
-                h("div", { class: "sp-row sp-row-compact" }, pav(s, g.actor, 36), h("div", { class: "sp-row-main" }, h("div", { class: "sp-row-name" }, displayName(s, g.actor))), h("div", { class: "sp-rp-amt" }, formatMoney(g.amount, cur2), best?.eventId === g.eventId ? h("em", null, "手气最佳") : null))
-              )
-            )
-          ) : h("div", { class: "sp-empty" }, "还没有人领取")
-        )
-      );
-    };
-    render();
-    return { el: el2, update: render };
-  };
-}
-
-// src/ui/social-views.ts
-var nn = (...xs) => xs.filter((x) => !!x);
-function nav(phone, title, ...right) {
-  return h(
-    "header",
-    { class: "sp-nav" },
-    phone.backButton(phone.creating),
-    typeof title === "string" ? h("div", { class: "sp-nav-title" }, title) : title,
-    h("div", { class: "sp-nav-right" }, right)
-  );
-}
-function groupAvatar(names2, size = 46) {
-  return h(
-    "div",
-    { class: "sp-gavatar", style: { width: `${size}px`, height: `${size}px`, gridTemplateRows: "1fr 1fr" } },
-    names2.slice(0, 4).map(
-      (n, i, all) => h(
-        "span",
-        {
-          style: {
-            background: avatarColor(n),
-            // 两人：对角摆放；三人：上面一个居中
-            ...all.length === 1 ? { gridArea: "1 / 1 / 3 / 3", fontSize: "18px" } : all.length === 2 ? { gridArea: i === 0 ? "1 / 1" : "2 / 2" } : all.length === 3 && i === 0 ? { gridColumn: "1 / 3", width: "50%", justifySelf: "center" } : {}
-          }
-        },
-        Array.from(n)[0] ?? ""
-      )
-    )
-  );
-}
-function sheet(phone, title, fields, okText, check) {
-  return new Promise((resolve) => {
-    const pane = phone.activePane;
-    const inputs = fields.map(
-      (f) => f.multiline ? h("textarea", { class: "sp-field", rows: 3, placeholder: f.placeholder ?? "", value: f.value ?? "" }) : h("input", { class: "sp-field", placeholder: f.placeholder ?? "", value: f.value ?? "" })
-    );
-    const checkbox = h("input", { type: "checkbox", class: "sp-check" });
-    const close = (v) => {
-      el2.remove();
-      resolve(v);
-    };
-    const el2 = h(
-      "div",
-      { class: "sp-sheet-mask", onclick: (e) => e.target === el2 && close(null) },
-      h(
-        "div",
-        { class: "sp-sheet", role: "dialog", "aria-label": title },
-        h("div", { class: "sp-sheet-title" }, title),
-        fields.map((f, i) => h("label", { class: "sp-label" }, f.label, inputs[i])),
-        check ? h("label", { class: "sp-check-row" }, checkbox, check.label) : null,
-        h(
-          "div",
-          { class: "sp-sheet-btns" },
-          h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"),
-          h("button", { class: "sp-btn-primary", onclick: () => close([...inputs.map((x) => x.value), ...check ? [checkbox.checked ? check.key : ""] : []]) }, okText)
-        )
-      )
-    );
-    pane.el.append(el2);
-    inputs[0]?.focus();
-  });
-}
-function pav(s, id, size = 40) {
-  if (id === "user") return avatar(s.me?.nickname || names().user, size, s.me?.avatar);
-  const p = s.people[id];
-  return avatar(p?.name ?? "?", size, p?.avatar);
-}
-function createGroupView(phone) {
-  const pane = phone.creating;
-  const back = phone.backFn(pane);
-  const app = phone.app;
-  const s = app.state;
-  const name = h("input", { class: "sp-field", placeholder: "群名称（可选）", maxlength: 40 });
-  const picks = /* @__PURE__ */ new Set();
-  const people = s ? Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked) : [];
-  const el2 = h(
-    "div",
-    { class: "sp-app-screen" },
-    nav(phone, "发起群聊"),
-    h(
-      "div",
-      { class: "sp-app-body sp-form" },
-      h("div", { class: "sp-section-title" }, "群名称"),
-      name,
-      h("div", { class: "sp-section-title" }, "选择联系人（至少两位）"),
-      people.length ? h(
-        "ul",
-        { class: "sp-list sp-rounded" },
-        people.map(
-          (p) => h(
-            "li",
-            null,
-            h(
-              "label",
-              { class: "sp-row" },
-              h("input", { type: "checkbox", class: "sp-check", onchange: (e) => e.target.checked ? picks.add(p.id) : picks.delete(p.id) }),
-              pav(s, p.id, 36),
-              h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, displayName(s, p.id)))
-            )
-          )
-        )
-      ) : h("div", { class: "sp-empty" }, "先在通讯录添加联系人"),
-      h(
-        "button",
-        {
-          class: "sp-btn-primary",
-          onclick: async () => {
-            const r = await app.createGroup(name.value, [...picks]);
-            if (!r.ok) return phone.toast(r.reason);
-            back();
-            const gid = [...groupStates(app.state, app.chat()).values()].sort((x, y) => y.createdSeq - x.createdSeq)[0]?.id;
-            if (gid) phone.openDetail(phone.creating, groupChatView(gid));
-          }
-        },
-        "创建群聊"
-      )
-    )
-  );
-  return { el: el2 };
-}
-function groupInfoView(groupId) {
-  return (phone) => {
-    const app = phone.app;
-    const body = h("div", { class: "sp-app-body sp-form" });
-    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "群聊信息"), body);
-    let mode = "view";
-    const picks = /* @__PURE__ */ new Set();
-    const render = () => {
-      const s = app.state;
-      const g = s ? groupStates(s, app.chat()).get(groupId) : void 0;
-      if (!s || !g) return body.replaceChildren(h("div", { class: "sp-empty" }, "群聊不存在"));
-      const { user } = names();
-      const isOwner = g.owner === "user";
-      const others = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !g.members.includes(p.id));
-      const member = (id, label, ownerTag) => h("button", { class: "sp-member", onclick: () => id === "user" ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(id)) }, pav(s, id, 48), h("span", null, label), ownerTag ? h("em", { class: "sp-owner" }, "群主") : null);
-      const pickList = (ids) => h(
-        "ul",
-        { class: "sp-list sp-rounded" },
-        ids.map(
-          (id) => h(
-            "li",
-            null,
-            h(
-              "label",
-              { class: "sp-row sp-row-compact" },
-              h("input", { type: "checkbox", class: "sp-check", onchange: (e) => e.target.checked ? picks.add(id) : picks.delete(id) }),
-              pav(s, id, 36),
-              h("span", { class: "sp-row-name" }, displayName(s, id))
-            )
-          )
-        )
-      );
-      const parts2 = [
-        h(
-          "div",
-          { class: "sp-members-card" },
-          h("div", { class: "sp-members" }, member("user", user, isOwner), ...g.members.map((m) => member(m, displayName(s, m), g.owner === m))),
-          g.userIn ? h(
-            "div",
-            { class: "sp-member-actions" },
-            h("button", { class: "sp-mini-btn", disabled: !others.length, onclick: () => (mode = "invite", picks.clear(), render()) }, "＋ 邀请"),
-            isOwner ? h("button", { class: "sp-mini-btn sp-danger", disabled: !g.members.length, onclick: () => (mode = "kick", picks.clear(), render()) }, "－ 移出") : null
-          ) : null
-        )
-      ];
-      if (mode === "invite" && g.userIn) {
-        parts2.push(
-          h("div", { class: "sp-section-title" }, "选择要邀请的联系人"),
-          pickList(others.map((p) => p.id)),
-          h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => (mode = "view", render()) }, "取消"), h("button", { class: "sp-btn-primary", onclick: async () => {
-            const r = await app.inviteToGroup(groupId, [...picks]);
-            phone.toast(r.ok ? "已邀请" : r.reason);
-            if (r.ok) {
-              mode = "view";
-              render();
-            }
-          } }, "邀请"))
-        );
-      } else if (mode === "kick" && isOwner) {
-        parts2.push(
-          h("div", { class: "sp-section-title" }, "选择要移出的成员"),
-          pickList(g.members),
-          h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => (mode = "view", render()) }, "取消"), h("button", { class: "sp-btn-primary sp-btn-danger", onclick: async () => {
-            const r = await app.kickFromGroup(groupId, [...picks]);
-            phone.toast(r.ok ? "已移出" : r.reason);
-            if (r.ok) {
-              mode = "view";
-              render();
-            }
-          } }, "移出"))
-        );
-      }
-      parts2.push(
-        h(
-          "div",
-          { class: "sp-cells sp-grouped sp-mt" },
-          h(
-            "button",
-            {
-              class: "sp-cell sp-cell-row",
-              disabled: !g.userIn,
-              onclick: async () => {
-                const v = await sheet(phone, "修改群名", [{ label: "群名", value: g.name }], "保存");
-                if (!v) return;
-                const r = await app.renameGroup(groupId, v[0] ?? "");
-                phone.toast(r.ok ? "群名已修改" : r.reason);
-                render();
-              }
-            },
-            h("span", { class: "sp-cell-text" }, "群聊名称"),
-            h("span", { class: "sp-cell-val" }, g.name),
-            h("span", { class: "sp-chev" }, "›")
-          )
-        ),
-        !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员") : null
-      );
-      body.replaceChildren(...parts2.filter((x) => !!x));
-    };
-    render();
-    return { el: el2, update: () => mode === "view" && render() };
-  };
-}
-function transferView(personId) {
-  return (phone) => {
-    const pane = phone.creating;
-    const back = phone.backFn(pane);
-    const app = phone.app;
-    const s = app.state;
-    const w = s ? walletState(s, app.chat()) : null;
-    const name = s ? displayName(s, personId) : "";
-    const amount = h("input", { class: "sp-tf-input", inputmode: "decimal", placeholder: "", "aria-label": "转账金额" });
-    let remarkText = "";
-    const remarkBtn = h("button", { class: "sp-tf-remark" }, "添加转账说明");
-    remarkBtn.addEventListener("click", async () => {
-      const v = await sheet(phone, "转账说明", [{ label: "说明（对方可见）", value: remarkText }], "确定");
-      if (v) {
-        remarkText = (v[0] ?? "").slice(0, 40);
-        remarkBtn.textContent = remarkText ? `${remarkText}　修改` : "添加转账说明";
-      }
-    });
-    const opId = newId("op");
-    const btn = h("button", { class: "sp-btn-primary sp-btn-green" }, "转账");
-    amount.addEventListener("input", () => btn.disabled = !amount.value.trim());
-    btn.disabled = true;
-    const confirmPay = () => {
-      const cents = Math.round(Number(amount.value) * 100);
-      const cur2 = w?.currency ?? "¥";
-      const mask = h(
-        "div",
-        { class: "sp-sheet-mask", onclick: (e) => e.target === mask && mask.remove() },
-        h(
-          "div",
-          { class: "sp-sheet sp-pay" },
-          h("button", { class: "sp-pay-close", "aria-label": "关闭", onclick: () => mask.remove() }, icon("close", 18)),
-          h("div", { class: "sp-pay-to" }, `向${name}转账`),
-          h("div", { class: "sp-pay-amt" }, Number.isFinite(cents) ? formatMoney(cents, cur2) : amount.value),
-          h("div", { class: "sp-pay-row" }, h("span", null, "付款方式"), h("span", null, `零钱（剩余 ${formatMoney(w?.available ?? 0, cur2)}）`)),
-          h(
-            "button",
-            {
-              class: "sp-btn-primary sp-btn-green",
-              onclick: async (e) => {
-                const b = e.currentTarget;
-                b.disabled = true;
-                const r = await app.sendTransfer(personId, amount.value, remarkText, opId);
-                b.disabled = false;
-                mask.remove();
-                if (!r.ok) return phone.toast(r.reason);
-                back();
-              }
-            },
-            "确认付款"
-          )
-        )
-      );
-      pane.el.append(mask);
-    };
-    btn.addEventListener("click", confirmPay);
-    const el2 = h(
-      "div",
-      { class: "sp-app-screen sp-tf-screen" },
-      nav(phone, ""),
-      h(
-        "div",
-        { class: "sp-app-body" },
-        h("div", { class: "sp-tf-head" }, s ? pav(s, personId, 52) : avatar("?", 52), h("div", { class: "sp-tf-to" }, `转账给 ${name}`)),
-        w?.initialized ? h(
-          "div",
-          { class: "sp-tf-card" },
-          h("div", { class: "sp-tf-label" }, "转账金额"),
-          h("label", { class: "sp-tf-amount" }, h("span", { class: "sp-tf-cur" }, w.currency), amount),
-          remarkBtn,
-          btn,
-          h("p", { class: "sp-hint sp-center" }, `零钱可用 ${formatMoney(w.available, w.currency)}`)
-        ) : h("div", { class: "sp-tf-card" }, h("p", { class: "sp-hint" }, "还没有设置零钱的初始余额。"), h("button", { class: "sp-btn-primary sp-btn-green", onclick: () => pane.push(walletView) }, "去设置"))
-      )
-    );
-    requestAnimationFrame(() => amount.focus());
-    return { el: el2 };
-  };
-}
-function transferDetailView(transferId) {
-  return (phone) => {
-    const app = phone.app;
-    const body = h("div", { class: "sp-app-body sp-tf-detail" });
-    const el2 = h("div", { class: "sp-app-screen sp-tf-screen" }, nav(phone, ""), body);
-    const render = () => {
-      const s = app.state;
-      const t = s ? transferStates(s, app.chat()).get(transferId) : void 0;
-      if (!s || !t) return body.replaceChildren(h("div", { class: "sp-empty" }, "这笔转账已不存在（可能剧情已回退）"));
-      const cur2 = walletState(s, app.chat()).currency;
-      const incoming = t.to === "user";
-      const other = displayName(s, incoming ? t.from : t.to);
-      const state = t.status === "pending" ? incoming ? "待你收款" : `待${other}收款` : t.status === "accepted" ? incoming ? "你已收款" : `${other}已收款` : incoming ? "已退还" : `${other}已退还`;
-      body.replaceChildren(
-        ...nn(
-          h("div", { class: `sp-tf-state-ic${t.status === "accepted" ? " sp-ok" : t.status === "returned" ? " sp-back" : ""}` }),
-          h("div", { class: "sp-tf-state" }, state),
-          h("div", { class: "sp-tf-big" }, formatMoney(t.amount, cur2)),
-          t.note ? h("div", { class: "sp-tf-note2" }, t.note) : null,
-          incoming && t.status === "pending" ? h(
-            "div",
-            { class: "sp-tf-actions" },
-            h("button", { class: "sp-btn-primary sp-btn-green", onclick: async () => (phone.toast((await app.respondTransfer(t.id, "accept")).ok ? "已收款，存入零钱" : "收款失败"), render()) }, "收款"),
-            h("button", { class: "sp-link", onclick: async () => confirm(`把 ${formatMoney(t.amount, cur2)} 退还给${other}？`) && (phone.toast((await app.respondTransfer(t.id, "return")).ok ? "已退还" : "退还失败"), render()) }, "退还")
-          ) : null,
-          t.status === "accepted" && incoming ? h("div", { class: "sp-hint sp-center" }, "已存入零钱") : null,
-          !incoming && t.status === "pending" ? h("div", { class: "sp-hint sp-center" }, "对方收款前，这笔钱在零钱里冻结；对方退还后自动解冻。") : null
-        )
-      );
-    };
-    render();
-    return { el: el2, update: render };
-  };
-}
-function walletView(phone) {
-  const app = phone.app;
-  const body = h("div", { class: "sp-app-body sp-form" });
-  let tab = "balance";
-  let month = "";
-  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
-  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "钱包"), seg, body);
-  const render = () => {
-    const s = app.state;
-    if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
-    const w = walletState(s, app.chat());
-    seg.classList.toggle("sp-hidden", !w.initialized);
-    seg.replaceChildren(
-      h("button", { class: tab === "balance" ? "sp-on" : "", onclick: () => (tab = "balance", render()) }, "零钱"),
-      h("button", { class: tab === "bills" ? "sp-on" : "", onclick: () => (tab = "bills", render()) }, "账单")
-    );
-    if (w.initialized && tab === "bills") {
-      const act = document.activeElement;
-      if (act && body.contains(act) && act.tagName === "INPUT") return;
-      return billsBody(phone, body, w.currency, month, (m) => (month = m, render()));
-    }
-    if (!w.initialized) {
-      if (body.querySelector(".sp-wallet-init")) return;
-      const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "例如 2000 或 0" });
-      const cur2 = h("input", { class: "sp-field", value: "¥", maxlength: 4 });
-      body.replaceChildren(
-        h("div", { class: "sp-section-title sp-wallet-init" }, "设置初始余额"),
-        h("p", { class: "sp-hint" }, "按角色卡或世界书的设定填写。只在这个聊天（分支）里设置一次，之后余额只会随转账和修正记录变化。"),
-        h("label", { class: "sp-label" }, "初始余额", amt),
-        h("label", { class: "sp-label" }, "货币符号", cur2),
-        h("button", { class: "sp-btn-primary", onclick: async () => {
-          const r = await app.initWallet(amt.value, cur2.value);
-          phone.toast(r.ok ? "已设置" : r.reason);
-          render();
-        } }, "确定")
-      );
-      return;
-    }
-    body.replaceChildren(
-      h(
-        "div",
-        { class: "sp-wallet-card" },
-        h("div", { class: "sp-wallet-label" }, "零钱"),
-        h("div", { class: "sp-wallet-amt" }, formatMoney(w.balance, w.currency)),
-        h("div", { class: "sp-wallet-sub" }, `可用 ${formatMoney(w.available, w.currency)}`, w.frozen ? ` · 待对方领取 ${formatMoney(w.frozen, w.currency)}` : "")
-      ),
-      h("div", { class: "sp-section-title" }, "交易记录"),
-      w.ledger.length ? h(
-        "ul",
-        { class: "sp-list sp-rounded" },
-        w.ledger.map(
-          (l) => h("li", null, h("div", { class: "sp-row sp-ledger" }, h("span", { class: "sp-ledger-label" }, l.label), h("span", { class: `sp-ledger-amt${l.delta > 0 ? " sp-income" : ""}${l.status === "frozen" ? " sp-frozen" : ""}` }, `${l.delta > 0 ? "+" : ""}${formatMoney(l.delta, w.currency)}`)))
-        )
-      ) : h("div", { class: "sp-empty" }, "暂无记录"),
-      h(
-        "button",
-        {
-          class: "sp-cell",
-          onclick: async () => {
-            const v = await sheet(phone, "修正余额", [{ label: "增减金额（减少写负数，如 -20）" }, { label: "修正原因" }], "记录修正");
-            if (!v) return;
-            const r = await app.adjustWallet(v[0] ?? "", v[1] ?? "");
-            phone.toast(r.ok ? "已记录修正" : r.reason);
-            render();
-          }
-        },
-        "修正余额（留下修正记录）"
-      ),
-      h("p", { class: "sp-hint" }, "红包、转账、购物和退款都会自动记在这里；“账单”里按月份和分类统计。")
-    );
-  };
-  render();
-  return { el: el2, update: render };
-}
-function momentsBody(phone, rootEl) {
-  const app = phone.app;
-  const feed = h("div", { class: "sp-feed" });
-  const user = app.state?.me?.nickname || names().user;
-  const meName = h("span", { class: "sp-moments-name" }, user);
-  const meAv = h("button", { class: "sp-moments-av", "aria-label": "我的资料", onclick: () => phone.meViewFactory && phone.creating.push(phone.meViewFactory) });
-  const cover2 = h("div", { class: "sp-moments-cover", title: "更换封面：我 → 个人资料" }, h("div", { class: "sp-moments-me" }, meName, meAv));
-  const el2 = h("div", { class: "sp-moments" }, cover2, feed);
-  const syncCover = () => {
-    const s = app.state;
-    if (!s) return;
-    meName.textContent = s.me?.nickname || names().user;
-    meAv.replaceChildren(pav(s, "user", 64));
-    void imageUrl(s.me?.cover).then((u) => {
-      if (u) cover2.style.backgroundImage = `url("${u}")`;
-      else cover2.style.removeProperty("background-image");
-    });
-  };
-  let commentBar = null;
-  const openComment = (m, replyTo) => {
-    commentBar?.remove();
-    const input = h("input", { class: "sp-input", placeholder: replyTo ? `回复 ${replyTo.name}` : "评论", "aria-label": "评论" });
-    const submit = async () => {
-      const t = input.value.trim();
-      if (!t) return;
-      const r = await app.comment(m.id, t, replyTo?.id);
-      if (!r.ok) return phone.toast(r.reason);
-      commentBar?.remove();
-      commentBar = null;
-    };
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        void submit();
-      }
-    });
-    commentBar = h("div", { class: "sp-composer sp-comment-bar" }, input, h("button", { class: "sp-send", "aria-label": "发送评论", onclick: () => void submit() }, icon("send", 18)));
-    rootEl.append(commentBar);
-    input.focus();
-  };
-  const post = (m) => {
-    const s = app.state;
-    const name = (id) => id === "user" ? s.me?.nickname || names().user : displayName(s, id);
-    const actionMenu = h("div", { class: "sp-moment-pop sp-hidden" });
-    const liked = m.likes.includes("user");
-    actionMenu.append(
-      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.toggleLike(m.id)) }, icon("heart2", 15), liked ? "取消" : "赞"),
-      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), openComment(m)) }, icon("comment", 15), "评论"),
-      h(
-        "button",
-        {
-          onclick: () => {
-            actionMenu.classList.add("sp-hidden");
-            openShare(phone, { source: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), author: name(m.actor), ref: m.id });
-          }
-        },
-        icon("share", 15),
-        "分享"
-      ),
-      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.addFav({ kind: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), from: name(m.actor), ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason))) }, icon("star", 15), "收藏"),
-      m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), confirm("删除这条动态？只从你的手机移除。") && void app.deleteMessage(m.id)) }, icon("close", 13), "删除") : ""
-    );
-    return h(
-      "article",
-      { class: "sp-moment" },
-      h("button", { class: "sp-moment-av", "aria-label": `${name(m.actor)}的资料`, onclick: () => m.actor === "user" ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(m.actor)) }, pav(s, m.actor, 42)),
-      h(
-        "div",
-        { class: "sp-moment-main" },
-        h("div", { class: "sp-moment-name" }, name(m.actor)),
-        m.text ? h("div", { class: "sp-moment-text" }, m.text) : null,
-        m.image ? h("div", { class: "sp-moment-img" }, icon("photo", 22), h("span", null, m.image)) : null,
-        h(
-          "div",
-          { class: "sp-moment-meta" },
-          h("span", null, m.visibility === "private" ? "仅自己可见" : ""),
-          h("button", { class: "sp-moment-more", "aria-label": "点赞或评论", onclick: () => actionMenu.classList.toggle("sp-hidden") }, "··"),
-          actionMenu
-        ),
-        m.likes.length || m.comments.length ? h(
-          "div",
-          { class: "sp-moment-box" },
-          m.likes.length ? h("div", { class: "sp-moment-likes" }, icon("heart2", 13), h("span", null, m.likes.map(name).join("，"))) : null,
-          m.comments.map((c) => {
-            const target = c.replyTo ? m.comments.find((x) => x.eventId === c.replyTo) : void 0;
-            return h(
-              "button",
-              { class: "sp-moment-comment", onclick: () => c.actor !== "user" && openComment(m, { id: c.eventId, name: name(c.actor) }) },
-              h("b", null, name(c.actor)),
-              target ? h("span", null, " 回复 ", h("b", null, name(target.actor))) : null,
-              `：${c.text}`
-            );
-          })
-        ) : null
-      )
-    );
-  };
-  const update = () => {
-    const s = app.state;
-    if (!s) return feed.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
-    syncCover();
-    const list = visibleMoments(s, app.chat());
-    feed.replaceChildren(...list.length ? list.map(post) : [h("div", { class: "sp-empty" }, "还没有动态。点右上角相机发一条吧。")]);
-  };
-  const compose2 = async () => {
-    const v = await sheet(
-      phone,
-      "发朋友圈",
-      [
-        { label: "这一刻的想法", multiline: true },
-        { label: "配图（可选，用文字描述）", placeholder: "例如：海边的日落" }
-      ],
-      "发表",
-      { label: "仅自己可见", key: "private" }
-    );
-    if (!v) return;
-    const r = await app.postMoment(v[0] ?? "", v[1] ?? "", v[2] === "private" ? "private" : "all");
-    if (!r.ok) phone.toast(r.reason);
-  };
-  const refresh = () => {
-    const wait = app.refreshWait({ moments: true });
-    if (wait > 0) return phone.toast(`刷新冷却中，${Math.ceil(wait / 1e3)} 秒后再试`);
-    void app.refresh({ moments: true });
-  };
-  update();
-  return { el: el2, update, compose: compose2, refresh };
-}
-var seenKey = () => `stphone:moments-seen:${chatKey()}`;
-function newMomentsCount(a, chat) {
-  let seen = 0;
-  try {
-    seen = Number(localStorage.getItem(seenKey()) ?? 0);
-  } catch {
-  }
-  return visibleMoments(a, chat).filter((m) => m.actor !== "user" && m.seq > seen).length;
-}
-function momentsView(phone) {
-  const app = phone.app;
-  const scroller = h("div", { class: "sp-app-body" });
-  const el2 = h("div", { class: "sp-app-screen" });
-  const mb = momentsBody(phone, el2);
-  scroller.append(mb.el);
-  el2.append(
-    nav(
-      phone,
-      "朋友圈",
-      h("button", { class: "sp-nav-btn", title: "刷新朋友圈（调用一次模型）", "aria-label": "刷新朋友圈", onclick: () => mb.refresh() }, icon("refresh")),
-      h("button", { class: "sp-nav-btn", title: "发朋友圈", "aria-label": "发朋友圈", onclick: () => mb.compose() }, icon("photo"))
-    ),
-    scroller
-  );
-  const markSeen = () => {
-    const s = app.state;
-    if (!s) return;
-    const max = Math.max(0, ...visibleMoments(s, app.chat()).map((m) => m.seq));
-    try {
-      localStorage.setItem(seenKey(), String(max));
-    } catch {
-    }
-  };
-  markSeen();
-  return {
-    el: el2,
-    update: () => {
-      mb.update();
-      if (phone.paneVisible(phone.creating)) markSeen();
-    },
-    personId: "moments"
-  };
-}
-function billsBody(phone, body, currency, month, setMonth) {
-  const app = phone.app;
-  const s = app.state;
-  const rows = billRows(s, app.chat());
-  const months = [.../* @__PURE__ */ new Set([monthKey(storyNow(s, app.chat()).minutes), ...rows.map((r) => monthKey(r.at))])].sort().reverse();
-  const m = month && months.includes(month) ? month : months[0];
-  const sum = monthSummary(rows, m);
-  const money = (c) => formatMoney(c, currency);
-  const budget = s.bills?.budget;
-  const max = Math.max(1, ...sum.cats.map((c) => c[1]));
-  let kind = "out";
-  let cat = BILL_CATS[0];
-  const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "金额，例如 12.5" });
-  const note = h("input", { class: "sp-field", placeholder: "备注（可选），例如 食堂午饭" });
-  const also = h("input", { type: "checkbox", class: "sp-check" });
-  const cats = h("div", { class: "sp-cal-kinds" });
-  const drawCats = () => cats.replaceChildren(...BILL_CATS.map((c) => h("button", { class: `sp-chip${c === cat ? " sp-on" : ""}`, onclick: () => (cat = c, drawCats()) }, c)));
-  drawCats();
-  const kinds = h("div", { class: "sp-cal-kinds" });
-  const drawKinds = () => kinds.replaceChildren(h("button", { class: `sp-chip${kind === "out" ? " sp-on" : ""}`, onclick: () => (kind = "out", drawKinds()) }, "支出"), h("button", { class: `sp-chip${kind === "in" ? " sp-on" : ""}`, onclick: () => (kind = "in", drawKinds()) }, "收入"));
-  drawKinds();
-  const [y, mo] = m.split("-");
-  body.replaceChildren(
-    ...nn(
-      h("div", { class: "sp-shop-cats" }, months.map((x) => h("button", { class: `sp-chip${x === m ? " sp-on" : ""}`, onclick: () => setMonth(x) }, `${x.split("-")[0]}年${Number(x.split("-")[1])}月`))),
-      h(
-        "div",
-        { class: "sp-wallet-card sp-bill-card" },
-        h("div", { class: "sp-wallet-label" }, `${y}年${Number(mo)}月 支出`),
-        h("div", { class: "sp-wallet-amt" }, money(sum.out)),
-        h("div", { class: "sp-wallet-sub" }, `收入 ${money(sum.inc)}${budget ? ` · 预算 ${money(budget)}，${sum.out > budget ? `超出 ${money(sum.out - budget)}` : `还剩 ${money(budget - sum.out)}`}` : ""}`),
-        budget ? h("div", { class: "sp-w-bar" }, h("i", { style: { width: `${Math.min(100, sum.out / budget * 100)}%`, background: sum.out > budget ? "#e5484d" : "" } })) : null
-      ),
-      sum.cats.length ? h(
-        "div",
-        { class: "sp-bill-cats" },
-        sum.cats.map(([c, v]) => h("div", { class: "sp-bill-cat" }, h("span", null, c), h("i", null, h("b", { style: { width: `${v / max * 100}%` } })), h("span", null, money(v))))
-      ) : null,
-      h("div", { class: "sp-section-title" }, "记一笔（手机外的花销，比如现金、线下吃饭）"),
-      h("div", { class: "sp-bill-form" }, kinds, cats, amt, note, h("label", { class: "sp-check-row" }, also, "同时从钱包余额里加减（会留一条修正记录）"), h(
-        "button",
-        {
-          class: "sp-btn-primary",
-          onclick: async () => {
-            const r = await app.addBill(amt.value, kind, cat, note.value, also.checked);
-            phone.toast(r.ok ? "已记下" : r.reason);
-          }
-        },
-        "记下"
-      )),
-      h("div", { class: "sp-section-title" }, "明细"),
-      sum.rows.length ? h(
-        "ul",
-        { class: "sp-list sp-rounded" },
-        sum.rows.map(
-          (r) => h(
-            "li",
-            null,
-            h(
-              "div",
-              { class: "sp-row sp-ledger" },
-              h("span", { class: "sp-ledger-label" }, h("span", { class: "sp-bill-tag" }, r.cat), r.label),
-              h("span", { class: `sp-ledger-amt${r.amount > 0 ? " sp-income" : ""}` }, `${r.amount > 0 ? "+" : ""}${money(r.amount)}`),
-              r.manual ? h("button", { class: "sp-mini-btn", onclick: () => confirm("删除这条记账？（钱包余额不会自动改回）") && void app.removeBill(r.id) }, "删除") : null
-            )
-          )
-        )
-      ) : h("div", { class: "sp-empty" }, "这个月还没有记录"),
-      h("button", { class: "sp-cell", onclick: async () => {
-        const v = await sheet(phone, "每月预算", [{ label: "金额（留空取消预算）", value: budget ? String(budget / 100) : "" }], "保存");
-        if (!v) return;
-        const r = await app.setBudget(v[0] ?? "");
-        phone.toast(r.ok ? "已保存" : r.reason);
-      } }, "设置每月预算"),
-      h("p", { class: "sp-hint" }, "账单直接读钱包的流水，不会重复记；手动记的默认不改余额，勾选后才会同时修正余额。")
-    )
-  );
-}
-
-// src/ui/library.ts
-var kindLabel = (k) => ASSET_KINDS.find((x) => x.id === k)?.label ?? "其他";
-function thumb(id, cls = "sp-lib-img") {
-  const el2 = h("span", { class: cls });
-  void imageUrl(id).then((u) => u && (el2.style.backgroundImage = `url("${u}")`));
-  return el2;
-}
-async function editAsset(phone, a, after) {
-  const fields = [{ label: "名字", value: a.name }, ...a.kind === "sticker" ? [{ label: "表情含义（模型只看得到这个）", value: a.meaning ?? "" }] : []];
-  const v = await sheet(phone, "编辑素材", fields, "保存", { label: "删除这张图片", key: "delete" });
-  if (!v) return;
-  if (v.at(-1) === "delete") {
-    if (!confirm(`删除「${a.name}」？正在使用它的地方会恢复默认。`)) return;
-    await deleteImage(a.id);
-    phone.settings.stickers = phone.settings.stickers.filter((s) => s.id !== a.id);
-    saveSettings();
-  } else {
-    await updateImage(a.id, { name: v[0] ?? a.name, ...a.kind === "sticker" ? { meaning: v[1] ?? "" } : {} });
-    if (a.kind === "sticker") {
-      const st = phone.settings.stickers.find((s) => s.id === a.id);
-      if (st && v[1]?.trim()) st.meaning = v[1].trim().slice(0, 20);
-      saveSettings();
-    }
-  }
-  after();
-}
-async function uploadAssets(phone, kind, multiple = true) {
-  try {
-    return await pickImages(kind, multiple);
-  } catch (e) {
-    phone.toast(e.message);
-    return [];
-  }
-}
-function chooseImage(phone, kind, title = `选择${kindLabel(kind)}`, current) {
-  return new Promise((resolve) => {
-    const pane = phone.activePane;
-    let showAll = false;
-    const grid2 = h("div", { class: "sp-lib-grid" });
-    const close = (v) => {
-      mask.remove();
-      resolve(v);
-    };
-    const render = async () => {
-      const list = await listImages(showAll ? void 0 : kind);
-      grid2.replaceChildren(
-        h(
-          "button",
-          {
-            class: "sp-lib-tile sp-lib-add",
-            onclick: async () => {
-              const ids = await uploadAssets(phone, kind);
-              if (ids.length === 1) return close(ids[0]);
-              void render();
-            }
-          },
-          h("span", { class: "sp-lib-img" }, icon("plus", 24)),
-          h("span", { class: "sp-lib-name" }, "上传新的")
-        ),
-        ...list.map((a) => {
-          const tile = h(
-            "button",
-            { class: `sp-lib-tile${a.id === current ? " sp-on" : ""}`, title: `${a.name}（右键编辑）`, onclick: () => close(a.id) },
-            thumb(a.id),
-            h("span", { class: "sp-lib-name" }, a.name || "未命名"),
-            showAll ? h("span", { class: "sp-lib-kind" }, kindLabel(a.kind)) : null
-          );
-          tile.addEventListener("contextmenu", (e) => {
-            e.preventDefault();
-            void editAsset(phone, a, () => void render());
-          });
-          return tile;
-        })
-      );
-    };
-    const mask = h(
-      "div",
-      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(null) },
-      h(
-        "div",
-        { class: "sp-sheet sp-lib-sheet", role: "dialog", "aria-label": title },
-        h("div", { class: "sp-sheet-title sp-row-between" }, h("span", null, title), h("button", { class: "sp-mini-btn", onclick: (e) => (showAll = !showAll, e.currentTarget.textContent = showAll ? `只看${kindLabel(kind)}` : "全部素材", void render()) }, "全部素材")),
-        grid2,
-        h("p", { class: "sp-hint" }, "上传的图片会一直保存在这台设备的浏览器里，关掉网页也不会消失。右键图片可以改名或删除。"),
-        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"), current ? h("button", { class: "sp-btn-plain sp-danger", onclick: () => close("") }, "不用图片") : null)
-      )
-    );
-    pane.el.append(mask);
-    void render();
-  });
-}
-function libraryView(phone) {
-  let kind = "all";
-  const tabs = h("div", { class: "sp-lib-tabs" });
-  const grid2 = h("div", { class: "sp-lib-grid" });
-  const usage = h("p", { class: "sp-hint" });
-  const render = async () => {
-    tabs.replaceChildren(
-      ...[{ id: "all", label: "全部" }, ...ASSET_KINDS].map((k) => h("button", { class: `sp-chip${kind === k.id ? " sp-on" : ""}`, onclick: () => (kind = k.id, void render()) }, k.label))
-    );
-    const list = await listImages(kind === "all" ? void 0 : kind);
-    grid2.replaceChildren(
-      h(
-        "button",
-        {
-          class: "sp-lib-tile sp-lib-add",
-          onclick: async () => {
-            let k = kind;
-            if (k === "all") {
-              const v = await sheet(phone, "上传到哪一类？", [{ label: `分类：${ASSET_KINDS.map((x) => x.label).join(" / ")}`, value: "壁纸" }], "选择图片");
-              if (!v) return;
-              k = ASSET_KINDS.find((x) => x.label === v[0]?.trim())?.id ?? "other";
-            }
-            const ids = await uploadAssets(phone, k);
-            if (ids.length) phone.toast(`已保存 ${ids.length} 张`);
-            void render();
-          }
-        },
-        h("span", { class: "sp-lib-img" }, icon("plus", 24)),
-        h("span", { class: "sp-lib-name" }, "上传")
-      ),
-      ...list.map(
-        (a) => h("button", { class: "sp-lib-tile", title: "点击编辑", onclick: () => void editAsset(phone, a, () => void render()) }, thumb(a.id), h("span", { class: "sp-lib-name" }, a.name || "未命名"), kind === "all" ? h("span", { class: "sp-lib-kind" }, kindLabel(a.kind)) : null)
-      )
-    );
-    try {
-      const e = await navigator.storage?.estimate?.();
-      usage.textContent = `共 ${list.length} 张${e?.usage ? `，本站已用约 ${(e.usage / 1024 / 1024).toFixed(1)}MB` : ""}。图片保存在这台设备的浏览器里，关掉网页不会消失；换电脑或清除网站数据前请先导出。`;
-    } catch {
-      usage.textContent = "";
-    }
-  };
-  const el2 = h(
-    "div",
-    { class: "sp-app-screen" },
-    nav(phone, "素材库"),
-    h(
-      "div",
-      { class: "sp-app-body sp-form" },
-      tabs,
-      grid2,
-      usage,
-      h("div", { class: "sp-section-title" }, "备份与分享"),
-      h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => void exportPack(phone) }, h("span", { class: "sp-cell-text" }, "导出素材和装扮方案")), h("button", { class: "sp-cell sp-cell-row", onclick: () => void importPack(phone).then(render) }, h("span", { class: "sp-cell-text" }, "导入（别人分享的或自己备份的）"))),
-      h("p", { class: "sp-hint" }, "导出的是一个 .json 文件，包含所有图片、表情含义和装扮方案。发给别人后，对方在这里导入就能用。")
-    )
-  );
-  void render();
-  return { el: el2 };
-}
-async function exportPack(phone) {
-  const images = await exportImages();
-  const pack = { format: "stphone-pack", v: 1, images, stickers: phone.settings.stickers, outfits: phone.settings.outfits };
-  const blob = new Blob([JSON.stringify(pack)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `特蕾莎小手机素材-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
-  phone.toast(`已导出 ${images.length} 张图片、${phone.settings.outfits.length} 个装扮方案`);
-}
-function importPack(phone) {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,application/json";
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return resolve();
-      try {
-        const pack = JSON.parse(await f.text());
-        if (pack?.format !== "stphone-pack") throw new Error("不是小手机的素材包");
-        const n = await importImages(Array.isArray(pack.images) ? pack.images : []);
-        const s = phone.settings;
-        for (const st of Array.isArray(pack.stickers) ? pack.stickers : []) if (st?.id && st.meaning && !s.stickers.some((x) => x.id === st.id)) s.stickers.push({ id: String(st.id), meaning: String(st.meaning).slice(0, 20) });
-        let m = 0;
-        for (const o of Array.isArray(pack.outfits) ? pack.outfits : []) {
-          if (!o?.id || !o.theme || s.outfits.some((x) => x.id === o.id)) continue;
-          s.outfits.push({ id: String(o.id), name: String(o.name ?? "导入的方案").slice(0, 20), theme: o.theme, created: Date.now() });
-          m++;
-        }
-        saveSettings();
-        phone.toast(`导入了 ${n} 张图片、${m} 个装扮方案`);
-      } catch (e) {
-        phone.toast(`导入失败：${e.message}`);
-      }
-      resolve();
-    };
-    input.click();
-  });
-}
-var MEANING_CHIPS = ["开心", "大笑", "委屈", "哭哭", "生气", "无语", "害羞", "撒娇", "得意", "震惊", "疑惑", "思考", "困了", "摸鱼", "加油", "好的", "谢谢", "抱抱", "亲亲", "喜欢你", "晚安", "早安", "拜拜", "敷衍", "尴尬", "求求了"];
-function askMeaning(phone, id, current = "") {
-  return new Promise((resolve) => {
-    const pane = phone.activePane;
-    const input = h("input", { class: "sp-field", value: current, placeholder: "这个表情是什么意思？", maxlength: 20 });
-    const close = (v) => {
-      mask.remove();
-      resolve(v);
-    };
-    const mask = h(
-      "div",
-      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(null) },
-      h(
-        "div",
-        { class: "sp-sheet", role: "dialog", "aria-label": "表情含义" },
-        h("div", { class: "sp-sheet-title" }, "这个表情是什么意思？"),
-        h("div", { class: "sp-meaning-head" }, thumb(id, "sp-lib-img sp-meaning-img"), h("p", { class: "sp-hint" }, "模型看不到图片，只能看到你写的含义，人物发表情时按含义来挑。可以点下面的常用词，也可以自己写。")),
-        input,
-        h("div", { class: "sp-chips" }, MEANING_CHIPS.map((c) => h("button", { class: "sp-chip", onclick: () => (input.value = c, input.focus()) }, c))),
-        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "先不写（只自己看）"), h("button", { class: "sp-btn-primary", onclick: () => close(input.value.trim() || null) }, "保存"))
-      )
-    );
-    pane.el.append(mask);
-    input.focus();
-  });
-}
-async function addStickers(phone) {
-  const ids = await uploadAssets(phone, "sticker");
-  let n = 0;
-  for (const id of ids) {
-    const meaning = await askMeaning(phone, id);
-    if (meaning) {
-      await updateImage(id, { meaning });
-      phone.settings.stickers = [{ id, meaning: meaning.slice(0, 20) }, ...phone.settings.stickers.filter((s) => s.id !== id)];
-      n++;
-    }
-  }
-  saveSettings();
-  return ids.length;
-}
-async function editMeaning(phone, id, current = "") {
-  const meaning = await askMeaning(phone, id, current);
-  if (!meaning) return null;
-  await updateImage(id, { meaning });
-  phone.settings.stickers = [{ id, meaning: meaning.slice(0, 20) }, ...phone.settings.stickers.filter((s) => s.id !== id)];
-  saveSettings();
-  return meaning;
-}
-async function myStickers(phone) {
-  const lib = await listImages("sticker");
-  const byId = new Map(phone.settings.stickers.map((s) => [s.id, s.meaning]));
-  const out = lib.map((a) => ({ id: a.id, name: a.name, meaning: byId.get(a.id) ?? a.meaning ?? "" }));
-  for (const s of phone.settings.stickers) if (!out.some((x) => x.id === s.id)) out.push({ id: s.id, name: s.meaning, meaning: s.meaning });
-  return out;
 }
 
 // src/ui/square-app.ts
@@ -12582,19 +10391,41 @@ function bookView(bookId) {
 }
 
 // src/ui/mail-app.ts
+function partyAv(s, m, side, size) {
+  const id = side === "from" ? m.from : m.to;
+  if (id === "ext") {
+    const a = avatar(m.ext?.name ?? "?", size);
+    a.classList.add("sp-ml-extav");
+    a.dataset.cat = m.cat;
+    return a;
+  }
+  return pav(s, id, size);
+}
+var who2 = (s) => (id) => displayName(s, id);
 function mailApp(phone) {
   const pane = phone.creating;
   const app = phone.app;
   const wide = pane.width >= WIDE;
   let box = "in";
+  let filter = "all";
   const body = h("div", { class: "sp-app-body sp-ml" });
   const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const chips = h("div", { class: "sp-ml-chips" });
   const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一封信")) : null;
   const open = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
-  const master = h("div", { class: "sp-master" }, nav(phone, "信件", h("button", { class: "sp-nav-btn", "aria-label": "写信", title: "写信", onclick: () => open(composeView({})) }, icon("edit"))), seg, body);
+  const fetchBtn = h("button", { class: "sp-nav-btn", "aria-label": "收取邮件", title: "收取邮件（学校、公司、平台等外部来信）", onclick: () => void app.fetchMail().then(render) }, icon("refresh"));
+  const master = h(
+    "div",
+    { class: "sp-master" },
+    nav(phone, "信件", fetchBtn, h("button", { class: "sp-nav-btn", "aria-label": "我的邮箱", title: "我的邮箱地址和签名", onclick: () => open(mailMeView) }, icon("me")), h("button", { class: "sp-nav-btn", "aria-label": "写信", title: "写信", onclick: () => open(composeView({})) }, icon("edit"))),
+    seg,
+    chips,
+    body
+  );
   const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
   const render = () => {
     const s = app.state;
+    fetchBtn.classList.toggle("sp-spin", app.mailBusy);
     if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
     const { mails, now: now2 } = app.mails();
     const read = new Set(s.mailRead ?? []);
@@ -12604,31 +10435,47 @@ function mailApp(phone) {
       h("button", { class: box === "in" ? "sp-on" : "", onclick: () => (box = "in", render()) }, `收件箱${unread ? ` · ${unread}` : ""}`),
       h("button", { class: box === "out" ? "sp-on" : "", onclick: () => (box = "out", render()) }, "已寄出")
     );
-    const list = box === "in" ? inbox : mails.filter((m) => m.from === "user");
+    const cats = new Set(inbox.map((m) => m.from === "ext" ? m.cat : "people"));
+    const filters = ["all", "people", "school", "work", "personal", "service", "other"];
+    const label = (f) => f === "all" ? "全部" : f === "people" ? "联系人" : f === "personal" ? "其他个人" : MAIL_CATS[f];
+    chips.replaceChildren(...box === "in" && cats.size > 1 ? filters.filter((f) => f === "all" || cats.has(f)).map((f) => h("button", { class: `sp-chip${filter === f ? " sp-on" : ""}`, onclick: () => (filter = f, render()) }, label(f))) : []);
+    const inFilter = (m) => filter === "all" || (filter === "people" ? m.from !== "ext" : m.from === "ext" && m.cat === filter);
+    const list = box === "in" ? inbox.filter(inFilter) : mails.filter((m) => m.from === "user");
     body.replaceChildren(
       list.length ? h(
         "ul",
         { class: "sp-ml-list" },
         list.map((m) => {
-          const other = box === "in" ? m.from : m.to;
+          const sideOf = box === "in" ? "from" : "to";
           return h(
             "li",
             null,
             h(
               "button",
               { class: `sp-ml-item${box === "in" && !read.has(m.id) ? " sp-ml-new" : ""}`, onclick: () => open(readView(m.id)) },
-              pav(s, other, 40),
+              partyAv(s, m, sideOf, 40),
               h(
                 "div",
                 { class: "sp-ml-main" },
-                h("div", { class: "sp-ml-top" }, h("b", null, displayName(s, other)), h("time", null, box === "out" && !m.delivered ? `在路上 · 约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时` : chatTimeLabel(m.delivered ? m.arrive : m.at, now2))),
+                h(
+                  "div",
+                  { class: "sp-ml-top" },
+                  h("b", null, mailPartyName(m, sideOf, who2(s), "我")),
+                  m.from === "ext" || m.to === "ext" ? h("span", { class: "sp-ml-tag", dataset: { cat: m.cat } }, MAIL_CATS[m.cat]) : null,
+                  m.lang ? h("span", { class: "sp-ml-tag" }, m.lang.toUpperCase()) : null,
+                  h("time", null, box === "out" && !m.delivered ? `在路上 · 约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时` : chatTimeLabel(m.delivered ? m.arrive : m.at, now2))
+                ),
                 h("div", { class: "sp-ml-subject" }, icon(m.style === "email" ? "mail" : "note", 13), m.subject || (m.style === "email" ? "（无主题）" : "一封信")),
-                h("div", { class: "sp-ml-preview" }, m.body.replace(/\s+/g, " ").slice(0, 60))
+                h("div", { class: "sp-ml-preview" }, (m.translation ?? m.body).replace(/\s+/g, " ").slice(0, 60))
               )
             )
           );
         })
-      ) : h("div", { class: "sp-empty" }, box === "in" ? "还没有收到信。人物有长话要说时会写给你；你寄出的信送到后，对方也可能回信。" : "还没寄过信。点右上角写一封：邮件几乎马上送到，书信要按距离走上几天（剧情时间）。")
+      ) : h(
+        "div",
+        { class: "sp-empty" },
+        box === "in" ? filter !== "all" ? "这个分类里没有信" : "还没有收到信。人物有长话要说时会写给你；点右上角的刷新可以收取学校、公司、平台、国外朋友这些外部来信（按你的身份和世界观来，可能没有）。" : "还没寄过信。点右上角写一封：可以写给联系人，也可以写给任意邮箱地址；邮件几乎马上送到，书信要按距离走上几天（剧情时间）。"
+      )
     );
   };
   render();
@@ -12647,6 +10494,7 @@ function readView(id) {
     const app = phone.app;
     const body = h("div", { class: "sp-app-body sp-ml-read" });
     const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "信"), body);
+    let showOrig = true;
     const render = () => {
       const s = app.state;
       if (!s) return;
@@ -12654,34 +10502,47 @@ function readView(id) {
       const m = mails.find((x) => x.id === id);
       if (!m) return body.replaceChildren(h("div", { class: "sp-empty" }, "这封信已失效（剧情回退了）"));
       if (m.to === "user" && m.delivered) app.markMailRead(m.id);
-      const fromName = m.from === "user" ? "我" : displayName(s, m.from);
-      const toName = m.to === "user" ? "我" : displayName(s, m.to);
-      const other = m.from === "user" ? m.to : m.from;
+      const fromName = mailPartyName(m, "from", who2(s), "我");
+      const toName = mailPartyName(m, "to", who2(s), "我");
+      const addr = (side) => (side === "from" ? m.from : m.to) === "ext" && m.ext?.addr ? ` <${m.ext.addr}>` : (side === "from" ? m.from : m.to) === "user" && s.me?.email ? ` <${s.me.email}>` : "";
       const thread = mails.filter((x) => x.replyTo === m.eventId || m.replyTo === x.eventId);
+      const text = m.translation && !showOrig ? m.translation : m.body;
+      const trans = m.translation ? h("button", { class: "sp-ml-trans", onclick: () => (showOrig = !showOrig, render()) }, icon("globe", 13), showOrig ? "翻译成中文" : `显示原文（${m.lang?.toUpperCase()}）`) : null;
+      const replyPre = {
+        to: m.from === "user" ? m.to : m.from,
+        style: m.style,
+        replyTo: m.eventId,
+        subject: m.subject ? `${m.lang && !/^zh/i.test(m.lang) ? "Re: " : "回复："}${m.subject.replace(/^(回复：|Re:\s*)/i, "")}` : "",
+        ...m.ext ? { ext: m.ext, cat: m.cat } : {}
+      };
       body.replaceChildren(
         ...nn(
           m.style === "email" ? h(
             "div",
             { class: "sp-ml-email" },
             h("h2", null, m.subject || "（无主题）"),
-            h("div", { class: "sp-ml-head" }, pav(s, m.from, 36), h("div", null, h("b", null, fromName), h("div", { class: "sp-row-sub" }, `发给 ${toName} · ${chatTimeLabel(m.at, now2)}`))),
-            h("div", { class: "sp-ml-text" }, m.body)
+            h("div", { class: "sp-ml-head" }, partyAv(s, m, "from", 36), h("div", null, h("b", null, fromName), h("small", { class: "sp-ml-addr" }, addr("from")), h("div", { class: "sp-row-sub" }, `发给 ${toName}${addr("to")} · ${chatTimeLabel(m.at, now2)}`))),
+            trans,
+            h("div", { class: "sp-ml-text" }, text)
           ) : h(
             "div",
             { class: "sp-ml-paper", dataset: { paper: m.paper } },
             m.subject ? h("div", { class: "sp-ml-ptitle" }, m.subject) : null,
-            h("div", { class: "sp-ml-text" }, m.body),
+            trans,
+            h("div", { class: "sp-ml-text" }, text),
             h("div", { class: "sp-ml-sign" }, fromName, h("small", null, chatTimeLabel(m.at, now2)))
           ),
-          m.from === "user" && !m.delivered ? h("p", { class: "sp-hint" }, `还在路上，约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后（剧情时间）送到。送到之前 TA 不知道信里写了什么。`) : null,
+          m.from === "user" && !m.delivered ? h("p", { class: "sp-hint" }, `还在路上，约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后（剧情时间）送到。送到之前对方不知道信里写了什么。`) : null,
           thread.length ? h("div", { class: "sp-section-title" }, "往来") : null,
-          ...thread.map((x) => h("button", { class: "sp-ml-thread", onclick: () => phone.openDetail(phone.activePane, readView(x.id)) }, `${x.from === "user" ? "我" : displayName(s, x.from)}：${x.subject || x.body.slice(0, 20)}`)),
+          ...thread.map((x) => h("button", { class: "sp-ml-thread", onclick: () => phone.openDetail(phone.activePane, readView(x.id)) }, `${mailPartyName(x, "from", who2(s), "我")}：${x.subject || x.body.slice(0, 20)}`)),
           h(
             "div",
             { class: "sp-api-row" },
-            m.from !== "user" ? h("button", { class: "sp-btn-primary", onclick: () => phone.openDetail(phone.activePane, composeView({ to: other, style: m.style, replyTo: m.eventId, subject: m.subject ? `回复：${m.subject.replace(/^回复：/, "")}` : "" })) }, m.style === "email" ? "回复" : "回信") : null,
-            h("button", { class: "sp-btn-plain", onclick: () => openShare(phone, { source: "mail", title: m.subject || "一封信", desc: m.body.slice(0, 600), author: fromName }) }, "分享"),
-            h("button", { class: "sp-btn-plain", onclick: () => void app.addFav({ kind: "note", title: m.subject || `${fromName}的信`, desc: m.body.slice(0, 1500), from: fromName, ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason)) }, "收藏")
+            m.from !== "user" ? h("button", { class: "sp-btn-primary", onclick: () => phone.openDetail(phone.activePane, composeView(replyPre)) }, m.style === "email" ? "回复" : "回信") : null,
+            h("button", { class: "sp-btn-plain", onclick: () => openShare(phone, { source: "mail", title: m.subject || "一封信", desc: (m.translation ?? m.body).slice(0, 600), author: fromName }) }, "分享"),
+            h("button", { class: "sp-btn-plain", onclick: () => void app.addFav({ kind: "note", title: m.subject || `${fromName}的信`, desc: (m.translation ? `${m.body}
+
+（翻译）${m.translation}` : m.body).slice(0, 1500), from: fromName, ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason)) }, "收藏")
           )
         )
       );
@@ -12700,12 +10561,29 @@ function composeView(pre) {
     let distance = "near";
     let paper = "plain";
     const contacts = Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status);
+    const known = /* @__PURE__ */ new Map();
+    for (const m of app.mails().mails) if (m.ext) known.set(`${m.ext.name}|${m.ext.addr}`, m.ext);
+    const extName = h("input", { class: "sp-field", placeholder: "收件人名字（例如 教务处、Prof. Smith）", value: pre.ext?.name ?? "" });
+    const extAddr = h("input", { class: "sp-field", placeholder: "邮箱地址（书信写收信地址）", value: pre.ext?.addr ?? "" });
     const subject = h("input", { class: "sp-field", placeholder: "主题（可选）", value: pre.subject ?? "" });
     const text = h("textarea", { class: "sp-field sp-ml-compose", rows: 10, placeholder: "写点什么……" });
+    if (s.me?.mailSign && !pre.replyTo) text.value = `
+
+${s.me.mailSign}`;
     const opts = h("div", { class: "sp-ml-opts" });
     const draw = () => opts.replaceChildren(
       h("div", { class: "sp-label" }, "寄给"),
-      h("div", { class: "sp-shop-tos" }, contacts.length ? contacts.map((p) => h("button", { class: `sp-chip sp-shop-to-chip${to === p.id ? " sp-on" : ""}`, onclick: () => (to = p.id, draw()) }, pav(s, p.id, 18), s.contacts[p.id]?.remark || p.name)) : h("span", { class: "sp-hint" }, "还没有联系人")),
+      h(
+        "div",
+        { class: "sp-shop-tos" },
+        ...contacts.map((p) => h("button", { class: `sp-chip sp-shop-to-chip${to === p.id ? " sp-on" : ""}`, onclick: () => (to = p.id, draw()) }, pav(s, p.id, 18), s.contacts[p.id]?.remark || p.name)),
+        h("button", { class: `sp-chip${to === "ext" ? " sp-on" : ""}`, onclick: () => (to = "ext", draw()) }, icon("globe", 13), " 其他地址")
+      ),
+      ...to === "ext" ? [
+        extName,
+        extAddr,
+        known.size ? h("div", { class: "sp-shop-tos" }, [...known.values()].slice(0, 8).map((k) => h("button", { class: "sp-chip", onclick: () => (extName.value = k.name, extAddr.value = k.addr) }, k.name))) : h("span")
+      ] : [],
       h("div", { class: "sp-label" }, "方式"),
       h(
         "div",
@@ -12723,14 +10601,41 @@ function composeView(pre) {
     draw();
     const send = async () => {
       if (!to) return phone.toast("选一个收信人");
-      const r = await app.sendMail({ to, style, subject: subject.value, body: text.value, distance, paper, ...pre.replyTo ? { replyTo: pre.replyTo } : {} });
+      const ext = to === "ext" ? { name: extName.value.trim(), addr: extAddr.value.trim() } : void 0;
+      const r = await app.sendMail({ to, style, subject: subject.value, body: text.value, distance, paper, ...pre.replyTo ? { replyTo: pre.replyTo } : {}, ...ext ? { ext, cat: pre.cat ?? "personal" } : {} });
       if (!r.ok) return phone.toast(r.reason);
       phone.toast(style === "email" ? "邮件已发送" : `信寄出去了，约 ${Math.round(DISTANCE[distance].minutes / 1440)} 天后送到`);
       back();
     };
-    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, pre.replyTo ? "回信" : "写信", h("button", { class: "sp-nav-text", onclick: () => void send() }, "寄出")), h("div", { class: "sp-app-body sp-form sp-ml-write" }, opts, subject, text, h("p", { class: "sp-hint" }, "信送到之前，对方不知道内容；送到后对方会按自己的作息和性格决定什么时候看、要不要回。")));
+    const from = h("div", { class: "sp-row-sub" }, `发件人：我${s.me?.email ? ` <${s.me.email}>` : "（在“我的邮箱”里可以设置地址和签名）"}`);
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, pre.replyTo ? "回信" : "写信", h("button", { class: "sp-nav-text", onclick: () => void send() }, "寄出")),
+      h("div", { class: "sp-app-body sp-form sp-ml-write" }, from, opts, subject, text, h("p", { class: "sp-hint" }, "信送到之前，对方不知道内容；送到后对方会按自己的作息、性格或办事方式决定什么时候看、要不要回。写给外部地址的邮件，对方也可能自动回复、过几天才回，地址不对会退信。"))
+    );
     return { el: el2 };
   };
+}
+function mailMeView(phone) {
+  const app = phone.app;
+  const s = app.state;
+  const addr = h("input", { class: "sp-field", placeholder: "例如 lin@example.com", value: s?.me?.email ?? "" });
+  const sign = h("textarea", { class: "sp-field", rows: 3, placeholder: "签名（写信时自动加在末尾，可以不写）" });
+  sign.value = s?.me?.mailSign ?? "";
+  const save = async () => {
+    const a = addr.value.trim();
+    if (a && !/^[^\s@]+@[^\s@]+$/.test(a)) return phone.toast("邮箱地址格式不对");
+    const r = await app.setMe({ email: a, mailSign: sign.value.trim().slice(0, 200) });
+    phone.toast(r.ok ? "已保存" : r.reason);
+  };
+  const el2 = h(
+    "div",
+    { class: "sp-app-screen" },
+    nav(phone, "我的邮箱", h("button", { class: "sp-nav-text", onclick: () => void save() }, "保存")),
+    h("div", { class: "sp-app-body sp-form sp-ml-write" }, h("div", { class: "sp-label" }, "邮箱地址"), addr, h("div", { class: "sp-label" }, "签名"), sign, h("p", { class: "sp-hint" }, "外部来信（学校、公司、平台、国外的朋友）按你在酒馆里的用户设定和世界观来；点信件首页右上角的刷新收取。"))
+  );
+  return { el: el2 };
 }
 
 // src/ui/games-app.ts
@@ -12746,10 +10651,10 @@ function gamesApp(phone) {
     if (!s) return;
     const people = Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status).map((p) => ({ id: p.id, name: s.contacts[p.id]?.remark || p.name }));
     if (!people.length) return phone.toast("还没有联系人");
-    const who2 = await pickPerson(phone, `和谁玩${GAME_INFO[kind].name}？`, people);
-    if (!who2) return;
-    const init2 = kind === "gomoku" ? { board: emptyBoard(), level: levelFor(s.people[who2]), moves: 0 } : kind === "chain" ? { mode: "idiom", last: "" } : {};
-    const r = await app.startGame(kind, who2, init2);
+    const who3 = await pickPerson(phone, `和谁玩${GAME_INFO[kind].name}？`, people);
+    if (!who3) return;
+    const init2 = kind === "gomoku" ? { board: emptyBoard(), level: levelFor(s.people[who3]), moves: 0 } : kind === "chain" ? { mode: "idiom", last: "" } : {};
+    const r = await app.startGame(kind, who3, init2);
     if (!r.ok) return phone.toast(r.reason);
     pane.push(gameView(r.eventId));
   };
@@ -12787,7 +10692,7 @@ function gameView(id) {
     const el2 = h("div", { class: "sp-app-screen" }, nav(phone, title), body, bar);
     let busy = false;
     const game = () => app.state?.games?.find((g) => g.id === id);
-    const say = (who2, text) => app.gameUpdate(id, (g) => g.log.push({ who: who2, text: text.slice(0, 400) }));
+    const say = (who3, text) => app.gameUpdate(id, (g) => g.log.push({ who: who3, text: text.slice(0, 400) }));
     const ask = async (task, format, then) => {
       if (busy) return;
       busy = true;
@@ -13198,15 +11103,15 @@ function collectPhotos(phone, assets) {
   if (!a) return out;
   const chat = phone.app.chat();
   const tl = timeline(a, chat);
-  const who2 = (id) => id === "user" ? "我" : displayName(a, id);
+  const who3 = (id) => id === "user" ? "我" : displayName(a, id);
   for (const e of a.events) {
     if (!isEventEffective(a, e, chat) || a.deletedEvents.includes(e.id)) continue;
     if ((e.type === "dm.send" || e.type === "group.send") && e.payload.kind === "image") {
       const key = e.payload.group ? String(e.payload.group) : e.actor === "user" ? String(e.payload.to) : e.actor;
-      out.push({ key: e.id, desc: String(e.payload.text ?? ""), from: who2(e.actor), where: e.payload.group ? "群聊" : "聊天", at: tl.at.get(e.id), event: e, open: () => openConversation(phone, key, !!e.payload.group) });
+      out.push({ key: e.id, desc: String(e.payload.text ?? ""), from: who3(e.actor), where: e.payload.group ? "群聊" : "聊天", at: tl.at.get(e.id), event: e, open: () => openConversation(phone, key, !!e.payload.group) });
     }
   }
-  for (const m of momentStates(a, chat)) if (m.image) out.push({ key: m.id, desc: m.image, from: who2(m.actor), where: "朋友圈", at: tl.at.get(m.id), open: () => openMoments(phone) });
+  for (const m of momentStates(a, chat)) if (m.image) out.push({ key: m.id, desc: m.image, from: who3(m.actor), where: "朋友圈", at: tl.at.get(m.id), open: () => openMoments(phone) });
   for (const p of squareState(a, chat).posts.values()) if (p.image && (p.author === "user" || squareState(a, chat).accounts.get(p.author)?.person)) out.push({ key: p.id, desc: p.image, from: p.author === "user" ? "我" : squareState(a, chat).accounts.get(p.author)?.name ?? "", where: "广场", at: tl.at.get(p.id), open: () => phone.activePane.push(postView(p.id)) });
   return out;
 }
@@ -13292,7 +11197,7 @@ function photoView(p) {
 }
 function searchApp(phone) {
   const pane = phone.creating;
-  const input = h("input", { class: "sp-shop-search-in", placeholder: "搜索联系人、聊天、动态、商品、日程、备忘录…", "aria-label": "搜索" });
+  const input = h("input", { class: "sp-shop-search-in", placeholder: "搜索联系人、聊天、动态、商品、信件、通话、备忘录…", "aria-label": "搜索" });
   const body = h("div", { class: "sp-app-body sp-srch" });
   const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "搜索"), h("div", { class: "sp-srch-bar" }, h("div", { class: "sp-shop-search" }, icon("search", 16), input)), body);
   let timer;
@@ -13308,7 +11213,7 @@ function searchApp(phone) {
     if (!q || !a) return body.replaceChildren(h("div", { class: "sp-empty" }, q ? "先在酒馆里打开一个聊天" : "输入关键词，一次搜索这个聊天里手机上的所有内容"));
     const chat = phone.app.chat();
     const has = (t) => !!t && t.toLowerCase().includes(q.toLowerCase());
-    const who2 = (id) => id === "user" ? "我" : displayName(a, id);
+    const who3 = (id) => id === "user" ? "我" : displayName(a, id);
     const people = Object.values(a.people).filter((p) => has(p.name) || p.aliases.some(has) || has(a.contacts[p.id]?.remark) || has(p.summary));
     const msgs = a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat) && !a.deletedEvents.includes(e.id) && (has(String(e.payload.text ?? "")) || has(e.payload.share?.desc))).reverse();
     const moments = momentStates(a, chat).filter((m) => has(m.text) || has(m.image) || m.comments.some((c) => has(c.text)));
@@ -13320,6 +11225,8 @@ function searchApp(phone) {
     const cal = calendarItems(a, chat).filter((c) => has(c.title) || has(c.note) || has(c.place));
     const notes = (a.notes ?? []).filter((n) => has(n.title) || has(n.text));
     const favs = (a.favs ?? []).filter((f) => has(f.title) || has(f.desc));
+    const mails = mailState(a, chat).mails.filter((m) => has(m.subject) || has(m.body) || has(m.translation) || has(m.ext?.name) || has(m.ext?.addr));
+    const calls = callState(a, chat).calls.filter((c) => c.lines.some((l) => has(l.text)) || has(c.voicemail?.text) || has(c.summary));
     const books = (await listBooks().catch(() => [])).filter((b) => has(b.title) || has(b.author));
     const groups = nn(
       group("联系人", people.map((p) => row(a.contacts[p.id]?.remark || p.name, mark(p.summary, q), () => phone.personViewFactory && pane.push(phone.personViewFactory(p.id)), "person"))),
@@ -13328,16 +11235,18 @@ function searchApp(phone) {
         msgs.map((e) => {
           const key = e.payload.group ? String(e.payload.group) : e.actor === "user" ? String(e.payload.to) : e.actor;
           const text = String(e.payload.text ?? "") + (e.payload.share?.desc ?? "");
-          return row(`${who2(e.actor)}${e.payload.group ? "（群聊）" : ""}`, mark(text, q), () => openConversation(phone, key, !!e.payload.group), "chat");
+          return row(`${who3(e.actor)}${e.payload.group ? "（群聊）" : ""}`, mark(text, q), () => openConversation(phone, key, !!e.payload.group), "chat");
         })
       ),
-      group("朋友圈", moments.map((m) => row(who2(m.actor), mark(`${m.text} ${m.image ?? ""}`, q), () => openMoments(phone), "moments"))),
+      group("朋友圈", moments.map((m) => row(who3(m.actor), mark(`${m.text} ${m.image ?? ""}`, q), () => openMoments(phone), "moments"))),
       group("广场", posts.map((p) => row(p.author === "user" ? "我" : sq.accounts.get(p.author)?.name ?? "", mark(`${p.text} ${p.trans ?? ""}`, q), () => pane.push(postView(p.id)), "square"))),
       group("商品", items.map((i) => row(i.name, mark(i.desc || i.shop, q), () => pane.push(itemView(i.id)), "bag"))),
-      group("订单", orders.map((o) => row(o.lines.map((l) => l.name).join("、"), [o.to === "user" ? "自己买的" : `送给 ${who2(o.to)}`], () => pane.push(orderView(o.id)), "box"))),
+      group("订单", orders.map((o) => row(o.lines.map((l) => l.name).join("、"), [o.to === "user" ? "自己买的" : `送给 ${who3(o.to)}`], () => pane.push(orderView(o.id)), "box"))),
       group("日程", cal.map((c) => row(c.title, [c.date, c.place ? ` @${c.place}` : ""], () => pane.push(calendarView), "calendar"))),
       group("备忘录", notes.map((n) => row(n.title || "无标题", mark(n.text, q), () => pane.push(noteEditor(n.id)), "note"))),
       group("收藏", favs.map((f) => row(f.title, mark(f.desc, q), () => pane.push(favView(f.id)), "star"))),
+      group("信件", mails.map((m) => row(m.subject || "（无主题）", [`${mailPartyName(m, "from", who3, "我")} → ${mailPartyName(m, "to", who3, "我")}：`, ...mark(m.translation ?? m.body, q)], () => pane.push(readView(m.id)), "mail"))),
+      group("通话", calls.map((c) => row(who3(c.with), mark([c.summary, c.voicemail?.text, ...c.lines.map((l) => l.text)].filter(Boolean).join(" / "), q), () => pane.push(callDetailView(c.id)), "phone"))),
       group("书架", books.map((b) => row(b.title, [b.author || `${b.chapters.length} 章`], () => pane.push(bookView(b.id)), "book")))
     );
     body.replaceChildren(...groups.length ? groups : [h("div", { class: "sp-empty" }, `没有找到「${q}」`)]);
@@ -13349,6 +11258,7 @@ function searchApp(phone) {
 
 // src/ui/apps.ts
 var APPS = [
+  { id: "phone", name: "电话", glyph: "phone", colors: ["#6cf08a", "#22b84f"], root: () => callsApp, dock: true },
   { id: "messages", name: "消息", glyph: "chat", colors: ["#5ee07a", "#1fb34f"], root: () => messagesApp("chats"), dock: true },
   { id: "square", name: "广场", glyph: "square", colors: ["#5c6bff", "#2f2fb3"], root: () => squareApp, dock: true },
   { id: "shop", name: "商店", glyph: "bag", colors: ["#ff9a8b", "#ff5e62"], root: () => shopApp, dock: true },
@@ -13432,7 +11342,7 @@ function homeView(phone) {
   const badges = [];
   const appIcon = (a, dock2) => {
     const badge = h("span", { class: "sp-app-badge sp-hidden" });
-    if (a.id === "messages" || a.id === "square" || a.id === "mail") badges.push(badge);
+    if (a.id === "messages" || a.id === "square" || a.id === "mail" || a.id === "phone") badges.push(badge);
     badge.dataset.for = a.id;
     const iconEl = appIconEl(a);
     iconEl.append(badge);
@@ -13638,7 +11548,7 @@ function homeView(phone) {
       mailNew = mailState(s, app.chat()).mails.filter((m) => m.to === "user" && m.delivered && !read.has(m.id)).length;
     }
     for (const b of badges) {
-      const n = b.dataset.for === "square" ? sqUnseen : b.dataset.for === "mail" ? mailNew : unread;
+      const n = b.dataset.for === "square" ? sqUnseen : b.dataset.for === "mail" ? mailNew : b.dataset.for === "phone" ? s ? app.missedCalls() : 0 : unread;
       b.textContent = n ? String(Math.min(99, n)) : "";
       b.classList.toggle("sp-hidden", !n);
     }
@@ -14602,6 +12512,2983 @@ function appEditView(id) {
   };
 }
 
+// src/ui/settings-view.ts
+function settingsView(phone) {
+  return buildSettings(phone, "system");
+}
+var DATA_NOTES = [
+  ["聊天、联系人、朋友圈、广场、订单、日程、信件、通话记录", "存在聊天文件里，跟着聊天和分支走；剧情回退、换一条回复，这些也会跟着变。"],
+  ["备忘录、收藏、购物车、收货地址、我的邮箱和签名、已读状态", "也存在聊天文件里，但不跟剧情回退，换回复不会丢。"],
+  ["外观、主题、阅读设置、广场显示偏好、备用 API", "存在酒馆的扩展设置里，所有聊天通用。备用 API 的密钥是明文保存的。"],
+  ["素材库图片（头像、表情、壁纸、相册照片……）", "存在这个浏览器的本地数据库里。换浏览器、换设备或清除网站数据会丢，可以在素材库里导出备份。"],
+  ["书架（导入的小说）", "也存在这个浏览器的本地数据库里，所有聊天共用。"],
+  ["哪些会发给模型", "人设、世界书摘录、最近的剧情和手机里的相关记录。图片本身、整本小说、备忘录、收藏不会发，除非你分享到聊天里。"]
+];
+var CATS = [
+  [
+    { id: "look", label: "外观与主题", hint: "配色 · 花纹 · 图标 · 壁纸", glyph: "palette", color: "#ff7a59" },
+    { id: "case", label: "机身与手机壳", hint: "颜色 · 材质 · 背面", glyph: "split", color: "#8e8e93" },
+    { id: "deco", label: "公仔与装饰", hint: "耳朵 · 大头 · 挂饰", glyph: "heart", color: "#ff6fa3" },
+    { id: "place", label: "位置与大小", hint: "缩放 · 收起后", glyph: "resize", color: "#5e9cff" }
+  ],
+  [
+    { id: "time", label: "剧情与时间", hint: "时间 · 地点 · 天气 · MVU", glyph: "clock", color: "#34c759" },
+    { id: "model", label: "模型与更新", hint: "API · 自动更新 · 正文", glyph: "sparkle", color: "#7a5cff" },
+    { id: "apps", label: "App 与锁屏", hint: "显示哪些 App", glyph: "grid", color: "#ffb340" },
+    { id: "data", label: "数据与存储", hint: "素材库 · 书架 · 说明", glyph: "box", color: "#30b0c7" }
+  ]
+];
+function settingsPage(page) {
+  return (phone) => buildSettings(phone, "system", page);
+}
+function chatSettingsView(phone) {
+  return buildSettings(phone, "chat");
+}
+function buildSettings(phone, scope, page) {
+  const pane = phone.creating;
+  const back = phone.backFn(pane);
+  const s = phone.settings;
+  const t = s.theme;
+  const changed = () => {
+    phone.applyTheme();
+    saveSettings();
+  };
+  const section = (title2, ...rows) => h("section", { class: "sp-set-section" }, h("div", { class: "sp-section-title" }, title2), h("div", { class: "sp-set-group" }, rows));
+  const row = (label, control, note) => h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null), control);
+  const slider = (min, max, step, get, set, unit = "") => {
+    const out = h("output", { class: "sp-set-val" }, `${get()}${unit}`);
+    const input = h("input", { type: "range", min, max, step, value: String(get()) });
+    const fill = () => input.style.setProperty("--p", `${(Number(input.value) - min) / (max - min) * 100}%`);
+    fill();
+    input.addEventListener("input", () => {
+      fill();
+      set(Number(input.value));
+      out.textContent = `${input.value}${unit}`;
+      changed();
+    });
+    return h("span", { class: "sp-set-slider" }, input, out);
+  };
+  const colorRow = (label, get, set, presets, note) => {
+    const chip = h("button", { class: "sp-set-color", style: { background: get() }, "aria-label": `${label}：点开调色`, "aria-expanded": "false" });
+    const panel = h("div", { class: "sp-wheel-panel sp-hidden" });
+    const apply = (v) => {
+      set(v);
+      chip.style.background = v;
+      changed();
+    };
+    const remember = (v) => {
+      s.recentColors = [v, ...s.recentColors.filter((c) => c !== v)].slice(0, 10);
+      saveSettings();
+    };
+    chip.addEventListener("click", (e) => {
+      e.preventDefault();
+      const open = panel.classList.contains("sp-hidden");
+      if (open) panel.replaceChildren(colorWheel({ value: get(), recent: s.recentColors, onInput: apply, onCommit: remember }));
+      panel.classList.toggle("sp-hidden", !open);
+      chip.setAttribute("aria-expanded", String(open));
+    });
+    return h(
+      "div",
+      { class: "sp-color-block" },
+      h(
+        "div",
+        { class: "sp-set-row" },
+        h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null),
+        h(
+          "span",
+          { class: "sp-color-ctl" },
+          presets ? h(
+            "span",
+            { class: "sp-swatches sp-mini" },
+            presets.map(
+              (v) => h("button", {
+                class: "sp-swatch",
+                style: { background: v },
+                "aria-label": `预设颜色 ${v}`,
+                onclick: (e) => {
+                  e.preventDefault();
+                  apply(v);
+                  remember(v);
+                  if (!panel.classList.contains("sp-hidden")) panel.replaceChildren(colorWheel({ value: v, recent: s.recentColors, onInput: apply, onCommit: remember }));
+                }
+              })
+            )
+          ) : null,
+          chip
+        )
+      ),
+      panel
+    );
+  };
+  const toggle = (get, set) => switchEl(get(), (v) => {
+    set(v);
+    changed();
+  });
+  const select = (options, get, set) => {
+    const el3 = h("select", { class: "sp-set-select" }, options.map((o) => h("option", { value: o.value, selected: o.value === get() }, o.label)));
+    el3.addEventListener("change", () => {
+      set(el3.value);
+      changed();
+    });
+    return el3;
+  };
+  const swatches = (values, apply, kind) => h(
+    "div",
+    { class: "sp-swatches" },
+    values.map(
+      (v) => h("button", {
+        class: "sp-swatch",
+        style: kind === "color" ? { background: v } : { backgroundImage: v },
+        "aria-label": "选择",
+        onclick: (e) => {
+          e.preventDefault();
+          apply(v);
+          changed();
+          refresh();
+        }
+      })
+    )
+  );
+  const imageRow = (label, kind, get, set, note) => {
+    const thumb2 = h("span", { class: "sp-thumb" });
+    void imageUrl(get()).then((u) => u && (thumb2.style.backgroundImage = `url("${u}")`));
+    return h(
+      "div",
+      { class: "sp-set-row" },
+      h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null),
+      h(
+        "span",
+        { class: "sp-color-ctl" },
+        get() ? thumb2 : null,
+        h(
+          "button",
+          {
+            class: "sp-mini-btn",
+            onclick: async (e) => {
+              e.preventDefault();
+              const id = await chooseImage(phone, kind, label, get());
+              if (id === null) return;
+              set(id || null);
+              changed();
+              refresh();
+            }
+          },
+          get() ? "更换" : "选择"
+        )
+      )
+    );
+  };
+  const bubbleRows = (label, b) => [
+    colorRow(`${label}气泡颜色`, () => b.bg, (v) => b.bg = v),
+    row(`${label}气泡透明度`, slider(0, 100, 1, () => b.transparency, (v) => b.transparency = v, "%"), "0% 不透明，100% 全透明"),
+    colorRow(`${label}文字颜色`, () => b.text, (v) => b.text = v)
+  ];
+  const preview2 = h(
+    "div",
+    { class: "sp-preview" },
+    h("div", { class: "sp-msg sp-other" }, h("div", { class: "sp-bubble" }, "今天下雨了，记得带伞。")),
+    h("div", { class: "sp-msg sp-mine" }, h("div", { class: "sp-bubble" }, "收到～你也是"))
+  );
+  const systemPreview = () => {
+    const icons = (ids) => ids.map((id) => phone.appMeta(id)?.iconEl()).filter((x) => !!x);
+    const mini = h(
+      "div",
+      { class: "sp-mini-home", "aria-hidden": "true" },
+      h("div", { class: "sp-mini-status" }, h("span", null, "9:41"), h("i")),
+      h("div", { class: "sp-mini-grid" }, icons(["wallet", "calendar", "weather", "photos", "favorites", "notes", "diary", "search"])),
+      h("div", { class: "sp-mini-dock" }, icons(["messages", "square", "shop", "settings"]))
+    );
+    const btn = (label, kind) => h("button", { class: "sp-mini-btn", onclick: () => phone.peek(kind) }, label);
+    return h(
+      "section",
+      { class: "sp-set-section sp-preview-block" },
+      mini,
+      h("div", { class: "sp-peek" }, h("div", { class: "sp-peek-title" }, "实时预览"), h("p", { class: "sp-set-note" }, "改动会马上显示在左边和手机上。想看完整效果："), btn("看看主屏", "home"), btn("看看锁屏", "lock"), btn("看看收起后", "decor"))
+    );
+  };
+  const chatPreview = () => {
+    const showAv = t.showAvatars;
+    const line = (mine, content) => h(
+      "div",
+      { class: `sp-msg ${mine ? "sp-mine" : "sp-other"} sp-run-first sp-run-last` },
+      showAv && !mine ? h("div", { class: "sp-msg-av" }, avatar("林", 36)) : null,
+      h("div", { class: "sp-msg-col" }, content),
+      showAv && mine ? h("div", { class: "sp-msg-av" }, avatar("我", 36)) : null
+    );
+    const bubble = (text) => h("div", { class: "sp-bubble" }, text);
+    return h(
+      "section",
+      { class: "sp-set-section" },
+      h(
+        "div",
+        { class: "sp-msgs-wrap sp-chat-bg sp-preview-chat", "aria-hidden": "true" },
+        h(
+          "div",
+          { class: "sp-msgs" },
+          h("div", { class: "sp-sysmsg" }, "“林澈”拍了拍我"),
+          line(false, bubble("今天下雨了，记得带伞。")),
+          line(true, bubble("收到～你也是")),
+          line(false, h("div", { class: "sp-bubble sp-voice", style: { width: "96px" } }, icon("wave", 18), h("span", null, "6″"))),
+          line(true, h("div", { class: "sp-sticker" }, "🫶"))
+        )
+      ),
+      h("p", { class: "sp-set-note" }, "下面的改动会立即显示在这段示例对话里。")
+    );
+  };
+  const stickerSection = () => {
+    const grid2 = h("div", { class: "sp-st-manage" });
+    const fill = async () => {
+      const list = await myStickers(phone);
+      grid2.replaceChildren(
+        ...list.length ? list.map((st) => {
+          const img = h("span", { class: "sp-st-img" });
+          void imageUrl(st.id).then((u) => u && (img.style.backgroundImage = `url("${u}")`));
+          return h(
+            "div",
+            { class: "sp-st-item" },
+            img,
+            h("span", { class: `sp-st-meaning${st.meaning ? "" : " sp-warn"}` }, st.meaning || "未写含义（不会发给模型）"),
+            h("button", { class: "sp-mini-btn", onclick: () => void editMeaning(phone, st.id, st.meaning).then((m) => m && void fill()) }, "改含义")
+          );
+        }) : [h("p", { class: "sp-set-note" }, "还没有上传表情。")]
+      );
+    };
+    void fill();
+    return section(
+      "我的表情",
+      h("div", { class: "sp-set-row sp-set-block" }, grid2, h("button", { class: "sp-mini-btn", onclick: async () => await addStickers(phone) && void fill() }, "＋ 上传表情（可多选）")),
+      h("p", { class: "sp-set-note" }, "含义是写给模型看的，人物发表情时按含义来选；没写含义的只有你自己能看到。删除表情在 设置 → 素材库。")
+    );
+  };
+  const outfitSection = () => {
+    const card2 = (name, th, onClick, onEdit) => {
+      const b = h(
+        "button",
+        { class: "sp-outfit", title: onEdit ? `${name}（右键编辑）` : name, onclick: onClick },
+        h("span", { class: "sp-outfit-prev", style: { background: th.wallpaper ?? "var(--sp-bg2)" } }, h("i", { style: { background: th.caseColor ?? "#ddd" } }), th.caseCharacter && th.caseCharacter !== "none" ? h("em", null, CASE_CHARACTERS.find((c) => c.value === th.caseCharacter)?.label.slice(-2) ?? "") : null),
+        h("span", { class: "sp-outfit-name" }, name)
+      );
+      if (onEdit)
+        b.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          onEdit();
+        });
+      return b;
+    };
+    const apply = (th) => {
+      Object.assign(t, structuredClone(th));
+      changed();
+      refresh();
+    };
+    const saveNew = async () => {
+      const v = await sheet(phone, "保存当前装扮", [{ label: "方案名字", placeholder: "例如：冬天白熊、黑金皮革" }], "保存");
+      if (!v || !v[0]?.trim()) return;
+      s.outfits = [{ id: `of_${Date.now().toString(36)}`, name: v[0].trim().slice(0, 20), theme: structuredClone(t), created: Date.now() }, ...s.outfits];
+      saveSettings();
+      refresh();
+      phone.toast("已保存，之后可以随时换回来");
+    };
+    const edit = async (o) => {
+      const v = await sheet(phone, "编辑装扮方案", [{ label: "名字", value: o.name }], "保存", { label: "用现在的外观覆盖这个方案", key: "overwrite" });
+      if (!v) return;
+      o.name = (v[0] ?? o.name).trim().slice(0, 20) || o.name;
+      if (v[1] === "overwrite") o.theme = structuredClone(t);
+      saveSettings();
+      refresh();
+    };
+    const del = (o) => {
+      if (!confirm(`删除装扮方案「${o.name}」？`)) return;
+      s.outfits = s.outfits.filter((x) => x !== o);
+      saveSettings();
+      refresh();
+    };
+    return section(
+      "装扮方案",
+      h(
+        "div",
+        { class: "sp-set-row sp-set-block" },
+        h(
+          "div",
+          { class: "sp-outfits" },
+          h("button", { class: "sp-outfit sp-outfit-add", onclick: () => void saveNew() }, h("span", { class: "sp-outfit-prev" }, icon("plus", 22)), h("span", { class: "sp-outfit-name" }, "保存当前")),
+          ...s.outfits.map(
+            (o) => card2(
+              o.name,
+              o.theme,
+              () => apply(o.theme),
+              () => void pickPerson(phone, o.name, [
+                { id: "apply", name: "换上" },
+                { id: "edit", name: "改名 / 用现在的外观覆盖" },
+                { id: "del", name: "删除" }
+              ]).then((act) => act === "apply" ? apply(o.theme) : act === "edit" ? void edit(o) : act === "del" ? del(o) : void 0)
+            )
+          ),
+          ...OUTFIT_PRESETS.map((p) => card2(p.name, p.theme, () => apply(p.theme)))
+        )
+      ),
+      h("p", { class: "sp-set-note" }, "装扮方案会保存整套外观：主题、壁纸、机身、手机壳、公仔、挂饰、气泡和你选的素材图。右键自己的方案可以改名、覆盖或删除。")
+    );
+  };
+  const timeSection = () => {
+    const st = phone.app.state;
+    const now2 = st ? storyNow(st, phone.app.chat()) : null;
+    const src = { mvu: "MVU 变量", story: "正文判断", user: "手动设置", real: "还不知道（暂用现实时间）" }[now2?.source ?? "real"];
+    const text = now2 && now2.source !== "real" ? `${now2.label ? `${now2.label} · ` : ""}${dateStr(parts(now2.minutes))} ${timeStr(parts(now2.minutes))}${now2.place ? ` · ${now2.place}` : ""}${now2.weather ? ` · ${now2.weather}` : ""}` : "未设定";
+    const pathInput = (get, set, ph) => {
+      const i = h("input", { class: "sp-inline-field sp-path-field", value: get(), placeholder: ph });
+      i.addEventListener("change", () => (set(i.value.trim()), saveSettings()));
+      return i;
+    };
+    const importBtn = h("button", { class: "sp-mini-btn" }, "从世界书读取节日");
+    importBtn.addEventListener("click", async () => {
+      importBtn.disabled = true;
+      importBtn.textContent = "读取中…";
+      const r = await phone.app.importFestivals();
+      importBtn.disabled = false;
+      importBtn.textContent = "从世界书读取节日";
+      phone.toast(typeof r === "string" ? r : r ? `已加入 ${r} 个节日到日历` : "世界书里没有找到节日");
+    });
+    return section(
+      "剧情时间",
+      h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "现在", h("small", null, `来源：${src}`)), h("span", { class: "sp-color-ctl" }, h("span", { class: "sp-set-val sp-wide" }, text), h("button", { class: "sp-mini-btn", onclick: () => void clockSheet(phone).then(refresh) }, "修改"))),
+      row("MVU 时间变量", pathInput(() => s.mvuTimePath, (v) => s.mvuTimePath = v, "留空自动找，如 世界.时间"), "卡里有时间变量时，每段正文后自动读取，不调用模型"),
+      row("MVU 地点变量", pathInput(() => s.mvuPlacePath, (v) => s.mvuPlacePath = v, "留空自动找")),
+      row("MVU 天气变量", pathInput(() => s.mvuWeatherPath, (v) => s.mvuWeatherPath = v, "留空自动找")),
+      row("日历显示现实节日", toggle(() => s.festivals, (v) => s.festivals = v), "含农历节日；架空世界可以关掉，改用世界书节日"),
+      h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "世界书节日", h("small", null, "让模型从世界书找出节日，加进日历（调用一次模型）")), importBtn),
+      h("p", { class: "sp-set-note" }, "没有 MVU 时，正文后的自动更新会顺便判断时间；手机上聊天时，每条消息让时间往前走一两分钟。")
+    );
+  };
+  const body = h("div", { class: "sp-app-body sp-settings" });
+  const embedded = phone.embedding;
+  const sysPreview = () => embedded ? h("span", { class: "sp-hidden" }) : systemPreview();
+  const side = scope === "system" && !page && pane.width >= WIDE ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选左边的一个分类")) : null;
+  let current = null;
+  const openPage = (id) => {
+    current = id;
+    if (side) {
+      side.open(settingsPage(id), { replace: true });
+      for (const b of body.querySelectorAll(".sp-set-cat")) b.classList.toggle("sp-on", b.dataset.cat === id);
+    } else pane.push(settingsPage(id));
+  };
+  const lookSections = () => [
+    section(
+      "花纹",
+      h(
+        "div",
+        { class: "sp-set-row sp-set-block" },
+        h(
+          "div",
+          { class: "sp-pattern-grid" },
+          PATTERNS.map(
+            (pt) => h(
+              "button",
+              { class: `sp-pattern${(t.pattern ?? "none") === pt.id ? " sp-on" : ""}`, dataset: { pattern: pt.id }, title: pt.label, onclick: () => (t.pattern = pt.id, changed(), refresh()) },
+              h("span", { class: "sp-pattern-prev", dataset: { pattern: pt.id } }),
+              h("span", null, pt.label)
+            )
+          )
+        )
+      ),
+      row("花纹用在", select([{ label: "壁纸和 App 背景", value: "both" }, { label: "只在壁纸", value: "wall" }, { label: "只在 App 背景", value: "app" }], () => t.patternOn ?? "both", (v) => t.patternOn = v)),
+      row("花纹浓淡", slider(5, 60, 1, () => t.patternStrength ?? 18, (v) => t.patternStrength = v, "%"))
+    ),
+    section(
+      "图标与 App",
+      row("图标样式", select([{ label: "线条", value: "line" }, { label: "实心", value: "solid" }, { label: "手绘", value: "hand" }, { label: "彩色底（拟物）", value: "tile" }], () => t.iconStyle ?? "line", (v) => t.iconStyle = v)),
+      row("圆角", select([{ label: "圆润", value: "round" }, { label: "标准", value: "normal" }, { label: "方正", value: "square" }], () => t.corner ?? "normal", (v) => t.corner = v)),
+      row("广场、商店的颜色", select([{ label: "跟随主题", value: "theme" }, { label: "各自的品牌色", value: "brand" }], () => t.appAccent ?? "theme", (v) => t.appAccent = v), "跟随主题：所有 App 统一用上面的主题色")
+    )
+  ];
+  const modelSections = () => {
+    const api = normalizeApi(s.api);
+    const feats = [
+      { key: "update", label: "消息、朋友圈、正文后的更新" },
+      { key: "square", label: "广场（路人帖子、热搜）" },
+      { key: "shop", label: "商店（商品、送礼推荐）" },
+      { key: "people", label: "导入 / 生成人物、摇一摇" },
+      { key: "live", label: "电话、小游戏、收邮件、排课表" }
+    ];
+    const choices = [{ label: "酒馆主 API", value: "main" }, ...api.profiles.map((p) => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ""}`, value: p.id }))];
+    return [
+      section(
+        "API 配置",
+        h("p", { class: "sp-set-note" }, "默认所有内容都用酒馆当前连接的 API。也可以在这里保存几套 OpenAI 兼容的 API（例如便宜的小模型），再给每个功能单独选择。"),
+        ...api.profiles.map(
+          (p) => h(
+            "button",
+            { class: "sp-set-row sp-set-link", onclick: () => phone.openDetail(pane, apiEditView(p.id)) },
+            h("span", { class: "sp-set-label" }, p.name, h("small", null, `${p.model || "还没选模型"} · ${p.url.replace(/^https?:\/\//, "").slice(0, 32)}`)),
+            icon("chevron", 14)
+          )
+        ),
+        h("button", { class: "sp-set-row sp-set-link sp-set-add", onclick: () => phone.openDetail(pane, apiEditView(null)) }, h("span", { class: "sp-set-label" }, "＋ 新建 API 配置"))
+      ),
+      section("每个功能用哪个", ...feats.map((f) => row(f.label, select(choices, () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings()))))),
+      section(
+        "网络图片",
+        row("商品用网上的图", toggle(() => s.webImages, (v) => s.webImages = v), "从 Openverse / 维基共享资源搜开放授权的图片，只是“差不多的样子”；搜索词会发给这些网站"),
+        h("p", { class: "sp-set-note" }, "找到的图会存进素材库（标明来源），不喜欢可以在商品页点“换一张”或换成自己上传的。")
+      )
+    ];
+  };
+  const dataSections = () => {
+    const usage = h("span", { class: "sp-cell-val" }, "计算中…");
+    void storageUsage().then((u) => usage.textContent = u);
+    return [
+      h("div", { class: "sp-cells sp-grouped sp-flush" }, h("button", { class: "sp-cell sp-cell-row", onclick: () => phone.openDetail(pane, libraryView) }, h("span", { class: "sp-cell-text" }, "素材库"), h("span", { class: "sp-cell-val" }, "所有上传的图片"), h("span", { class: "sp-chev" }, icon("chevron", 15)))),
+      section("本机占用", h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, "图片和书架"), usage)),
+      section(
+        "东西都存在哪",
+        ...DATA_NOTES.map(([k, v]) => h("div", { class: "sp-set-row sp-data-row" }, h("span", { class: "sp-set-label" }, k, h("small", null, v))))
+      )
+    ];
+  };
+  const refresh = () => {
+    const themeCards = h(
+      "div",
+      { class: "sp-theme-cards" },
+      FAMILIES.map(
+        (f) => h(
+          "button",
+          {
+            class: `sp-theme-card${t.family === f.id ? " sp-on" : ""}`,
+            "aria-pressed": String(t.family === f.id),
+            onclick: () => {
+              Object.assign(t, structuredClone(f.apply));
+              changed();
+              refresh();
+            }
+          },
+          h(
+            "span",
+            { class: "sp-theme-prev", style: { backgroundImage: String(f.apply.wallpaper) } },
+            h(
+              "span",
+              { class: "sp-theme-mini", dataset: { family: f.id } },
+              ...[0, 1, 2, 3].map(
+                (i) => f.apply.palette ? h("i", { style: { background: i === 0 || f.apply.iconStyle === "solid" ? String(f.apply.accent) : f.apply.palette.icon, boxShadow: `inset 0 0 0 0.5px ${f.apply.palette.line}`, borderRadius: f.apply.corner === "round" ? "8px" : f.apply.corner === "square" ? "3px" : "6px" } }) : h("i")
+              )
+            )
+          ),
+          h("span", { class: "sp-theme-name" }, f.label),
+          h("span", { class: "sp-theme-desc" }, f.desc)
+        )
+      )
+    );
+    const chatSection = section(
+      "消息",
+      row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
+      row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
+      row(
+        "对方什么时候回复",
+        select(
+          [
+            { label: "停顿后自动回复", value: "auto" },
+            { label: "手动（点按钮才回）", value: "manual" },
+            { label: "跟正文一起", value: "story" }
+          ],
+          () => s.autoReply ? s.replyMode : "manual",
+          (v) => (s.replyMode = v, s.autoReply = true, refresh())
+        ),
+        "自动：停顿后请求一次，连发几句会合并；手动：说完点“让对方回复”，最省额度；跟正文一起：不单独调用，下一段正文后统一回复"
+      ),
+      ...s.replyMode === "auto" && s.autoReply ? [row("停顿多久后回复", slider(2, 30, 1, () => s.replyDelay || 6, (v) => s.replyDelay = v, " 秒"), "在这段时间里接着打字不会被打断")] : [],
+      h("p", { class: "sp-set-note" }, "每个会话也可以单独设置：会话右上角“···”→ 回复方式。")
+    );
+    if (scope === "chat") {
+      body.replaceChildren(chatPreview(), section(
+        "聊天背景",
+        colorRow("背景颜色", () => t.chatBgColor, (v) => t.chatBgColor = v, ["#ffffff", "#f2f2f7", "#fdf6ec", "#eef6f0", "#1c1c1e"]),
+        row("背景透明度", slider(0, 100, 1, () => t.chatBgTransparency, (v) => t.chatBgTransparency = v, "%"), "透出壁纸"),
+        imageRow("背景图片", "chatbg", () => t.chatBgImage, (v) => t.chatBgImage = v, "单个会话可在会话菜单里单独设置"),
+        ...t.chatBgImage ? [row("背景压暗", slider(0, 60, 1, () => t.chatBgDim, (v) => t.chatBgDim = v, "%"), "让文字更清楚")] : []
+      ), section(
+        "聊天气泡",
+        h(
+          "div",
+          { class: "sp-set-row sp-set-block" },
+          h("span", { class: "sp-set-label" }, "一键样式"),
+          h(
+            "div",
+            { class: "sp-preset-grid" },
+            CHAT_PRESETS.map(
+              (p) => h(
+                "button",
+                { class: "sp-preset", title: p.label, onclick: (e) => (e.preventDefault(), Object.assign(t, structuredClone(p.apply)), changed(), refresh()) },
+                h(
+                  "span",
+                  { class: "sp-preset-prev", style: { background: p.apply.chatBgColor ?? "var(--sp-bg2)" } },
+                  h("i", { style: { background: p.apply.other?.bg ?? "#fff", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } }),
+                  h("i", { style: { background: p.apply.mine?.bg ?? "#000", borderRadius: `${Math.min(8, p.apply.bubbleRadius ?? 8)}px` } })
+                ),
+                h("span", null, p.label)
+              )
+            )
+          )
+        ),
+        preview2,
+        row("私聊显示双方头像", toggle(() => t.showAvatars, (v) => (t.showAvatars = v, refresh()))),
+        ...bubbleRows("我的", t.mine),
+        imageRow("我的气泡图片", "bubble", () => t.mineImage, (v) => t.mineImage = v, "上传后代替颜色"),
+        ...bubbleRows("对方", t.other),
+        imageRow("对方气泡图片", "bubble", () => t.otherImage, (v) => t.otherImage = v),
+        ...t.mineImage || t.otherImage ? [
+          row("图片边角保护", slider(4, 40, 1, () => t.bubbleSlice, (v) => t.bubbleSlice = v, "px"), "边角这一圈不会被拉伸变形"),
+          row("图片中间部分", select([{ label: "拉伸", value: "stretch" }, { label: "平铺", value: "repeat" }], () => t.bubbleImageRepeat ? "repeat" : "stretch", (v) => t.bubbleImageRepeat = v === "repeat"))
+        ] : [],
+        row("圆角", slider(0, 28, 1, () => t.bubbleRadius, (v) => t.bubbleRadius = v, "px")),
+        row("字号", slider(12, 22, 1, () => t.bubbleFontSize, (v) => t.bubbleFontSize = v, "px")),
+        row("最大宽度", slider(50, 90, 1, () => t.bubbleMaxWidth, (v) => t.bubbleMaxWidth = v, "%")),
+        row("内边距", slider(4, 16, 1, () => t.bubblePadding, (v) => t.bubblePadding = v, "px"))
+      ), stickerSection(), chatSection);
+      return;
+    }
+    const P = page;
+    switch (P) {
+      case "look":
+        body.replaceChildren(
+          outfitSection(),
+          section("主题", h("div", { class: "sp-set-row sp-set-block" }, themeCards), h("p", { class: "sp-set-note" }, "主题会一起换掉图标、配色、气泡、壁纸、手机壳和收起按钮；之后仍可在下面单独调整。")),
+          section(
+            "整体风格",
+            row("深色模式", toggle(() => t.dark, (v) => t.dark = v)),
+            colorRow("主题色", () => t.accent, (v) => t.accent = v, ACCENTS, "按钮、链接、名字的颜色"),
+            colorRow("金额颜色", () => t.money, (v) => t.money = v, ["#ff9500", "#fa9d3b", "#ff3b30", "#34c759"], "转账卡片、收入")
+          ),
+          ...lookSections(),
+          section("壁纸", h("div", { class: "sp-set-row" }, swatches(WALLPAPERS.map((w) => w.value), (v) => (t.wallpaper = v, t.wallpaperImage = null), "bg")), imageRow("壁纸图片", "wallpaper", () => t.wallpaperImage, (v) => t.wallpaperImage = v, "从素材库选，或上传自己的图片")),
+          section("字体", row("手机字体", select(FONTS, () => t.font, (v) => t.font = v), "系统里没有的字体会自动用备用字体"))
+        );
+        return;
+      case "case":
+        body.replaceChildren(
+          sysPreview(),
+          section(
+            "机身",
+            colorRow("机身颜色", () => t.bodyColor, (v) => t.bodyColor = v, BODY_COLORS, "不装壳或透明壳时最明显")
+          ),
+          section(
+            "手机壳",
+            row(
+              "款式",
+              select(
+                [
+                  { label: "不装壳", value: "none" },
+                  { label: "液态硅胶", value: "solid" },
+                  { label: "磨砂硬壳", value: "frosted" },
+                  { label: "透明壳", value: "clear" },
+                  { label: "皮革", value: "leather" },
+                  { label: "布纹", value: "fabric" },
+                  { label: "毛绒大壳", value: "plush" },
+                  { label: "软胶卡通壳", value: "jelly" }
+                ],
+                () => t.caseStyle,
+                (v) => {
+                  t.caseStyle = v;
+                  if ((v === "plush" || v === "jelly") && t.caseThickness < 18) t.caseThickness = 20;
+                  if (v !== "plush" && v !== "jelly" && t.caseThickness > 16) t.caseThickness = 10;
+                  if (v === "clear" && t.caseTransparency < 40) t.caseTransparency = 70;
+                  if (v !== "clear" && t.caseTransparency === 70) t.caseTransparency = 0;
+                  refresh();
+                }
+              )
+            ),
+            ...t.caseStyle === "none" ? [] : [
+              colorRow("壳的颜色", () => t.caseColor, (v) => t.caseColor = v, CASE_COLORS),
+              row("透明度", slider(0, 100, 1, () => t.caseTransparency, (v) => t.caseTransparency = v, "%"), "0% 不透明，100% 全透明"),
+              row("厚度", slider(4, 30, 1, () => t.caseThickness, (v) => t.caseThickness = v, "px")),
+              imageRow("背面图片", "back", () => t.backImage, (v) => t.backImage = v, "上传一整张手机壳背面的照片（比如网上看中的公仔壳），翻面时显示它")
+            ]
+          )
+        );
+        return;
+      case "deco":
+        body.replaceChildren(
+          sysPreview(),
+          ...t.caseStyle === "none" ? [h("p", { class: "sp-set-note" }, "公仔造型、耳朵和大头要装手机壳才有。先在“机身与手机壳”里选一个壳。")] : [],
+          ...t.caseStyle === "none" ? [] : [
+            section(
+              "公仔与耳朵",
+              row(
+                "公仔造型",
+                select(
+                  CASE_CHARACTERS,
+                  () => t.caseCharacter ?? "none",
+                  (v) => {
+                    t.caseCharacter = v;
+                    const c = CASE_CHARACTERS.find((x) => x.value === v);
+                    if (c && v !== "none") t.caseEars = c.ears;
+                    refresh();
+                  }
+                ),
+                "立体公仔在手机背面：点控制条的“翻面”或收起成摆件时能看到；配毛绒大壳、软胶壳最像"
+              ),
+              row(
+                "耳朵",
+                select(
+                  [
+                    { label: "无", value: "none" },
+                    { label: "小熊耳", value: "bear" },
+                    { label: "垂耳（小狗）", value: "dog" },
+                    { label: "猫耳", value: "cat" },
+                    { label: "兔耳", value: "bunny" },
+                    { label: "青蛙眼", value: "frog" },
+                    { label: "羊角卷", value: "sheep" }
+                  ],
+                  () => t.caseEars,
+                  (v) => (t.caseEars = v, refresh())
+                )
+              ),
+              ...t.caseEars !== "none" ? [row("耳朵大小", slider(40, 220, 5, () => Math.round((t.earScale || 1) * 100), (v) => t.earScale = v / 100, "%"), "100% ≈ 流行毛绒壳的比例")] : [],
+              row("正面公仔大头", toggle(() => t.plushHead, (v) => t.plushHead = v), "正面壳顶再露出一颗带脸的脑袋"),
+              row("小尾巴", toggle(() => t.plushTail, (v) => t.plushTail = v)),
+              imageRow("耳朵图片", "ear", () => t.earImage, (v) => (t.earImage = v, v && t.caseEars === "none" && (t.caseEars = "bear")), "用自己找的图代替画的耳朵：上传左耳，右耳自动镜像。透明底 PNG 最好"),
+              imageRow("公仔头图片", "head", () => t.headImage, (v) => (t.headImage = v, v && (t.plushHead = true)), "用自己的图代替画的大头，图片底部会被壳挡住一点")
+            )
+          ],
+          section(
+            "挂饰（链子、挂绳）",
+            row("款式", select(CHARMS, () => t.charm, (v) => (t.charm = v, refresh()))),
+            imageRow("挂饰图片", "charm", () => t.charmImage, (v) => t.charmImage = v, "上传自己的挂饰图（竖长、透明底最好），会代替上面的款式"),
+            ...t.charm === "none" ? [] : [colorRow("挂饰颜色", () => t.charmColor, (v) => t.charmColor = v, ["#ff8fab", "#c89f7f", "#ffd166", "#8ecae6", "#b8b8ff"])]
+          )
+        );
+        return;
+      case "place":
+        body.replaceChildren(
+          section(
+            "位置与大小",
+            row("自动适配窗口", toggle(() => s.scale === 0, (v) => s.scale = v ? 0 : Math.round(phone.scale() * 100) / 100)),
+            row(
+              "收起后",
+              select(
+                [
+                  { label: "缩小成摆件", value: "decor" },
+                  { label: "只留小图标", value: "icon" }
+                ],
+                () => s.idle,
+                (v) => (s.idle = v, refresh())
+              ),
+              "摆件：收起后手机缩小显示锁屏，带壳和挂饰，可以拖动，点一下打开"
+            ),
+            ...s.idle === "decor" ? [row("摆件显示背面", toggle(() => s.decorBack, (v) => s.decorBack = v), "收起时露出手机背面和公仔壳，点一下翻过来打开")] : [],
+            ...s.idle === "decor" ? [row("摆件大小", slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), (v) => s.decorScale = v / 100, "%"), "收起时也可以拖摆件右下角的小角")] : [],
+            row("缩放", slider(35, 120, 1, () => Math.round(phone.scale() * 100), (v) => s.scale = v / 100, "%"), "也可以拖手机右下角的小角来调"),
+            h("button", { class: "sp-cell", onclick: () => phone.resetPosition() }, icon("reset", 18), " 复位位置和大小")
+          )
+        );
+        return;
+      case "time":
+        body.replaceChildren(timeSection());
+        return;
+      case "model":
+        body.replaceChildren(
+          section(
+            "正文与自动更新",
+            row(
+              "正文后自动更新",
+              select(
+                [
+                  { label: "智能（推荐）", value: "smart" },
+                  { label: "仅正文提到手机时", value: "mention" },
+                  { label: "每轮都检查", value: "always" },
+                  { label: "关闭", value: "off" }
+                ],
+                () => s.autoUpdate,
+                (v) => (s.autoUpdate = v, refresh())
+              ),
+              "智能：提到手机、时间推进或每隔几轮检查一次，人物会按人设主动发消息、发圈。每次检查调用一次模型"
+            ),
+            ...s.autoUpdate === "smart" ? [row("最多隔几轮检查一次", slider(1, 10, 1, () => s.updateEvery, (v) => s.updateEvery = v, " 轮"))] : [],
+            row("把手机内容提供给正文", toggle(() => s.inject, (v) => s.inject = v)),
+            row("正文显示手机卡片", toggle(() => s.receipts, (v) => s.receipts = v)),
+            row("保存后回读确认", toggle(() => s.verifySave, (v) => s.verifySave = v), "更可靠，聊天很长时会稍慢")
+          ),
+          ...modelSections()
+        );
+        return;
+      case "apps":
+        body.replaceChildren(
+          section(
+            "主屏幕",
+            h("p", { class: "sp-set-note" }, "长按（或右键）主屏幕上的任意图标进入编辑：拖动图标排序，也可以拖进或拖出底部的 Dock（最多 5 个）；点图标可以改名字、换图标或图片、改颜色、隐藏。"),
+            ...s.home.hidden.map((id) => {
+              const a = allApps().find((x) => x.id === id);
+              return a ? row(`已隐藏：${a.name}`, h("button", { class: "sp-btn-small", onclick: () => (s.home.hidden = s.home.hidden.filter((x) => x !== id), saveSettings(), phone.app.emit(), refresh()) }, "显示")) : h("span");
+            }),
+            h(
+              "button",
+              {
+                class: "sp-cell",
+                onclick: () => {
+                  if (!confirm("恢复默认的图标顺序和 Dock？（自己改的名字和图标会保留）")) return;
+                  s.home.grid = [];
+                  s.home.dock = [];
+                  s.home.hidden = [];
+                  saveSettings();
+                  phone.app.emit();
+                  refresh();
+                }
+              },
+              icon("reset", 16),
+              " 恢复默认排列"
+            )
+          ),
+          section(
+            "App 与锁屏",
+            row("显示约会 App", toggle(() => s.datingApp, (v) => s.datingApp = v), "可选的成年人交友模块，默认关闭"),
+            row("打开时显示锁屏", toggle(() => s.lockScreen, (v) => s.lockScreen = v))
+          ),
+          h("p", { class: "sp-set-note" }, "聊天背景、气泡、表情和消息通知在 消息 → 我 → 消息设置 里；广场的隐私和通知在 广场 → 我 → 设置与隐私 里。")
+        );
+        return;
+      case "data":
+        body.replaceChildren(...dataSections());
+        return;
+    }
+    body.replaceChildren(
+      systemPreview(),
+      ...CATS.map(
+        (group) => h(
+          "div",
+          { class: "sp-cells sp-grouped" },
+          group.map(
+            (c) => h(
+              "button",
+              { class: "sp-cell sp-cell-row sp-set-cat", dataset: { cat: c.id }, onclick: () => openPage(c.id) },
+              h("span", { class: "sp-set-cat-ic", style: { background: c.color } }, icon(c.glyph, 16)),
+              h("span", { class: "sp-cell-text" }, c.label),
+              h("span", { class: "sp-cell-val" }, c.hint),
+              h("span", { class: "sp-chev" }, icon("chevron", 15))
+            )
+          )
+        )
+      ),
+      h(
+        "button",
+        {
+          class: "sp-cell sp-danger",
+          onclick: () => {
+            if (!confirm("把外观恢复为默认？（不影响聊天记录）")) return;
+            s.theme = structuredClone(DEFAULT_THEME);
+            changed();
+            back();
+          }
+        },
+        "恢复默认外观"
+      )
+    );
+  };
+  refresh();
+  if (side) openPage("look");
+  void current;
+  const title = page ? CATS.flat().find((c) => c.id === page).label : scope === "chat" ? "消息设置" : "设置";
+  const header = h("header", { class: "sp-nav" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, title), h("div", { class: "sp-nav-right" }));
+  if (side) {
+    const el3 = h("div", { class: "sp-app-screen sp-two-col sp-set-wide" }, h("div", { class: "sp-master" }, header, body), side.el);
+    return { el: el3, update: () => side.update(), destroy: () => side.destroy(), showDetail: (f) => side.open(f), get detailFactory() {
+      return side.top()?.factory;
+    } };
+  }
+  const el2 = h("div", { class: "sp-app-screen" }, header, body);
+  return { el: el2, ...page === "model" || page === "apps" ? { update: () => refresh() } : {} };
+}
+function apiEditView(id) {
+  return (phone) => {
+    const back = phone.backFn(phone.creating);
+    const api = normalizeApi(phone.settings.api);
+    const orig = id ? api.profiles.find((p) => p.id === id) : void 0;
+    const draft = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: "", key: "", model: "", models: [] };
+    let dirty = false;
+    const field = (label, key, ph, type = "text") => {
+      const el3 = h("input", { class: "sp-field", type, placeholder: ph, value: draft[key], autocomplete: "off" });
+      el3.addEventListener("input", () => {
+        draft[key] = el3.value.trim();
+        dirty = true;
+        status.textContent = "有改动，还没保存";
+      });
+      return h("label", { class: "sp-label" }, label, el3);
+    };
+    const status = h("div", { class: "sp-hint sp-api-status" }, orig ? "已保存" : "新配置，填好后点保存");
+    const modelBox = h("div", { class: "sp-api-models" });
+    const drawModels = () => {
+      const manual = h("input", { class: "sp-field", placeholder: "或者手动填写模型名", value: draft.models.includes(draft.model) ? "" : draft.model });
+      manual.addEventListener("input", () => {
+        draft.model = manual.value.trim();
+        dirty = true;
+        status.textContent = "有改动，还没保存";
+      });
+      const sel = draft.models.length ? h(
+        "select",
+        { class: "sp-set-select sp-api-select" },
+        h("option", { value: "" }, `选择模型（共 ${draft.models.length} 个）`),
+        draft.models.map((m) => h("option", { value: m, selected: m === draft.model }, m))
+      ) : null;
+      sel?.addEventListener("change", () => {
+        draft.model = sel.value;
+        manual.value = "";
+        dirty = true;
+        status.textContent = "有改动，还没保存";
+      });
+      modelBox.replaceChildren(
+        h(
+          "div",
+          { class: "sp-api-row" },
+          h(
+            "button",
+            {
+              class: "sp-btn-small",
+              onclick: async (e) => {
+                const b = e.currentTarget;
+                b.textContent = "获取中…";
+                try {
+                  draft.models = await fetchModels(draft);
+                  dirty = true;
+                  status.textContent = `获取到 ${draft.models.length} 个模型，选一个后点保存`;
+                  drawModels();
+                } catch (err) {
+                  status.textContent = err.message;
+                  b.textContent = "获取模型列表";
+                }
+              }
+            },
+            "获取模型列表"
+          ),
+          sel
+        ),
+        manual
+      );
+    };
+    drawModels();
+    const save = () => {
+      if (!draft.url) return phone.toast("先填地址");
+      const i = api.profiles.findIndex((p) => p.id === draft.id);
+      if (i >= 0) api.profiles[i] = draft;
+      else api.profiles.push(draft);
+      saveSettings();
+      dirty = false;
+      status.textContent = "已保存";
+      phone.toast("已保存");
+      phone.app.emit();
+    };
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, orig ? "编辑 API" : "新建 API", h("button", { class: "sp-nav-text", onclick: save }, "保存")),
+      h(
+        "div",
+        { class: "sp-app-body sp-form sp-api-edit" },
+        field("名称", "name", "例如：DeepSeek / 便宜的小模型"),
+        field("地址", "url", "https://api.example.com/v1"),
+        field("密钥", "key", "sk-…", "password"),
+        h("div", { class: "sp-label" }, "模型"),
+        modelBox,
+        status,
+        h(
+          "div",
+          { class: "sp-api-row" },
+          h("button", { class: "sp-btn-primary", onclick: save }, "保存"),
+          h(
+            "button",
+            {
+              class: "sp-btn-plain",
+              onclick: async () => {
+                status.textContent = "测试中…";
+                status.textContent = await testProfile(draft);
+              }
+            },
+            "测试连接"
+          )
+        ),
+        h("p", { class: "sp-hint" }, "密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。有的服务商不允许浏览器直接调用（跨域），测试连接会告诉你。"),
+        orig ? h(
+          "button",
+          {
+            class: "sp-cell sp-danger",
+            onclick: () => {
+              if (!confirm(`删除「${orig.name}」？用它的功能会改回酒馆主 API。`)) return;
+              api.profiles = api.profiles.filter((p) => p.id !== orig.id);
+              normalizeApi(api);
+              saveSettings();
+              phone.app.emit();
+              back();
+            }
+          },
+          "删除这套配置"
+        ) : null
+      )
+    );
+    return { el: el2, destroy: () => void (dirty && phone.toast("改动没有保存")) };
+  };
+}
+
+// src/ui/chat-view.ts
+var draftKey = (key) => `stphone:draft:${chatKey()}:${key}`;
+function loadDraft(key) {
+  try {
+    return localStorage.getItem(draftKey(key)) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveDraft(key, text) {
+  try {
+    if (text) localStorage.setItem(draftKey(key), text);
+    else localStorage.removeItem(draftKey(key));
+  } catch {
+  }
+}
+function chatView2(personId) {
+  return convView({ kind: "dm", id: personId });
+}
+function groupChatView(groupId) {
+  return convView({ kind: "group", id: groupId });
+}
+function popMenu(phone, pane, anchor, items) {
+  pane.el.querySelector(".sp-pop")?.remove();
+  if (!items.length) return;
+  const s = phone.scale();
+  const r = anchor.getBoundingClientRect();
+  const pr = pane.el.getBoundingClientRect();
+  const x = (r.left + r.width / 2 - pr.left) / s;
+  const top = (r.top - pr.top) / s;
+  const below = top < 110;
+  const pop = h(
+    "div",
+    { class: `sp-pop${below ? " sp-pop-below" : ""}`, role: "menu" },
+    items.map(
+      (it) => h(
+        "button",
+        {
+          role: "menuitem",
+          class: it.danger ? "sp-danger" : "",
+          onclick: (e) => {
+            e.stopPropagation();
+            pop.remove();
+            it.run();
+          }
+        },
+        icon(it.glyph, 18),
+        h("span", null, it.label)
+      )
+    )
+  );
+  const width = pane.el.clientWidth;
+  const w = Math.min(items.length * 54 + 12, width - 16);
+  pop.style.left = `${Math.max(8, Math.min(width - w - 8, x - w / 2))}px`;
+  pop.style.width = `${w}px`;
+  pop.style.top = below ? `${top + r.height / s + 8}px` : `${top - 8}px`;
+  pane.el.append(pop);
+  const close = (e) => {
+    if (pop.contains(e.target)) return;
+    pop.remove();
+    pane.el.removeEventListener("pointerdown", close, true);
+  };
+  setTimeout(() => pane.el.addEventListener("pointerdown", close, true));
+}
+function onLongPress(el2, fn) {
+  let timer;
+  let start2 = null;
+  let fired = false;
+  const cancel = () => {
+    clearTimeout(timer);
+    start2 = null;
+  };
+  el2.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    fired = false;
+    start2 = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => {
+      fired = true;
+      fn();
+    }, 450);
+  });
+  el2.addEventListener("pointermove", (e) => {
+    if (start2 && Math.hypot(e.clientX - start2.x, e.clientY - start2.y) > 8) cancel();
+  });
+  el2.addEventListener("pointerup", cancel);
+  el2.addEventListener("pointerleave", cancel);
+  el2.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    cancel();
+    fn();
+  });
+  el2.addEventListener(
+    "click",
+    (e) => {
+      if (fired) {
+        e.stopPropagation();
+        e.preventDefault();
+        fired = false;
+      }
+    },
+    true
+  );
+}
+function convView(ref) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const isGroup = ref.kind === "group";
+    const where = isGroup ? { group: ref.id } : { dm: ref.id };
+    const convId = isGroup ? groupConvId(ref.id) : dmConvId(ref.id);
+    const title = h("button", { class: "sp-nav-title sp-nav-title-btn", onclick: () => openInfo() });
+    const typing = h("div", { class: "sp-typing sp-hidden" }, isGroup ? "有人正在输入…" : "对方正在输入…");
+    const list = h("div", { class: "sp-msgs", role: "log", "aria-live": "polite" });
+    const newPill = h("button", { class: "sp-newpill sp-hidden", onclick: () => scrollBottom(true) }, "有新消息 ↓");
+    const input = h("textarea", { class: "sp-input", rows: 1, placeholder: "", "aria-label": "输入消息" });
+    input.value = loadDraft(convId);
+    const sendBtn = h("button", { class: "sp-send", "aria-label": "发送" }, "发送");
+    const plusBtn = h("button", { class: "sp-round-btn sp-plus", "aria-label": "更多功能", "aria-expanded": "false" }, icon("plus", 20));
+    const smileBtn = h("button", { class: "sp-round-btn", "aria-label": "表情", "aria-expanded": "false" }, icon("smile", 21));
+    const voiceBtn = h("button", { class: "sp-round-btn", "aria-label": "语音", title: "切换语音消息（发送后显示为语音，内容作为转写）" }, icon("mic", 20));
+    const note = h("div", { class: "sp-blocked sp-hidden" });
+    const menu = h("div", { class: "sp-menu sp-hidden", role: "menu" });
+    const replyBar = h("div", { class: "sp-replybar sp-hidden" });
+    let replyTo;
+    let voiceMode = false;
+    const openVoice = /* @__PURE__ */ new Set();
+    const toolBtn = (glyph, label, run) => h("button", { class: "sp-tool", onclick: () => (togglePanel(null), run()) }, h("span", { class: "sp-tool-ic" }, icon(glyph, 24)), label);
+    const tools = h(
+      "div",
+      { class: "sp-tools sp-hidden" },
+      toolBtn("photo", "图片", () => void sendImage()),
+      toolBtn("location", "位置", () => void sendLocation()),
+      toolBtn("redpacket", "红包", () => pane.push(redPacketComposeView(where))),
+      isGroup ? null : toolBtn("wallet", "转账", () => pane.push(transferView(ref.id))),
+      toolBtn("link", "链接", () => void shareLink()),
+      toolBtn("hand", "拍一拍", () => void patSomeone())
+    );
+    const stickerPanel = h("div", { class: "sp-sticker-panel sp-hidden" });
+    const wrap = h("div", { class: "sp-msgs-wrap sp-chat-bg" }, list, newPill);
+    const composer = h("div", { class: "sp-composer" }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
+    const askBar = h("div", { class: "sp-askbar sp-hidden" });
+    let selecting = null;
+    const selectBar = h("div", { class: "sp-selectbar sp-hidden" });
+    const renderSelectBar = () => {
+      selectBar.classList.toggle("sp-hidden", !selecting);
+      composer.classList.toggle("sp-hidden", !!selecting);
+      if (!selecting) return;
+      selectBar.replaceChildren(
+        h("button", { class: "sp-btn-plain", onclick: () => exitSelect() }, "取消"),
+        h("span", { class: "sp-selectbar-n" }, `已选 ${selecting.size} 条`),
+        h("button", { class: "sp-mini-btn sp-solid", disabled: !selecting.size, onclick: () => forwardSelected() }, "合并转发")
+      );
+    };
+    const exitSelect = () => {
+      selecting = null;
+      el2.classList.remove("sp-selecting");
+      rendered.clear();
+      renderSelectBar();
+      update();
+    };
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen sp-chat" },
+      nav(phone, title, h("button", { class: "sp-nav-btn", title: "刷新这个会话（调用一次模型）", "aria-label": "刷新", onclick: () => doRefresh() }, icon("refresh")), h("button", { class: "sp-nav-btn", "aria-label": "更多", onclick: () => toggleMenu() }, icon("more"))),
+      menu,
+      wrap,
+      typing,
+      note,
+      replyBar,
+      askBar,
+      composer,
+      selectBar,
+      tools,
+      stickerPanel
+    );
+    const openInfo = () => {
+      if (isGroup) pane.push(groupInfoView(ref.id));
+      else phone.openDetail(pane, phone.personViewFactory(ref.id));
+    };
+    const openProfile = (actor) => {
+      if (actor === "user") phone.meViewFactory && pane.push(phone.meViewFactory);
+      else if (phone.personViewFactory) pane.push(phone.personViewFactory(actor));
+    };
+    const bgKey = `${chatKey()}|${convId}`;
+    const applyConvBg = async () => {
+      const id = phone.settings.convBgs[bgKey];
+      const url = id ? await imageUrl(id) : null;
+      if (url) wrap.style.setProperty("--sp-chat-img", `url("${url}")`);
+      else wrap.style.removeProperty("--sp-chat-img");
+    };
+    void applyConvBg();
+    let rendered = /* @__PURE__ */ new Map();
+    let atBottom = true;
+    let composing = false;
+    const scrollBottom = (smooth = false) => {
+      list.scrollTo({ top: list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+      newPill.classList.add("sp-hidden");
+    };
+    list.addEventListener("scroll", () => {
+      atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+      if (atBottom) newPill.classList.add("sp-hidden");
+    });
+    const transferCard = (m) => {
+      const s = app.state;
+      const cur2 = walletState(s, app.chat()).currency;
+      const t = m.transfer;
+      const line = m.status === "needs_info" ? "待你确认" : !t ? "" : t.status === "pending" ? m.text || (m.mine ? "你发起了一笔转账" : "请收款") : t.status === "accepted" ? m.mine ? "已被接收" : "已收款" : m.mine ? "已被退还" : "已退还";
+      const done = t && t.status !== "pending";
+      const card2 = h(
+        "button",
+        { class: `sp-transfer${done ? " sp-done" : ""}`, "aria-label": `转账 ${formatMoney(t?.amount ?? m.amount ?? 0, cur2)}，${line}`, onclick: () => t && pane.push(transferDetailView(t.id)) },
+        h(
+          "div",
+          { class: "sp-transfer-top" },
+          h("span", { class: "sp-transfer-ic" }, icon(done ? t?.status === "accepted" ? "check" : "undo" : "exchange", 22)),
+          h("div", { class: "sp-transfer-txt" }, h("div", { class: "sp-transfer-amt" }, formatMoney(t?.amount ?? m.amount ?? 0, cur2)), h("div", { class: "sp-transfer-note" }, line))
+        ),
+        h("div", { class: "sp-transfer-foot" }, "转账")
+      );
+      const actions = [];
+      if (m.status === "needs_info" && m.mine)
+        actions.push(
+          h("span", null, m.reason ?? "需要确认"),
+          h("button", { onclick: () => void app.confirmTransfer(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) }, "确认转账"),
+          h("button", { onclick: () => void app.discardPending(m.eventId) }, "不转")
+        );
+      return { card: card2, extra: actions.length ? h("div", { class: "sp-pending-bar" }, actions) : null };
+    };
+    const packetCard = (m) => {
+      const p = m.packet;
+      const mineGrab = p?.grabs.find((g) => g.actor === "user");
+      const finished = !!p && p.grabs.length >= p.shares.length;
+      const status = mineGrab ? "已领取" : finished ? p.to ? "已被领取" : "已被领完" : "";
+      return h(
+        "button",
+        { class: `sp-packet${status ? " sp-done" : ""}`, "aria-label": `红包：${m.text}${status ? `，${status}` : ""}`, onclick: () => p && openPacket(p.id) },
+        h("div", { class: "sp-packet-top" }, h("span", { class: "sp-packet-ic" }, icon("redpacket", 22)), h("div", { class: "sp-packet-txt" }, h("div", { class: "sp-packet-note" }, m.text || "恭喜发财，大吉大利"), status ? h("div", { class: "sp-packet-st" }, status) : null)),
+        h("div", { class: "sp-packet-foot" }, p?.mode === "lucky" ? "拼手气红包" : "红包")
+      );
+    };
+    const stickerEl = (m) => {
+      const glyph = builtinGlyph(m.sticker);
+      if (glyph) return h("div", { class: "sp-sticker", title: m.text }, glyph);
+      if (m.sticker) {
+        const box = h("div", { class: "sp-sticker sp-sticker-img", title: m.text });
+        void imageUrl(m.sticker).then((u) => {
+          if (u) box.style.backgroundImage = `url("${u}")`;
+          else box.replaceChildren(h("span", { class: "sp-sticker-text" }, `[${m.text}]`));
+        });
+        return box;
+      }
+      return h("div", { class: "sp-sticker sp-sticker-text" }, `[表情] ${m.text}`);
+    };
+    const voiceEl = (m) => {
+      const d = m.duration ?? 1;
+      const open = openVoice.has(m.eventId);
+      const b = h(
+        "div",
+        { class: "sp-bubble sp-voice", style: { width: `${Math.min(220, 70 + d * 4)}px` }, tabindex: 0, title: "点按显示/隐藏文字" },
+        h("span", { class: "sp-voice-wave" }, icon("wave", 18)),
+        h("span", null, `${d}″`)
+      );
+      b.addEventListener("click", () => {
+        if (openVoice.has(m.eventId)) openVoice.delete(m.eventId);
+        else openVoice.add(m.eventId);
+        rendered.clear();
+        update();
+      });
+      return h("div", { class: "sp-voice-wrap" }, b, open ? h("div", { class: "sp-voice-text" }, m.text) : null);
+    };
+    const locationEl = (m) => h("div", { class: "sp-loc" }, h("div", { class: "sp-loc-head" }, h("div", { class: "sp-loc-title" }, m.text), h("div", { class: "sp-loc-sub" }, "位置")), h("div", { class: "sp-loc-map" }, h("span", { class: "sp-loc-pin" }, icon("location", 22))));
+    const sameRun = (x, y) => !!x && !!y && x.kind !== "system" && y.kind !== "system" && x.actor === y.actor;
+    const avatarBtn = (s, actor) => {
+      const b = h("button", { class: "sp-msg-avbtn", "aria-label": `${displayName(s, actor)}的资料（双击拍一拍）` }, pav(s, actor, 38));
+      let t;
+      b.addEventListener("click", () => {
+        clearTimeout(t);
+        t = setTimeout(() => openProfile(actor), 260);
+      });
+      b.addEventListener("dblclick", () => {
+        clearTimeout(t);
+        void doPat(actor);
+      });
+      return b;
+    };
+    const bubble = (m, prev, next) => {
+      const s = app.state;
+      if (m.kind === "system") {
+        const line = h("div", { class: "sp-sysmsg" }, m.text);
+        if (m.recalledText)
+          line.append(
+            h(
+              "button",
+              {
+                class: "sp-sys-link",
+                onclick: () => {
+                  input.value = m.recalledText ?? "";
+                  autosize();
+                  input.focus();
+                }
+              },
+              "重新编辑"
+            )
+          );
+        return line;
+      }
+      const runCls = `${sameRun(prev, m) ? "" : " sp-run-first"}${sameRun(m, next) ? "" : " sp-run-last"}`;
+      const pending = m.status === "needs_info";
+      const avatars = isGroup || phone.settings.theme.showAvatars;
+      const firstOfRun = !sameRun(prev, m);
+      let body;
+      let extra = null;
+      let flat = false;
+      if (m.kind === "transfer") {
+        const t = transferCard(m);
+        body = t.card;
+        extra = t.extra;
+        flat = true;
+      } else if (m.kind === "redpacket") {
+        body = packetCard(m);
+        flat = true;
+      } else if (m.kind === "sticker") {
+        body = stickerEl(m);
+        flat = true;
+      } else if (m.kind === "location") {
+        body = locationEl(m);
+        flat = true;
+      } else if (m.kind === "share" && m.share) {
+        const sh = m.share;
+        body = shareCard(sh, () => pane.push(shareDetailView(sh)));
+        flat = true;
+      } else if (m.kind === "voice") {
+        body = voiceEl(m);
+      } else {
+        body = h(
+          "div",
+          { class: `sp-bubble${m.kind === "image" ? " sp-imgmsg" : ""}`, tabindex: 0 },
+          m.replyTo ? h("div", { class: "sp-quote" }, `${displayName(s, m.replyTo.actor)}：${m.replyTo.text}`) : null,
+          m.kind === "image" ? h("span", { class: "sp-imgmsg-label" }, icon("photo", 13), "图片") : null,
+          m.text
+        );
+      }
+      onLongPress(body, () => msgMenu(m, body));
+      const selectable = !!selecting && isPlainMessage(m) && m.status === "committed";
+      const check = selectable ? h("input", { type: "checkbox", class: "sp-msg-check", checked: selecting.has(m.eventId), "aria-label": "选择这条消息" }) : null;
+      check?.addEventListener("change", () => {
+        if (check.checked) selecting.add(m.eventId);
+        else selecting.delete(m.eventId);
+        renderSelectBar();
+      });
+      const node = h(
+        "div",
+        { class: `sp-msg ${m.mine ? "sp-mine" : "sp-other"}${pending ? " sp-pending" : ""}${isGroup ? " sp-ingroup" : ""}${flat ? " sp-flat" : ""}${runCls}`, dataset: { id: m.eventId } },
+        check,
+        avatars && !m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
+        h("div", { class: "sp-msg-col" }, firstOfRun && isGroup && !m.mine ? h("div", { class: "sp-msg-name" }, displayName(s, m.actor)) : null, body, extra),
+        avatars && m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, "user") : null) : null
+      );
+      if (pending && m.kind !== "transfer") {
+        node.querySelector(".sp-msg-col")?.append(
+          h(
+            "div",
+            { class: "sp-pending-bar" },
+            h("span", null, m.reason ?? "需要确认"),
+            h("button", { onclick: () => void app.confirmPending(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) }, "确认发送"),
+            h("button", { onclick: () => void app.discardPending(m.eventId) }, "不发")
+          )
+        );
+      }
+      return node;
+    };
+    const msgMenu = (m, target) => {
+      const plain2 = isPlainMessage(m) && m.status === "committed";
+      const items = [];
+      if (plain2 && (m.kind === "text" || m.kind === "voice" || m.kind === "location"))
+        items.push({
+          label: "复制",
+          glyph: "copy",
+          run: () => {
+            void navigator.clipboard?.writeText(m.text).then(
+              () => phone.toast("已复制"),
+              () => phone.toast("复制失败")
+            );
+          }
+        });
+      if (plain2) items.push({ label: "转发", glyph: "forward", run: () => forwardOne(m) });
+      if (plain2) items.push({ label: "引用", glyph: "quote", run: () => setReply(m) });
+      if (plain2 && m.kind !== "sticker")
+        items.push({
+          label: "收藏",
+          glyph: "star",
+          run: () => {
+            const s = app.state;
+            const who3 = m.mine ? "我" : displayName(s, m.actor);
+            const f = m.share ? { kind: "link", title: m.share.title, desc: m.share.desc, from: who3, ref: m.eventId } : { kind: m.kind === "image" ? "photo" : "msg", title: `${who3}${m.kind === "image" ? "发的图片" : m.kind === "voice" ? "的语音" : m.kind === "location" ? "的位置" : "的消息"}`, desc: m.text, from: who3, ref: m.eventId };
+            void app.addFav(f).then((r) => phone.toast(r.ok ? "已收藏" : r.reason));
+          }
+        });
+      if (plain2)
+        items.push({
+          label: "多选",
+          glyph: "check",
+          run: () => {
+            selecting = /* @__PURE__ */ new Set([m.eventId]);
+            el2.classList.add("sp-selecting");
+            togglePanel(null);
+            rendered.clear();
+            renderSelectBar();
+            update();
+          }
+        });
+      if (plain2 && m.mine)
+        items.push({
+          label: "撤回",
+          glyph: "undo",
+          run: () => void app.recall(m.eventId).then((r) => !r.ok && phone.toast(r.reason))
+        });
+      if (!m.mine) items.push({ label: "拍一拍", glyph: "hand", run: () => void doPat(m.actor) });
+      if (!m.mine && m.status === "committed")
+        items.push({
+          label: "不像 TA",
+          glyph: "edit",
+          run: async () => {
+            const v = await sheet(phone, "这条不像 TA", [{ label: "哪里不像？写一句，以后生成都会注意（例如：TA 不会撒娇 / TA 不知道这件事）", multiline: true }], "记下", { label: "同时删掉这条消息", key: "del" });
+            if (!v) return;
+            const r = await app.addDont(m.actor, v[0] ?? "");
+            if (!r.ok) return phone.toast(r.reason);
+            if (v[1] === "del") await app.deleteMessage(m.eventId);
+            phone.toast("已记下，可以在 TA 的资料卡里查看和删除");
+          }
+        });
+      items.push({ label: "删除", glyph: "trash", run: () => void app.deleteMessage(m.eventId).then((r) => !r.ok && phone.toast(r.reason)) });
+      items.push({
+        label: "作废",
+        glyph: "close",
+        danger: true,
+        run: async () => {
+          if (!confirm("把这条互动当作没发生过？\n（和“撤回”不同：撤回是剧情里的动作，对方可能看到过；作废会从记录里抹掉，人物也不会知道。）")) return;
+          const r = await app.revoke(m.eventId);
+          if (r.needsRollback) {
+            if (confirm("这条互动已经被之后的正文计入（可能已影响好感等变量）。\n精确撤销需要回退剧情到它之前。\n\n仍然只作废手机里的这条记录吗？")) await app.revoke(m.eventId, true);
+          } else if (!r.ok && r.reason) phone.toast(r.reason);
+        }
+      });
+      popMenu(phone, pane, target, items);
+    };
+    const setReply = (m) => {
+      replyTo = m?.eventId;
+      replyBar.classList.toggle("sp-hidden", !m);
+      if (m) {
+        const s = app.state;
+        const t = m.kind === "text" ? m.text : m.kind === "image" ? "[图片]" : m.kind === "voice" ? "[语音]" : m.kind === "sticker" ? "[表情]" : `[位置] ${m.text}`;
+        replyBar.replaceChildren(h("span", null, `${displayName(s, m.actor)}：${t}`), h("button", { "aria-label": "取消引用", onclick: () => setReply(null) }, icon("close", 14)));
+        input.focus();
+      }
+    };
+    const closeMenu = () => menu.classList.add("sp-hidden");
+    const replyModeItem = () => {
+      const cur2 = app.replyModeOf(scope);
+      const label = { auto: "停顿后自动回复", manual: "手动（点按钮才回）", story: "跟正文一起回复" }[cur2];
+      return h(
+        "button",
+        {
+          role: "menuitem",
+          onclick: async () => {
+            closeMenu();
+            const v = await pickPerson(phone, "这个会话的回复方式", [
+              { id: "auto", name: "停顿后自动回复" },
+              { id: "manual", name: "手动：点“让对方回复”才回（省额度）" },
+              { id: "story", name: "跟正文一起：等下一段正文后再回" },
+              { id: "default", name: "跟随消息设置里的默认方式" }
+            ]);
+            if (!v) return;
+            app.setConvReplyMode(scope, v === "default" ? null : v);
+            phone.toast("已设置");
+          }
+        },
+        `回复方式：${label}`
+      );
+    };
+    const bgItems = () => [
+      replyModeItem(),
+      h("button", { role: "menuitem", onclick: () => (closeMenu(), pane.push(chatSettingsView)) }, "聊天背景与气泡（所有会话）"),
+      h(
+        "button",
+        {
+          role: "menuitem",
+          onclick: async () => {
+            closeMenu();
+            const id = await chooseImage(phone, "chatbg", "本会话背景图", phone.settings.convBgs[bgKey]);
+            if (id === null) return;
+            if (id) phone.settings.convBgs[bgKey] = id;
+            else delete phone.settings.convBgs[bgKey];
+            saveSettings();
+            void applyConvBg();
+          }
+        },
+        "设置本会话背景图"
+      ),
+      phone.settings.convBgs[bgKey] ? h(
+        "button",
+        {
+          role: "menuitem",
+          onclick: () => {
+            closeMenu();
+            delete phone.settings.convBgs[bgKey];
+            saveSettings();
+            void applyConvBg();
+          }
+        },
+        "恢复默认背景"
+      ) : null
+    ];
+    const deleteConv = h(
+      "button",
+      {
+        role: "menuitem",
+        onclick: () => {
+          closeMenu();
+          if (confirm("删除这个会话？只从你的手机移除，不改变已发生的剧情。")) void app.deleteConversation(convId).then(() => back());
+        }
+      },
+      "删除会话"
+    );
+    const toggleMenu = () => {
+      const s = app.state;
+      if (!s) return;
+      if (isGroup) {
+        const g = groupStates(s, app.chat()).get(ref.id);
+        menu.replaceChildren(
+          ...nn(
+            h("button", { role: "menuitem", onclick: () => (closeMenu(), pane.push(groupInfoView(ref.id))) }, `群聊信息 · 成员（${(g?.members.length ?? 0) + (g?.userIn ? 1 : 0)}）`),
+            ...bgItems(),
+            g?.userIn ? h(
+              "button",
+              {
+                role: "menuitem",
+                class: "sp-danger",
+                onclick: () => {
+                  closeMenu();
+                  if (confirm("退出群聊？此前的聊天记录会保留，之后收不到这个群的新消息。")) void app.leaveGroup(ref.id).then((r) => phone.toast(r.ok ? "已退出群聊" : r.reason));
+                }
+              },
+              "退出群聊"
+            ) : null,
+            deleteConv,
+            h("button", { role: "menuitem", onclick: () => closeMenu() }, "取消")
+          )
+        );
+      } else {
+        const blocked = !!s.contacts[ref.id]?.blocked;
+        menu.replaceChildren(
+          ...nn(
+            h("button", { role: "menuitem", onclick: () => (closeMenu(), openInfo()) }, "联系人资料"),
+            ...bgItems(),
+            h(
+              "button",
+              { role: "menuitem", onclick: () => (closeMenu(), void app.setBlocked(ref.id, !blocked).then((r) => phone.toast(r.ok ? blocked ? "已解除拉黑" : "已拉黑（只在本 App 生效）" : r.reason))) },
+              blocked ? "解除拉黑" : "拉黑（只在本 App）"
+            ),
+            deleteConv,
+            h("button", { role: "menuitem", onclick: () => closeMenu() }, "取消")
+          )
+        );
+      }
+      menu.classList.toggle("sp-hidden");
+    };
+    const scope = isGroup ? { groupId: ref.id } : { personId: ref.id };
+    const doRefresh = () => {
+      const wait = app.refreshWait(scope);
+      if (wait > 0) return phone.toast(`刷新冷却中，${Math.ceil(wait / 1e3)} 秒后再试`);
+      void app.refresh(scope);
+    };
+    const sendRich = async (text, kind, sticker) => {
+      const opId = newId("op");
+      const opts = { ...replyTo ? { replyTo } : {}, ...sticker ? { sticker } : {} };
+      const r = isGroup ? await app.groupSend(ref.id, text, opId, kind, opts) : await app.send(ref.id, text, opId, kind, opts);
+      if (r.ok) {
+        setReply(null);
+        scrollBottom(true);
+      } else phone.toast(r.reason);
+      return r;
+    };
+    const send = async () => {
+      const text = input.value;
+      if (!text.trim()) return;
+      sendBtn.toggleAttribute("disabled", true);
+      const r = await sendRich(text, voiceMode ? "voice" : "text");
+      sendBtn.toggleAttribute("disabled", false);
+      if (r.ok) {
+        if (input.value === text) input.value = "";
+        saveDraft(convId, input.value);
+        autosize();
+      }
+    };
+    const sendImage = async () => {
+      const v = await sheet(phone, "发送图片", [{ label: "用一句话描述这张图片", placeholder: "例如：窗外的晚霞，橘粉色的云", multiline: true }], "发送");
+      const desc = v?.[0]?.trim();
+      if (desc) await sendRich(desc, "image");
+    };
+    const sendLocation = async () => {
+      const v = await sheet(phone, "发送位置", [{ label: "地点", placeholder: "例如：学校东门的便利店" }], "发送");
+      const place = v?.[0]?.trim();
+      if (place) await sendRich(place, "location");
+    };
+    const doPat = async (target) => {
+      const r = await app.pat(where, target);
+      if (!r.ok) phone.toast(r.reason);
+    };
+    const patSomeone = async () => {
+      const s = app.state;
+      if (!s) return;
+      if (!isGroup) return doPat(ref.id);
+      const g = groupStates(s, app.chat()).get(ref.id);
+      if (!g) return;
+      const v = await pickPerson(phone, "拍一拍谁？", g.members.map((id) => ({ id, name: displayName(s, id) })));
+      if (v) await doPat(v);
+    };
+    const openPacket = (packetId) => {
+      const s = app.state;
+      const p = s ? redPacketStates(s, app.chat()).get(packetId) : void 0;
+      if (!s || !p) return;
+      const blocked = grabBlocker(s, app.chat(), p, "user");
+      if (p.from === "user" && p.to) return pane.push(redPacketDetailView(packetId));
+      if (blocked) return pane.push(redPacketDetailView(packetId));
+      openEnvelope(phone, pane, s, p.from, p.note, async () => {
+        const r = await app.grabRedPacket(packetId);
+        if (!r.ok) phone.toast(r.reason);
+        pane.push(redPacketDetailView(packetId));
+      });
+    };
+    const shareLink = async () => {
+      const v = await sheet(
+        phone,
+        "分享链接 / 文章",
+        [
+          { label: "标题", placeholder: "例如：一首歌、一篇文章、一个视频的名字" },
+          { label: "内容摘要（对方“看到”的就是这些）", placeholder: "写下文章要点、歌词大意、视频讲了什么……", multiline: true },
+          { label: "附言（可选）", placeholder: "你看这个！" }
+        ],
+        "发送"
+      );
+      if (!v || !(v[0]?.trim() || v[1]?.trim())) return;
+      const r = await app.sendShare(where, { source: "link", title: v[0]?.trim() || v[1].trim().slice(0, 20), desc: v[1]?.trim() ?? "" }, v[2] ?? "");
+      if (!r.ok) phone.toast(r.reason);
+      else scrollBottom(true);
+    };
+    const chatTitle = () => {
+      const s = app.state;
+      return isGroup ? `${groupStates(s, app.chat()).get(ref.id)?.name ?? "群聊"}的聊天记录` : `我和${displayName(s, ref.id)}的聊天记录`;
+    };
+    const itemOf = (m) => {
+      const s = app.state;
+      const t = m.kind === "text" ? m.text : m.kind === "image" ? `[图片：${m.text}]` : m.kind === "voice" ? `[语音：${m.text}]` : m.kind === "location" ? `[位置：${m.text}]` : m.kind === "sticker" ? `[表情：${m.text}]` : `[分享：${m.share?.title ?? m.text}]`;
+      return { name: m.mine ? s.me?.nickname || names().user : displayName(s, m.actor), text: t };
+    };
+    const forwardOne = (m) => {
+      pane.push(
+        shareTargetView("转发给", async (target, note2) => {
+          const opId = newId("op");
+          const opts = { ...m.sticker ? { sticker: m.sticker } : {}, ...m.share ? { share: m.share } : {} };
+          const kind = m.kind;
+          const r = target.group ? await app.groupSend(target.group, m.text, opId, kind, opts) : await app.send(target.dm, m.text, opId, kind, opts);
+          if (r.ok && note2.trim()) await (target.group ? app.groupSend(target.group, note2, newId("op")) : app.send(target.dm, note2, newId("op")));
+          return r;
+        })
+      );
+    };
+    const forwardSelected = () => {
+      const s = app.state;
+      if (!s || !selecting?.size) return;
+      const msgs = convMessages(s, app.chat(), convId).filter((m) => selecting.has(m.eventId));
+      const share = { source: "chat", title: chatTitle(), desc: "", items: msgs.map(itemOf) };
+      exitSelect();
+      openShare(phone, share);
+    };
+    const togglePanel = (which) => {
+      const want = which && (which === "tools" ? tools : stickerPanel).classList.contains("sp-hidden") ? which : null;
+      tools.classList.toggle("sp-hidden", want !== "tools");
+      stickerPanel.classList.toggle("sp-hidden", want !== "stickers");
+      plusBtn.setAttribute("aria-expanded", String(want === "tools"));
+      smileBtn.setAttribute("aria-expanded", String(want === "stickers"));
+      if (want === "stickers") void renderStickers();
+    };
+    const renderStickers = async () => {
+      const mine = await myStickers(phone);
+      const tile = (content, label, run, onEdit) => {
+        const b = h("button", { class: "sp-st-tile", title: onEdit ? `${label}（右键改含义）` : label, "aria-label": `表情：${label}`, onclick: run }, content, h("span", { class: "sp-st-label" }, label));
+        if (onEdit)
+          b.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            onEdit();
+          });
+        return b;
+      };
+      const userTiles = mine.map((st) => {
+        const img = h("span", { class: "sp-st-img" });
+        void imageUrl(st.id).then((u) => u && (img.style.backgroundImage = `url("${u}")`));
+        const edit = () => void editMeaning(phone, st.id, st.meaning).then((m) => m && void renderStickers());
+        return tile(img, st.meaning || "未写含义", () => {
+          if (!st.meaning) return edit();
+          togglePanel(null);
+          void sendRich(st.meaning, "sticker", st.id);
+        }, edit);
+      });
+      const add = h(
+        "button",
+        {
+          class: "sp-st-tile sp-st-add",
+          title: "上传表情（可以一次选多张）",
+          onclick: async () => {
+            const n = await addStickers(phone);
+            if (n) void renderStickers();
+          }
+        },
+        h("span", { class: "sp-st-img sp-st-plus" }, icon("plus", 22)),
+        h("span", { class: "sp-st-label" }, "添加")
+      );
+      stickerPanel.replaceChildren(
+        h("div", { class: "sp-st-grid" }, add, ...userTiles, ...BUILTIN_STICKERS.map((st) => tile(h("span", { class: "sp-st-glyph" }, st.glyph), st.meaning, () => (togglePanel(null), void sendRich(st.meaning, "sticker", st.id))))),
+        h("div", { class: "sp-st-hint" }, "上传的表情一直保存在这台设备；模型只看得到你写的含义。右键自己的表情可以改含义，删除在 设置 → 素材库。")
+      );
+    };
+    plusBtn.addEventListener("click", () => togglePanel("tools"));
+    smileBtn.addEventListener("click", () => togglePanel("stickers"));
+    voiceBtn.addEventListener("click", () => {
+      voiceMode = !voiceMode;
+      el2.classList.toggle("sp-voice-mode", voiceMode);
+      voiceBtn.replaceChildren(icon(voiceMode ? "keyboard" : "mic", 20));
+      input.placeholder = voiceMode ? "说点什么（发送后显示为语音）" : "";
+      input.focus();
+    });
+    sendBtn.addEventListener("click", () => void send());
+    input.addEventListener("focus", () => togglePanel(null));
+    input.addEventListener("compositionstart", () => composing = true);
+    input.addEventListener("compositionend", () => composing = false);
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || composing || e.isComposing || e.keyCode === 229) return;
+      const sendKey = phone.settings.enterToSend ? !e.shiftKey && !e.ctrlKey : e.ctrlKey || e.metaKey;
+      if (sendKey) {
+        e.preventDefault();
+        void send();
+      }
+    });
+    const autosize = () => {
+      input.style.height = "auto";
+      input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+      el2.classList.toggle("sp-has-text", !!input.value.trim());
+    };
+    input.addEventListener("input", () => {
+      saveDraft(convId, input.value);
+      autosize();
+    });
+    const update = () => {
+      const s = app.state;
+      if (!s) return;
+      let blockedText = "";
+      if (isGroup) {
+        const g = groupStates(s, app.chat()).get(ref.id);
+        title.textContent = g ? `${g.name}（${g.members.length + 1}）` : "群聊";
+        if (g && !g.userIn) blockedText = "你已退出这个群，之后收不到新消息；此前的记录仍然保留。";
+      } else {
+        title.textContent = displayName(s, ref.id);
+        if (s.contacts[ref.id]?.blocked) blockedText = "你已在本 App 拉黑对方，解除后才能发消息。";
+      }
+      note.textContent = blockedText;
+      note.classList.toggle("sp-hidden", !blockedText);
+      input.disabled = !!blockedText;
+      for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute("disabled", !!blockedText);
+      typing.classList.toggle("sp-hidden", !app.typing.has(ref.id));
+      const waiting = app.awaiting.has(ref.id);
+      askBar.classList.toggle("sp-hidden", !waiting);
+      if (waiting) {
+        const story = app.replyModeOf(scope) === "story";
+        askBar.replaceChildren(
+          h("span", null, story ? "会在下一段正文之后回复" : "想说的都说完了？"),
+          h("button", { class: "sp-mini-btn sp-solid", onclick: () => app.replyNow(scope) }, icon("sparkle", 14), story ? "现在就回" : "让对方回复")
+        );
+      }
+      const msgs = convMessages(s, app.chat(), convId);
+      const readNow = isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id));
+      const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : "-"}`;
+      const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
+      const same2 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
+      if (!same2) {
+        const hadNew = msgs.some((m) => !rendered.has(m.eventId) && !m.mine);
+        const wasBottom = atBottom;
+        const keep = list.scrollTop;
+        const tl = timeline(s, app.chat());
+        const readSt = isGroup ? null : dmReadState(s, app.chat(), ref.id);
+        const nodes = [];
+        let lastT = null;
+        msgs.forEach((m, i) => {
+          const t = tl.at.get(m.eventId);
+          if (t !== void 0 && (lastT === null || t - lastT >= 5)) nodes.push(h("div", { class: "sp-timesep" }, chatTimeLabel(t, tl.now.minutes)));
+          if (t !== void 0) lastT = t;
+          const node = bubble(m, msgs[i - 1], msgs[i + 1]);
+          if (readSt?.lastMine === m.eventId && m.status === "committed") node.querySelector(".sp-msg-col")?.append(h("div", { class: `sp-read${readSt.read ? " sp-on" : ""}` }, readSt.read ? "已读" : "送达"));
+          nodes.push(node);
+        });
+        list.replaceChildren(...msgs.length ? nodes : [h("div", { class: "sp-empty sp-chat-empty" }, "还没有消息，打个招呼吧")]);
+        rendered = next;
+        if (wasBottom) scrollBottom();
+        else {
+          list.scrollTop = keep;
+          if (hadNew) newPill.classList.remove("sp-hidden");
+        }
+      }
+      if (phone.paneVisible(pane) && atBottom) void app.markRead(convId);
+    };
+    update();
+    requestAnimationFrame(() => {
+      autosize();
+      scrollBottom();
+    });
+    return { el: el2, update, detail: true, personId: ref.id };
+  };
+}
+function shareCard(sh, onOpen) {
+  const src = SHARE_SOURCES[sh.source] ?? sh.source;
+  const glyph = sh.source === "moment" ? "moments" : sh.source === "chat" ? "chat" : sh.source === "square" ? "square" : sh.source === "calendar" ? "calendar" : sh.source === "shop" ? "bag" : sh.source === "book" ? "book" : sh.source === "note" ? "note" : sh.source === "photo" ? "photo" : sh.source === "fav" ? "star" : "link";
+  const lines = sh.items?.length ? sh.items.slice(0, 3).map((i) => `${i.name}：${i.text}`) : [sh.desc];
+  return h(
+    "button",
+    { class: "sp-share", onclick: onOpen, "aria-label": `分享：${sh.title}` },
+    h("div", { class: "sp-share-title" }, sh.title),
+    h("div", { class: "sp-share-body" }, h("div", { class: "sp-share-desc" }, lines.filter(Boolean).join("\n")), sh.items?.length ? null : h("span", { class: "sp-share-ic" }, icon(glyph, 20))),
+    h("div", { class: "sp-share-foot" }, sh.author ? `${src} · ${sh.author}` : src)
+  );
+}
+function shareDetailView(sh) {
+  return (phone) => {
+    const src = SHARE_SOURCES[sh.source] ?? sh.source;
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, src),
+      h(
+        "div",
+        { class: "sp-app-body sp-form sp-share-detail" },
+        h("h2", { class: "sp-share-h" }, sh.title),
+        sh.author ? h("div", { class: "sp-hint" }, `来自 ${sh.author}`) : null,
+        sh.items?.length ? h("ul", { class: "sp-list sp-rounded" }, sh.items.map((i) => h("li", null, h("div", { class: "sp-row sp-row-compact sp-row-top-align" }, avatar(i.name, 32), h("div", { class: "sp-row-main" }, h("div", { class: "sp-row-sub" }, i.name), h("div", { class: "sp-wrap" }, i.text)))))) : h("p", { class: "sp-share-text" }, sh.desc || "（没有更多内容）"),
+        h("button", { class: "sp-btn-primary", onclick: () => openShare(phone, sh) }, "转发给朋友")
+      )
+    );
+    return { el: el2 };
+  };
+}
+function shareTargetView(title, send) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const body = h("div", { class: "sp-app-body" });
+    const pick = async (where, name) => {
+      const v = await sheet(phone, `发送给 ${name}`, [{ label: "附言（可选）", placeholder: "说点什么" }], "发送");
+      if (!v) return;
+      const r = await send(where, v[0] ?? "");
+      if (!r.ok) return phone.toast(r.reason ?? "发送失败");
+      phone.toast("已发送");
+      back();
+    };
+    if (!s) body.append(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    else {
+      const convs = convList(s, app.chat()).filter((c) => c.group ? c.group.userIn : c.person && s.contacts[c.person.id] && !s.contacts[c.person.id].blocked);
+      const inConv = new Set(convs.filter((c) => !c.group).map((c) => c.key));
+      const others = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !inConv.has(p.id));
+      const row = (av, name, onclick) => h("li", null, h("button", { class: "sp-row sp-row-compact", onclick }, av, h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, name))));
+      body.append(
+        ...nn(
+          convs.length ? h("div", { class: "sp-section-title sp-pad" }, "最近聊天") : null,
+          convs.length ? h("ul", { class: "sp-list" }, convs.map((c) => row(c.group ? groupAvatar(c.group.members.map((m) => s.people[m]?.name ?? "?"), 40) : pav(s, c.key, 40), c.title, () => void pick(c.group ? { group: c.key } : { dm: c.key }, c.title)))) : null,
+          others.length ? h("div", { class: "sp-section-title sp-pad" }, "联系人") : null,
+          others.length ? h("ul", { class: "sp-list" }, others.map((p) => row(pav(s, p.id, 40), displayName(s, p.id), () => void pick({ dm: p.id }, displayName(s, p.id))))) : null,
+          !convs.length && !others.length ? h("div", { class: "sp-empty" }, "还没有可以分享的联系人") : null
+        )
+      );
+    }
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, title), body);
+    return { el: el2 };
+  };
+}
+function openShare(phone, share) {
+  phone.activePane.push(shareTargetView("分享给", (where, note) => phone.app.sendShare(where, share, note)));
+}
+function pickPerson(phone, title, people) {
+  return new Promise((resolve) => {
+    const pane = phone.activePane;
+    const close = (v) => {
+      mask.remove();
+      resolve(v);
+    };
+    const mask = h(
+      "div",
+      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(null) },
+      h(
+        "div",
+        { class: "sp-sheet sp-action-sheet", role: "dialog", "aria-label": title },
+        h("div", { class: "sp-sheet-title" }, title),
+        h("div", { class: "sp-action-list" }, people.map((p) => h("button", { class: "sp-action-item", onclick: () => close(p.id) }, p.name))),
+        h("button", { class: "sp-action-item sp-action-cancel", onclick: () => close(null) }, "取消")
+      )
+    );
+    pane.el.append(mask);
+  });
+}
+function openEnvelope(phone, pane, s, from, note, onOpen) {
+  const openBtn = h("button", { class: "sp-env-open", "aria-label": "开" }, "開");
+  const mask = h(
+    "div",
+    { class: "sp-sheet-mask sp-env-mask", onclick: (e) => e.target === mask && mask.remove() },
+    h(
+      "div",
+      { class: "sp-env", role: "dialog", "aria-label": "红包" },
+      h("button", { class: "sp-env-close", "aria-label": "关闭", onclick: () => mask.remove() }, icon("close", 18)),
+      h("div", { class: "sp-env-from" }, pav(s, from, 30), h("span", null, `${displayName(s, from)}发出的红包`)),
+      h("div", { class: "sp-env-note" }, note || "恭喜发财，大吉大利"),
+      openBtn
+    )
+  );
+  openBtn.addEventListener("click", async () => {
+    openBtn.disabled = true;
+    openBtn.classList.add("sp-spin");
+    await onOpen();
+    mask.remove();
+  });
+  pane.el.append(mask);
+}
+function redPacketComposeView(where) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const w = s ? walletState(s, app.chat()) : null;
+    const isGroup = !!where.group;
+    const g = s && where.group ? groupStates(s, app.chat()).get(where.group) : void 0;
+    let mode = "lucky";
+    const amount = h("input", { class: "sp-rp-input", inputmode: "decimal", placeholder: "0.00", "aria-label": "金额" });
+    const count = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
+    const noteInput = h("input", { class: "sp-rp-note", placeholder: "恭喜发财，大吉大利", maxlength: 30 });
+    const total = h("div", { class: "sp-rp-total" });
+    const modeLabel = h("span", { class: "sp-rp-label" });
+    const modeBtn = h("button", { class: "sp-link sp-rp-mode" });
+    const opId = newId("op");
+    const cur2 = w?.currency ?? "¥";
+    const calc = () => {
+      const a = Number(amount.value) || 0;
+      const n = isGroup ? Math.max(1, Math.floor(Number(count.value) || 1)) : 1;
+      const sum = isGroup && mode === "normal" ? a * n : a;
+      total.textContent = `${cur2}${sum.toFixed(2)}`;
+      modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : "单个金额" : "金额";
+      modeBtn.textContent = mode === "lucky" ? "当前为拼手气红包，改为普通红包" : "当前为普通红包，改为拼手气红包";
+      return { sum, n };
+    };
+    modeBtn.addEventListener("click", () => {
+      mode = mode === "lucky" ? "normal" : "lucky";
+      calc();
+    });
+    amount.addEventListener("input", calc);
+    count.addEventListener("input", calc);
+    calc();
+    const submit = h("button", { class: "sp-btn-primary sp-btn-packet" }, "塞钱进红包");
+    submit.addEventListener("click", async () => {
+      const { sum, n } = calc();
+      if (!(sum > 0)) return phone.toast("请填写金额");
+      if (!confirm(`从零钱支付 ${cur2}${sum.toFixed(2)}？`)) return;
+      submit.disabled = true;
+      const r = await app.sendRedPacket(where, sum.toFixed(2), n, mode, noteInput.value, opId);
+      submit.disabled = false;
+      if (!r.ok) return phone.toast(r.reason);
+      back();
+    });
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen sp-rp-screen" },
+      nav(phone, "发红包"),
+      h(
+        "div",
+        { class: "sp-app-body sp-form" },
+        !w?.initialized ? h("p", { class: "sp-hint" }, "还没有设置零钱余额，先去“我 → 钱包”设置。") : null,
+        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count, h("span", { class: "sp-rp-unit" }, "个")) : null,
+        h("label", { class: "sp-rp-row" }, modeLabel, h("span", { class: "sp-rp-unit" }, cur2), amount),
+        isGroup ? modeBtn : null,
+        h("label", { class: "sp-rp-row" }, noteInput),
+        total,
+        submit,
+        w?.initialized ? h("p", { class: "sp-hint sp-center" }, `零钱可用 ${formatMoney(w.available, cur2)}`) : null,
+        h("p", { class: "sp-hint sp-center" }, "未被领取的部分在零钱里显示为“冻结”。")
+      )
+    );
+    requestAnimationFrame(() => amount.focus());
+    return { el: el2 };
+  };
+}
+function redPacketDetailView(packetId) {
+  return (phone) => {
+    const app = phone.app;
+    const body = h("div", { class: "sp-app-body sp-rp-detail" });
+    const el2 = h("div", { class: "sp-app-screen sp-rp-screen-detail" }, nav(phone, ""), body);
+    const render = () => {
+      const s = app.state;
+      const p = s ? redPacketStates(s, app.chat()).get(packetId) : void 0;
+      if (!s || !p) return body.replaceChildren(h("div", { class: "sp-empty" }, "这个红包已不存在（可能剧情已回退）"));
+      const cur2 = walletState(s, app.chat()).currency;
+      const mine = p.grabs.find((g) => g.actor === "user");
+      const finished = p.grabs.length >= p.shares.length;
+      const best = finished && p.mode === "lucky" && p.count > 1 ? p.grabs.reduce((x, y) => y.amount > x.amount ? y : x, p.grabs[0]) : void 0;
+      const got = p.grabs.reduce((n, g) => n + g.amount, 0);
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-rp-head" }),
+          h("div", { class: "sp-rp-from" }, pav(s, p.from, 44), h("div", { class: "sp-rp-from-name" }, `${displayName(s, p.from)}发出的红包`), p.mode === "lucky" && p.count > 1 ? h("span", { class: "sp-rp-tag" }, "拼") : null),
+          h("div", { class: "sp-rp-note2" }, p.note),
+          mine ? h("div", { class: "sp-rp-big" }, formatMoney(mine.amount, cur2)) : null,
+          mine ? h("div", { class: "sp-rp-sub" }, "已存入零钱") : !finished && p.from !== "user" ? null : null,
+          h("div", { class: "sp-rp-summary" }, `${p.count} 个红包共 ${formatMoney(p.total, cur2)}，${finished ? "已全部领完" : `已领取 ${p.grabs.length}/${p.count} 个，共 ${formatMoney(got, cur2)}`}`),
+          p.grabs.length ? h(
+            "ul",
+            { class: "sp-list sp-rounded" },
+            p.grabs.map(
+              (g) => h(
+                "li",
+                null,
+                h("div", { class: "sp-row sp-row-compact" }, pav(s, g.actor, 36), h("div", { class: "sp-row-main" }, h("div", { class: "sp-row-name" }, displayName(s, g.actor))), h("div", { class: "sp-rp-amt" }, formatMoney(g.amount, cur2), best?.eventId === g.eventId ? h("em", null, "手气最佳") : null))
+              )
+            )
+          ) : h("div", { class: "sp-empty" }, "还没有人领取")
+        )
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+
+// src/ui/social-views.ts
+var nn = (...xs) => xs.filter((x) => !!x);
+function nav(phone, title, ...right) {
+  return h(
+    "header",
+    { class: "sp-nav" },
+    phone.backButton(phone.creating),
+    typeof title === "string" ? h("div", { class: "sp-nav-title" }, title) : title,
+    h("div", { class: "sp-nav-right" }, right)
+  );
+}
+function groupAvatar(names2, size = 46) {
+  return h(
+    "div",
+    { class: "sp-gavatar", style: { width: `${size}px`, height: `${size}px`, gridTemplateRows: "1fr 1fr" } },
+    names2.slice(0, 4).map(
+      (n, i, all) => h(
+        "span",
+        {
+          style: {
+            background: avatarColor(n),
+            // 两人：对角摆放；三人：上面一个居中
+            ...all.length === 1 ? { gridArea: "1 / 1 / 3 / 3", fontSize: "18px" } : all.length === 2 ? { gridArea: i === 0 ? "1 / 1" : "2 / 2" } : all.length === 3 && i === 0 ? { gridColumn: "1 / 3", width: "50%", justifySelf: "center" } : {}
+          }
+        },
+        Array.from(n)[0] ?? ""
+      )
+    )
+  );
+}
+function sheet(phone, title, fields, okText, check) {
+  return new Promise((resolve) => {
+    const pane = phone.activePane;
+    const inputs = fields.map(
+      (f) => f.multiline ? h("textarea", { class: "sp-field", rows: 3, placeholder: f.placeholder ?? "", value: f.value ?? "" }) : h("input", { class: "sp-field", placeholder: f.placeholder ?? "", value: f.value ?? "" })
+    );
+    const checkbox = h("input", { type: "checkbox", class: "sp-check" });
+    const close = (v) => {
+      el2.remove();
+      resolve(v);
+    };
+    const el2 = h(
+      "div",
+      { class: "sp-sheet-mask", onclick: (e) => e.target === el2 && close(null) },
+      h(
+        "div",
+        { class: "sp-sheet", role: "dialog", "aria-label": title },
+        h("div", { class: "sp-sheet-title" }, title),
+        fields.map((f, i) => h("label", { class: "sp-label" }, f.label, inputs[i])),
+        check ? h("label", { class: "sp-check-row" }, checkbox, check.label) : null,
+        h(
+          "div",
+          { class: "sp-sheet-btns" },
+          h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"),
+          h("button", { class: "sp-btn-primary", onclick: () => close([...inputs.map((x) => x.value), ...check ? [checkbox.checked ? check.key : ""] : []]) }, okText)
+        )
+      )
+    );
+    pane.el.append(el2);
+    inputs[0]?.focus();
+  });
+}
+function pav(s, id, size = 40) {
+  if (id === "user") return avatar(s.me?.nickname || names().user, size, s.me?.avatar);
+  const p = s.people[id];
+  return avatar(p?.name ?? "?", size, p?.avatar);
+}
+function createGroupView(phone) {
+  const pane = phone.creating;
+  const back = phone.backFn(pane);
+  const app = phone.app;
+  const s = app.state;
+  const name = h("input", { class: "sp-field", placeholder: "群名称（可选）", maxlength: 40 });
+  const picks = /* @__PURE__ */ new Set();
+  const people = s ? Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked) : [];
+  const el2 = h(
+    "div",
+    { class: "sp-app-screen" },
+    nav(phone, "发起群聊"),
+    h(
+      "div",
+      { class: "sp-app-body sp-form" },
+      h("div", { class: "sp-section-title" }, "群名称"),
+      name,
+      h("div", { class: "sp-section-title" }, "选择联系人（至少两位）"),
+      people.length ? h(
+        "ul",
+        { class: "sp-list sp-rounded" },
+        people.map(
+          (p) => h(
+            "li",
+            null,
+            h(
+              "label",
+              { class: "sp-row" },
+              h("input", { type: "checkbox", class: "sp-check", onchange: (e) => e.target.checked ? picks.add(p.id) : picks.delete(p.id) }),
+              pav(s, p.id, 36),
+              h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, displayName(s, p.id)))
+            )
+          )
+        )
+      ) : h("div", { class: "sp-empty" }, "先在通讯录添加联系人"),
+      h(
+        "button",
+        {
+          class: "sp-btn-primary",
+          onclick: async () => {
+            const r = await app.createGroup(name.value, [...picks]);
+            if (!r.ok) return phone.toast(r.reason);
+            back();
+            const gid = [...groupStates(app.state, app.chat()).values()].sort((x, y) => y.createdSeq - x.createdSeq)[0]?.id;
+            if (gid) phone.openDetail(phone.creating, groupChatView(gid));
+          }
+        },
+        "创建群聊"
+      )
+    )
+  );
+  return { el: el2 };
+}
+function groupInfoView(groupId) {
+  return (phone) => {
+    const app = phone.app;
+    const body = h("div", { class: "sp-app-body sp-form" });
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "群聊信息"), body);
+    let mode = "view";
+    const picks = /* @__PURE__ */ new Set();
+    const render = () => {
+      const s = app.state;
+      const g = s ? groupStates(s, app.chat()).get(groupId) : void 0;
+      if (!s || !g) return body.replaceChildren(h("div", { class: "sp-empty" }, "群聊不存在"));
+      const { user } = names();
+      const isOwner = g.owner === "user";
+      const others = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !g.members.includes(p.id));
+      const member = (id, label, ownerTag) => h("button", { class: "sp-member", onclick: () => id === "user" ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(id)) }, pav(s, id, 48), h("span", null, label), ownerTag ? h("em", { class: "sp-owner" }, "群主") : null);
+      const pickList = (ids) => h(
+        "ul",
+        { class: "sp-list sp-rounded" },
+        ids.map(
+          (id) => h(
+            "li",
+            null,
+            h(
+              "label",
+              { class: "sp-row sp-row-compact" },
+              h("input", { type: "checkbox", class: "sp-check", onchange: (e) => e.target.checked ? picks.add(id) : picks.delete(id) }),
+              pav(s, id, 36),
+              h("span", { class: "sp-row-name" }, displayName(s, id))
+            )
+          )
+        )
+      );
+      const parts2 = [
+        h(
+          "div",
+          { class: "sp-members-card" },
+          h("div", { class: "sp-members" }, member("user", user, isOwner), ...g.members.map((m) => member(m, displayName(s, m), g.owner === m))),
+          g.userIn ? h(
+            "div",
+            { class: "sp-member-actions" },
+            h("button", { class: "sp-mini-btn", disabled: !others.length, onclick: () => (mode = "invite", picks.clear(), render()) }, "＋ 邀请"),
+            isOwner ? h("button", { class: "sp-mini-btn sp-danger", disabled: !g.members.length, onclick: () => (mode = "kick", picks.clear(), render()) }, "－ 移出") : null
+          ) : null
+        )
+      ];
+      if (mode === "invite" && g.userIn) {
+        parts2.push(
+          h("div", { class: "sp-section-title" }, "选择要邀请的联系人"),
+          pickList(others.map((p) => p.id)),
+          h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => (mode = "view", render()) }, "取消"), h("button", { class: "sp-btn-primary", onclick: async () => {
+            const r = await app.inviteToGroup(groupId, [...picks]);
+            phone.toast(r.ok ? "已邀请" : r.reason);
+            if (r.ok) {
+              mode = "view";
+              render();
+            }
+          } }, "邀请"))
+        );
+      } else if (mode === "kick" && isOwner) {
+        parts2.push(
+          h("div", { class: "sp-section-title" }, "选择要移出的成员"),
+          pickList(g.members),
+          h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => (mode = "view", render()) }, "取消"), h("button", { class: "sp-btn-primary sp-btn-danger", onclick: async () => {
+            const r = await app.kickFromGroup(groupId, [...picks]);
+            phone.toast(r.ok ? "已移出" : r.reason);
+            if (r.ok) {
+              mode = "view";
+              render();
+            }
+          } }, "移出"))
+        );
+      }
+      parts2.push(
+        h(
+          "div",
+          { class: "sp-cells sp-grouped sp-mt" },
+          h(
+            "button",
+            {
+              class: "sp-cell sp-cell-row",
+              disabled: !g.userIn,
+              onclick: async () => {
+                const v = await sheet(phone, "修改群名", [{ label: "群名", value: g.name }], "保存");
+                if (!v) return;
+                const r = await app.renameGroup(groupId, v[0] ?? "");
+                phone.toast(r.ok ? "群名已修改" : r.reason);
+                render();
+              }
+            },
+            h("span", { class: "sp-cell-text" }, "群聊名称"),
+            h("span", { class: "sp-cell-val" }, g.name),
+            h("span", { class: "sp-chev" }, "›")
+          )
+        ),
+        !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员") : null
+      );
+      body.replaceChildren(...parts2.filter((x) => !!x));
+    };
+    render();
+    return { el: el2, update: () => mode === "view" && render() };
+  };
+}
+function transferView(personId) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const w = s ? walletState(s, app.chat()) : null;
+    const name = s ? displayName(s, personId) : "";
+    const amount = h("input", { class: "sp-tf-input", inputmode: "decimal", placeholder: "", "aria-label": "转账金额" });
+    let remarkText = "";
+    const remarkBtn = h("button", { class: "sp-tf-remark" }, "添加转账说明");
+    remarkBtn.addEventListener("click", async () => {
+      const v = await sheet(phone, "转账说明", [{ label: "说明（对方可见）", value: remarkText }], "确定");
+      if (v) {
+        remarkText = (v[0] ?? "").slice(0, 40);
+        remarkBtn.textContent = remarkText ? `${remarkText}　修改` : "添加转账说明";
+      }
+    });
+    const opId = newId("op");
+    const btn = h("button", { class: "sp-btn-primary sp-btn-green" }, "转账");
+    amount.addEventListener("input", () => btn.disabled = !amount.value.trim());
+    btn.disabled = true;
+    const confirmPay = () => {
+      const cents = Math.round(Number(amount.value) * 100);
+      const cur2 = w?.currency ?? "¥";
+      const mask = h(
+        "div",
+        { class: "sp-sheet-mask", onclick: (e) => e.target === mask && mask.remove() },
+        h(
+          "div",
+          { class: "sp-sheet sp-pay" },
+          h("button", { class: "sp-pay-close", "aria-label": "关闭", onclick: () => mask.remove() }, icon("close", 18)),
+          h("div", { class: "sp-pay-to" }, `向${name}转账`),
+          h("div", { class: "sp-pay-amt" }, Number.isFinite(cents) ? formatMoney(cents, cur2) : amount.value),
+          h("div", { class: "sp-pay-row" }, h("span", null, "付款方式"), h("span", null, `零钱（剩余 ${formatMoney(w?.available ?? 0, cur2)}）`)),
+          h(
+            "button",
+            {
+              class: "sp-btn-primary sp-btn-green",
+              onclick: async (e) => {
+                const b = e.currentTarget;
+                b.disabled = true;
+                const r = await app.sendTransfer(personId, amount.value, remarkText, opId);
+                b.disabled = false;
+                mask.remove();
+                if (!r.ok) return phone.toast(r.reason);
+                back();
+              }
+            },
+            "确认付款"
+          )
+        )
+      );
+      pane.el.append(mask);
+    };
+    btn.addEventListener("click", confirmPay);
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen sp-tf-screen" },
+      nav(phone, ""),
+      h(
+        "div",
+        { class: "sp-app-body" },
+        h("div", { class: "sp-tf-head" }, s ? pav(s, personId, 52) : avatar("?", 52), h("div", { class: "sp-tf-to" }, `转账给 ${name}`)),
+        w?.initialized ? h(
+          "div",
+          { class: "sp-tf-card" },
+          h("div", { class: "sp-tf-label" }, "转账金额"),
+          h("label", { class: "sp-tf-amount" }, h("span", { class: "sp-tf-cur" }, w.currency), amount),
+          remarkBtn,
+          btn,
+          h("p", { class: "sp-hint sp-center" }, `零钱可用 ${formatMoney(w.available, w.currency)}`)
+        ) : h("div", { class: "sp-tf-card" }, h("p", { class: "sp-hint" }, "还没有设置零钱的初始余额。"), h("button", { class: "sp-btn-primary sp-btn-green", onclick: () => pane.push(walletView) }, "去设置"))
+      )
+    );
+    requestAnimationFrame(() => amount.focus());
+    return { el: el2 };
+  };
+}
+function transferDetailView(transferId) {
+  return (phone) => {
+    const app = phone.app;
+    const body = h("div", { class: "sp-app-body sp-tf-detail" });
+    const el2 = h("div", { class: "sp-app-screen sp-tf-screen" }, nav(phone, ""), body);
+    const render = () => {
+      const s = app.state;
+      const t = s ? transferStates(s, app.chat()).get(transferId) : void 0;
+      if (!s || !t) return body.replaceChildren(h("div", { class: "sp-empty" }, "这笔转账已不存在（可能剧情已回退）"));
+      const cur2 = walletState(s, app.chat()).currency;
+      const incoming = t.to === "user";
+      const other = displayName(s, incoming ? t.from : t.to);
+      const state = t.status === "pending" ? incoming ? "待你收款" : `待${other}收款` : t.status === "accepted" ? incoming ? "你已收款" : `${other}已收款` : incoming ? "已退还" : `${other}已退还`;
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: `sp-tf-state-ic${t.status === "accepted" ? " sp-ok" : t.status === "returned" ? " sp-back" : ""}` }),
+          h("div", { class: "sp-tf-state" }, state),
+          h("div", { class: "sp-tf-big" }, formatMoney(t.amount, cur2)),
+          t.note ? h("div", { class: "sp-tf-note2" }, t.note) : null,
+          incoming && t.status === "pending" ? h(
+            "div",
+            { class: "sp-tf-actions" },
+            h("button", { class: "sp-btn-primary sp-btn-green", onclick: async () => (phone.toast((await app.respondTransfer(t.id, "accept")).ok ? "已收款，存入零钱" : "收款失败"), render()) }, "收款"),
+            h("button", { class: "sp-link", onclick: async () => confirm(`把 ${formatMoney(t.amount, cur2)} 退还给${other}？`) && (phone.toast((await app.respondTransfer(t.id, "return")).ok ? "已退还" : "退还失败"), render()) }, "退还")
+          ) : null,
+          t.status === "accepted" && incoming ? h("div", { class: "sp-hint sp-center" }, "已存入零钱") : null,
+          !incoming && t.status === "pending" ? h("div", { class: "sp-hint sp-center" }, "对方收款前，这笔钱在零钱里冻结；对方退还后自动解冻。") : null
+        )
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+function walletView(phone) {
+  const app = phone.app;
+  const body = h("div", { class: "sp-app-body sp-form" });
+  let tab = "balance";
+  let month = "";
+  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "钱包"), seg, body);
+  const render = () => {
+    const s = app.state;
+    if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    const w = walletState(s, app.chat());
+    seg.classList.toggle("sp-hidden", !w.initialized);
+    seg.replaceChildren(
+      h("button", { class: tab === "balance" ? "sp-on" : "", onclick: () => (tab = "balance", render()) }, "零钱"),
+      h("button", { class: tab === "bills" ? "sp-on" : "", onclick: () => (tab = "bills", render()) }, "账单")
+    );
+    if (w.initialized && tab === "bills") {
+      const act = document.activeElement;
+      if (act && body.contains(act) && act.tagName === "INPUT") return;
+      return billsBody(phone, body, w.currency, month, (m) => (month = m, render()));
+    }
+    if (!w.initialized) {
+      if (body.querySelector(".sp-wallet-init")) return;
+      const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "例如 2000 或 0" });
+      const cur2 = h("input", { class: "sp-field", value: "¥", maxlength: 4 });
+      body.replaceChildren(
+        h("div", { class: "sp-section-title sp-wallet-init" }, "设置初始余额"),
+        h("p", { class: "sp-hint" }, "按角色卡或世界书的设定填写。只在这个聊天（分支）里设置一次，之后余额只会随转账和修正记录变化。"),
+        h("label", { class: "sp-label" }, "初始余额", amt),
+        h("label", { class: "sp-label" }, "货币符号", cur2),
+        h("button", { class: "sp-btn-primary", onclick: async () => {
+          const r = await app.initWallet(amt.value, cur2.value);
+          phone.toast(r.ok ? "已设置" : r.reason);
+          render();
+        } }, "确定")
+      );
+      return;
+    }
+    body.replaceChildren(
+      h(
+        "div",
+        { class: "sp-wallet-card" },
+        h("div", { class: "sp-wallet-label" }, "零钱"),
+        h("div", { class: "sp-wallet-amt" }, formatMoney(w.balance, w.currency)),
+        h("div", { class: "sp-wallet-sub" }, `可用 ${formatMoney(w.available, w.currency)}`, w.frozen ? ` · 待对方领取 ${formatMoney(w.frozen, w.currency)}` : "")
+      ),
+      h("div", { class: "sp-section-title" }, "交易记录"),
+      w.ledger.length ? h(
+        "ul",
+        { class: "sp-list sp-rounded" },
+        w.ledger.map(
+          (l) => h("li", null, h("div", { class: "sp-row sp-ledger" }, h("span", { class: "sp-ledger-label" }, l.label), h("span", { class: `sp-ledger-amt${l.delta > 0 ? " sp-income" : ""}${l.status === "frozen" ? " sp-frozen" : ""}` }, `${l.delta > 0 ? "+" : ""}${formatMoney(l.delta, w.currency)}`)))
+        )
+      ) : h("div", { class: "sp-empty" }, "暂无记录"),
+      h(
+        "button",
+        {
+          class: "sp-cell",
+          onclick: async () => {
+            const v = await sheet(phone, "修正余额", [{ label: "增减金额（减少写负数，如 -20）" }, { label: "修正原因" }], "记录修正");
+            if (!v) return;
+            const r = await app.adjustWallet(v[0] ?? "", v[1] ?? "");
+            phone.toast(r.ok ? "已记录修正" : r.reason);
+            render();
+          }
+        },
+        "修正余额（留下修正记录）"
+      ),
+      h("p", { class: "sp-hint" }, "红包、转账、购物和退款都会自动记在这里；“账单”里按月份和分类统计。")
+    );
+  };
+  render();
+  return { el: el2, update: render };
+}
+function momentsBody(phone, rootEl) {
+  const app = phone.app;
+  const feed = h("div", { class: "sp-feed" });
+  const user = app.state?.me?.nickname || names().user;
+  const meName = h("span", { class: "sp-moments-name" }, user);
+  const meAv = h("button", { class: "sp-moments-av", "aria-label": "我的资料", onclick: () => phone.meViewFactory && phone.creating.push(phone.meViewFactory) });
+  const cover2 = h("div", { class: "sp-moments-cover", title: "更换封面：我 → 个人资料" }, h("div", { class: "sp-moments-me" }, meName, meAv));
+  const el2 = h("div", { class: "sp-moments" }, cover2, feed);
+  const syncCover = () => {
+    const s = app.state;
+    if (!s) return;
+    meName.textContent = s.me?.nickname || names().user;
+    meAv.replaceChildren(pav(s, "user", 64));
+    void imageUrl(s.me?.cover).then((u) => {
+      if (u) cover2.style.backgroundImage = `url("${u}")`;
+      else cover2.style.removeProperty("background-image");
+    });
+  };
+  let commentBar = null;
+  const openComment = (m, replyTo) => {
+    commentBar?.remove();
+    const input = h("input", { class: "sp-input", placeholder: replyTo ? `回复 ${replyTo.name}` : "评论", "aria-label": "评论" });
+    const submit = async () => {
+      const t = input.value.trim();
+      if (!t) return;
+      const r = await app.comment(m.id, t, replyTo?.id);
+      if (!r.ok) return phone.toast(r.reason);
+      commentBar?.remove();
+      commentBar = null;
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        void submit();
+      }
+    });
+    commentBar = h("div", { class: "sp-composer sp-comment-bar" }, input, h("button", { class: "sp-send", "aria-label": "发送评论", onclick: () => void submit() }, icon("send", 18)));
+    rootEl.append(commentBar);
+    input.focus();
+  };
+  const post = (m) => {
+    const s = app.state;
+    const name = (id) => id === "user" ? s.me?.nickname || names().user : displayName(s, id);
+    const actionMenu = h("div", { class: "sp-moment-pop sp-hidden" });
+    const liked = m.likes.includes("user");
+    actionMenu.append(
+      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.toggleLike(m.id)) }, icon("heart2", 15), liked ? "取消" : "赞"),
+      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), openComment(m)) }, icon("comment", 15), "评论"),
+      h(
+        "button",
+        {
+          onclick: () => {
+            actionMenu.classList.add("sp-hidden");
+            openShare(phone, { source: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), author: name(m.actor), ref: m.id });
+          }
+        },
+        icon("share", 15),
+        "分享"
+      ),
+      h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.addFav({ kind: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), from: name(m.actor), ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason))) }, icon("star", 15), "收藏"),
+      m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), confirm("删除这条动态？只从你的手机移除。") && void app.deleteMessage(m.id)) }, icon("close", 13), "删除") : ""
+    );
+    return h(
+      "article",
+      { class: "sp-moment" },
+      h("button", { class: "sp-moment-av", "aria-label": `${name(m.actor)}的资料`, onclick: () => m.actor === "user" ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(m.actor)) }, pav(s, m.actor, 42)),
+      h(
+        "div",
+        { class: "sp-moment-main" },
+        h("div", { class: "sp-moment-name" }, name(m.actor)),
+        m.text ? h("div", { class: "sp-moment-text" }, m.text) : null,
+        m.image ? h("div", { class: "sp-moment-img" }, icon("photo", 22), h("span", null, m.image)) : null,
+        h(
+          "div",
+          { class: "sp-moment-meta" },
+          h("span", null, m.visibility === "private" ? "仅自己可见" : ""),
+          h("button", { class: "sp-moment-more", "aria-label": "点赞或评论", onclick: () => actionMenu.classList.toggle("sp-hidden") }, "··"),
+          actionMenu
+        ),
+        m.likes.length || m.comments.length ? h(
+          "div",
+          { class: "sp-moment-box" },
+          m.likes.length ? h("div", { class: "sp-moment-likes" }, icon("heart2", 13), h("span", null, m.likes.map(name).join("，"))) : null,
+          m.comments.map((c) => {
+            const target = c.replyTo ? m.comments.find((x) => x.eventId === c.replyTo) : void 0;
+            return h(
+              "button",
+              { class: "sp-moment-comment", onclick: () => c.actor !== "user" && openComment(m, { id: c.eventId, name: name(c.actor) }) },
+              h("b", null, name(c.actor)),
+              target ? h("span", null, " 回复 ", h("b", null, name(target.actor))) : null,
+              `：${c.text}`
+            );
+          })
+        ) : null
+      )
+    );
+  };
+  const update = () => {
+    const s = app.state;
+    if (!s) return feed.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    syncCover();
+    const list = visibleMoments(s, app.chat());
+    feed.replaceChildren(...list.length ? list.map(post) : [h("div", { class: "sp-empty" }, "还没有动态。点右上角相机发一条吧。")]);
+  };
+  const compose2 = async () => {
+    const v = await sheet(
+      phone,
+      "发朋友圈",
+      [
+        { label: "这一刻的想法", multiline: true },
+        { label: "配图（可选，用文字描述）", placeholder: "例如：海边的日落" }
+      ],
+      "发表",
+      { label: "仅自己可见", key: "private" }
+    );
+    if (!v) return;
+    const r = await app.postMoment(v[0] ?? "", v[1] ?? "", v[2] === "private" ? "private" : "all");
+    if (!r.ok) phone.toast(r.reason);
+  };
+  const refresh = () => {
+    const wait = app.refreshWait({ moments: true });
+    if (wait > 0) return phone.toast(`刷新冷却中，${Math.ceil(wait / 1e3)} 秒后再试`);
+    void app.refresh({ moments: true });
+  };
+  update();
+  return { el: el2, update, compose: compose2, refresh };
+}
+var seenKey = () => `stphone:moments-seen:${chatKey()}`;
+function newMomentsCount(a, chat) {
+  let seen = 0;
+  try {
+    seen = Number(localStorage.getItem(seenKey()) ?? 0);
+  } catch {
+  }
+  return visibleMoments(a, chat).filter((m) => m.actor !== "user" && m.seq > seen).length;
+}
+function momentsView(phone) {
+  const app = phone.app;
+  const scroller = h("div", { class: "sp-app-body" });
+  const el2 = h("div", { class: "sp-app-screen" });
+  const mb = momentsBody(phone, el2);
+  scroller.append(mb.el);
+  el2.append(
+    nav(
+      phone,
+      "朋友圈",
+      h("button", { class: "sp-nav-btn", title: "刷新朋友圈（调用一次模型）", "aria-label": "刷新朋友圈", onclick: () => mb.refresh() }, icon("refresh")),
+      h("button", { class: "sp-nav-btn", title: "发朋友圈", "aria-label": "发朋友圈", onclick: () => mb.compose() }, icon("photo"))
+    ),
+    scroller
+  );
+  const markSeen = () => {
+    const s = app.state;
+    if (!s) return;
+    const max = Math.max(0, ...visibleMoments(s, app.chat()).map((m) => m.seq));
+    try {
+      localStorage.setItem(seenKey(), String(max));
+    } catch {
+    }
+  };
+  markSeen();
+  return {
+    el: el2,
+    update: () => {
+      mb.update();
+      if (phone.paneVisible(phone.creating)) markSeen();
+    },
+    personId: "moments"
+  };
+}
+function billsBody(phone, body, currency, month, setMonth) {
+  const app = phone.app;
+  const s = app.state;
+  const rows = billRows(s, app.chat());
+  const months = [.../* @__PURE__ */ new Set([monthKey(storyNow(s, app.chat()).minutes), ...rows.map((r) => monthKey(r.at))])].sort().reverse();
+  const m = month && months.includes(month) ? month : months[0];
+  const sum = monthSummary(rows, m);
+  const money = (c) => formatMoney(c, currency);
+  const budget = s.bills?.budget;
+  const max = Math.max(1, ...sum.cats.map((c) => c[1]));
+  let kind = "out";
+  let cat = BILL_CATS[0];
+  const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "金额，例如 12.5" });
+  const note = h("input", { class: "sp-field", placeholder: "备注（可选），例如 食堂午饭" });
+  const also = h("input", { type: "checkbox", class: "sp-check" });
+  const cats = h("div", { class: "sp-cal-kinds" });
+  const drawCats = () => cats.replaceChildren(...BILL_CATS.map((c) => h("button", { class: `sp-chip${c === cat ? " sp-on" : ""}`, onclick: () => (cat = c, drawCats()) }, c)));
+  drawCats();
+  const kinds = h("div", { class: "sp-cal-kinds" });
+  const drawKinds = () => kinds.replaceChildren(h("button", { class: `sp-chip${kind === "out" ? " sp-on" : ""}`, onclick: () => (kind = "out", drawKinds()) }, "支出"), h("button", { class: `sp-chip${kind === "in" ? " sp-on" : ""}`, onclick: () => (kind = "in", drawKinds()) }, "收入"));
+  drawKinds();
+  const [y, mo] = m.split("-");
+  body.replaceChildren(
+    ...nn(
+      h("div", { class: "sp-shop-cats" }, months.map((x) => h("button", { class: `sp-chip${x === m ? " sp-on" : ""}`, onclick: () => setMonth(x) }, `${x.split("-")[0]}年${Number(x.split("-")[1])}月`))),
+      h(
+        "div",
+        { class: "sp-wallet-card sp-bill-card" },
+        h("div", { class: "sp-wallet-label" }, `${y}年${Number(mo)}月 支出`),
+        h("div", { class: "sp-wallet-amt" }, money(sum.out)),
+        h("div", { class: "sp-wallet-sub" }, `收入 ${money(sum.inc)}${budget ? ` · 预算 ${money(budget)}，${sum.out > budget ? `超出 ${money(sum.out - budget)}` : `还剩 ${money(budget - sum.out)}`}` : ""}`),
+        budget ? h("div", { class: "sp-w-bar" }, h("i", { style: { width: `${Math.min(100, sum.out / budget * 100)}%`, background: sum.out > budget ? "#e5484d" : "" } })) : null
+      ),
+      sum.cats.length ? h(
+        "div",
+        { class: "sp-bill-cats" },
+        sum.cats.map(([c, v]) => h("div", { class: "sp-bill-cat" }, h("span", null, c), h("i", null, h("b", { style: { width: `${v / max * 100}%` } })), h("span", null, money(v))))
+      ) : null,
+      h("div", { class: "sp-section-title" }, "记一笔（手机外的花销，比如现金、线下吃饭）"),
+      h("div", { class: "sp-bill-form" }, kinds, cats, amt, note, h("label", { class: "sp-check-row" }, also, "同时从钱包余额里加减（会留一条修正记录）"), h(
+        "button",
+        {
+          class: "sp-btn-primary",
+          onclick: async () => {
+            const r = await app.addBill(amt.value, kind, cat, note.value, also.checked);
+            phone.toast(r.ok ? "已记下" : r.reason);
+          }
+        },
+        "记下"
+      )),
+      h("div", { class: "sp-section-title" }, "明细"),
+      sum.rows.length ? h(
+        "ul",
+        { class: "sp-list sp-rounded" },
+        sum.rows.map(
+          (r) => h(
+            "li",
+            null,
+            h(
+              "div",
+              { class: "sp-row sp-ledger" },
+              h("span", { class: "sp-ledger-label" }, h("span", { class: "sp-bill-tag" }, r.cat), r.label),
+              h("span", { class: `sp-ledger-amt${r.amount > 0 ? " sp-income" : ""}` }, `${r.amount > 0 ? "+" : ""}${money(r.amount)}`),
+              r.manual ? h("button", { class: "sp-mini-btn", onclick: () => confirm("删除这条记账？（钱包余额不会自动改回）") && void app.removeBill(r.id) }, "删除") : null
+            )
+          )
+        )
+      ) : h("div", { class: "sp-empty" }, "这个月还没有记录"),
+      h("button", { class: "sp-cell", onclick: async () => {
+        const v = await sheet(phone, "每月预算", [{ label: "金额（留空取消预算）", value: budget ? String(budget / 100) : "" }], "保存");
+        if (!v) return;
+        const r = await app.setBudget(v[0] ?? "");
+        phone.toast(r.ok ? "已保存" : r.reason);
+      } }, "设置每月预算"),
+      h("p", { class: "sp-hint" }, "账单直接读钱包的流水，不会重复记；手动记的默认不改余额，勾选后才会同时修正余额。")
+    )
+  );
+}
+
+// src/ui/calls-app.ts
+var RESULT_LABEL = { done: "", missed: "未接", declined: "已拒接", cancelled: "已取消", unreachable: "未打通" };
+function resultText(c) {
+  if (c.result === "done") return c.secs ? fmtSecs(c.secs) : "已通话";
+  if (c.caller === "user") return c.result === "missed" ? "对方未接" : c.result === "declined" ? "对方已拒接" : RESULT_LABEL[c.result];
+  return c.result === "declined" ? "你拒接了" : RESULT_LABEL[c.result];
+}
+function callsApp(phone) {
+  const pane = phone.creating;
+  const app = phone.app;
+  const wide = pane.width >= WIDE;
+  let tab = "recent";
+  const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
+  const body = h("div", { class: "sp-app-body sp-cl" });
+  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一条通话记录")) : null;
+  const open = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
+  const master = h("div", { class: "sp-master" }, nav(phone, "电话"), seg, body);
+  const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
+  const callBtns = (pid) => h(
+    "span",
+    { class: "sp-cl-btns" },
+    h("button", { class: "sp-cl-dial", "aria-label": "语音通话", title: "语音通话", onclick: (e) => (e.stopPropagation(), placeCall(phone, pid, "voice")) }, icon("phone", 17)),
+    h("button", { class: "sp-cl-dial", "aria-label": "视频通话", title: "视频通话", onclick: (e) => (e.stopPropagation(), placeCall(phone, pid, "video")) }, icon("video", 17))
+  );
+  const render = () => {
+    const s = app.state;
+    if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
+    app.markCallsSeen();
+    const { calls, now: now2 } = app.calls();
+    const vms = calls.filter((c) => c.voicemail && c.voicemail.who === "them");
+    seg.replaceChildren(
+      h("button", { class: tab === "recent" ? "sp-on" : "", onclick: () => (tab = "recent", render()) }, "最近通话"),
+      h("button", { class: tab === "contacts" ? "sp-on" : "", onclick: () => (tab = "contacts", render()) }, "通讯录"),
+      h("button", { class: tab === "voicemail" ? "sp-on" : "", onclick: () => (tab = "voicemail", render()) }, `留言${vms.length ? ` · ${vms.length}` : ""}`)
+    );
+    const row = (c) => {
+      const missed = c.caller !== "user" && c.result !== "done";
+      return h(
+        "li",
+        null,
+        h(
+          "button",
+          { class: `sp-cl-row${missed ? " sp-cl-missed" : ""}`, onclick: () => open(callDetailView(c.id)) },
+          pav(s, c.with, 40),
+          h(
+            "span",
+            { class: "sp-cl-main" },
+            h("b", null, displayName(s, c.with)),
+            h("small", null, icon(c.caller === "user" ? "callout" : "callin", 12), icon(c.kind === "video" ? "video" : "phone", 12), resultText(c), c.voicemail ? " · 有留言" : "", c.summary ? ` · ${c.summary}` : "")
+          ),
+          h("time", null, chatTimeLabel(c.at, now2)),
+          callBtns(c.with)
+        )
+      );
+    };
+    if (tab === "contacts") {
+      const people = Object.values(s.people).filter((p) => s.contacts[p.id] && !p.status);
+      body.replaceChildren(
+        people.length ? h("ul", { class: "sp-cl-list" }, people.map((p) => h("li", null, h("div", { class: "sp-cl-row" }, pav(s, p.id, 40), h("span", { class: "sp-cl-main" }, h("b", null, displayName(s, p.id)), h("small", null, s.contacts[p.id]?.blocked ? "已拉黑" : p.signature ?? "")), callBtns(p.id))))) : h("div", { class: "sp-empty" }, "还没有联系人。在“消息”里添加联系人后就能打电话。")
+      );
+      return;
+    }
+    const list = tab === "voicemail" ? vms : calls;
+    body.replaceChildren(
+      list.length ? h("ul", { class: "sp-cl-list" }, list.map(row)) : h("div", { class: "sp-empty" }, tab === "voicemail" ? "没有留言。没接到的来电，对方留了话会在这里。" : "还没有通话记录。在“通讯录”里点电话或视频图标打给 TA；TA 也可能按性格和处境打给你。"),
+      h("p", { class: "sp-hint" }, "通话内容由模型按人物此刻的状态生成：在上课、在忙、睡着了可能不接。挂断后，这通电话会告诉正文。")
+    );
+  };
+  render();
+  return {
+    el: el2,
+    update: () => {
+      render();
+      side?.update();
+    },
+    destroy: () => side?.destroy(),
+    ...side ? { showDetail: (f) => side.open(f) } : {}
+  };
+}
+function callDetailView(id) {
+  return (phone) => {
+    const app = phone.app;
+    const body = h("div", { class: "sp-app-body sp-cl-detail" });
+    const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "通话详情"), body);
+    const render = () => {
+      const s = app.state;
+      if (!s) return;
+      const c = app.calls().calls.find((x) => x.id === id);
+      if (!c) return body.replaceChildren(h("div", { class: "sp-empty" }, "这条记录已失效（剧情回退了）"));
+      const name = displayName(s, c.with);
+      body.replaceChildren(
+        ...nn(
+          h("div", { class: "sp-cl-head" }, pav(s, c.with, 72), h("b", null, name), h("small", null, `${c.caller === "user" ? "呼出" : "呼入"}${c.kind === "video" ? "视频" : "语音"}通话 · ${resultText(c)}`)),
+          h(
+            "div",
+            { class: "sp-api-row sp-cl-actions" },
+            h("button", { class: "sp-btn-primary", onclick: () => placeCall(phone, c.with, "voice") }, icon("phone", 15), " 语音"),
+            h("button", { class: "sp-btn-plain", onclick: () => placeCall(phone, c.with, "video") }, icon("video", 15), " 视频")
+          ),
+          c.voicemail ? h("div", { class: "sp-cl-vm" }, h("div", { class: "sp-label" }, icon("voicemail", 14), c.voicemail.who === "user" ? " 你的留言" : ` ${name}的留言`), h("p", null, c.voicemail.text)) : null,
+          c.summary ? h("p", { class: "sp-hint" }, `正文里的通话：${c.summary}`) : null,
+          c.lines.length ? h("div", { class: "sp-section-title" }, "通话内容") : null,
+          c.lines.length ? h("div", { class: "sp-call-log sp-cl-transcript" }, c.lines.map((l) => h("div", { class: `sp-call-line sp-call-${l.who}` }, l.text))) : null
+        )
+      );
+    };
+    render();
+    return { el: el2, update: render };
+  };
+}
+var active = null;
+function placeCall(phone, pid, kind) {
+  if (active) return phone.toast("正在通话中");
+  callScreen(phone, { with: pid, kind, caller: "user" });
+}
+function installCallWatcher(phone) {
+  const app = phone.app;
+  const shown2 = /* @__PURE__ */ new Set();
+  const check = () => {
+    if (!app.state) return;
+    const { ringing, expired } = app.calls();
+    if (expired.length) void app.expireRings();
+    if (!ringing || shown2.has(ringing.ringId) || active) return;
+    shown2.add(ringing.ringId);
+    if (!app.claimRing(ringing.ringId)) return;
+    const name = displayName(app.state, ringing.from);
+    if (!phone.visible) phone.notify(name, ringing.kind === "video" ? "邀请你视频通话…" : "来电…", () => {
+    }, "电话");
+    callScreen(phone, { with: ringing.from, kind: ringing.kind, caller: ringing.from, ring: ringing });
+  };
+  const off = app.onChange(check);
+  const timer = setInterval(check, 5e3);
+  check();
+  return () => {
+    off();
+    clearInterval(timer);
+  };
+}
+function callScreen(phone, o) {
+  const app = phone.app;
+  const s = app.state;
+  if (!s) return;
+  const name = displayName(s, o.with);
+  let phase = o.ring ? "incoming" : "dialing";
+  const lines = [];
+  let secs = 0;
+  let startedAt = 0;
+  let muted = false;
+  let speaker = false;
+  let camOff = false;
+  let busy = false;
+  let closed = false;
+  let lastErr = "";
+  let sound = "";
+  let view = "";
+  const timers = [];
+  const later = (ms, f) => timers.push(setTimeout(() => !closed && f(), ms));
+  const status = h("div", { class: "sp-call-status" });
+  const caption = h("div", { class: "sp-call-caption" });
+  const log = h("div", { class: "sp-call-log" });
+  const input = h("textarea", { class: "sp-field sp-call-input", rows: 1, placeholder: "说点什么……（回车发送）" });
+  const vmInput = h("textarea", { class: "sp-field sp-call-input", rows: 2, placeholder: "留言（可选）：对方看到未接来电时会听到" });
+  const bar = h("div", { class: "sp-call-bar" });
+  const ctrls = h("div", { class: "sp-call-ctrls" });
+  const el2 = h(
+    "div",
+    { class: "sp-call", dataset: { kind: o.kind, phase }, role: "dialog", "aria-label": `${o.kind === "video" ? "视频" : "语音"}通话：${name}` },
+    h("div", { class: "sp-call-bg" }, pav(s, o.with, 200)),
+    h(
+      "div",
+      { class: "sp-call-inner" },
+      h("div", { class: "sp-call-top" }, h("div", { class: "sp-call-av" }, pav(s, o.with, o.kind === "video" ? 56 : 96)), h("div", { class: "sp-call-name" }, name), status),
+      o.kind === "video" ? h("div", { class: "sp-call-self" }) : null,
+      caption,
+      log,
+      bar,
+      ctrls
+    )
+  );
+  const selfTile = el2.querySelector(".sp-call-self");
+  active = { el: el2, ...o.ring ? { ringId: o.ring.ringId } : {} };
+  phone.overlay(el2);
+  const setPhase = (p) => {
+    phase = p;
+    el2.dataset.phase = p;
+    draw();
+  };
+  const tick = setInterval(() => {
+    if (phase === "connected") {
+      secs = Math.round((Date.now() - startedAt) / 1e3);
+      status.textContent = fmtSecs(secs);
+    }
+  }, 500);
+  const close = (ms = 1400) => {
+    if (phase !== "ended") setPhase("ended");
+    later(ms, () => {
+      closed = true;
+      clearInterval(tick);
+      for (const t of timers) clearTimeout(t);
+      el2.classList.add("sp-call-out");
+      setTimeout(() => el2.remove(), 260);
+      active = null;
+    });
+  };
+  const addLine = (l) => {
+    lines.push(l);
+    log.append(h("div", { class: `sp-call-line sp-call-${l.who}` }, l.text));
+    log.scrollTop = log.scrollHeight;
+  };
+  const speak = async (said) => {
+    for (const t of said) {
+      if (closed || phase !== "connected") return;
+      const dots = h("div", { class: "sp-call-line sp-call-them sp-call-typing" }, "…");
+      log.append(dots);
+      log.scrollTop = log.scrollHeight;
+      await new Promise((r) => setTimeout(r, Math.min(2400, 500 + t.length * 55)));
+      dots.remove();
+      if (closed || phase !== "connected") return;
+      addLine({ who: "them", text: t });
+    }
+  };
+  const takeExtras = (j) => {
+    sound = cleanSpoken(String(j.sound ?? ""));
+    if (o.kind === "video") view = String(j.view ?? "").trim().slice(0, 120) || view;
+    caption.replaceChildren(...nn(view ? h("div", { class: "sp-call-view" }, icon("video", 12), view) : null, sound ? h("div", { class: "sp-call-sound" }, sound) : null));
+  };
+  const saidOf = (j) => {
+    const raw = Array.isArray(j.lines) ? j.lines : j.line ? [j.line] : j.text ? [j.text] : [];
+    return raw.map((x) => cleanSpoken(String(x ?? ""))).filter(Boolean).slice(0, 4);
+  };
+  const finish = async (result, extra = {}) => {
+    if (phase === "ended") return;
+    setPhase("ended");
+    status.textContent = result === "done" ? `通话结束 ${fmtSecs(secs)}` : result === "cancelled" ? "已取消" : status.textContent;
+    const r = await app.logCall({ caller: o.caller, with: o.with, kind: o.kind, result, secs, lines, ...o.ring ? { ring: o.ring.ringId } : {}, ...extra });
+    if (!r.ok) phone.toast(r.reason);
+    close();
+  };
+  const connect = (first, j = {}) => {
+    startedAt = Date.now();
+    setPhase("connected");
+    status.textContent = "00:00";
+    takeExtras(j);
+    void speak(first);
+  };
+  const talk = async () => {
+    if (busy || phase !== "connected") return;
+    busy = true;
+    lastErr = "";
+    draw();
+    const j = await app.callAsk({ with: o.with, kind: o.kind, phase: "talk", caller: o.caller, lines, userCamOff: camOff });
+    busy = false;
+    if (closed || phase !== "connected") return;
+    if (typeof j === "string") {
+      lastErr = j;
+      return draw();
+    }
+    takeExtras(j);
+    draw();
+    await speak(saidOf(j));
+    if (j.end === true && phase === "connected") {
+      status.textContent = "对方挂断了";
+      later(900, () => void finish("done"));
+    }
+  };
+  const sendLine = (t) => {
+    const text = t.trim().slice(0, 300);
+    if (!text || phase !== "connected") return;
+    if (muted) return phone.toast("你开了静音，对方听不到");
+    addLine({ who: "user", text });
+    input.value = "";
+    void talk();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendLine(input.value);
+    }
+  });
+  const btn = (label, glyph, on, f, cls = "") => h("button", { class: `sp-call-btn${on ? " sp-on" : ""}${cls ? ` ${cls}` : ""}`, "aria-label": label, onclick: f }, h("span", null, icon(glyph, 24)), h("small", null, label));
+  const hang = (label = "挂断") => btn(label, "phone", false, () => hangUp(), "sp-call-hang");
+  const hangUp = () => {
+    if (phase === "connected") return void finish("done");
+    if (phase === "dialing") return void finish("cancelled");
+    if (phase === "noanswer") return void finish("missed", vmInput.value.trim() ? { voicemail: { who: "user", text: vmInput.value.trim() } } : {});
+    if (phase === "incoming") return void finish("declined", o.ring?.voicemail ? { voicemail: { who: "them", text: o.ring.voicemail } } : {});
+  };
+  function draw() {
+    if (selfTile) selfTile.replaceChildren(camOff ? h("small", null, "摄像头已关") : pav(s, "user", 56));
+    if (phase === "incoming") {
+      status.textContent = o.kind === "video" ? "邀请你视频通话…" : "来电…";
+      bar.replaceChildren();
+      ctrls.replaceChildren(btn("拒绝", "phone", false, () => hangUp(), "sp-call-hang"), btn("接听", o.kind === "video" ? "video" : "phone", false, () => connect([o.ring.open]), "sp-call-accept"));
+      return;
+    }
+    if (phase === "dialing") {
+      bar.replaceChildren();
+      ctrls.replaceChildren(btn("静音", "micoff", muted, () => (muted = !muted, draw())), hang("取消"), btn(o.kind === "video" ? "摄像头" : "扬声器", o.kind === "video" ? "camera" : "speaker", o.kind === "video" ? !camOff : speaker, () => (o.kind === "video" ? camOff = !camOff : speaker = !speaker, draw())));
+      return;
+    }
+    if (phase === "noanswer") {
+      bar.replaceChildren(vmInput);
+      ctrls.replaceChildren(btn("留言并挂断", "voicemail", false, () => hangUp(), "sp-call-accept"), btn("直接挂断", "phone", false, () => (vmInput.value = "", hangUp()), "sp-call-hang"));
+      return;
+    }
+    if (phase === "ended") {
+      bar.replaceChildren();
+      ctrls.replaceChildren();
+      return;
+    }
+    bar.replaceChildren(
+      ...nn(
+        lastErr ? h("div", { class: "sp-call-err" }, lastErr, h("button", { class: "sp-mini-btn", onclick: () => void talk() }, "重试")) : null,
+        busy ? h("div", { class: "sp-call-wait" }, `${name}正在说…`) : null,
+        h("div", { class: "sp-call-quick" }, ["嗯", "……", "你说", "等一下"].map((q) => h("button", { class: "sp-chip", onclick: () => sendLine(q) }, q))),
+        h("div", { class: "sp-call-say" }, input, h("button", { class: "sp-call-send", "aria-label": "说", onclick: () => sendLine(input.value) }, icon("send", 18)))
+      )
+    );
+    ctrls.replaceChildren(
+      btn(muted ? "取消静音" : "静音", "micoff", muted, () => (muted = !muted, draw())),
+      o.kind === "video" ? btn(camOff ? "开摄像头" : "关摄像头", "camera", !camOff, () => (camOff = !camOff, draw())) : btn("扬声器", "speaker", speaker, () => (speaker = !speaker, draw())),
+      hang()
+    );
+  }
+  draw();
+  if (o.ring) {
+    const left = Math.max(3e3, RING_MS - (Date.now() - o.ring.createdAt));
+    later(left, () => {
+      if (phase !== "incoming") return;
+      status.textContent = "未接来电";
+      void finish("missed", o.ring.voicemail ? { voicemail: { who: "them", text: o.ring.voicemail } } : {});
+      const root = phone.appRoot?.("phone");
+      phone.notify(name, o.ring.voicemail ? `未接来电 · 留言：${o.ring.voicemail}` : "未接来电", () => void (root && phone.openApp("phone", root)), "电话");
+    });
+    return;
+  }
+  const block = app.callBlocker(o.with);
+  if (block) {
+    status.textContent = block;
+    if (s.people[o.with] && s.contacts[o.with] && !s.contacts[o.with].blocked) later(1800, () => void finish("unreachable"));
+    else close(1800);
+    return;
+  }
+  status.textContent = o.kind === "video" ? "正在等待对方接受邀请…" : "正在呼叫…";
+  const t0 = Date.now();
+  void app.callAsk({ with: o.with, kind: o.kind, phase: "pickup", caller: "user", lines: [], userCamOff: camOff }).then((j) => {
+    if (closed || phase !== "dialing") return;
+    const wait = Math.max(0, 2500 + Math.random() * 2500 - (Date.now() - t0));
+    later(wait, () => {
+      if (phase !== "dialing") return;
+      if (typeof j === "string") {
+        status.textContent = `呼叫失败：${j}`;
+        return close(2200);
+      }
+      const answer = String(j.answer ?? "").toLowerCase();
+      if (answer === "yes") return connect(saidOf(j).length ? saidOf(j) : ["喂？"], j);
+      if (answer === "decline") {
+        status.textContent = "对方已挂断";
+        return void finish("declined", { after: String(j.after ?? "") });
+      }
+      later(2500 + Math.random() * 2500, () => {
+        if (phase !== "dialing") return;
+        status.textContent = "无人接听";
+        setPhase("noanswer");
+      });
+    });
+  });
+}
+
 // src/ui/receipts.ts
 var HOST_CLASS = "stphone-receipt-host";
 var TYPES2 = ["dm.send", "group.send", "transfer.send", "moment.post", "redpacket.send"];
@@ -14691,6 +15578,7 @@ function init() {
   phone.meViewFactory = meViewFactory;
   phone.appMeta = appMeta;
   useHomeSettings(() => settings.home);
+  const offCalls = installCallWatcher(phone);
   phone.appRoot = appRoot;
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
@@ -14837,6 +15725,7 @@ function init() {
     destroy() {
       clearInterval(clockTimer);
       for (const off of offs) off();
+      offCalls();
       menuItem.remove();
       phone.destroy();
       document.querySelectorAll(".stphone-receipt-host").forEach((n) => n.remove());
