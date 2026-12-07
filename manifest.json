@@ -6,6 +6,6 @@
   "js": "dist/index.js",
   "css": "dist/style.css",
   "author": "Trisha",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "homePage": ""
 }
