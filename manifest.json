@@ -1,11 +1,11 @@
 {
-  "display_name": "特蕾莎小手机",
+  "display_name": "SillyPhone Duo · 特蕾莎小手机",
   "loading_order": 100,
   "requires": [],
   "optional": [],
   "js": "dist/index.js",
   "css": "dist/style.css",
   "author": "Trisha",
-  "version": "0.25.0",
+  "version": "0.27.0",
   "homePage": ""
 }
