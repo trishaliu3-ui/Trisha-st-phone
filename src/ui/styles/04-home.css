@@ -1,0 +1,59 @@
+/* ---------- 主屏幕 ---------- */
+#stphone-root .sp-home { position: absolute; inset: 0; padding: 62px 22px 0; }
+#stphone-root .sp-home-widget {
+  margin: 0 6px 20px;
+  padding: 12px 16px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.32);
+  backdrop-filter: blur(18px) saturate(1.4);
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+#stphone-root .sp-widget-title { font-size: 13px; font-weight: 600; opacity: 0.85; }
+#stphone-root .sp-home-notice { margin-top: 4px; font-size: 17px; font-weight: 600; }
+#stphone-root .sp-grid { display: grid; grid-template-columns: repeat(auto-fill, 80px); justify-content: space-between; row-gap: 16px; justify-items: center; }
+#stphone-root.sp-unfolded .sp-grid { justify-content: center; column-gap: 26px; }
+#stphone-root.sp-unfolded .sp-dock { left: 50%; right: auto; transform: translateX(-50%); gap: 18px; padding: 12px 22px; }
+#stphone-root .sp-app { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; }
+#stphone-root .sp-app-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  border-radius: 14px;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+#stphone-root .sp-app:active .sp-app-icon { filter: brightness(0.85); }
+#stphone-root .sp-app-name { font-size: 12px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+#stphone-root .sp-ic-messages { background: linear-gradient(160deg, #6fd3ff, #3a7bff); }
+#stphone-root .sp-ic-contacts { background: linear-gradient(160deg, #ffc27a, #ff8a3d); }
+#stphone-root .sp-ic-settings { background: linear-gradient(160deg, #c4c9d0, #7d858f); }
+#stphone-root .sp-app-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+}
+#stphone-root .sp-dock {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 24px;
+  display: flex;
+  justify-content: space-around;
+  padding: 14px 10px;
+  border-radius: 32px;
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(20px) saturate(1.4);
+}

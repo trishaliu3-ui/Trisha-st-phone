@@ -1,0 +1,25 @@
+/* ---------- 0.29 心动 ---------- */
+#stphone-root .sp-dt-dots { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; gap: 4px; z-index: 2; }
+#stphone-root .sp-dt-dots i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.4); }
+#stphone-root .sp-dt-dots i.sp-on { background: #fff; }
+#stphone-root .sp-dt-wants { position: absolute; top: 18px; right: 12px; padding: 3px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(255, 90, 120, 0.85); z-index: 2; }
+#stphone-root .sp-dt-meet { align-self: center; margin: 6px 0; padding: 6px 12px; border-radius: 14px; font-size: 12.5px; color: #ff5a78; background: color-mix(in srgb, #ff5a78 12%, var(--sp-card)); }
+
+/* ---------- 0.29 游戏 ---------- */
+#stphone-root .sp-gm-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; color: inherit; }
+#stphone-root .sp-gm-row-main > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#stphone-root .sp-gm-over { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#stphone-root .sp-gm-tier .sp-chip:disabled { opacity: 0.5; }
+#stphone-root .sp-gm-wordcard { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--sp-accent) 18%, var(--sp-card)), var(--sp-card)); color: var(--sp-text); }
+#stphone-root .sp-gm-wordcard span { display: flex; flex-direction: column; font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-gm-wordcard b { font-size: 22px; color: var(--sp-text); letter-spacing: 2px; }
+#stphone-root .sp-gm-wordcard small { font-size: 12px; color: var(--sp-sub); }
+/* 棋盘：线画到边上的交叉点为止，星位有小黑点 */
+#stphone-root .sp-gm-cell { --l: rgba(90, 60, 20, 0.55); --hp: center; --hs: 100%; --vp: center; --vs: 100%; background: linear-gradient(var(--l), var(--l)) var(--hp) / var(--hs) 1px no-repeat, linear-gradient(90deg, var(--l), var(--l)) var(--vp) / 1px var(--vs) no-repeat; }
+#stphone-root .sp-gm-cell.sp-e-l { --hp: right center; --hs: 50%; }
+#stphone-root .sp-gm-cell.sp-e-r { --hp: left center; --hs: 50%; }
+#stphone-root .sp-gm-cell.sp-e-t { --vp: center bottom; --vs: 50%; }
+#stphone-root .sp-gm-cell.sp-e-b { --vp: center top; --vs: 50%; }
+#stphone-root .sp-gm-cell.sp-star:not(.sp-b):not(.sp-w)::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: rgba(90, 60, 20, 0.75); }
+#stphone-root .sp-dt-time { align-self: center; margin: 8px 0 2px; font-size: 11.5px; color: var(--sp-sub); }
+#stphone-root .sp-wrap { white-space: pre-wrap; }

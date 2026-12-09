@@ -1,0 +1,111 @@
+// 0.33：手机上的样子、回复节奏（已读不回 / 睡觉 / 失败）、记忆摘要、数据瘦身（开发用）
+const { chromium } = require('playwright');
+const out = process.argv[2] || './shots/';
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errs = [];
+  p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
+  p.on('dialog', d => d.accept());
+  await p.goto('http://127.0.0.1:8765/test/harness/index.html');
+  await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';
+  const L = s => `${M} ${s}`;
+  const shot = n => p.locator('#stphone-root').screenshot({ path: out + n + '.png' });
+  const queue = t => p.evaluate(x => window.genQueue.push(x), t);
+  const state = () => p.evaluate(() => window.mock.chatMetadata.stphone);
+  const calls = () => p.evaluate(() => window.prompts.length);
+  const back = async () => { await p.click(L('button[aria-label="返回"]')); await p.waitForTimeout(300); };
+  const homeBtn = async () => { await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar'); await p.waitForTimeout(250); await p.click(L('.sp-home-dots button >> nth=0'), { timeout: 500 }).catch(() => {}); await p.waitForTimeout(300); };
+  const okAsk = async () => { await p.waitForSelector('#stphone-root .sp-ask .sp-ask-ok', { timeout: 2000 }); const t = await p.locator('#stphone-root .sp-ask').innerText(); await p.click('#stphone-root .sp-ask .sp-ask-ok'); await p.waitForTimeout(300); return t; };
+  const R = {};
+  await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
+  await p.keyboard.press('Alt+P'); await p.waitForTimeout(200);
+  await p.click('#stphone-root .sp-lock-hint'); await p.waitForTimeout(300);
+  // 导入：带“手机上的样子”，作息是推测的
+  await p.click(L('.sp-dock [data-app="messages"]'));
+  await p.click(L('.sp-tab:nth-child(2)'));
+  await p.click(L('.sp-cell >> text=从角色卡和世界书导入'));
+  await queue('```json\n' + JSON.stringify([{ name: '林澈', summary: '同桌，话少', speechStyle: '短句', online: { talk: '话少', speed: '经常已读不回', sleep: '23:30-07:30', typing: '不加标点', guessed: ['sleep'] } }]).slice(0, -1) + ',]\n```');
+  await p.click(L('.sp-btn-primary >> text=开始读取')); await p.waitForTimeout(600);
+  await p.click(L('.sp-btn-primary >> text=添加所选')); await p.waitForTimeout(300);
+  const lin = Object.values((await state()).people)[0];
+  R.online = lin.online;
+  await p.click(L('.sp-row >> text=林澈')); await p.waitForTimeout(300);
+  R.guessBadges = await p.locator(L('.sp-guess')).count();
+  R.memoBlock = await p.locator(L('.sp-memo-text')).count();
+  await p.locator(L('.sp-online')).scrollIntoViewIfNeeded();
+  await shot('a1-profile-online');
+  // 已读不回：不调用模型，显示“已读”和灰字
+  await p.evaluate(() => { Math.random = () => 0.1; });
+  await p.click(L('>> text=发消息')); await p.waitForTimeout(200);
+  let c0 = await calls();
+  await p.fill(L('.sp-input'), '明天几点'); await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
+  R.ghost = { calls: (await calls()) - c0, read: await p.locator(L('.sp-read')).last().innerText().catch(() => ''), hint: await p.locator(L('.sp-replyinfo')).innerText().catch(() => '') };
+  await shot('b1-ghost');
+  // 失败：回复速度改成正常，模型两次都给了坏格式 → 红色 !，没有“已读”
+  await back();
+  await p.selectOption(L('.sp-online-row:has-text("回复速度") select'), 'normal'); await p.waitForTimeout(300);
+  await p.evaluate(() => { Math.random = () => 0.5; });
+  await p.click(L('>> text=发消息')); await p.waitForTimeout(200);
+  await queue('完全不是格式'); await queue('还是不对');
+  await p.fill(L('.sp-input'), '在吗'); await p.keyboard.press('Enter'); await p.waitForTimeout(9000);
+  R.fail = { bang: await p.locator(L('.sp-read-fail')).count(), info: await p.locator(L('.sp-replyinfo.sp-fail')).innerText().catch(() => '') };
+  await shot('b2-fail');
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [{ ref: 'm', type: 'dm.send', kind: 'new', origin: 'npc_initiative', actor: lin.id, to: 'user', content: { text: '在' } }] }) + '</stphone_update>');
+  await p.click(L('.sp-replyinfo.sp-fail button')).catch(() => {});
+  R.failAsk = (await okAsk().catch(() => '')).slice(0, 40);
+  await p.waitForTimeout(1500);
+  R.afterRetry = { bang: await p.locator(L('.sp-read-fail')).count(), last: await p.locator(L('.sp-bubble')).last().innerText() };
+  // 睡觉：把剧情时间拨到 02:00
+  await homeBtn(); await homeBtn();
+  await p.click(L('[data-app="weather"]')); await p.waitForTimeout(200);
+  await p.click(L('button[aria-label="修改地点和天气"]'));
+  await p.locator('#stphone-root .sp-sheet input >> nth=0').fill('2026-03-09');
+  await p.locator('#stphone-root .sp-sheet input >> nth=1').fill('02:00');
+  await p.click('#stphone-root .sp-sheet .sp-btn-primary >> visible=true'); await p.waitForTimeout(300);
+  await homeBtn(); await homeBtn();
+  await p.click(L('.sp-dock [data-app="messages"]')); await p.waitForTimeout(200);
+  await p.click(L('.sp-tab:nth-child(1)')).catch(() => {});
+  await p.click(`${M} >> text=林澈 >> nth=0`);
+  await p.waitForTimeout(300);
+  if (!(await p.locator(L('.sp-input')).count())) { await p.click(L('>> text=发消息')); await p.waitForTimeout(300); }
+  c0 = await calls();
+  await p.fill(L('.sp-input'), '睡了吗'); await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
+  R.sleep = { calls: (await calls()) - c0, read: await p.locator(L('.sp-read')).last().innerText().catch(() => ''), hint: await p.locator(L('.sp-replyinfo')).innerText().catch(() => ''), bar: await p.locator(L('.sp-askreply, .sp-ask-bar, [class*="askbar"]')).first().innerText().catch(() => ''), later: (await state()).later };
+  await shot('c1-sleep');
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [{ ref: 'm', type: 'dm.send', kind: 'new', origin: 'npc_initiative', actor: lin.id, to: 'user', content: { text: '干嘛' } }] }) + '</stphone_update>');
+  await p.click(L('button:has-text("叫醒 TA")')).catch(e => console.log('NOWAKE', e.message.slice(0, 80)));
+  R.wakeAsk = (await okAsk().catch(() => '')).slice(0, 40);
+  await p.waitForTimeout(1500);
+  R.afterWake = { last: await p.locator(L('.sp-bubble')).last().innerText(), later: (await state()).later, nudge: (await p.evaluate(() => window.prompts.at(-1))).includes('吵醒') };
+  await shot('c2-woken');
+  // 记忆摘要：资料页手动整理
+  await homeBtn(); await homeBtn();
+  await p.click(L('.sp-dock [data-app="messages"]')); await p.waitForTimeout(300);
+  if (await p.locator(L('.sp-input')).count()) await back();
+  await p.waitForTimeout(300);
+  await queue('林澈约了明天见面，半夜被吵醒还是回了。');
+  await p.click(L('button:has-text("现在整理")')).catch(e => console.log('NOMEMO', e.message.slice(0, 80)));
+  await p.waitForTimeout(1200);
+  R.memo = (await state()).memos;
+  R.memoPrompt = (await p.evaluate(() => window.systems.at(-1))).slice(0, 30);
+  await p.locator(L('.sp-memo')).scrollIntoViewIfNeeded().catch(() => {});
+  await shot('d1-memo');
+  // 数据瘦身
+  await homeBtn(); await homeBtn();
+  await p.click(L('.sp-dock [data-app="settings"]')); await p.waitForTimeout(250);
+  await p.click(L('.sp-set-cat[data-cat="data"]')); await p.waitForTimeout(300);
+  R.slim = await p.locator(L('.sp-set-section:has-text("数据瘦身")')).innerText().catch(() => '');
+  await p.locator(L('.sp-set-section:has-text("数据瘦身")')).scrollIntoViewIfNeeded().catch(() => {});
+  await shot('e1-slim');
+  await back();
+  await p.click(L('.sp-set-cat[data-cat="story"]')); await p.waitForTimeout(250);
+  if (await p.locator(L('.sp-adv-toggle:has-text("显示高级设置")')).count()) { await p.click(L('.sp-adv-toggle')); await p.waitForTimeout(250); }
+  R.toggles = await p.locator(L('.sp-set-section:has-text("回复节奏") .sp-set-label')).allInnerTexts();
+  console.log(JSON.stringify(R, null, 1));
+  console.log('ERRS', errs);
+  await b.close();
+})();

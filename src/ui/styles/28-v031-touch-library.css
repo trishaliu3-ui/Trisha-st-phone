@@ -1,0 +1,40 @@
+/* ---------- 0.31 触屏 ---------- */
+#stphone-root .sp-set-slider { gap: 4px; }
+#stphone-root .sp-set-slider input[type='range'] { width: 96px; }
+#stphone-root .sp-set-step { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; font-size: 16px; line-height: 1; color: var(--sp-text); background: color-mix(in srgb, var(--sp-sub) 14%, transparent); }
+#stphone-root .sp-set-numbox { display: inline-flex; align-items: baseline; gap: 1px; }
+#stphone-root .sp-set-num { width: 44px; padding: 2px 3px; border: 0.5px solid var(--sp-line); border-radius: 6px; font-size: 12px; text-align: right; color: var(--sp-text); background: transparent; -moz-appearance: textfield; }
+#stphone-root .sp-set-num::-webkit-inner-spin-button, #stphone-root .sp-set-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#stphone-root .sp-set-numbox small { font-size: 11px; color: var(--sp-sub); }
+/* 没有鼠标悬停的触屏（平板等）：控制条和调大小的角一直露出来 */
+@media (hover: none) {
+  #stphone-root:not(.sp-mobile) .sp-controls { opacity: 0.92; pointer-events: auto; }
+  #stphone-root:not(.sp-mobile) .sp-resize { opacity: 1; }
+}
+/* ---------- 0.31 素材库 ---------- */
+#stphone-root .sp-lib-cell { position: relative; }
+#stphone-root .sp-lib-cell .sp-lib-tile { width: 100%; }
+#stphone-root .sp-lib-del { position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgba(60, 60, 67, 0.7); }
+#stphone-root .sp-lib-used { position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 6px; font-size: 10px; color: #fff; background: var(--sp-accent); }
+#stphone-root .sp-lib-check { position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid #fff; background: rgba(0, 0, 0, 0.25); color: #fff; }
+#stphone-root .sp-lib-cell.sp-on .sp-lib-check { background: var(--sp-accent); border-color: var(--sp-accent); }
+#stphone-root .sp-lib-cell.sp-on .sp-lib-tile { outline: 2px solid var(--sp-accent); border-radius: 12px; }
+#stphone-root .sp-lib-selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 12.5px; color: var(--sp-text); }
+#stphone-root .sp-lib-selbar > span { margin-right: auto; }
+#stphone-root .sp-lib-tile { position: relative; }
+#stphone-root .sp-ml-base { display: block; margin: 10px auto 6px; } #stphone-root .sp-empty small { display: block; font-size: 11.5px; line-height: 1.5; }
+#stphone-root .sp-shop-pickgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 50vh; overflow-y: auto; }
+#stphone-root .sp-shop-pick { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--sp-bg2); }
+#stphone-root .sp-shop-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#stphone-root .sp-home-done-row { display: none; position: absolute; top: 46px; right: 16px; left: 16px; z-index: 5; justify-content: space-between; pointer-events: none; }
+#stphone-root .sp-editing .sp-home-done-row { display: flex; }
+#stphone-root .sp-home-done-row .sp-home-done { position: static; display: block; pointer-events: auto; }
+#stphone-root .sp-folder-pickgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; max-height: 40vh; overflow-y: auto; }
+#stphone-root .sp-folder-pickone { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px; color: var(--sp-text); }
+#stphone-root .sp-folder-pickone .sp-app-icon { width: 40px; height: 40px; border-radius: 11px; }
+#stphone-root .sp-folder-pickone small { font-size: 11px; }
+#stphone-root .sp-folder-pickone.sp-on { background: color-mix(in srgb, var(--sp-accent) 16%, transparent); outline: 2px solid var(--sp-accent); }
+#stphone-root .sp-st-tabs { display: flex; gap: 4px; padding: 6px 8px 0; }
+#stphone-root .sp-st-tabs button { padding: 3px 10px; border-radius: 12px; font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-st-tabs button.sp-on { background: color-mix(in srgb, var(--sp-accent) 14%, transparent); color: var(--sp-accent); font-weight: 600; }
+#stphone-root input.sp-set-num { width: 46px !important; min-width: 0; flex: none; height: 24px; }

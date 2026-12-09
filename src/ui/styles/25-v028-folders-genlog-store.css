@@ -1,0 +1,41 @@
+/* ---------- 0.28 主屏幕文件夹 ---------- */
+#stphone-root .sp-folder-icon { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: max-content; gap: 3px; place-items: center; align-content: center; padding: 7px; background: rgba(255, 255, 255, 0.28); backdrop-filter: blur(12px); }
+#stphone-root .sp-folder-icon > .sp-app-icon { width: 14px; height: 14px; border-radius: 4px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08); }
+#stphone-root .sp-folder-icon > .sp-app-icon svg { width: 10px; height: 10px; }
+#stphone-root .sp-app.sp-merge .sp-app-icon { transform: scale(1.12); outline: 3px solid rgba(255, 255, 255, 0.85); transition: transform 0.15s; }
+#stphone-root .sp-folder-ov { position: absolute; inset: 0; z-index: 48; display: grid; place-items: center; background: rgba(0, 0, 0, 0); backdrop-filter: blur(0); transition: background 0.2s, backdrop-filter 0.2s; }
+#stphone-root .sp-folder-ov.sp-show { background: rgba(0, 0, 0, 0.22); backdrop-filter: blur(14px); }
+#stphone-root .sp-folder-panel { width: min(300px, 86%); display: flex; flex-direction: column; gap: 12px; transform: scale(0.8); opacity: 0; transition: transform 0.2s, opacity 0.2s; }
+#stphone-root .sp-folder-ov.sp-show .sp-folder-panel { transform: none; opacity: 1; }
+#stphone-root .sp-folder-name { width: 100%; padding: 2px 6px; text-align: center; font-size: 22px; font-weight: 600; color: #fff; background: transparent; border: none; border-radius: 10px; outline: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+#stphone-root .sp-folder-name:not([readonly]) { background: rgba(255, 255, 255, 0.18); }
+#stphone-root .sp-folder-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 6px; padding: 18px 12px; border-radius: 28px; background: rgba(255, 255, 255, 0.3); max-height: 60vh; overflow-y: auto; }
+#stphone-root .sp-folder-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#stphone-root .sp-folder-cell .sp-app { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+#stphone-root .sp-folder-out { padding: 1px 8px; font-size: 11px; border-radius: 10px; color: #fff; background: rgba(0, 0, 0, 0.35); }
+#stphone-root .sp-folder-tip { margin: 0; font-size: 12px; text-align: center; color: rgba(255, 255, 255, 0.9); }
+
+/* ---------- 0.28 生成记录、写法要求 ---------- */
+#stphone-root .sp-gl-block { margin: 6px 0; border-radius: 12px; background: var(--sp-card); padding: 8px 10px; }
+#stphone-root .sp-gl-block summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--sp-text); }
+#stphone-root .sp-gl-block summary small { font-weight: 400; color: var(--sp-sub); }
+#stphone-root .sp-gl-tools { display: flex; justify-content: flex-end; margin: 4px 0; }
+#stphone-root .sp-gl-pre { margin: 0; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.5; color: var(--sp-text); background: color-mix(in srgb, var(--sp-sub) 8%, transparent); border-radius: 8px; padding: 8px; }
+#stphone-root .sp-gl-err { color: #e5484d; font-size: 13px; }
+#stphone-root .sp-gl-results { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+#stphone-root .sp-gl-res { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; background: var(--sp-card); color: var(--sp-text); }
+#stphone-root .sp-gl-res b { font-size: 12px; padding: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--sp-sub) 15%, transparent); }
+#stphone-root .sp-gl-committed b { background: #22c55e22; color: #16a34a; }
+#stphone-root .sp-gl-rejected b { background: #e5484d22; color: #e5484d; }
+#stphone-root .sp-gl-res small { flex-basis: 100%; color: var(--sp-sub); }
+#stphone-root .sp-preset-row .sp-set-label small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+
+/* ---------- 0.28 表情商店 ---------- */
+#stphone-root .sp-ststore-styles { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+#stphone-root .sp-ststore-pack { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; padding: 12px; border-radius: 14px; background: var(--sp-card); color: var(--sp-text); }
+#stphone-root .sp-ststore-head { display: flex; align-items: center; gap: 10px; }
+#stphone-root .sp-ststore-head > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#stphone-root .sp-ststore-head small { color: var(--sp-sub); font-size: 12px; }
+#stphone-root .sp-ststore-prev { display: flex; flex-wrap: wrap; gap: 4px; font-size: 22px; line-height: 1.2; }
+#stphone-root .sp-ststore-status { color: var(--sp-sub); font-size: 12px; }
+#stphone-root .sp-ststore-status:empty { display: none; }

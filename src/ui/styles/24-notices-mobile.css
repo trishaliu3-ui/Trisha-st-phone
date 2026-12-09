@@ -1,0 +1,64 @@
+/* 0.26：通知中心（点状态栏） */
+#stphone-root .sp-nc { position: absolute; inset: 0; z-index: 49; background: rgba(0, 0, 0, 0); transition: background 0.2s; }
+#stphone-root .sp-nc.sp-show { background: rgba(0, 0, 0, 0.18); }
+#stphone-root .sp-nc-panel { position: absolute; left: 0; right: 0; top: 0; max-height: 86%; overflow-y: auto; padding: 50px 12px 8px; display: flex; flex-direction: column; gap: 8px; background: color-mix(in srgb, var(--sp-bg, #f2f2f7) 72%, transparent); backdrop-filter: blur(26px) saturate(1.4); border-radius: 0 0 26px 26px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18); transform: translateY(-100%); transition: transform 0.22s ease-out; scrollbar-width: none; }
+#stphone-root .sp-nc.sp-show .sp-nc-panel { transform: none; }
+#stphone-root.sp-unfolded .sp-nc-panel { left: auto; right: 16px; width: 380px; border-radius: 0 0 22px 22px; }
+#stphone-root .sp-nc-panel > * { flex: none; }
+#stphone-root .sp-nc-head { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 2px; color: var(--sp-text); }
+#stphone-root .sp-nc-head b { font-size: 20px; }
+#stphone-root .sp-nc-time { font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-nc-clear { margin-left: auto; padding: 3px 10px; border-radius: 12px; font-size: 12px; color: var(--sp-text); background: color-mix(in srgb, var(--sp-sub) 15%, transparent); }
+#stphone-root .sp-nc-item { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 10px 12px; text-align: left; border-radius: 16px; color: var(--sp-text); background: color-mix(in srgb, var(--sp-card) 85%, transparent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05); }
+#stphone-root .sp-nc-ic { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: #fff; }
+#stphone-root .sp-nc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#stphone-root .sp-nc-app { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--sp-sub); }
+#stphone-root .sp-nc-main b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-nc-main small { font-size: 13px; color: var(--sp-sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#stphone-root .sp-nc-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 0 18px; font-size: 13px; color: var(--sp-sub); }
+#stphone-root .sp-nc-grip { align-self: center; width: 40px; height: 5px; margin-top: 4px; border-radius: 3px; background: color-mix(in srgb, var(--sp-sub) 45%, transparent); cursor: pointer; }
+#stphone-root .sp-statusbar { cursor: pointer; }
+
+/* 0.26：手机浏览器里铺满屏幕 */
+#stphone-root.sp-mobile { --sp-r: 0px; --sp-bezel: 0px; }
+#stphone-root.sp-mobile .sp-case { padding: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; cursor: default; }
+#stphone-root.sp-mobile .sp-case::after, #stphone-root.sp-mobile .sp-case-stitch, #stphone-root.sp-mobile .sp-case-fur, #stphone-root.sp-mobile .sp-lanyard, #stphone-root.sp-mobile .sp-side, #stphone-root.sp-mobile .sp-hinge { display: none !important; }
+#stphone-root.sp-mobile .sp-device { padding: 0; border-radius: 0; box-shadow: none !important; }
+#stphone-root.sp-mobile .sp-screen { border-radius: 0; }
+#stphone-root.sp-mobile .sp-ears, #stphone-root.sp-mobile .sp-charm, #stphone-root.sp-mobile .sp-resize, #stphone-root.sp-mobile .sp-front { display: none !important; }
+#stphone-root.sp-mobile .sp-controls { top: 8px; left: auto; right: 8px; transform: scale(0.85); transform-origin: top right; opacity: 1 !important; pointer-events: auto !important; z-index: 60; }
+#stphone-root.sp-mobile .sp-controls .sp-ctl:not(:first-child):not(:nth-child(4)) { display: none; }
+#stphone-root.sp-mobile .sp-statusbar { padding-right: 96px; }
+
+/* 0.27：所有手机（竖屏 / 横屏）铺满；矮屏紧凑排版 */
+#stphone-root.sp-mobile .sp-island { display: none; }
+#stphone-root.sp-mobile .sp-statusbar { height: 40px; padding: 2px 92px 0 18px; font-size: 14px; }
+#stphone-root.sp-mobile.sp-unfolded .sp-statusbar { padding-left: calc(68px + 14px); }
+#stphone-root.sp-mobile .sp-controls { top: 5px; right: 6px; }
+#stphone-root.sp-mobile .sp-home { padding-top: 46px; }
+#stphone-root.sp-mobile .sp-app-screen, #stphone-root.sp-mobile .sp-master, #stphone-root.sp-mobile .sp-set-wide .sp-detail > .sp-app-screen { padding-top: 40px; }
+#stphone-root.sp-mobile .sp-rp-screen-detail .sp-nav { padding-top: 40px; height: 84px; }
+#stphone-root.sp-short .sp-home { padding-top: 40px; }
+#stphone-root.sp-short .sp-widgets { display: none; }
+#stphone-root.sp-short .sp-dock { bottom: 10px; padding: 8px 12px; }
+#stphone-root.sp-short .sp-home-main { margin-bottom: 92px; }
+#stphone-root.sp-short .sp-guide { display: none; }
+#stphone-root.sp-short .sp-dt-stack { height: max(200px, calc(var(--sp-sh) - 250px)); }
+#stphone-root.sp-short .sp-dt-photo { height: 96px; }
+#stphone-root.sp-short .sp-dt-initial { font-size: 48px; }
+#stphone-root.sp-short .sp-dt-btn { width: 44px; height: 44px; }
+#stphone-root.sp-short .sp-call-inner { padding-top: 44px; padding-bottom: 12px; }
+#stphone-root.sp-short .sp-call-av > * { width: 56px !important; height: 56px !important; }
+#stphone-root.sp-short .sp-call-name { font-size: 20px; }
+#stphone-root.sp-short .sp-call-btn > span { width: 46px; height: 46px; }
+#stphone-root.sp-short .sp-mu-head .sp-mu-cover { width: 96px !important; height: 96px !important; }
+#stphone-root.sp-short .sp-mu-lyrics { max-height: max(140px, calc(var(--sp-sh) - 220px)); }
+#stphone-root.sp-short.sp-unfolded .sp-mu-player > .sp-mu-lyrics { max-height: calc(var(--sp-sh) - 120px); }
+#stphone-root.sp-short .sp-nc-panel { max-height: 96%; }
+#stphone-root.sp-short .sp-lock-time { font-size: 48px; }
+#stphone-root .sp-banner { visibility: hidden; transition: transform 0.3s ease, visibility 0s 0.3s; }
+#stphone-root .sp-banner.sp-show { visibility: visible; transition: transform 0.3s ease; }
+#stphone-root .sp-nc-all { margin-left: auto; } #stphone-root .sp-nc-all + .sp-nc-clear { margin-left: 6px; }
+
+/* 主屏两页：每页正好一屏宽（要盖过 .sp-home-main 的 flex: 1） */
+#stphone-root .sp-home-pages > .sp-home-page { flex: 0 0 100%; width: 100%; margin-bottom: 0; }

@@ -1,0 +1,79 @@
+// 0.38：约会 App 修整——剧情人物出现由程序决定、交换微信、约定进日历、提醒正文赴约（开发用）
+const { chromium } = require('playwright');
+const out = process.argv[2] || './shots/';
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errs = [];
+  p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
+  p.on('dialog', d => d.accept());
+  await p.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => document.querySelector('#stphone-root .sp-ask .sp-ask-ok')?.click()).observe(document.body, { subtree: true, childList: true })); });
+  await p.goto('http://127.0.0.1:8765/test/harness/index.html');
+  await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';
+  const L = s => `${M} ${s}`;
+  const shot = n => p.locator('#stphone-root').screenshot({ path: out + n + '.png' });
+  const queue = t => p.evaluate(x => window.genQueue.push(x), t);
+  const state = () => p.evaluate(() => window.mock.chatMetadata.stphone);
+  const homeBtn = async () => { await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar'); await p.waitForTimeout(250); await p.click(L('.sp-home-dots button >> nth=0'), { timeout: 500 }).catch(() => {}); await p.waitForTimeout(300); };
+  const R = {};
+  await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
+  await p.keyboard.press('Alt+P'); await p.waitForTimeout(200);
+  await p.click('#stphone-root .sp-lock-hint'); await p.waitForTimeout(300);
+  await p.click(L('.sp-dock [data-app="messages"]'));
+  await p.click(L('.sp-tab:nth-child(2)'));
+  await p.click(L('.sp-cell >> text=从角色卡和世界书导入'));
+  await queue(JSON.stringify([{ name: '林澈', summary: '同桌，好胜，话少', speechStyle: '短句', knows: 'yes', online: { typing: '不加标点' } }]));
+  await p.click(L('.sp-btn-primary >> text=开始读取')); await p.waitForTimeout(600);
+  await p.click(L('.sp-btn-primary >> text=添加所选')); await p.waitForTimeout(300);
+  const lin = Object.values((await state()).people)[0].id;
+  await homeBtn(); await homeBtn();
+  // 剧情时间
+  await p.click(L('[data-app="weather"]')); await p.waitForTimeout(200);
+  await p.click(L('button[aria-label="修改地点和天气"]'));
+  for (const [i, v] of [[0, '2026-03-09'], [1, '20:00'], [2, '杭州']]) await p.locator(`#stphone-root .sp-sheet input >> nth=${i}`).fill(v);
+  await p.click('#stphone-root .sp-sheet .sp-btn-primary >> visible=true'); await p.waitForTimeout(400);
+  await homeBtn(); await homeBtn();
+  // 心动：建资料，打开“剧情里的人也可能在用”
+  await p.click(L('[data-app="dating"]')); await p.waitForTimeout(300);
+  await p.fill(L('.sp-dt-setup input[placeholder^="网名"]'), '雨天');
+  await p.fill(L('.sp-dt-setup input[type="number"]'), '24');
+  await p.click(L('.sp-dt-setup .sp-chip >> text=约会'));
+  await p.click(L('.sp-dt-setup .sp-btn-primary')); await p.waitForTimeout(400);
+  await p.click(L('button:has-text("我")')).catch(() => {}); await p.waitForTimeout(300);
+  await p.click(L('.sp-check-row:has-text("剧情里的人也可能在用") input')); await p.waitForTimeout(300);
+  R.hint = (await p.locator(L('.sp-dt-more .sp-hint')).innerText().catch(() => '')).split('\n').slice(1).join(' ');
+  await shot('a1-known');
+  await p.click(L('button:has-text("发现")')).catch(() => {}); await p.waitForTimeout(300);
+  // 让程序这次挑中林澈；模型判断合适
+  await p.evaluate(() => { window.__rnd = Math.random; Math.random = () => 0.05; });
+  await queue(JSON.stringify({ profiles: [
+    { nick: '晚风', gender: 'male', age: 24, dist: 1, wants: '约会', bio: '不爱说话', tags: ['篮球'], photos: ['球场边的背影'], look: '球场边的背影', voice: '不加标点 短句', interest: 0.9, likedMe: true, person: lin },
+  ], candidate: { fits: true, why: '好胜但最近和朋友打赌注册了' } }));
+  await p.click(L('.sp-dt-empty .sp-btn-primary')); await p.waitForTimeout(1500);
+  await p.evaluate(() => { Math.random = window.__rnd; });
+  let st = await state();
+  R.profile = st.dating.profiles.map(x => [x.nick, x.person === lin]);
+  R.lastCandidate = st.dating.lastCandidate;
+  await p.click(L('.sp-dt-btn.sp-like')); await p.waitForTimeout(900);
+  await queue(JSON.stringify({ msgs: ['明晚七点 东门球场见'], meet: { when: '明晚七点', where: '东门球场', date: '2026-03-10', time: '19:00' }, unmatch: false }));
+  await p.click('#stphone-root .sp-dt-match .sp-btn-primary'); await p.waitForTimeout(300);
+  await p.fill(L('.sp-dt-input'), '出来打球？'); await p.press(L('.sp-dt-input'), 'Enter');
+  await p.waitForTimeout(9000);
+  st = await state();
+  R.meet = st.dating.matches[0].meet;
+  R.calendar = st.events.filter(e => e.type === 'calendar.add').map(e => [e.payload.title, e.payload.date, e.payload.time]);
+  R.chatPrompt = (await p.evaluate(() => window.prompts.at(-1))).includes('不要提只有你们俩才知道的事');
+  // 交换微信：原来是林澈
+  await p.click(L('button[aria-label="更多"]')); await p.waitForTimeout(200);
+  await p.click('#stphone-root .sp-pop >> text=交换微信'); await p.waitForTimeout(600);
+  R.toast = await p.locator('#stphone-root .sp-toast').innerText().catch(() => '');
+  st = await state();
+  R.revealed = [st.dating.matches[0].contact === lin, st.dating.matches[0].revealed];
+  await shot('b1-reveal');
+  console.log(JSON.stringify(R, null, 1));
+  console.log('ERRS', errs);
+  await b.close();
+})();

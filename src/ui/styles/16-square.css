@@ -1,0 +1,76 @@
+/* ===== 0.17 广场：展开两栏、设置 ===== */
+#stphone-root .sp-sq-text { font-size: var(--sq-fs, 14.5px); }
+#stphone-root .sp-sq-big .sp-sq-text { font-size: calc(var(--sq-fs, 14.5px) + 2px); }
+#stphone-root .sp-sq.sp-two-col > .sp-sq-master { width: 420px; position: relative; }
+#stphone-root .sp-sq.sp-two-col > .sp-sq-master .sp-sq-fab { bottom: 86px; }
+#stphone-root .sp-sq .sp-detail > .sp-app-screen .sp-sq-fab { display: none; }
+#stphone-root .sp-sq-side { padding: 64px 14px 20px; background: var(--sp-bg); }
+#stphone-root .sp-sq-card { background: var(--sp-card); border-radius: 16px; padding: 12px 0 4px; margin-bottom: 14px; border: 0.5px solid var(--sp-line); }
+#stphone-root .sp-sq-card h3 { margin: 0 14px 6px; font-size: 17px; color: var(--sp-text); }
+#stphone-root .sp-sq-side-trend { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; padding: 8px 14px; }
+#stphone-root .sp-sq-side-trend:hover, #stphone-root .sp-sq-side-acc:hover { background: color-mix(in srgb, var(--sp-text) 4%, transparent); }
+#stphone-root .sp-sq-side-trend b { font-size: 14.5px; color: var(--sp-text); }
+#stphone-root .sp-sq-card-more { padding: 10px 14px; color: var(--sp-accent); font-size: 14px; }
+#stphone-root .sp-sq-side-acc { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; }
+#stphone-root .sp-sq-side-who { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
+#stphone-root .sp-sq-side-who span { display: flex; flex-direction: column; min-width: 0; }
+#stphone-root .sp-sq-side-who b { font-size: 14px; color: var(--sp-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-sq-side-who small { font-size: 12.5px; color: var(--sp-sub); }
+#stphone-root .sp-sq-side-foot { font-size: 12px; color: var(--sp-sub); text-align: center; }
+#stphone-root .sp-sq-more-btn { margin-left: auto; flex: none; color: var(--sp-sub); padding: 0 2px; border-radius: 10px; }
+#stphone-root .sp-sq-more-btn:hover { color: var(--sp-accent); }
+#stphone-root .sp-set-link { width: 100%; text-align: left; gap: 6px; }
+#stphone-root .sp-set-link .sp-cell-val { margin-left: auto; color: var(--sp-sub); font-size: 13px; }
+#stphone-root .sp-set-link svg { color: var(--sp-sub); flex: none; }
+#stphone-root .sp-sq-settings { padding-bottom: 30px; }
+#stphone-root .sp-sq-word-add { display: flex; gap: 8px; align-items: center; }
+#stphone-root .sp-sq-word-add .sp-btn-primary { width: auto; padding: 0 16px; flex: none; }
+#stphone-root .sp-sq-words { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#stphone-root .sp-sq-word { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 16px; background: var(--sp-card); border: 1px solid var(--sp-line); font-size: 13px; color: var(--sp-text); }
+#stphone-root .sp-sq-word button { color: var(--sp-sub); display: inline-flex; }
+
+/* ===== 0.17 展开（内屏）适配 ===== */
+/* 单栏页面在宽屏上居中，不会拉得太宽 */
+#stphone-root .sp-pane.sp-wide > .sp-app-screen:not(.sp-two-col) > .sp-app-body:not(.sp-wx) { padding-inline: max(14px, calc((100% - 640px) / 2)); }
+#stphone-root .sp-nav-text { padding: 6px 10px; font-size: 15px; font-weight: 600; color: var(--sp-accent); }
+/* 天气：左边现在和逐小时，右边 7 天 */
+#stphone-root .sp-pane.sp-wide .sp-wx { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 22px; align-content: start; padding-inline: 28px; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(1) { grid-column: 1; grid-row: 1; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(2) { grid-column: 1; grid-row: 2; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(3) { grid-column: 1; grid-row: 3; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(4) { grid-column: 2; grid-row: 1 / span 3; align-self: start; margin-top: 24px; }
+#stphone-root .sp-pane.sp-wide .sp-wx > :nth-child(5) { grid-column: 1 / span 2; }
+/* 日历：左边月历，右边当天安排 */
+#stphone-root .sp-cal-wide > .sp-master { width: 470px; }
+#stphone-root .sp-cal-wide .sp-cal-cell { height: 62px; }
+#stphone-root .sp-cal-wide .sp-cal-cell.sp-has-own .sp-cal-sub { color: var(--sp-accent); font-size: 10px; }
+#stphone-root .sp-cal-side { padding: 60px 18px 30px; background: var(--sp-bg); }
+#stphone-root .sp-cal-day { align-items: center; }
+#stphone-root .sp-cal-add { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 14px; background: color-mix(in srgb, var(--sp-accent) 12%, var(--sp-card)); color: var(--sp-accent); font-size: 12.5px; font-weight: 500; }
+#stphone-root button.sp-cal-none { display: block; width: 100%; }
+#stphone-root .sp-cal-item { width: 100%; text-align: left; }
+#stphone-root .sp-cal-item > svg { color: var(--sp-sub); flex: none; }
+#stphone-root .sp-cal-ic.sp-k-date { background: rgba(255, 79, 129, 0.12); color: #e0457b; }
+#stphone-root .sp-cal-ic.sp-k-exam { background: rgba(94, 92, 230, 0.12); color: #5e5ce6; }
+#stphone-root .sp-cal-ic.sp-k-work { background: rgba(120, 120, 128, 0.14); color: #6b6b72; }
+#stphone-root .sp-cal-ic.sp-k-activity { background: rgba(48, 176, 120, 0.13); color: #2a9d6a; }
+#stphone-root .sp-cal-edit { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; padding-bottom: 30px; }
+#stphone-root .sp-cal-title-in { font-size: 17px; font-weight: 600; }
+#stphone-root .sp-cal-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+#stphone-root .sp-cal-kinds .sp-chip { display: inline-flex; align-items: center; gap: 4px; }
+#stphone-root .sp-cal-edit .sp-set-row input[type='date'] { width: auto; }
+#stphone-root .sp-cal-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 14px; }
+#stphone-root .sp-cal-times.sp-hidden { display: none; }
+#stphone-root .sp-cal-people { display: flex; flex-wrap: wrap; gap: 8px; }
+#stphone-root .sp-cal-person { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 18px; background: var(--sp-card); border: 1px solid var(--sp-line); font-size: 13px; color: var(--sp-text); cursor: pointer; }
+/* 设置：左边目录 */
+#stphone-root .sp-set-wide > .sp-master { width: 220px; }
+#stphone-root .sp-set-index { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; overflow-y: auto; }
+#stphone-root .sp-set-index-item { text-align: left; padding: 9px 12px; border-radius: 10px; font-size: 14px; color: var(--sp-text); }
+#stphone-root .sp-set-index-item:hover { background: var(--sp-bg2); }
+#stphone-root .sp-set-index-item.sp-on { background: color-mix(in srgb, var(--sp-accent) 14%, transparent); color: var(--sp-accent); font-weight: 600; }
+#stphone-root .sp-set-wide .sp-detail > .sp-app-screen { padding-top: 54px; }
+#stphone-root .sp-set-wide .sp-detail .sp-settings { padding-inline: 24px; }
+#stphone-root .sp-cal-edit > * { flex: none; }
+#stphone-root .sp-pane.sp-wide .sp-wx-hours { overflow-x: auto; }
+#stphone-root .sp-set-wide > .sp-master { width: 250px; }

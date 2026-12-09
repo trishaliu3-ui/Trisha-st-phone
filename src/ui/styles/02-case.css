@@ -1,0 +1,50 @@
+/* ---------- 手机壳 ---------- */
+#stphone-root .sp-case {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: var(--sp-case-t);
+  border-radius: calc(var(--sp-r) + var(--sp-bezel) + var(--sp-case-t));
+  background: var(--sp-case);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 -2px 6px rgba(0, 0, 0, 0.12);
+  cursor: grab;
+}
+#stphone-root.sp-dragging .sp-case { cursor: grabbing; }
+#stphone-root .sp-case[data-style='frosted'] {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.18) 1px, transparent 1px), linear-gradient(rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.06));
+  background-size: 3px 3px, 100% 100%;
+  backdrop-filter: blur(6px);
+}
+#stphone-root .sp-case[data-style='clear'] {
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0.25));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3), inset 0 0 0 1.5px rgba(255, 255, 255, 0.7);
+}
+/* 侧边按键（壳上的凸起） */
+#stphone-root .sp-side {
+  position: absolute;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--sp-case);
+  filter: brightness(0.88);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+#stphone-root .sp-action { left: -4px; top: 110px; height: 30px; }
+#stphone-root .sp-vol1 { left: -4px; top: 156px; height: 52px; }
+#stphone-root .sp-vol2 { left: -4px; top: 220px; height: 52px; }
+#stphone-root .sp-power { right: -4px; top: 170px; height: 80px; cursor: pointer; }
+/* 展开时：铰链在壳的上下边中间露出一点 */
+#stphone-root .sp-hinge { display: none; position: absolute; left: 50%; width: 28px; height: 5px; margin-left: -14px; border-radius: 3px; background: var(--sp-case); filter: brightness(0.8); }
+#stphone-root.sp-unfolded .sp-hinge { display: block; }
+#stphone-root .sp-hinge-top { top: -3px; }
+#stphone-root .sp-hinge-bottom { bottom: -3px; }
+#stphone-root .sp-power:hover { filter: brightness(0.78); }
+#stphone-root .sp-camera-hint { display: none; }
+
+#stphone-root .sp-device {
+  width: 100%;
+  height: 100%;
+  padding: var(--sp-bezel);
+  border-radius: calc(var(--sp-r) + var(--sp-bezel));
+  background: #0b0b0c;
+  cursor: default;
+}

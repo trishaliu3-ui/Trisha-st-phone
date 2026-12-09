@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>harness</title>
+<link rel="stylesheet" href="../../dist/style.css">
+<style>body{margin:0;background:#333;color:#ddd;font-family:sans-serif} #chat{width:560px;padding:16px} .mes{background:#444;margin:8px 0;padding:8px;border-radius:8px}</style>
+</head><body>
+<div id="extensionsMenu"></div>
+<div id="chat"></div>
+<script>
+const listeners = {};
+const eventSource = { on(n,f){(listeners[n]??=[]).push(f)}, removeListener(n,f){listeners[n]=(listeners[n]||[]).filter(x=>x!==f)}, async emit(n,...a){for(const f of listeners[n]||[]) await f(...a)} };
+const eventTypes = { CHAT_CHANGED:'chat_id_changed', GENERATION_STARTED:'generation_started', MESSAGE_RECEIVED:'message_received', CHARACTER_MESSAGE_RENDERED:'character_message_rendered', MESSAGE_SWIPED:'message_swiped', MESSAGE_UPDATED:'message_updated', MESSAGE_EDITED:'message_edited', MESSAGE_DELETED:'message_deleted', MORE_MESSAGES_LOADED:'more_messages_loaded' };
+window.saved = (JSON.parse(localStorage.getItem('harness') || 'null') || {}).chatMetadata || null; window.prompts = []; window.injections = [];
+window.genQueue = [];
+const persisted = JSON.parse(localStorage.getItem('harness') || 'null');
+const state = persisted || {
+  chat: [ {name:'林澈', is_user:false, mes:'你好，我是林澈。', swipe_id:0}, {name:'我', is_user:true, mes:'你好'}, {name:'林澈', is_user:false, mes:'放学一起走吗？', swipe_id:0} ],
+  chatMetadata: { integrity: 'integ-A' },
+  extensionSettings: {},
+};
+window.mock = state;
+window.SillyTavern = { getContext: () => ({
+  chat: state.chat, chatMetadata: state.chatMetadata, chatId: 'chat1', characterId: 0, groupId: null,
+  characters: [{name:'青川高中', avatar:'qc.png', data:{description:'多人卡。青川高中的日常。主要人物：林澈、许宁、周屿。', extensions:{world:'青川'}}}], name1:'小雨', name2:'青川高中',
+  async loadWorldInfo(name){ return name==='青川' ? {entries:{0:{comment:'林澈',key:['林澈'],content:'林澈：高二（3）班，话少，冷淡但细心，篮球队。和小雨是同桌。'},1:{comment:'许宁',key:['许宁','学姐'],content:'许宁：高三，学生会副会长，温柔干练。'},2:{comment:'周屿',key:['周屿'],content:'周屿：林澈的发小，话痨，爱开玩笑。'},3:{comment:'青川高中',key:['学校'],content:'青川高中：江南小城的重点中学。'}}} : null; },
+  eventSource, eventTypes, extensionSettings: state.extensionSettings,
+  saveSettingsDebounced(){ localStorage.setItem('harness', JSON.stringify(state)); }, getRequestHeaders(){return {'Content-Type':'application/json'}},
+  async saveMetadata(){ window.saved = JSON.parse(JSON.stringify(state.chatMetadata)); localStorage.setItem('harness', JSON.stringify(state)); },
+  async generateRaw({systemPrompt, prompt}){ window.prompts.push(prompt); (window.systems ??= []).push(systemPrompt); await new Promise(r=>setTimeout(r,200)); return window.genQueue.shift() ?? '<stphone_update>{"v":1,"proposals":[]}</stphone_update>'; },
+  chatCompletionSettings: window.ccs, substituteParams: t => String(t).replaceAll('{{user}}','小雨').replaceAll('{{char}}','青川高中'),
+  setExtensionPrompt(k,v){ window.injections.push(v); },
+  getCharacterCardFields(){ return {description:'林澈，高二，话少', personality:'冷淡但细心'} },
+  SlashCommandParser:{addCommandObject(){}}, SlashCommand:{fromProps:x=>x}, SlashCommandArgument:{fromProps:x=>x}, ARGUMENT_TYPE:{STRING:'string'},
+})};
+const realFetch = window.fetch;
+window.fetch = async (url, opts) => {
+  if (String(url).includes('/api/chats/get')) return new Response(JSON.stringify([{chat_metadata: window.saved ?? {}}]), {status:200});
+  return realFetch(url, opts);
+};
+function renderChat(){ const c=document.getElementById('chat'); c.innerHTML=''; state.chat.forEach((m,i)=>{ const d=document.createElement('div'); d.className='mes'; d.setAttribute('mesid',i); d.innerHTML='<div class="mes_block"><b></b><div class="mes_text"></div></div>'; d.querySelector('b').textContent=m.name; const t=d.querySelector('.mes_text'); if(window.stRender){ const esc=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); t.innerHTML=String(m.mes).split(/\n{2,}/).map(p=>'<p>'+esc(p).replace(/\n/g,'<br>')+'</p>').join(''); } else t.textContent=m.mes; c.append(d); }); }
+renderChat(); window.renderChat = renderChat;
+</script>
+<script type="module" src="../../dist/index.js"></script>
+</body></html>

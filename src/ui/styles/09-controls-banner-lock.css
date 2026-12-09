@@ -1,0 +1,136 @@
+/* ---------- 悬停控制条 ---------- */
+#stphone-root .sp-controls {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 70;
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 16px;
+  background: rgba(30, 30, 32, 0.78);
+  backdrop-filter: blur(10px);
+  transform: translate(-50%, -2px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s;
+}
+#stphone-root:hover .sp-controls, #stphone-root .sp-controls:focus-within { opacity: 1; pointer-events: auto; }
+#stphone-root.sp-dragging .sp-controls { opacity: 0; }
+#stphone-root .sp-ctl { display: grid; place-items: center; width: 28px; height: 24px; border-radius: 12px; color: #fff; }
+#stphone-root .sp-ctl:hover { background: rgba(255, 255, 255, 0.18); }
+
+/* ---------- 大壳款式 ---------- */
+#stphone-root .sp-case[data-style='plush'] {
+  border-radius: calc(var(--sp-r) + var(--sp-bezel) + var(--sp-case-t) + 6px);
+  background-color: var(--sp-case);
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.35) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 70% 60%, rgba(0, 0, 0, 0.08) 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 40% 80%, rgba(255, 255, 255, 0.25) 0 1px, transparent 1.4px);
+  background-size: 5px 5px, 6px 6px, 7px 7px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--sp-case), 0 0 6px 4px var(--sp-case), inset 0 0 14px rgba(0, 0, 0, 0.12);
+}
+#stphone-root .sp-case[data-style='jelly'] {
+  border-radius: calc(var(--sp-r) + var(--sp-bezel) + var(--sp-case-t) + 4px);
+  background-image: linear-gradient(140deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.05) 30%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.3) 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3), inset 0 0 0 2px rgba(255, 255, 255, 0.55), inset 0 -8px 18px rgba(0, 0, 0, 0.12), inset 0 8px 14px rgba(255, 255, 255, 0.45);
+}
+#stphone-root .sp-case[data-style='plush'] .sp-side, #stphone-root .sp-case[data-style='jelly'] .sp-side { width: 7px; }
+
+/* 挂饰 */
+#stphone-root .sp-charm {
+  position: absolute;
+  left: 34px;
+  width: 80px;
+  height: 160px;
+  transform-origin: 40px 0;
+  transform: rotate(var(--sp-swing, 0deg));
+  transition: transform 0.6s cubic-bezier(0.3, 1.8, 0.5, 1);
+  cursor: grab;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.25));
+}
+#stphone-root:not(.sp-has-charm) .sp-charm { display: none; }
+#stphone-root.sp-dragging .sp-charm { transition: transform 0.12s; }
+@media (prefers-reduced-motion: reduce) { #stphone-root .sp-charm { transition: none; } }
+
+/* ---------- 通知横幅 ---------- */
+#stphone-root .sp-banner, #stphone-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 20px;
+  background: rgba(245, 245, 247, 0.92);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  color: #111;
+  text-align: left;
+  font-size: 14px;
+}
+#stphone-root .sp-banner {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 8px;
+  z-index: 55;
+  transform: translateY(-130%);
+  transition: transform 0.3s ease;
+}
+#stphone-root.sp-unfolded .sp-banner { left: auto; width: 373px; }
+#stphone-root .sp-banner.sp-show { transform: none; }
+#stphone-banner {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 3501;
+  width: 320px;
+  border: 0;
+  cursor: pointer;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  animation: sp-drop 0.3s ease;
+}
+#stphone-banner.sp-hidden { display: none; }
+@keyframes sp-drop { from { transform: translateY(-20px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sp-banner-app { font-size: 11px; color: #6e6e73; text-transform: uppercase; }
+.sp-banner-text { max-width: 100%; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- 锁屏 ---------- */
+#stphone-root .sp-lock { position: absolute; inset: 0; z-index: 40; background: var(--sp-wall); transition: transform 0.22s ease-in, opacity 0.22s; }
+#stphone-root .sp-lock.sp-unlocking { transform: translateY(-100%); opacity: 0.6; }
+#stphone-root .sp-lock-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 66px 16px 40px;
+  background: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.25));
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+#stphone-root .sp-lock-date { font-size: 18px; font-weight: 600; opacity: 0.9; }
+#stphone-root .sp-lock-time { font-size: 84px; font-weight: 600; line-height: 1; letter-spacing: -2px; }
+#stphone-root .sp-lock-notes { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 380px; margin-top: 36px; }
+#stphone-root .sp-lock-note { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; border-radius: 18px; background: rgba(255, 255, 255, 0.75); backdrop-filter: blur(16px); color: #111; text-shadow: none; text-align: left; font-size: 14px; }
+#stphone-root .sp-lock-hint { margin-top: auto; padding: 8px 16px; font-size: 14px; color: #fff; opacity: 0.85; }
+
+/* ---------- 建设中 ---------- */
+#stphone-root .sp-app-soon .sp-app-icon { filter: saturate(0.55) brightness(1.05); opacity: 0.78; }
+#stphone-root .sp-app-wip { position: absolute; right: 4px; bottom: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ff9f0a; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95); }
+#stphone-root .sp-soon { display: flex; flex-direction: column; align-items: center; padding: 56px 32px; text-align: center; }
+#stphone-root .sp-soon .sp-app-icon { width: 76px; height: 76px; border-radius: 18px; }
+#stphone-root .sp-soon-title { margin-top: 18px; font-size: 20px; font-weight: 600; }
+#stphone-root .sp-soon-stage { margin-top: 6px; font-size: 13px; color: #ff9f0a; }
+#stphone-root .sp-soon-plan { margin-top: 14px; font-size: 14px; line-height: 1.6; color: var(--sp-sub); }
+
+/* ---------- 宽屏两栏 ---------- */
+#stphone-root .sp-two-col { flex-direction: row; padding-top: 0; }
+#stphone-root .sp-master { display: flex; flex-direction: column; width: 320px; flex: none; padding-top: 54px; border-right: 0.5px solid var(--sp-line); background: var(--sp-bg); }
+#stphone-root .sp-app-screen:not(.sp-two-col) > .sp-master { display: contents; }
+#stphone-root .sp-detail { position: relative; flex: 1; min-width: 0; background: var(--sp-card); }
+#stphone-root .sp-detail > .sp-empty { padding-top: 260px; }
+#stphone-root .sp-detail > .sp-app-screen { position: absolute; inset: 0; }
+#stphone-root .sp-row.sp-selected { background: rgba(0, 122, 255, 0.1); }
+#stphone-root .sp-ctl.sp-on { background: rgba(255, 255, 255, 0.25); }

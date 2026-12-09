@@ -1,0 +1,180 @@
+/* ---------- 屏幕 ---------- */
+#stphone-root .sp-screen {
+  position: relative;
+  width: var(--sp-screen-w, 430px);
+  height: var(--sp-sh);
+  border-radius: var(--sp-r);
+  overflow: hidden;
+  background: var(--sp-wall);
+  isolation: isolate;
+}
+#stphone-root .sp-statusbar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 54px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 30px 0 44px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--sp-text);
+  cursor: grab;
+}
+#stphone-root .sp-statusbar.sp-light { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+#stphone-root .sp-island {
+  position: absolute;
+  left: 50%;
+  top: 11px;
+  width: 124px;
+  height: 36px;
+  margin-left: -62px;
+  border-radius: 20px;
+  background: #000;
+}
+#stphone-root .sp-sys { display: flex; align-items: center; gap: 6px; }
+#stphone-root .sp-signal { width: 17px; height: 11px; background: linear-gradient(to right, currentColor 0 3px, transparent 3px 4.6px, currentColor 4.6px 7.6px, transparent 7.6px 9.2px, currentColor 9.2px 12.2px, transparent 12.2px 13.8px, currentColor 13.8px); clip-path: polygon(0 75%, 18% 75%, 18% 55%, 45% 55%, 45% 30%, 72% 30%, 72% 0, 100% 0, 100% 100%, 0 100%); }
+#stphone-root .sp-wifi { width: 15px; height: 11px; background: currentColor; clip-path: path('M7.5 11 L0 3.2 A11 11 0 0 1 15 3.2 Z'); }
+#stphone-root .sp-battery { position: relative; width: 25px; height: 12px; border: 1.5px solid currentColor; border-radius: 4px; opacity: 0.9; }
+#stphone-root .sp-battery::before { content: ''; position: absolute; inset: 1.5px; right: 5px; border-radius: 1.5px; background: currentColor; }
+#stphone-root .sp-battery::after { content: ''; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; border-radius: 0 1px 1px 0; background: currentColor; }
+
+/* 书本式折叠屏：两块屏，合上时只显示当前活动的一块 */
+#stphone-root .sp-pane { position: absolute; top: 0; bottom: 0; left: 0; width: var(--sp-pane-w); overflow: hidden; }
+#stphone-root .sp-pane[data-slot='bg'] { display: none; }
+#stphone-root.sp-unfolded .sp-pane[data-slot='main'] { left: 68px; }
+/* 侧边小窗：浮在主窗口右侧 */
+#stphone-root .sp-pane[data-slot='side'] {
+  left: auto;
+  right: 10px;
+  top: 58px;
+  bottom: 12px;
+  z-index: 16;
+  border-radius: 22px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 18px 50px rgba(0, 0, 0, 0.28);
+}
+#stphone-root .sp-pane[data-slot='side'] .sp-app-screen { padding-top: 34px; }
+#stphone-root .sp-pane[data-slot='side'] .sp-homebar { display: none; }
+#stphone-root .sp-sidebar { display: none; }
+#stphone-root.sp-unfolded.sp-has-side .sp-sidebar {
+  position: absolute;
+  top: 58px;
+  right: 10px;
+  z-index: 17;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 360px;
+  height: 34px;
+  padding: 0 8px 0 14px;
+  border-radius: 22px 22px 0 0;
+  background: color-mix(in srgb, var(--sp-card) 80%, transparent);
+  backdrop-filter: blur(18px);
+  border-bottom: 0.5px solid var(--sp-line);
+}
+#stphone-root .sp-sidebar-name { flex: 1; font-size: 13px; font-weight: 600; color: var(--sp-text); }
+#stphone-root .sp-sidebar-btn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 13px; color: var(--sp-sub); }
+#stphone-root .sp-sidebar-btn:hover { background: var(--sp-bg); color: var(--sp-text); }
+
+/* 应用栏：展开时在左侧，列出主屏幕和正在运行的 App */
+#stphone-root .sp-rail { display: none; }
+#stphone-root.sp-unfolded .sp-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 68px;
+  padding: 58px 0 16px;
+  background: color-mix(in srgb, var(--sp-bg) 78%, transparent);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border-right: 0.5px solid var(--sp-line);
+  overflow-y: auto;
+}
+#stphone-root .sp-rail-home { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 6px; border-radius: 14px; color: var(--sp-sub); }
+#stphone-root .sp-rail-home:hover, #stphone-root .sp-rail-home.sp-on { background: color-mix(in srgb, var(--sp-accent) 12%, transparent); color: var(--sp-accent); }
+#stphone-root .sp-rail-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 60px; padding: 5px 0; border-radius: 14px; }
+#stphone-root .sp-rail-item.sp-on { background: color-mix(in srgb, var(--sp-accent) 12%, transparent); }
+#stphone-root .sp-rail-item.sp-on::before { content: ''; position: absolute; left: -4px; top: 14px; width: 3px; height: 22px; border-radius: 2px; background: var(--sp-accent); }
+#stphone-root .sp-rail-item.sp-side-on .sp-rail-app::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 3px; background: var(--sp-card); box-shadow: inset 0 0 0 2px var(--sp-accent); }
+#stphone-root .sp-rail-app { position: relative; }
+#stphone-root .sp-rail-app .sp-app-icon { width: 42px; height: 42px; border-radius: 11px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
+#stphone-root .sp-rail-name { max-width: 58px; font-size: 10px; color: var(--sp-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-rail-close {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(60, 60, 67, 0.75);
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 0.15s, transform 0.15s;
+}
+#stphone-root .sp-rail-item:hover .sp-rail-close, #stphone-root .sp-rail-close:focus-visible { opacity: 1; transform: none; }
+#stphone-root .sp-rail-menu {
+  position: absolute;
+  left: 74px;
+  top: 120px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--sp-card) 94%, transparent);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+#stphone-root .sp-rail-menu-title { padding: 10px 16px 6px; font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-rail-menu button { padding: 11px 16px; text-align: left; font-size: 15px; border-top: 0.5px solid var(--sp-line); }
+/* 内屏报道为无明显折痕，这里只留一道几乎看不见的光影 */
+#stphone-root .sp-crease { display: none; }
+/* 摄像头开孔 */
+#stphone-root .sp-island { width: 11px; height: 11px; top: 16px; margin-left: -5.5px; border-radius: 50%; }
+/* 官方：内屏是屏下摄像头，没有开孔 */
+#stphone-root.sp-unfolded .sp-island { display: none; }
+#stphone-root.sp-unfolded .sp-statusbar { padding-left: 36px; }
+#stphone-root .sp-view { position: absolute; inset: 0; animation: sp-in 0.22s ease-out; }
+#stphone-root .sp-view.sp-behind { display: none; }
+@keyframes sp-in { from { transform: translateX(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #stphone-root .sp-view { animation: none; } }
+
+#stphone-root .sp-homebar {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 134px;
+  height: 5px;
+  margin-left: -67px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.75);
+  z-index: 30;
+}
+#stphone-root .sp-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  z-index: 60;
+  max-width: 320px;
+  padding: 8px 14px;
+  border-radius: 18px;
+  background: rgba(30, 30, 32, 0.88);
+  color: #fff;
+  font-size: 13px;
+  transform: translate(-50%, -8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+#stphone-root .sp-toast.sp-show { opacity: 1; transform: translate(-50%, 0); }
+#stphone-root .sp-toast { transform: translate(-50%, 8px); }

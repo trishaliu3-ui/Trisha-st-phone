@@ -1,0 +1,12 @@
+{
+  "name": "sillyphone-duo",
+  "version": "0.41.0",
+  "private": true,
+  "description": "SillyTavern 小手机扩展",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  }
+}

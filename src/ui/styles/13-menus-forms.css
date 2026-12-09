@@ -1,0 +1,201 @@
+/* ---------- 长按菜单 ---------- */
+#stphone-root .sp-pop {
+  position: absolute;
+  z-index: 60;
+  display: flex;
+  justify-content: space-around;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(36, 36, 38, 0.94);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transform: translateY(-100%);
+  animation: sp-fade 0.12s ease-out;
+}
+#stphone-root .sp-pop.sp-pop-below { transform: none; }
+@keyframes sp-fade { from { opacity: 0; } }
+#stphone-root .sp-pop button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 50px; padding: 6px 0 4px; border-radius: 8px; color: #f2f2f2; font-size: 11px; }
+#stphone-root .sp-pop button:hover { background: rgba(255, 255, 255, 0.1); }
+#stphone-root .sp-pop button.sp-danger { color: #ff8a80; }
+#stphone-root .sp-action-sheet { padding: 12px 12px 10px; }
+#stphone-root .sp-action-list { display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--sp-bg); }
+#stphone-root .sp-action-item { padding: 13px; border-bottom: 0.5px solid var(--sp-line); text-align: center; font-size: 16px; color: var(--sp-accent); }
+#stphone-root .sp-action-cancel { margin-top: 8px; border-radius: 12px; background: var(--sp-bg); font-weight: 600; }
+
+/* 头像在消息里稍大一点，圆角更柔和 */
+#stphone-root .sp-msg-av { width: 38px; }
+#stphone-root .sp-msg-av .sp-avatar { border-radius: 10px !important; }
+#stphone-root .sp-nav-title-btn { width: 100%; padding: 0; color: var(--sp-text); }
+#stphone-root .sp-moments-cover { background-size: cover; background-position: center; }
+
+/* 正文卡片：红包 */
+.stphone-receipt .spr-packet { background: #e0504a; }
+#stphone-root .sp-env-mask { justify-content: center; }
+#stphone-root .sp-rp-screen-detail { background: var(--sp-bg); }
+#stphone-root .sp-rp-screen-detail { padding-top: 0; }
+#stphone-root .sp-rp-screen-detail .sp-nav { padding-top: 54px; height: 98px; background: #e0504a; border-bottom: 0; color: #fbe3b4; backdrop-filter: none; }
+#stphone-root .sp-rp-screen-detail .sp-nav-btn { color: #fbe3b4; }
+#stphone-root .sp-rp-head { margin-top: -1px; }
+#stphone-root :where(input:not([type='checkbox']):not([type='range']), textarea) { border: 0; background-color: transparent; border-radius: 0; }
+/* 酒馆给所有元素加的主题文字阴影、占位符颜色 */
+#stphone-root *, #stphone-launcher *, #stphone-banner *, .stphone-receipt * { text-shadow: none; }
+#stphone-root .sp-statusbar.sp-light { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+#stphone-root input::placeholder, #stphone-root textarea::placeholder { color: color-mix(in srgb, var(--sp-sub) 80%, transparent) !important; opacity: 1; }
+#stphone-root textarea { max-height: none; }
+#stphone-root .sp-input { max-height: 120px; }
+#stphone-root small { opacity: 1; }
+
+/* ================================================================
+   0.11：手机壳材质（硅胶 / 磨砂 / 透明 / 皮革 / 布纹 / 毛绒 / 软胶）与耳朵
+   ================================================================ */
+#stphone-root {
+  --sp-noise-fine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sp-noise-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.42' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sp-noise-fur: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='turbulence' baseFrequency='.6 1.6' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 -.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --sp-drop: 0 34px 60px -18px rgba(30, 24, 18, 0.38), 0 10px 22px -10px rgba(0, 0, 0, 0.2);
+  --sp-mat-color: var(--sp-case);
+  --sp-mat: linear-gradient(transparent, transparent);
+  --sp-inner-ear: color-mix(in srgb, var(--sp-case-solid) 82%, #000);
+}
+#stphone-root[data-family='noir'] { --sp-drop: 0 34px 60px -18px rgba(0, 0, 0, 0.65), 0 10px 22px -10px rgba(0, 0, 0, 0.4); }
+
+#stphone-root .sp-case { isolation: isolate; background-color: var(--sp-mat-color); background-image: var(--sp-mat); }
+#stphone-root .sp-case-stitch, #stphone-root .sp-case-fur, #stphone-root .sp-lanyard { display: none; position: absolute; pointer-events: none; }
+#stphone-root .sp-side { background-color: var(--sp-mat-color); background-image: linear-gradient(90deg, rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.28) 50%, rgba(0, 0, 0, 0.1)); filter: none; }
+
+/* 液态硅胶：哑光细腻，边缘圆润有一点高光，屏幕外沿有一圈凸起的“护屏边” */
+#stphone-root .sp-case[data-style='solid'], #stphone-root .sp-ears[data-style='solid'] {
+  --sp-mat: radial-gradient(120% 60% at 18% 0%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 60%), linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.07)), var(--sp-noise-fine);
+  box-shadow: var(--sp-drop), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.55), inset 0 -2px 4px rgba(0, 0, 0, 0.14), inset 2px 0 3px rgba(255, 255, 255, 0.14), inset -2px 0 3px rgba(0, 0, 0, 0.06);
+}
+#stphone-root .sp-case[data-style='solid'] .sp-device,
+#stphone-root .sp-case[data-style='leather'] .sp-device,
+#stphone-root .sp-case[data-style='fabric'] .sp-device,
+#stphone-root .sp-case[data-style='frosted'] .sp-device {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 0 2.5px color-mix(in srgb, var(--sp-case-solid) 78%, #000), 0 0 4px 2.5px rgba(0, 0, 0, 0.16);
+}
+
+/* 磨砂硬壳：半透的雾面，边缘利落 */
+#stphone-root .sp-case[data-style='frosted'], #stphone-root .sp-ears[data-style='frosted'] {
+  --sp-mat-color: color-mix(in srgb, var(--sp-case) 88%, var(--sp-body));
+  --sp-mat: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.05)), var(--sp-noise-fine), var(--sp-noise-fine);
+  backdrop-filter: none;
+  box-shadow: var(--sp-drop), inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 -1px 2px rgba(0, 0, 0, 0.1);
+}
+
+/* 透明壳：透出机身的金属边框，边缘有厚度和反光 */
+#stphone-root .sp-case[data-style='clear'], #stphone-root .sp-ears[data-style='clear'] {
+  --sp-mat-color: var(--sp-body);
+  --sp-mat: linear-gradient(135deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.1) 18%, rgba(255, 255, 255, 0) 48%, rgba(255, 255, 255, 0.16) 80%, rgba(255, 255, 255, 0.45) 100%), linear-gradient(var(--sp-case), var(--sp-case)), linear-gradient(90deg, rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.2) 6%, rgba(0, 0, 0, 0) 12%, rgba(0, 0, 0, 0) 88%, rgba(255, 255, 255, 0.2) 94%, rgba(0, 0, 0, 0.12));
+  box-shadow: var(--sp-drop), inset 0 0 0 1.2px rgba(255, 255, 255, 0.8), inset 0 0 0 2.5px rgba(0, 0, 0, 0.05), inset 0 0 8px rgba(255, 255, 255, 0.5), inset 0 2px 1px rgba(255, 255, 255, 0.7);
+}
+#stphone-root .sp-case[data-style='clear'] .sp-device { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255, 255, 255, 0.35); }
+#stphone-root .sp-case[data-style='clear'] .sp-side { background-color: var(--sp-body); opacity: 0.9; }
+
+/* 皮革：颗粒纹理 + 车线 */
+#stphone-root .sp-case[data-style='leather'], #stphone-root .sp-ears[data-style='leather'] {
+  --sp-mat-color: var(--sp-case-solid);
+  --sp-mat: radial-gradient(140% 80% at 25% 0%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%), var(--sp-noise-grain), var(--sp-noise-fine);
+  box-shadow: var(--sp-drop), inset 0 1px 1px rgba(255, 255, 255, 0.2), inset 0 -2px 3px rgba(0, 0, 0, 0.28), inset 0 0 0 0.6px rgba(0, 0, 0, 0.35);
+}
+#stphone-root .sp-case[data-style='leather'] .sp-case-stitch {
+  display: block;
+  inset: calc(var(--sp-case-t) * 0.36);
+  border: 1px dashed color-mix(in srgb, var(--sp-case-solid) 45%, #fff);
+  border-radius: calc(var(--sp-r) + var(--sp-bezel) + var(--sp-case-t) * 0.64);
+  opacity: 0.55;
+}
+#stphone-root[data-family='noir'] .sp-case[data-style='leather'] .sp-case-stitch { border-color: rgba(200, 168, 107, 0.75); opacity: 0.8; }
+
+/* 布纹：细密的经纬编织，完全哑光 */
+#stphone-root .sp-case[data-style='fabric'], #stphone-root .sp-ears[data-style='fabric'] {
+  --sp-mat-color: var(--sp-case-solid);
+  --sp-mat: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 2.5px), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.07) 0 1px, transparent 1px 2.5px), radial-gradient(130% 70% at 20% 0%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 60%), var(--sp-noise-fine);
+  box-shadow: var(--sp-drop), inset 0 1px 2px rgba(255, 255, 255, 0.22), inset 0 -2px 3px rgba(0, 0, 0, 0.16);
+}
+
+/* 毛绒大壳：边缘毛茸茸（SVG 扰动滤镜），绒毛有方向感 */
+#stphone-root .sp-case[data-style='plush'], #stphone-root .sp-ears[data-style='plush'] { --sp-mat-color: transparent; --sp-mat: none; background: transparent; box-shadow: none; }
+#stphone-root .sp-case[data-style='plush'] .sp-case-fur, #stphone-root .sp-ears[data-style='plush'] .sp-ear {
+  background-color: var(--sp-case-solid);
+  background-image: radial-gradient(130% 70% at 25% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 60%), var(--sp-noise-fur), var(--sp-noise-fine);
+  filter: url(#sp-fuzz);
+}
+#stphone-root .sp-case[data-style='plush'] .sp-case-fur { display: block; inset: -2px; z-index: -1; border-radius: inherit; box-shadow: inset 0 -6px 12px rgba(0, 0, 0, 0.1); }
+#stphone-root .sp-case[data-style='plush']::after { content: ''; position: absolute; inset: 6px; z-index: -2; border-radius: inherit; box-shadow: var(--sp-drop); }
+#stphone-root .sp-case[data-style='plush'] .sp-device { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 0 3px color-mix(in srgb, var(--sp-case-solid) 85%, #000), 0 0 6px 3px rgba(0, 0, 0, 0.12); }
+#stphone-root .sp-case[data-style='plush'], #stphone-root .sp-ears[data-style='plush'] { --sp-inner-ear: color-mix(in srgb, var(--sp-case-solid) 60%, #fff); }
+
+/* 软胶卡通壳：厚、半透、像果冻，有大块高光 */
+#stphone-root .sp-case[data-style='jelly'], #stphone-root .sp-ears[data-style='jelly'] {
+  --sp-mat-color: color-mix(in srgb, var(--sp-case-solid) 82%, transparent);
+  --sp-mat: radial-gradient(90% 40% at 30% 2%, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 60%), radial-gradient(60% 30% at 85% 100%, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 70%);
+  box-shadow: var(--sp-drop), inset 0 0 0 2px rgba(255, 255, 255, 0.5), inset 0 -10px 18px color-mix(in srgb, var(--sp-case-solid) 70%, #000), inset 0 10px 14px rgba(255, 255, 255, 0.45);
+}
+#stphone-root .sp-case[data-style='jelly'] .sp-device { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 0 3px color-mix(in srgb, var(--sp-case-solid) 70%, #000), 0 0 8px 3px rgba(0, 0, 0, 0.12); }
+#stphone-root .sp-case[data-style='jelly'], #stphone-root .sp-ears[data-style='jelly'] { --sp-inner-ear: color-mix(in srgb, var(--sp-case-solid) 55%, #fff); }
+
+/* 耳朵：和壳同一种材质，大小按真实卡通壳的比例（约为手机宽度的 1/8） */
+#stphone-root .sp-ears { position: absolute; left: 0; height: 0; pointer-events: none; box-shadow: none !important; background: none !important; }
+#stphone-root .sp-ears[data-ears='none'] { display: none; }
+#stphone-root .sp-ear {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background-color: var(--sp-mat-color);
+  background-image: var(--sp-mat);
+  box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.35), inset 0 -2px 4px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+}
+#stphone-root .sp-ear i { display: block; background: var(--sp-inner-ear); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18); }
+#stphone-root .sp-ears[data-ears='bear'] .sp-ear { border-radius: 50%; }
+#stphone-root .sp-ears[data-ears='bear'] .sp-ear i { width: 52%; height: 52%; margin-top: -10%; border-radius: 50%; }
+#stphone-root .sp-ears[data-ears='cat'] .sp-ear { border-radius: 50% 50% 14% 14% / 92% 92% 14% 14%; clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 30% 30% 8% 8%; }
+#stphone-root .sp-ears[data-ears='cat'] .sp-ear i { width: 52%; height: 60%; margin-top: 20%; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+#stphone-root .sp-ears[data-ears='bunny'] .sp-ear { border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%; }
+#stphone-root .sp-ears[data-ears='bunny'] .sp-ear i { width: 46%; height: 72%; margin-top: -8%; border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%; }
+#stphone-root .sp-ears[data-ears='none'] .sp-ear { display: none !important; }
+#stphone-root .sp-ear-l, #stphone-root .sp-ear-r, #stphone-root .sp-head, #stphone-root .sp-tail, #stphone-root .sp-paw { position: absolute; }
+
+/* 公仔大头：脸露在壳顶上方，下半截藏在壳后 */
+#stphone-root .sp-head { display: block; border-radius: 50% 50% 46% 46% / 56% 56% 44% 44%; background-color: var(--sp-mat-color); background-image: var(--sp-mat); box-shadow: inset 0 3px 4px rgba(255, 255, 255, 0.35), inset 0 -6px 10px rgba(0, 0, 0, 0.1); pointer-events: auto; }
+#stphone-root .sp-ears:not(.sp-has-head) :is(.sp-head, .sp-face) { display: none !important; }
+#stphone-root .sp-face { position: absolute; pointer-events: none; }
+#stphone-root .sp-face i { position: absolute; display: block; }
+#stphone-root .sp-eye { top: 36%; width: 7.5%; height: 11%; border-radius: 50%; background: #2a2523; box-shadow: inset 2px 2px 0 -1px rgba(255, 255, 255, 0.0), inset -1px -2px 0 rgba(255, 255, 255, 0.15); }
+#stphone-root .sp-eye::after { content: ''; position: absolute; left: 22%; top: 18%; width: 34%; height: 30%; border-radius: 50%; background: rgba(255, 255, 255, 0.9); }
+#stphone-root .sp-eye-l { left: 30%; }
+#stphone-root .sp-eye-r { right: 30%; }
+#stphone-root .sp-blush { top: 50%; width: 13%; height: 7%; border-radius: 50%; background: rgba(255, 140, 150, 0.45); filter: blur(1.5px); }
+#stphone-root .sp-blush-l { left: 17%; }
+#stphone-root .sp-blush-r { right: 17%; }
+#stphone-root .sp-nose { left: 50%; top: 47%; width: 8%; height: 5.5%; margin-left: -4%; border-radius: 50% 50% 60% 60%; background: color-mix(in srgb, var(--sp-case-solid) 40%, #3a2a24); }
+
+/* 尾巴：一团小毛球，从壳右后方露出来 */
+#stphone-root .sp-tail { display: block; border-radius: 50%; background-color: var(--sp-mat-color); background-image: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 60%), var(--sp-mat); box-shadow: inset 0 -4px 8px rgba(0, 0, 0, 0.12); }
+
+/* 爪子：在壳前面，抱住手机底部；不挡点击 */
+#stphone-root .sp-front { z-index: 2; }
+#stphone-root .sp-paw { display: block; border-radius: 48% 48% 42% 42% / 56% 56% 44% 44%; background-color: var(--sp-mat-color); background-image: var(--sp-mat); box-shadow: 0 4px 8px rgba(0, 0, 0, 0.18), inset 0 2px 3px rgba(255, 255, 255, 0.35), inset 0 -3px 5px rgba(0, 0, 0, 0.1); pointer-events: none; }
+#stphone-root .sp-paw i { position: absolute; top: 14%; width: 20%; height: 22%; border-radius: 50%; background: var(--sp-inner-ear); }
+#stphone-root .sp-paw i:nth-child(1) { left: 16%; top: 24%; }
+#stphone-root .sp-paw i:nth-child(2) { left: 40%; }
+#stphone-root .sp-paw i:nth-child(3) { right: 16%; top: 24%; }
+#stphone-root .sp-ears[data-style='plush'] .sp-head, #stphone-root .sp-ears[data-style='plush'] .sp-tail, #stphone-root .sp-ears[data-style='plush'] .sp-paw {
+  background-color: var(--sp-case-solid);
+  background-image: radial-gradient(130% 70% at 25% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 60%), var(--sp-noise-fur), var(--sp-noise-fine);
+  filter: url(#sp-fuzz);
+}
+#stphone-root .sp-ears[data-style='plush'] .sp-paw { filter: url(#sp-fuzz) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.15)); }
+
+
+/* 摆件模式：收起后缩小显示锁屏，整只手机可以拖，点一下打开 */
+#stphone-root.sp-decor { cursor: pointer; }
+#stphone-root.sp-decor .sp-controls { display: none; }
+#stphone-root.sp-decor .sp-screen * { pointer-events: none; }
+#stphone-root.sp-decor .sp-case, #stphone-root.sp-decor .sp-device, #stphone-root.sp-decor .sp-statusbar { cursor: pointer; }
+#stphone-root .sp-ears[data-style='clear'] .sp-ear { background-color: color-mix(in srgb, var(--sp-case-solid) 40%, rgba(255, 255, 255, 0.4)); background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 50%); box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, 0.8); }
+
+/* 挂绳孔：挂饰从壳底部的小孔垂下 */
+#stphone-root.sp-has-charm .sp-lanyard { display: block; left: 66px; bottom: calc(var(--sp-case-t) / 2 - 2.5px); width: 12px; height: 5px; border-radius: 3px; background: rgba(0, 0, 0, 0.38); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45), 0 0.5px 0 rgba(255, 255, 255, 0.35); }
+#stphone-root .sp-charm { z-index: -1; }

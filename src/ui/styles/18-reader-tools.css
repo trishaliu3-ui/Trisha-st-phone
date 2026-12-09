@@ -1,0 +1,69 @@
+/* ===== 0.19 阅读、备忘录、收藏、相册、搜索 ===== */
+#stphone-root .sp-rd-shelf { padding: 10px 16px 30px; }
+#stphone-root .sp-rd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 14px; }
+#stphone-root .sp-pane.sp-wide .sp-rd-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#stphone-root .sp-rd-book { display: flex; flex-direction: column; gap: 5px; min-width: 0; text-align: left; }
+#stphone-root .sp-rd-open { display: block; width: 100%; }
+#stphone-root .sp-rd-cover { aspect-ratio: 3 / 4; border-radius: 4px 10px 10px 4px; padding: 12px 9px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; box-shadow: inset 4px 0 0 rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.14); overflow: hidden; }
+#stphone-root .sp-rd-cover b { font-size: 14px; line-height: 1.35; font-family: "Songti SC", "Noto Serif SC", serif; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+#stphone-root .sp-rd-cover small { font-size: 11px; opacity: 0.9; }
+#stphone-root .sp-rd-add .sp-rd-cover { background: var(--sp-bg2); color: var(--sp-sub); align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--sp-line); }
+#stphone-root .sp-rd-name { font-size: 12.5px; color: var(--sp-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-rd-sub { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--sp-sub); }
+#stphone-root .sp-rd-del { color: var(--sp-sub); }
+#stphone-root .sp-rd-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 50px 24px; text-align: center; color: var(--sp-sub); }
+#stphone-root .sp-rd-empty p { margin: 0; }
+#stphone-root .sp-rd-reader { padding-top: 0; background: var(--rd-bg); color: var(--rd-fg); }
+#stphone-root .sp-rd-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 54px 0 40px; }
+#stphone-root .sp-rd-page { max-width: 680px; margin: 0 auto; padding: 0 22px; font-family: var(--rd-font); font-size: var(--rd-fs); line-height: var(--rd-lh); }
+#stphone-root .sp-rd-page p { margin: 0 0 0.6em; text-indent: 2em; text-align: justify; user-select: text; -webkit-user-select: text; }
+#stphone-root .sp-rd-chtitle { font-size: 1.3em; margin: 0.8em 0 1em; font-weight: 700; }
+#stphone-root .sp-rd-chnav { display: flex; justify-content: space-between; align-items: center; margin: 30px 0 20px; font-size: 13px; opacity: 0.8; }
+#stphone-root .sp-rd-chnav button { padding: 8px 16px; border-radius: 18px; border: 1px solid currentColor; color: inherit; }
+#stphone-root .sp-rd-chnav button:disabled { opacity: 0.3; }
+#stphone-root .sp-rd-page mark { background: transparent; color: inherit; }
+#stphone-root .sp-rd-page mark.sp-rd-mark { background: color-mix(in srgb, #ffd43b 45%, transparent); border-radius: 2px; }
+#stphone-root .sp-rd-page mark.sp-rd-shared { text-decoration: underline wavy color-mix(in srgb, #e0457b 70%, transparent); text-underline-offset: 4px; cursor: pointer; }
+#stphone-root .sp-rd-bubble { display: inline-flex; align-items: center; gap: 1px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: #e0457b; color: #fff; font-size: 10px; line-height: 15px; text-indent: 0; vertical-align: super; }
+#stphone-root .sp-rd-warm { position: absolute; inset: 0; pointer-events: none; background: #ff9a2e; mix-blend-mode: multiply; opacity: 0; }
+#stphone-root .sp-rd-top, #stphone-root .sp-rd-bottom { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 6px; background: color-mix(in srgb, var(--rd-bg) 92%, #000 8%); color: var(--rd-fg); transition: transform 0.2s, opacity 0.2s; z-index: 3; }
+#stphone-root .sp-rd-top { top: 0; padding: 50px 8px 6px; transform: translateY(-100%); opacity: 0; }
+#stphone-root .sp-rd-top .sp-nav-btn { color: var(--rd-fg); }
+#stphone-root .sp-rd-bar-title { flex: 1; text-align: center; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-rd-bottom { bottom: 0; padding: 8px 14px 22px; transform: translateY(100%); opacity: 0; }
+#stphone-root .sp-rd-chrome .sp-rd-top, #stphone-root .sp-rd-chrome .sp-rd-bottom { transform: none; opacity: 1; }
+#stphone-root .sp-rd-tool { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; color: var(--rd-fg); width: 58px; }
+#stphone-root .sp-rd-pct { margin-left: auto; font-size: 12px; opacity: 0.7; }
+#stphone-root .sp-rd-selbar { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: #2b2b30; z-index: 5; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
+#stphone-root .sp-rd-selbar.sp-hidden { display: none; }
+#stphone-root .sp-rd-selbar button { display: flex; align-items: center; gap: 4px; padding: 6px 9px; border-radius: 8px; color: #fff; font-size: 12.5px; white-space: nowrap; }
+#stphone-root .sp-rd-selbar button:hover { background: rgba(255, 255, 255, 0.12); }
+#stphone-root .sp-rd-pop { position: absolute; left: 16px; right: 16px; max-width: 460px; margin: 0 auto; z-index: 6; padding: 12px 14px; border-radius: 14px; background: var(--sp-card); color: var(--sp-text); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); font-size: 13.5px; }
+#stphone-root .sp-rd-pop.sp-hidden { display: none; }
+#stphone-root .sp-rd-pop-title { font-size: 12px; color: var(--sp-sub); margin-bottom: 6px; }
+#stphone-root .sp-rd-pop ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
+#stphone-root .sp-rd-pop li b { margin-right: 6px; color: #e0457b; }
+#stphone-root .sp-rd-sheet { max-height: 70%; display: flex; flex-direction: column; }
+#stphone-root .sp-rd-toc { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+#stphone-root .sp-rd-toc button { display: block; width: 100%; text-align: left; padding: 9px 4px; font-size: 14px; color: var(--sp-text); border-bottom: 0.5px solid var(--sp-line); }
+#stphone-root .sp-rd-toc button.sp-on { color: var(--sp-accent); font-weight: 600; }
+#stphone-root .sp-rd-style { display: flex; flex-direction: column; gap: 12px; }
+#stphone-root .sp-rd-themes { display: flex; gap: 8px; }
+#stphone-root .sp-rd-theme { flex: 1; height: 44px; border-radius: 10px; font-size: 12px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+#stphone-root .sp-rd-theme.sp-on { box-shadow: inset 0 0 0 2.5px var(--sp-accent); }
+#stphone-root .sp-rd-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--sp-text); }
+#stphone-root .sp-rd-row input[type='range'] { flex: 1; max-width: 200px; }
+#stphone-root .sp-rd-fonts { display: flex; gap: 6px; }
+/* 备忘录 */
+#stphone-root .sp-nt { padding: 8px 14px 30px; }
+#stphone-root .sp-nt-search { margin-bottom: 10px; }
+#stphone-root .sp-nt-list { display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: var(--sp-card); }
+#stphone-root .sp-nt-item { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 11px 14px; border-bottom: 0.5px solid var(--sp-line); }
+#stphone-root .sp-nt-item b { font-size: 15px; color: var(--sp-text); display: flex; align-items: center; gap: 4px; }
+#stphone-root .sp-nt-item > span { font-size: 12.5px; color: var(--sp-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stphone-root .sp-nt-item time { color: var(--sp-text); opacity: 0.7; }
+#stphone-root .sp-nt-pin { color: #f0a020; display: inline-flex; }
+#stphone-root .sp-nt-edit .sp-app-body { display: flex; flex-direction: column; padding: 0 18px 20px; background: var(--sp-card); }
+#stphone-root .sp-nt-stamp { text-align: center; font-size: 11.5px; color: var(--sp-sub); margin: 4px 0 8px; }
+#stphone-root .sp-nt-title { border: none; outline: none; background: transparent; font-size: 22px; font-weight: 700; color: var(--sp-text); padding: 4px 0; }
+#stphone-root .sp-nt-text { flex: 1; min-height: 300px; border: none; outline: none; resize: none; background: transparent; font-size: 15.5px; line-height: 1.7; color: var(--sp-text); font-family: inherit; }

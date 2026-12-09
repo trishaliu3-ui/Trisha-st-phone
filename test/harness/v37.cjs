@@ -1,0 +1,65 @@
+// 0.37：聊天顶上的状态、生成记录说人话、检查存档、使用说明（开发用）
+const { chromium } = require('playwright');
+const out = process.argv[2] || './shots/';
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errs = [];
+  p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
+  p.on('dialog', d => d.accept());
+  await p.goto('http://127.0.0.1:8765/test/harness/index.html');
+  await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';
+  const L = s => `${M} ${s}`;
+  const shot = n => p.locator('#stphone-root').screenshot({ path: out + n + '.png' });
+  const queue = t => p.evaluate(x => window.genQueue.push(x), t);
+  const back = async () => { await p.click(L('button[aria-label="返回"]')); await p.waitForTimeout(300); };
+  const homeBtn = async () => { await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar'); await p.waitForTimeout(250); await p.click(L('.sp-home-dots button >> nth=0'), { timeout: 500 }).catch(() => {}); await p.waitForTimeout(300); };
+  const R = {};
+  await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
+  await p.keyboard.press('Alt+P'); await p.waitForTimeout(200);
+  await p.click('#stphone-root .sp-lock-hint'); await p.waitForTimeout(300);
+  await p.click(L('.sp-dock [data-app="messages"]'));
+  await p.click(L('.sp-tab:nth-child(2)'));
+  await p.click(L('.sp-cell >> text=从角色卡和世界书导入'));
+  await queue(JSON.stringify([{ name: '林澈', summary: '同桌', speechStyle: '短句', online: { sleep: '23:30-07:30' } }]));
+  await p.click(L('.sp-btn-primary >> text=开始读取')); await p.waitForTimeout(600);
+  await p.click(L('.sp-btn-primary >> text=添加所选')); await p.waitForTimeout(300);
+  await homeBtn(); await homeBtn();
+  await p.click(L('[data-app="weather"]')); await p.waitForTimeout(200);
+  await p.click(L('button[aria-label="修改地点和天气"]'));
+  for (const [i, v] of [[0, '2026-03-09'], [1, '02:00'], [2, '杭州']]) await p.locator(`#stphone-root .sp-sheet input >> nth=${i}`).fill(v);
+  await p.click('#stphone-root .sp-sheet .sp-btn-primary >> visible=true'); await p.waitForTimeout(400);
+  await homeBtn(); await homeBtn();
+  await p.click(L('.sp-dock [data-app="messages"]')); await p.waitForTimeout(200);
+  for (let i = 0; i < 3 && !(await p.locator(L('.sp-tab')).count()); i++) await back();
+  await p.click(L('.sp-tab:nth-child(2)'));
+  await p.click(L('.sp-row >> text=林澈')); await p.waitForTimeout(300);
+  await p.click(L('>> text=发消息')); await p.waitForTimeout(300);
+  R.status = await p.locator(L('.sp-nav-status')).innerText().catch(() => '');
+  await shot('a1-status');
+  // 睡觉中发消息：生成记录里一条“没调用模型”
+  await p.fill(L('.sp-input'), '睡了吗'); await p.keyboard.press('Enter'); await p.waitForTimeout(1200);
+  await homeBtn(); await homeBtn();
+  await p.click(L('.sp-dock [data-app="settings"]')); await p.waitForTimeout(250);
+  await p.click(L('.sp-set-cat[data-cat="writing"]')); await p.waitForTimeout(250);
+  await p.click(L('>> text=最近的生成')).catch(e => console.log('NOGL', e.message.slice(0, 60))); await p.waitForTimeout(300);
+  R.genlog = (await p.locator(L('.sp-gl-item')).allInnerTexts()).slice(0, 3);
+  await shot('b1-genlog');
+  await back(); await back();
+  // 检查存档
+  await p.click(L('.sp-set-cat[data-cat="data"]')); await p.waitForTimeout(250);
+  await p.click(L('.sp-set-row >> text=检查这个聊天的存档')); await p.waitForTimeout(300);
+  R.check = await p.locator(L('.sp-set-section:has-text("检查存档") .sp-set-row')).allInnerTexts();
+  await shot('c1-check');
+  await back();
+  // 使用说明
+  await p.click(L('.sp-set-cat[data-cat="help"]')); await p.waitForTimeout(250);
+  R.help = await p.locator(L('.sp-help summary')).allInnerTexts();
+  await shot('d1-help');
+  console.log(JSON.stringify(R, null, 1));
+  console.log('ERRS', errs);
+  await b.close();
+})();

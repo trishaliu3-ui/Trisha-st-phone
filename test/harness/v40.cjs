@@ -1,0 +1,54 @@
+// 0.40：手机上的样子新增项、长消息拆成几条、看过痕迹、按世界观建议 App 叫法、头像链接（开发用）
+const { chromium } = require('playwright');
+const out = process.argv[2] || './shots/';
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errs = [];
+  p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
+  p.on('dialog', d => d.accept());
+  await p.goto('http://127.0.0.1:8765/test/harness/index.html');
+  await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
+  const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';
+  const L = s => `${M} ${s}`;
+  const shot = n => p.locator('#stphone-root').screenshot({ path: out + n + '.png' });
+  const queue = t => p.evaluate(x => window.genQueue.push(x), t);
+  const state = () => p.evaluate(() => window.mock.chatMetadata.stphone);
+  const back = async () => { await p.click(L('button[aria-label="返回"]')); await p.waitForTimeout(300); };
+  const homeBtn = async () => { await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar'); await p.waitForTimeout(250); await p.click(L('.sp-home-dots button >> nth=0'), { timeout: 500 }).catch(() => {}); await p.waitForTimeout(300); };
+  const R = {};
+  await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
+  await p.keyboard.press('Alt+P'); await p.waitForTimeout(200);
+  await p.click('#stphone-root .sp-lock-hint'); await p.waitForTimeout(300);
+  await p.click(L('.sp-dock [data-app="messages"]'));
+  await p.click(L('.sp-tab:nth-child(2)'));
+  await p.click(L('.sp-cell >> text=从角色卡和世界书导入'));
+  await queue(JSON.stringify([{ name: '林澈', summary: '同桌，话少', speechStyle: '短句', online: { talk: 'quiet', initiative: 'rarely', posts: 'rarely', postStyle: '书页配一个句号', social: 'lurk', calls: false, avatar: '结霜的叶子', guessed: ['social'] } }]));
+  await p.click(L('.sp-btn-primary >> text=开始读取')); await p.waitForTimeout(600);
+  await p.click(L('.sp-btn-primary >> text=添加所选')); await p.waitForTimeout(300);
+  const lin = Object.values((await state()).people)[0].id;
+  await p.click(L('.sp-row >> text=林澈')); await p.waitForTimeout(300);
+  R.onlineRows = await p.locator(L('.sp-online-row .sp-row-main')).allInnerTexts();
+  await p.locator(L('.sp-online')).scrollIntoViewIfNeeded();
+  await shot('a1-online');
+  // 长消息：话少的人一大段 → 拆成几条
+  await p.click(L('>> text=发消息')); await p.waitForTimeout(300);
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [{ ref: 'm', type: 'dm.send', kind: 'new', origin: 'npc_initiative', actor: lin, to: 'user', content: { text: '我知道你生气了。那天的事是我不对，我不该那样说你，也不该不回你消息。其实我后来想了很久，一直想找机会跟你说清楚，可每次打开对话框又不知道怎么开口。你要是还愿意的话，明天下课我在老地方等你。' } }] }) + '</stphone_update>');
+  await p.fill(L('.sp-input'), '你还在生气吗'); await p.keyboard.press('Enter'); await p.waitForTimeout(8000);
+  R.bubbles = (await p.locator(L('.sp-bubble')).allInnerTexts()).slice(1);
+  await shot('b1-split');
+  // 按世界观建议叫法
+  await homeBtn(); await homeBtn();
+  await p.click(L('.sp-dock [data-app="settings"]')); await p.waitForTimeout(250);
+  await p.click(L('.sp-set-cat[data-cat="apps"]')); await p.waitForTimeout(300);
+  R.world = await p.locator(L('.sp-set-section:has-text("按世界观改叫法") .sp-set-note')).innerText().catch(() => '');
+  await back();
+  await p.click(L('.sp-set-cat[data-cat="story"]')); await p.waitForTimeout(250);
+  await p.click(L('.sp-adv-toggle')); await p.waitForTimeout(250);
+  R.longSetting = await p.locator(L('.sp-set-row:has-text("消息太长时") select')).inputValue().catch(() => '');
+  console.log(JSON.stringify(R, null, 1));
+  console.log('ERRS', errs);
+  await b.close();
+})();
