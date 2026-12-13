@@ -1,9 +1,11 @@
 // 扫描各 App：找出被挤成竖排的文字（宽度不到两个字、却有三行以上）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: process.argv[3] === 'm' ? { width: 390, height: 844 } : { width: 1400, height: 900 } });
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/st.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));

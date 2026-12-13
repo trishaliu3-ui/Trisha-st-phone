@@ -1,5 +1,6 @@
 // 0.25：音乐（上传、歌词同步、分享歌词、一起听）、约会（匿名资料、刷卡、配对、聊天）（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const fs = require('fs');
 const path = require('path');
 const out = process.argv[2] || './shots/';
@@ -25,6 +26,7 @@ function wav(sec, rate = 8000) {
   
   p.on('console', m => m.type() === 'error' && !/music\.163|spotify/.test(m.text()) && errs.push(m.text()));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });

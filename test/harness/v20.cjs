@@ -1,5 +1,6 @@
 // 0.20：折叠方向、背面、设置分类、主题和花纹、主屏小组件（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/' + (process.argv[3] || 'index.html'));
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

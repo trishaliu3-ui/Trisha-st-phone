@@ -1,5 +1,6 @@
 // 0.31：正文卡片居中和跟随外观、写法方案、删信 / 全部已读、清空通话、素材库多选删除、默认主屏和文件夹、表情分页、滑块±（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -9,6 +10,7 @@ const out = process.argv[2] || './shots/';
   p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
   p.on('dialog', d => (d.type() === 'prompt' ? d.accept('重口') : d.accept()));
   await p.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => document.querySelector('#stphone-root .sp-ask .sp-ask-ok')?.click()).observe(document.body, { subtree: true, childList: true })); });
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

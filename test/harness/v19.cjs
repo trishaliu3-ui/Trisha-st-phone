@@ -1,5 +1,6 @@
 // 0.19：阅读、char 送礼、备忘录、收藏、相册、搜索（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const path = require('path');
 const out = process.argv[2] || './shots/';
 (async () => {
@@ -9,6 +10,7 @@ const out = process.argv[2] || './shots/';
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(async () => { localStorage.clear(); for (const n of ['stphone-books']) indexedDB.deleteDatabase(n); });
   await p.reload(); await p.waitForTimeout(300);

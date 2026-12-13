@@ -1,5 +1,6 @@
 // 0.37：聊天顶上的状态、生成记录说人话、检查存档、使用说明（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

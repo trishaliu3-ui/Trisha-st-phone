@@ -1,5 +1,6 @@
 // 0.40：手机上的样子新增项、长消息拆成几条、看过痕迹、按世界观建议 App 叫法、头像链接（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

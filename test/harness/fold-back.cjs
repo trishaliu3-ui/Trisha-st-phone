@@ -1,11 +1,13 @@
 // 背面折叠动画逐帧截图（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
   const errs = [];
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));

@@ -1,5 +1,6 @@
 // 0.12：导入时区分已故/不认识、系统设置与消息设置、预览、摆件模式（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -7,6 +8,7 @@ const out = process.argv[2] || './shots/';
   const errs = [];
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

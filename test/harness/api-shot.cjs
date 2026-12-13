@@ -1,6 +1,8 @@
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => { localStorage.clear(); }); await p.reload(); await p.waitForTimeout(300);
   await p.evaluate(() => { const s = window.SillyTavern.getContext().extensionSettings; s.stphone = s.stphone || {}; });

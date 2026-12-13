@@ -1,5 +1,6 @@
 // 0.21：主屏幕拖动排序、自定义 App、API 配置、一键样式和装扮方案排版（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });

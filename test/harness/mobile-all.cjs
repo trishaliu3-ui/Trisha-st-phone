@@ -1,5 +1,6 @@
 // 各种手机竖屏 / 横屏：铺满、不溢出、主要 App 能打开（开发用）
 const { chromium, devices } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 const LIST = [
   ['iPhone SE', devices['iPhone SE']],
@@ -22,6 +23,7 @@ const LIST = [
       const p = await ctx.newPage();
       const errs = [];
       p.on('pageerror', e => errs.push(e.message));
+      await serve(p);
       await p.goto('http://127.0.0.1:8765/test/harness/index.html');
       await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
       await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });

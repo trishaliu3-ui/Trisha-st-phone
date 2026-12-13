@@ -1,5 +1,6 @@
 // 在浏览器里用模拟的酒馆接口跑一遍主要流程并截图（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 
 (async () => {
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   const errs = [];
   p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text()); });
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear());
   await p.reload();

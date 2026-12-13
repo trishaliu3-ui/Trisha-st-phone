@@ -1,5 +1,6 @@
 // 各种手机壳材质、耳朵、挂饰的截图（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 const combos = [
   ['plush', 'bear', 'none', '#e9d8c4', 'porcelain', { plushHead: true, plushPaws: true, plushTail: true }],
@@ -25,6 +26,7 @@ const combos = [
   let n = 0;
   for (const [style, ears, charm, color, family, extra = {}] of combos) {
     n++;
+    await serve(p);
     await p.goto('http://127.0.0.1:8765/test/harness/index.html');
     await p.evaluate(([style, ears, charm, color, family, extra]) => {
       const { decor, ...rest } = extra;

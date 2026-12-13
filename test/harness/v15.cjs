@@ -1,5 +1,6 @@
 // 0.15：装扮方案、翻面与公仔壳、摆件背面、折叠动画、素材库（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const path = require('path');
 const out = process.argv[2] || './shots/';
 (async () => {
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   const errs = [];
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
   p.on('dialog', d => d.accept());
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

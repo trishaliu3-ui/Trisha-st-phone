@@ -1,5 +1,6 @@
 // 0.32：小手机自己的确认框、长按菜单、设置分类、手势、飞行模式、回收站、查找聊天记录、主屏两页、日程提醒（开发用）
 const { chromium, devices } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 (async () => {
   const b = await chromium.launch();
@@ -9,6 +10,7 @@ const out = process.argv[2] || './shots/';
   p.on('console', m => m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text()) && errs.push(m.text()));
   let nativeDialogs = 0;
   p.on('dialog', d => (nativeDialogs++, d.accept()));
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   const M = '#stphone-root .sp-pane[data-slot="main"] .sp-view:not(.sp-behind)';

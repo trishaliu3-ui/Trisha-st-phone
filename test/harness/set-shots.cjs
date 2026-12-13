@@ -1,7 +1,9 @@
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: process.argv[3] === 'm' ? { width: 390, height: 844 } : { width: 1400, height: 900 } });
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/' + (process.argv[2] || 'index.html'));
   await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
   await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));

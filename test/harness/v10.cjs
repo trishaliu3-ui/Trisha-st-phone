@@ -1,5 +1,6 @@
 // 0.10 新功能的浏览器流程：主题、导入人物、资料卡、表情、语音、位置、红包、长按菜单、摇一摇（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const path = require('path');
 const out = process.argv[2] || './shots/';
 
@@ -9,6 +10,7 @@ const out = process.argv[2] || './shots/';
   const errs = [];
   p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text()); });
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear());
   await p.reload();

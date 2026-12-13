@@ -1,5 +1,6 @@
 // 好友申请、AI 补全人物、群主移出成员、侧边小窗重排的浏览器流程（开发用）
 const { chromium } = require('playwright');
+const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
 
 (async () => {
@@ -8,6 +9,7 @@ const out = process.argv[2] || './shots/';
   const errs = [];
   p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text()); });
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  await serve(p);
   await p.goto('http://127.0.0.1:8765/test/harness/index.html');
   await p.evaluate(() => localStorage.clear());
   await p.reload();
