@@ -2273,6 +2273,7 @@ function convMessages(a, chat, convId, shared) {
         ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
         ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
         ...e.payload.via === "sms" ? { sms: true } : {},
+        ...e.payload.fromStory ? { fromStory: true } : {},
         ...r && !idSet(a.deletedEvents).has(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}
       });
     }
@@ -2299,7 +2300,8 @@ function convList(a, chat) {
     const msgs = convMessages(a, chat, conv.id, sh);
     const unread = msgs.filter((m) => !m.mine && m.kind !== "system" && m.status === "committed" && m.seq > conv.readSeq).length;
     const last = [...msgs].reverse().find((m) => m.kind !== "system" || m.recalled) ?? msgs.at(-1);
-    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread });
+    const pending = msgs.filter((m) => m.mine && m.status === "needs_info").length;
+    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread, ...pending ? { pending } : {} });
   }
   return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
 }
@@ -3879,6 +3881,7 @@ function applyProposals(a, proposals, ctx2) {
         if (messages >= ctx2.limits.maxMessages && !(p.__part > 1)) return done("rejected", { reason: "超过本轮消息上限" });
         let personId;
         let actor;
+        let fromStory = false;
         if (p.actor === "user") {
           if (p.origin !== "extracted") return done("rejected", { reason: "模型不能替玩家主动发消息" });
           const pid = resolvePerson(p.to);
@@ -3887,7 +3890,11 @@ function applyProposals(a, proposals, ctx2) {
           personId = pid;
           actor = "user";
           const input = normalizeForQuote(ctx2.userInput ?? "");
-          if (!input || !input.includes(normalizeForQuote(text))) {
+          const quote = normalizeForQuote(text);
+          const inStory = !!quote && normalizeForQuote(ctx2.storyText ?? "").includes(quote);
+          if (inStory && !(input && input.includes(quote))) fromStory = true;
+          if (!inStory && (!input || !input.includes(quote))) {
+            ensureDmConv(a, personId).hidden = false;
             const ev2 = pushEvent(a, ctx2, {
               type: "dm.send",
               origin: "extracted",
@@ -3937,6 +3944,7 @@ function applyProposals(a, proposals, ctx2) {
             ...richPayload(rich),
             ...dmReply(a, p.replyTo, personId) ? { replyTo: p.replyTo } : {},
             ...sms ? { via: "sms" } : {},
+            ...fromStory ? { fromStory: true } : {},
             ...stranger ? { stranger: true } : {},
             ...stranger && number && /\d{3,}/.test(number) ? { number } : {}
           }
@@ -15607,6 +15615,7 @@ function convView(ref) {
           { class: `sp-bubble${m.kind === "image" ? " sp-imgmsg" : ""}`, tabindex: 0 },
           m.replyTo ? h("div", { class: "sp-quote" }, `${displayName(s, m.replyTo.actor)}：${m.replyTo.text}`) : null,
           m.sms ? h("span", { class: "sp-sms-label" }, "短信") : null,
+          m.fromStory ? h("span", { class: "sp-sms-label", title: "正文里写了你回的这句，手机里也记上了；不对的话长按删除，选“当没发生过”" }, "正文里发的") : null,
           m.kind === "image" ? h("span", { class: "sp-imgmsg-label" }, icon("photo", 13), "图片") : null,
           m.text
         );
@@ -19436,7 +19445,7 @@ function messagesApp(initial) {
                   h(
                     "div",
                     { class: "sp-row-main" },
-                    h("div", { class: "sp-row-top" }, h("span", { class: "sp-row-name" }, c.title), c.pinned ? h("span", { class: "sp-pin" }, "置顶") : null, c.stranger ? h("span", { class: "sp-tag-soft", title: "TA 不在你的通讯录里" }, "陌生人") : null, c.last?.sms ? h("span", { class: "sp-tag-soft" }, "短信") : null, c.group && !c.group.userIn ? h("span", { class: "sp-tag-warn" }, "已退出") : null),
+                    h("div", { class: "sp-row-top" }, h("span", { class: "sp-row-name" }, c.title), c.pinned ? h("span", { class: "sp-pin" }, "置顶") : null, c.stranger ? h("span", { class: "sp-tag-soft", title: "TA 不在你的通讯录里" }, "陌生人") : null, c.pending ? h("span", { class: "sp-tag-warn", title: "正文里你好像回了这个人，点进去确认要不要记进手机" }, `${c.pending} 条待确认`) : null, c.last?.sms ? h("span", { class: "sp-tag-soft" }, "短信") : null, c.group && !c.group.userIn ? h("span", { class: "sp-tag-warn" }, "已退出") : null),
                     h(
                       "div",
                       { class: "sp-row-sub" },
@@ -21368,6 +21377,7 @@ ${repairInstruction(parsed.error)}`, feature: spec.feature ?? "update", tag, ret
         chat: this.chat(),
         source: spec.source,
         ...spec.input.userInput !== void 0 ? { userInput: spec.input.userInput } : {},
+        ...spec.input.replyText && !spec.input.replyText.startsWith("（正文原文没有交给手机") ? { storyText: spec.input.replyText } : {},
         limits: this.limits,
         now: this.now(),
         stickers: this.stickers(),
@@ -22602,7 +22612,7 @@ var PhoneApp = class _PhoneApp {
     if (lines.length) {
       try {
         parsedChat = await store.commit((d) => {
-          const c = { chat: chatView(), source: { kind: "reply", requestId: newId("rq"), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), ...userInputEarly !== void 0 ? { userInput: userInputEarly } : {} };
+          const c = { chat: chatView(), source: { kind: "reply", requestId: newId("rq"), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), storyText: stripThinking(rawReply), ...userInputEarly !== void 0 ? { userInput: userInputEarly } : {} };
           const props = chatLineProposals(d, c.chat, lines, names());
           if (!props.length) return { changed: false, value: 0 };
           const r = applyProposals(d, props, c);
@@ -23509,6 +23519,10 @@ function collect(phone, s) {
   for (const c of convList(s, chat)) {
     if (!c.unread || c.person && s.contacts[c.person.id]?.muted) continue;
     out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: "消息", glyph: "chat", color: "#22c55e", title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ""}${c.last?.text ?? ""}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
+  }
+  for (const c of convList(s, chat)) {
+    if (!c.pending) continue;
+    out.push({ key: `pend:${c.key}:${c.pending}`, app: "待确认", glyph: "chat", color: "#f59e0b", title: c.title, text: `正文里你好像回了 TA ${c.pending} 句，点开确认要不要记进手机`, order: Number.MAX_SAFE_INTEGER - 1, open: () => openConversation(phone, c.key, !!c.group) });
   }
   for (const t of transferStates(s, chat).values()) if (t.status === "pending" && t.to === "user") out.push({ key: `tf:${t.id}`, app: "转账", glyph: "wallet", color: "#f59e0b", title: displayName(s, t.from), text: `转账 ${formatMoney(t.amount)} 待收款${t.note ? `：${t.note}` : ""}`, order: t.seq, open: () => openConversation(phone, t.from, false) });
   for (const r of friendRequests(s, chat)) if (r.status === "pending" && r.to === "user") out.push({ key: `fr:${r.eventId}`, app: "好友申请", glyph: "userplus", color: "#22c55e", title: displayName(s, r.from), text: r.greeting || "请求添加你为好友", order: r.seq, open: open2("messages") });

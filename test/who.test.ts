@@ -157,3 +157,32 @@ test('1.3 去重：固定格式聊天行里标点不同的同一句不再记', (
   const ps = chatLineProposals(a, chat, [{ type: 'text', from: '托比', to: '小雨', content: '明天见(别迟到)', extra: '', time: '' }] as never, { user: '小雨', char: '青川高中' });
   assert.equal(ps.length, 0);
 });
+
+test('1.4 正文里写了你回的原话：照收，标“正文里发的”，可以撤；原话对不上才待确认，消息列表看得到', async () => {
+  const { convList, convMessages } = await import('../src/core/views.ts');
+  const { dmConvId, userRevokeEvents } = await import('../src/core/apply.ts');
+  const a = createArchive('i');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  const zhou = userCreatePerson(a, { name: '周屿', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', lin.id);
+  userAddContact(a, ctx(), 'c2', zhou.id);
+  const story = '小雨想了想，回了林澈一句：“明天早上七点，校门口见。”又给周屿发了个表情。';
+  const c = { ...ctx(reply), userInput: '我回复他们', storyText: story };
+  const r = applyProposals(a, [
+    { ref: 'u1', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: lin.id, content: { text: '明天早上七点，校门口见' } },
+    { ref: 'u2', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: zhou.id, content: { text: '你作业借我抄一下' } },
+  ] as never, c);
+  assert.equal(r[0]!.outcome, 'committed');
+  assert.equal(r[1]!.outcome, 'needs_info');
+  const m = convMessages(a, chat, dmConvId(lin.id)).find(x => x.mine)!;
+  assert.equal(m.fromStory, true);
+  // 玩家输入里本来就有的，不算“正文里发的”
+  const r2 = applyProposals(a, [{ ref: 'u3', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: lin.id, content: { text: '我回复他们' } }] as never, c);
+  assert.equal(r2[0]!.outcome, 'committed');
+  assert.notEqual(convMessages(a, chat, dmConvId(lin.id)).find(x => x.text === '我回复他们')!.fromStory, true);
+  const list = convList(a, chat);
+  assert.equal(list.find(x => x.key === zhou.id)!.pending, 1);
+  assert.equal(list.find(x => x.key === lin.id)!.pending, undefined);
+  userRevokeEvents(a, chat, [m.eventId], { force: true });
+  assert.ok(!convMessages(a, chat, dmConvId(lin.id)).some(x => x.text === '明天早上七点，校门口见'));
+});

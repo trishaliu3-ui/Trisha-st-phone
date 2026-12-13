@@ -400,6 +400,7 @@ function convView(ref: ConvRef) {
           { class: `sp-bubble${m.kind === 'image' ? ' sp-imgmsg' : ''}`, tabindex: 0 },
           m.replyTo ? h('div', { class: 'sp-quote' }, `${displayName(s, m.replyTo.actor)}：${m.replyTo.text}`) : null,
           m.sms ? h('span', { class: 'sp-sms-label' }, '短信') : null,
+          m.fromStory ? h('span', { class: 'sp-sms-label', title: '正文里写了你回的这句，手机里也记上了；不对的话长按删除，选“当没发生过”' }, '正文里发的') : null,
           m.kind === 'image' ? h('span', { class: 'sp-imgmsg-label' }, icon('photo', 13), '图片') : null,
           m.text,
         );

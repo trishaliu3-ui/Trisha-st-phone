@@ -42,6 +42,8 @@ export interface ApplyContext {
   source: EventSource;
   /** 本轮玩家输入原文（用于核对“玩家明确说了什么”）；手动刷新时为空 */
   userInput?: string;
+  /** 本轮正文原文：正文里明确写了 {{user}} 在手机上回了什么，也照收（标“正文里发的”） */
+  storyText?: string;
   limits: Limits;
   now: number;
   /** 可用的表情（含义 → 素材），模型按含义发表情时匹配 */
@@ -400,6 +402,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
 
         let personId: string;
         let actor: string;
+        let fromStory = false;
         if (p.actor === 'user') {
           if (p.origin !== 'extracted') return done('rejected', { reason: '模型不能替玩家主动发消息' });
           const pid = resolvePerson(p.to);
@@ -407,9 +410,13 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
           if (!pid) return done('needs_info', { reason: p.missing || '不清楚发给谁' });
           personId = pid;
           actor = 'user';
-          // 玩家明确给出的原文必须能在玩家输入里找到，否则请玩家确认，不能代为编写
+          // {{user}} 发的话要有出处：玩家输入里有这句原文，或者这段正文里明确写了这句；都没有才请玩家确认，不能代为编写
           const input = normalizeForQuote(ctx.userInput ?? '');
-          if (!input || !input.includes(normalizeForQuote(text))) {
+          const quote = normalizeForQuote(text);
+          const inStory = !!quote && normalizeForQuote(ctx.storyText ?? '').includes(quote);
+          if (inStory && !(input && input.includes(quote))) fromStory = true;
+          if (!inStory && (!input || !input.includes(quote))) {
+            ensureDmConv(a, personId).hidden = false; // 消息列表里要看得到“待确认”
             const ev = pushEvent(a, ctx, {
               type: 'dm.send',
               origin: 'extracted',
@@ -466,6 +473,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
             ...richPayload(rich),
             ...(dmReply(a, p.replyTo, personId) ? { replyTo: p.replyTo } : {}),
             ...(sms ? { via: 'sms' } : {}),
+            ...(fromStory ? { fromStory: true } : {}),
             ...(stranger ? { stranger: true } : {}),
             ...(stranger && number && /\d{3,}/.test(number) ? { number } : {}),
           },

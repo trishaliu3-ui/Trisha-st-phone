@@ -287,7 +287,7 @@ function messagesApp(initial: Tab) {
                       h(
                         'div',
                         { class: 'sp-row-main' },
-                        h('div', { class: 'sp-row-top' }, h('span', { class: 'sp-row-name' }, c.title), c.pinned ? h('span', { class: 'sp-pin' }, '置顶') : null, c.stranger ? h('span', { class: 'sp-tag-soft', title: 'TA 不在你的通讯录里' }, '陌生人') : null, c.last?.sms ? h('span', { class: 'sp-tag-soft' }, '短信') : null, c.group && !c.group.userIn ? h('span', { class: 'sp-tag-warn' }, '已退出') : null),
+                        h('div', { class: 'sp-row-top' }, h('span', { class: 'sp-row-name' }, c.title), c.pinned ? h('span', { class: 'sp-pin' }, '置顶') : null, c.stranger ? h('span', { class: 'sp-tag-soft', title: 'TA 不在你的通讯录里' }, '陌生人') : null, c.pending ? h('span', { class: 'sp-tag-warn', title: '正文里你好像回了这个人，点进去确认要不要记进手机' }, `${c.pending} 条待确认`) : null, c.last?.sms ? h('span', { class: 'sp-tag-soft' }, '短信') : null, c.group && !c.group.userIn ? h('span', { class: 'sp-tag-warn' }, '已退出') : null),
                         h(
                           'div',
                           { class: 'sp-row-sub' },

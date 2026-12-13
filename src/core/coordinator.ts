@@ -178,6 +178,7 @@ export class Coordinator {
           chat: this.chat(),
           source: spec.source,
           ...(spec.input.userInput !== undefined ? { userInput: spec.input.userInput } : {}),
+          ...(spec.input.replyText && !spec.input.replyText.startsWith('（正文原文没有交给手机') ? { storyText: spec.input.replyText } : {}),
           limits: this.limits,
           now: this.now(),
           stickers: this.stickers(),

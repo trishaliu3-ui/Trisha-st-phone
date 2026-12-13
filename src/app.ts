@@ -287,7 +287,7 @@ export class PhoneApp {
     if (lines.length) {
       try {
         parsedChat = await store.commit(d => {
-          const c: ApplyContext = { chat: host.chatView(), source: { kind: 'reply', requestId: newId('rq'), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), ...(userInputEarly !== undefined ? { userInput: userInputEarly } : {}) };
+          const c: ApplyContext = { chat: host.chatView(), source: { kind: 'reply', requestId: newId('rq'), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), storyText: stripThinking(rawReply), ...(userInputEarly !== undefined ? { userInput: userInputEarly } : {}) };
           const props = chatLineProposals(d, c.chat, lines, host.names());
           if (!props.length) return { changed: false, value: 0 };
           const r = applyProposals(d, props, c);

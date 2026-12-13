@@ -44,6 +44,11 @@ function collect(phone: Phone, s: Archive): Notice[] {
     if (!c.unread || (c.person && s.contacts[c.person.id]?.muted)) continue;
     out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: '消息', glyph: 'chat', color: '#22c55e', title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ''}${c.last?.text ?? ''}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
   }
+  // 正文里你好像回了谁、但原话对不上的：等你确认（收起来也能在通知里看到）
+  for (const c of convList(s, chat)) {
+    if (!c.pending) continue;
+    out.push({ key: `pend:${c.key}:${c.pending}`, app: '待确认', glyph: 'chat', color: '#f59e0b', title: c.title, text: `正文里你好像回了 TA ${c.pending} 句，点开确认要不要记进手机`, order: Number.MAX_SAFE_INTEGER - 1, open: () => openConversation(phone, c.key, !!c.group) });
+  }
   // 待收的转账、好友申请
   for (const t of transferStates(s, chat).values()) if (t.status === 'pending' && t.to === 'user') out.push({ key: `tf:${t.id}`, app: '转账', glyph: 'wallet', color: '#f59e0b', title: displayName(s, t.from), text: `转账 ${formatMoney(t.amount)} 待收款${t.note ? `：${t.note}` : ''}`, order: t.seq, open: () => openConversation(phone, t.from, false) });
   for (const r of friendRequests(s, chat)) if (r.status === 'pending' && r.to === 'user') out.push({ key: `fr:${r.eventId}`, app: '好友申请', glyph: 'userplus', color: '#22c55e', title: displayName(s, r.from), text: r.greeting || '请求添加你为好友', order: r.seq, open: open('messages') });

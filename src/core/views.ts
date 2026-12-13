@@ -33,6 +33,8 @@ export interface DisplayMessage {
   replyTo?: { actor: string; text: string };
   /** 短信（不是聊天软件里的消息） */
   sms?: boolean;
+  /** {{user}} 发的这句是从正文里收进来的（不是在手机上打的字） */
+  fromStory?: boolean;
 }
 
 /** 能被引用、撤回、复制的普通消息 */
@@ -52,6 +54,8 @@ export interface ConvSummary {
   pinned: boolean;
   /** 不在通讯录里的人发来的（陌生人 / 未保存的号码） */
   stranger?: boolean;
+  /** 正文里像是你回了、但没法确定原话的消息，等你确认（条数） */
+  pending?: number;
 }
 
 function anchorOk(e: PhoneEvent, chat: ChatView): boolean {
@@ -166,6 +170,7 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
         ...(e.payload.duration ? { duration: Number(e.payload.duration) } : {}),
         ...(e.payload.sticker ? { sticker: String(e.payload.sticker) } : {}),
         ...(e.payload.via === 'sms' ? { sms: true } : {}),
+        ...(e.payload.fromStory ? { fromStory: true } : {}),
         ...(r && !idSet(a.deletedEvents).has(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}),
       });
     }
@@ -193,7 +198,8 @@ export function convList(a: Archive, chat: ChatView): ConvSummary[] {
     const msgs = convMessages(a, chat, conv.id, sh);
     const unread = msgs.filter(m => !m.mine && m.kind !== 'system' && m.status === 'committed' && m.seq > conv.readSeq).length;
     const last = [...msgs].reverse().find(m => m.kind !== 'system' || m.recalled) ?? msgs.at(-1);
-    out.push({ ...summary, ...(last ? { last: { ...last, text: preview(last) } } : {}), unread });
+    const pending = msgs.filter(m => m.mine && m.status === 'needs_info').length;
+    out.push({ ...summary, ...(last ? { last: { ...last, text: preview(last) } } : {}), unread, ...(pending ? { pending } : {}) });
   }
   return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
 }
