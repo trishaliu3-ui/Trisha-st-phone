@@ -3512,6 +3512,31 @@
 #stphone-root .sp-switch[aria-checked=true]::after {
   transform: translateX(19px);
 }
+#stphone-root {
+  color-scheme: light;
+}
+#stphone-root.sp-dark {
+  color-scheme: dark;
+}
+#stphone-root option,
+#stphone-root optgroup {
+  background-color: var(--sp-card);
+  color: var(--sp-text);
+}
+#stphone-root .sp-set-select,
+#stphone-root .sp-set-num,
+#stphone-root .sp-set-input,
+#stphone-root .sp-ban-input {
+  background-color: var(--sp-card) !important;
+  color: var(--sp-text) !important;
+  -webkit-text-fill-color: var(--sp-text);
+  border-color: var(--sp-line);
+}
+#stphone-root .sp-path-field {
+  background-color: var(--sp-bg) !important;
+  color: var(--sp-text) !important;
+  -webkit-text-fill-color: var(--sp-text);
+}
 
 /* src/ui/styles/12-themes-lists-messages.css */
 #stphone-root[data-family=porcelain]:not(.sp-dark) {
@@ -10259,6 +10284,7 @@
 #stphone-root [data-paper=floral].sp-ml-paper,
 #stphone-root textarea[data-paper=floral] {
   background-color: #fdf2f2;
+  color: #3b3125;
   background-image:
     radial-gradient(
       circle at 12% 10%,
@@ -10273,6 +10299,7 @@
 #stphone-root [data-paper=kraft].sp-ml-paper,
 #stphone-root textarea[data-paper=kraft] {
   background-color: #e6d2b0;
+  color: #3b3125;
 }
 #stphone-root .sp-ml-thread {
   text-align: left;

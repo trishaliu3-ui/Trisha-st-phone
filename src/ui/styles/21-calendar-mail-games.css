@@ -31,8 +31,8 @@
 #stphone-root .sp-ml-sign small { font-size: 11px; opacity: 0.7; font-family: var(--sp-font); }
 #stphone-root [data-paper='lined'].sp-ml-paper, #stphone-root textarea[data-paper='lined'] { background-image: repeating-linear-gradient(transparent 0 31px, rgba(150, 110, 70, 0.22) 31px 32px); background-position: 0 14px; }
 #stphone-root [data-paper='grid'].sp-ml-paper, #stphone-root textarea[data-paper='grid'] { background-image: linear-gradient(rgba(190, 70, 60, 0.18) 1px, transparent 1px), linear-gradient(90deg, rgba(190, 70, 60, 0.18) 1px, transparent 1px); background-size: 32px 32px; }
-#stphone-root [data-paper='floral'].sp-ml-paper, #stphone-root textarea[data-paper='floral'] { background-color: #fdf2f2; background-image: radial-gradient(circle at 12% 10%, rgba(230, 120, 140, 0.35) 3px, transparent 3.5px), radial-gradient(circle at 88% 92%, rgba(230, 120, 140, 0.35) 3px, transparent 3.5px); background-size: 60px 60px; }
-#stphone-root [data-paper='kraft'].sp-ml-paper, #stphone-root textarea[data-paper='kraft'] { background-color: #e6d2b0; }
+#stphone-root [data-paper='floral'].sp-ml-paper, #stphone-root textarea[data-paper='floral'] { background-color: #fdf2f2; color: #3b3125; background-image: radial-gradient(circle at 12% 10%, rgba(230, 120, 140, 0.35) 3px, transparent 3.5px), radial-gradient(circle at 88% 92%, rgba(230, 120, 140, 0.35) 3px, transparent 3.5px); background-size: 60px 60px; }
+#stphone-root [data-paper='kraft'].sp-ml-paper, #stphone-root textarea[data-paper='kraft'] { background-color: #e6d2b0; color: #3b3125; }
 #stphone-root .sp-ml-thread { text-align: left; padding: 8px 12px; border-radius: 10px; background: var(--sp-card); font-size: 13px; color: var(--sp-text); }
 #stphone-root .sp-ml-write { display: flex; flex-direction: column; gap: 10px; }
 #stphone-root .sp-ml-write > * { flex: none; }

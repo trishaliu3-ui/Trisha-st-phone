@@ -114,3 +114,21 @@
 }
 #stphone-root .sp-switch[aria-checked='true'] { background: var(--sp-accent); }
 #stphone-root .sp-switch[aria-checked='true']::after { transform: translateX(19px); }
+
+/* ---------- 表单控件跟主题配色（0.42） ----------
+   color-scheme 让浏览器自带的部分（下拉框弹出的选项列表、日期选择器、数字框箭头）跟着深浅色走；
+   设置页的下拉框、数字框、输入框用 !important 压过酒馆主题或美化主题给 input/select 的底色和字色。 */
+#stphone-root { color-scheme: light; }
+#stphone-root.sp-dark { color-scheme: dark; }
+#stphone-root option, #stphone-root optgroup { background-color: var(--sp-card); color: var(--sp-text); }
+#stphone-root .sp-set-select, #stphone-root .sp-set-num, #stphone-root .sp-set-input, #stphone-root .sp-ban-input {
+  background-color: var(--sp-card) !important;
+  color: var(--sp-text) !important;
+  -webkit-text-fill-color: var(--sp-text);
+  border-color: var(--sp-line);
+}
+#stphone-root .sp-path-field {
+  background-color: var(--sp-bg) !important;
+  color: var(--sp-text) !important;
+  -webkit-text-fill-color: var(--sp-text);
+}
