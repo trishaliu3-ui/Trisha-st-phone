@@ -1,8 +1,10 @@
 /**
  * 问题报告：遇到不对劲时一键导出一个小文件，发给开发者就能看到当时的情况。
- * - 有：版本、酒馆和相关插件、最近 20 次请求的摘要（长度、结果、拦下的原因）、最近的出错、存档检查结果、设置。
- * - 没有：API 密钥（去掉）、聊天和正文的全文（只有勾选“附上请求原文”时才带，方便查提示词问题）。
+ * - 有：版本、设备、酒馆和相关插件、最近 20 次请求的摘要（长度、结果、拦下的原因）、最近的出错、待确认的记录、
+ *   存档检查结果、这个聊天的手机存档（手机里的消息、动态等，0.42 起加上，查“数据和剧情对不上”离不开它）、设置。
+ * - 没有：API 密钥（去掉）、正文全文和发给模型的原文（只有选“附上请求原文”时才带，方便查提示词问题）。
  */
+import { pendingRecords } from '../core/check.ts';
 import { genLog, humanSummary, recentErrors } from '../core/genlog.ts';
 import * as host from '../host/st.ts';
 import { VERSION } from '../version.ts';
@@ -27,6 +29,7 @@ export function buildReport(phone: Phone, withRaw: boolean): string {
     时间: new Date().toISOString(),
     浏览器: navigator.userAgent,
     屏幕: `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}`,
+    设备: { 触屏: 'ontouchstart' in window || navigator.maxTouchPoints > 0, 横屏: window.innerWidth > window.innerHeight, 语言: navigator.language },
     相关插件: {
       酒馆助手: !!g.TavernHelper,
       MVU: !!(g.Mvu ?? g.mvu),
@@ -44,7 +47,9 @@ export function buildReport(phone: Phone, withRaw: boolean): string {
       ...(withRaw ? { 发出: `${e.system}\n\n${e.user}`, 收到: e.raw } : { 收到开头: e.raw.slice(0, 200) }),
     })),
     最近的出错: recentErrors().map(x => `${new Date(x.at).toLocaleString()} ${x.text}`),
+    待确认: st ? pendingRecords(st) : [],
     设置: safeSettings(phone.settings),
+    手机存档: st ?? null,
   };
   return JSON.stringify(out, null, 2);
 }

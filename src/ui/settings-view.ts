@@ -1174,6 +1174,17 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         ),
       ),
       h(
+        'div',
+        { class: 'sp-cells sp-grouped' },
+        h(
+          'button',
+          { class: 'sp-cell sp-cell-row sp-set-cat', onclick: () => (downloadReport(phone, false), phone.toast('问题报告已导出（在浏览器的下载里）')) },
+          h('span', { class: 'sp-set-cat-ic', style: { background: '#ff453a' } }, icon('box', 16)),
+          h('span', { class: 'sp-cell-text' }, '导出问题报告'),
+          h('span', { class: 'sp-cell-val' }, '遇到不对劲时发给开发者'),
+        ),
+      ),
+      h(
         'button',
         {
           class: 'sp-cell sp-danger',

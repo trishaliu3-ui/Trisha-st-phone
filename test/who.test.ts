@@ -226,3 +226,15 @@ test('1.6 表情：库里没有就挑意思接近的；实在没有显示“[表
   assert.equal(r.kind, 'sticker');
   assert.equal(richLabel({ kind: 'sticker', text: r.text }, false), '[表情：翻白眼]');
 });
+
+test('1.7 问题报告里的待确认记录：谁、什么、为什么', async () => {
+  const { pendingRecords } = await import('../src/core/check.ts');
+  const a = createArchive('i');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', lin.id);
+  applyProposals(a, [{ ref: 'u', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: lin.id, content: { text: '好' } }] as never, { ...ctx(reply), userInput: '嗯' });
+  const p = pendingRecords(a);
+  assert.equal(p.length, 1);
+  assert.equal(p[0]!.谁, '我 → 林澈');
+  assert.match(p[0]!.原因, /原文/);
+});

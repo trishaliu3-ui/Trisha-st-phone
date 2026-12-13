@@ -102,6 +102,22 @@ function scan(a: Archive, chat: ChatView): Found {
   return { items, fix };
 }
 
+/** 问题报告用：还在“待确认”的记录（发给谁、什么事、为什么卡住），最近的在前 */
+export function pendingRecords(a: Archive): { 时间: string; 类型: string; 谁: string; 内容: string; 原因: string }[] {
+  const name = (id: unknown) => (id === 'user' ? '我' : a.people[String(id)]?.name ?? String(id ?? ''));
+  return a.events
+    .filter(e => e.status === 'needs_info')
+    .slice(-50)
+    .reverse()
+    .map(e => ({
+      时间: new Date(e.createdAt).toISOString(),
+      类型: e.type,
+      谁: e.actor === 'user' ? `我 → ${name(e.payload.to ?? e.payload.group)}` : name(e.actor),
+      内容: String(e.payload.text ?? e.payload.name ?? e.payload.note ?? '').slice(0, 120),
+      原因: e.reason ?? '',
+    }));
+}
+
 export function checkArchive(a: Archive, chat: ChatView): CheckItem[] {
   return scan(a, chat).items;
 }

@@ -7779,57 +7779,6 @@ function guessWorld(text) {
   return "modern";
 }
 
-// src/ui/report.ts
-function safeSettings(s) {
-  const copy = JSON.parse(JSON.stringify(s ?? {}));
-  for (const p of copy?.api?.profiles ?? []) if (p && typeof p === "object") p.key = p.key ? "（已去掉）" : "";
-  if (copy?.api) delete copy.api.key;
-  for (const k of Object.keys(copy)) if (typeof copy[k] === "string" && copy[k].length > 2e3) copy[k] = `（${copy[k].length} 字，已省略）`;
-  delete copy.stickerStore;
-  return copy;
-}
-function buildReport(phone, withRaw) {
-  const app = phone.app;
-  const g = globalThis;
-  const st = app.state;
-  const out = {
-    插件版本: VERSION,
-    时间: (/* @__PURE__ */ new Date()).toISOString(),
-    浏览器: navigator.userAgent,
-    屏幕: `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}`,
-    相关插件: {
-      酒馆助手: !!g.TavernHelper,
-      MVU: !!(g.Mvu ?? g.mvu),
-      别的气泡脚本: bubbleRenderer() ?? "没检测到"
-    },
-    存档: st ? { 记录数: st.events.length, 人物: Object.keys(st.people).length, 联系人: Object.keys(st.contacts).length, 检查: app.checkArchive().map((i) => `${i.level}：${i.text}`) } : "没有打开的聊天",
-    最近的请求: genLog().map((e) => ({
-      功能: e.feature,
-      时间: new Date(e.at).toLocaleString(),
-      用时秒: +(e.ms / 1e3).toFixed(1),
-      发出字数: e.system.length + e.user.length,
-      收到字数: e.raw.length,
-      结果: humanSummary(e),
-      ...e.results?.length ? { 明细: e.results.map((r) => `${r.type} ${r.outcome}${r.reason ? `：${r.reason}` : ""}`) } : {},
-      ...withRaw ? { 发出: `${e.system}
-
-${e.user}`, 收到: e.raw } : { 收到开头: e.raw.slice(0, 200) }
-    })),
-    最近的出错: recentErrors().map((x) => `${new Date(x.at).toLocaleString()} ${x.text}`),
-    设置: safeSettings(phone.settings)
-  };
-  return JSON.stringify(out, null, 2);
-}
-function downloadReport(phone, withRaw) {
-  const text = buildReport(phone, withRaw);
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  a.download = `小手机问题报告-${VERSION}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`;
-  document.body.append(a);
-  a.click();
-  setTimeout(() => (a.remove(), URL.revokeObjectURL(a.href)), 4e3);
-}
-
 // src/core/compact.ts
 var KEEP_PER_CONV = 150;
 function archiveBytes(a) {
@@ -7904,6 +7853,233 @@ function applyCompact(a, plan) {
   }
   a.compacted = c;
   return before - a.events.length;
+}
+
+// src/core/merge.ts
+function swapIds(node, map) {
+  if (typeof node === "string") return map.get(node) ?? node;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) node[i] = swapIds(node[i], map);
+    return node;
+  }
+  if (node && typeof node === "object") {
+    const o = node;
+    for (const k of Object.keys(o)) {
+      const v = swapIds(o[k], map);
+      const nk = map.get(k);
+      if (nk !== void 0) {
+        if (!(nk in o)) o[nk] = v;
+        delete o[k];
+      } else o[k] = v;
+    }
+    return o;
+  }
+  return node;
+}
+function userMergePerson(a, chat, opId, fromId, intoId) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  const from = a.people[fromId];
+  const into = a.people[intoId];
+  if (!from || !into) return { ok: false, reason: "人物不存在" };
+  if (fromId === intoId) return { ok: false, reason: "是同一个人" };
+  const said = new Set(
+    a.events.filter((e) => e.type === "dm.send" && e.actor === intoId && isEventEffective(a, e, chat)).map((e) => normText(String(e.payload.text ?? "")))
+  );
+  const moved = a.events.filter((e) => e.actor === fromId).map((e) => e.id);
+  delete a.people[fromId];
+  const map = /* @__PURE__ */ new Map([
+    [fromId, intoId],
+    [dmConvId(fromId), dmConvId(intoId)]
+  ]);
+  const top = a;
+  for (const k of Object.keys(top)) if (k !== "ops") top[k] = swapIds(top[k], map);
+  const conv = a.convs[dmConvId(intoId)];
+  if (conv) conv.id = dmConvId(intoId);
+  const forms = new Set([into.name, ...into.aliases, ...autoAliases(into.name)].map(normName));
+  const extra = [from.name, ...from.aliases].filter((n) => n && !forms.has(normName(n)) && !/^号码\s/.test(n));
+  into.aliases = [.../* @__PURE__ */ new Set([...into.aliases, ...extra])].slice(0, 10);
+  const movedSet = new Set(moved);
+  for (const e of a.events) {
+    if (!movedSet.has(e.id) || e.type !== "dm.send" || !isEventEffective(a, e, chat)) continue;
+    const t = normText(String(e.payload.text ?? ""));
+    if (!t) continue;
+    if (said.has(t)) a.revokedEvents.push(e.id);
+    else said.add(t);
+  }
+  if (a.contacts[intoId]) {
+    for (const e of a.events) if (movedSet.has(e.id) && e.payload.stranger) delete e.payload.stranger;
+  }
+  a.ops[opId] = `merge_${fromId}`;
+  return { ok: true, eventId: `merge_${fromId}`, duplicate: false };
+}
+function likelySame(a) {
+  const ps = Object.values(a.people).filter((p) => !p.status);
+  const out = [];
+  for (const p of ps)
+    for (const q of ps) {
+      if (p.id >= q.id) continue;
+      const pf = [p.name, ...p.aliases].map(normName);
+      const qf = [q.name, ...q.aliases].map(normName);
+      const ps2 = [p.name, ...p.aliases].flatMap(autoAliases).map(normName);
+      const qs2 = [q.name, ...q.aliases].flatMap(autoAliases).map(normName);
+      if (pf.some((x) => qf.includes(x) || qs2.includes(x)) || qf.some((x) => ps2.includes(x))) out.push([p.id, q.id]);
+    }
+  return out;
+}
+
+// src/core/check.ts
+function scan(a, chat) {
+  const items = [];
+  const fix = [];
+  const add = (level, text, f) => {
+    items.push({ level, text });
+    if (f) fix.push(f);
+  };
+  const ids = /* @__PURE__ */ new Set();
+  let dup4 = 0;
+  let maxSeq = 0;
+  let outOfOrder = 0;
+  let prev = -Infinity;
+  for (const e of a.events) {
+    if (ids.has(e.id)) dup4++;
+    ids.add(e.id);
+    maxSeq = Math.max(maxSeq, e.seq);
+    if (e.seq < prev) outOfOrder++;
+    prev = e.seq;
+  }
+  if (dup4)
+    add("fix", `${dup4} 条记录重复了`, (d) => {
+      const seen = /* @__PURE__ */ new Set();
+      d.events = d.events.filter((e) => seen.has(e.id) ? false : (seen.add(e.id), true));
+    });
+  if (outOfOrder) add("fix", `${outOfOrder} 条记录顺序乱了`, (d) => void d.events.sort((x, y) => x.seq - y.seq));
+  if (a.seq < maxSeq) add("fix", "记录编号落后了（新记录可能会和旧的撞号）", (d) => void (d.seq = Math.max(d.seq, ...d.events.map((e) => e.seq))));
+  const people = new Set(Object.keys(a.people));
+  const groups = groupStates(a, chat);
+  const missingConvs = Object.values(a.convs).filter((c) => c.kind === "dm" ? !people.has(c.personId) : !groups.has(c.personId));
+  if (missingConvs.length)
+    add("fix", `${missingConvs.length} 个会话的人或群已经不在了`, (d) => {
+      for (const c of missingConvs) delete d.convs[c.id];
+    });
+  const missingContacts = Object.keys(a.contacts).filter((id) => !people.has(id));
+  if (missingContacts.length)
+    add("fix", `${missingContacts.length} 个联系人对应的人物已经删了`, (d) => {
+      for (const id of missingContacts) delete d.contacts[id];
+    });
+  const strayMemos = Object.keys(a.memos ?? {}).filter((id) => !people.has(id));
+  const strayStages = Object.keys(a.stages ?? {}).filter((id) => !people.has(id.replace(/@mem$/, "")));
+  const strayLater = (a.later ?? []).filter((x) => x.scope.personId && !people.has(x.scope.personId) || x.scope.groupId && !groups.has(x.scope.groupId));
+  const strayGames = (a.games ?? []).filter((g) => !people.has(g.with));
+  const stray = strayMemos.length + strayStages.length + strayLater.length + strayGames.length;
+  if (stray)
+    add("fix", `${stray} 条记忆、关系阶段、待回复、小游戏属于已经删掉的人`, (d) => {
+      for (const id of strayMemos) delete d.memos[id];
+      for (const id of strayStages) delete d.stages[id];
+      d.later = (d.later ?? []).filter((x) => !strayLater.includes(x));
+      d.games = (d.games ?? []).filter((g) => !strayGames.includes(g));
+    });
+  const deadRefs = a.deletedEvents.filter((id) => !ids.has(id)).length + a.revokedEvents.filter((id) => !ids.has(id)).length;
+  if (deadRefs)
+    add("fix", `${deadRefs} 条“已删除 / 已撤销”标记指向的记录已经不在了`, (d) => {
+      d.deletedEvents = d.deletedEvents.filter((id) => ids.has(id));
+      d.revokedEvents = d.revokedEvents.filter((id) => ids.has(id));
+    });
+  const deadOps = Object.entries(a.ops).filter(([, id]) => !ids.has(id) && id.startsWith("ev_")).length;
+  if (deadOps > 50)
+    add("fix", `${deadOps} 条防重复记录已经没用了（占地方）`, (d) => {
+      for (const [k, id] of Object.entries(d.ops)) if (!ids.has(id) && id.startsWith("ev_")) delete d.ops[k];
+    });
+  const dt = a.dating;
+  if (dt) {
+    const prof = new Set(dt.profiles.map((p) => p.id));
+    const lost = dt.matches.filter((m) => !prof.has(m.id));
+    if (lost.length) add("fix", `心动里 ${lost.length} 个配对找不到对方的资料`, (d) => void (d.dating.matches = d.dating.matches.filter((m) => prof.has(m.id))));
+    const oldMeet = dt.matches.filter((m) => m.meet && m.meet.t === void 0).length;
+    if (oldMeet) add("info", `心动里 ${oldMeet} 个约定是旧版本记的，只有原话没有具体时间（下次约的会有）`);
+  }
+  for (const [x, y] of likelySame(a).slice(0, 5)) {
+    const px = a.people[x], py = a.people[y];
+    const stranger = !a.contacts[x] ? px : !a.contacts[y] ? py : null;
+    add("info", `「${px.name}」和「${py.name}」可能是同一个人${stranger ? `：在消息里打开「${stranger.name}」的对话，点上方的“这是……”就能合并` : "（名字的简称对得上）"}`);
+  }
+  const noMemoLong = Object.keys(a.people).filter((id) => !a.memos?.[id] && a.events.filter((e) => e.actor === id && e.type === "dm.send").length > 60).length;
+  if (noMemoLong) add("info", `${noMemoLong} 个人聊了很多但还没有“TA 记得的事”（开着自动整理的话会慢慢补上）`);
+  const size = archiveBytes(a);
+  add(size > 3 * 1024 * 1024 ? "info" : "ok", `大小 ${fmtBytes(size)}，${a.events.length} 条记录${size > 3 * 1024 * 1024 ? "，有点大了，可以用“数据瘦身”压缩旧聊天" : ""}`);
+  if (!items.some((i) => i.level === "fix")) items.unshift({ level: "ok", text: "没发现要修的问题" });
+  return { items, fix };
+}
+function pendingRecords(a) {
+  const name = (id) => id === "user" ? "我" : a.people[String(id)]?.name ?? String(id ?? "");
+  return a.events.filter((e) => e.status === "needs_info").slice(-50).reverse().map((e) => ({
+    时间: new Date(e.createdAt).toISOString(),
+    类型: e.type,
+    谁: e.actor === "user" ? `我 → ${name(e.payload.to ?? e.payload.group)}` : name(e.actor),
+    内容: String(e.payload.text ?? e.payload.name ?? e.payload.note ?? "").slice(0, 120),
+    原因: e.reason ?? ""
+  }));
+}
+function checkArchive(a, chat) {
+  return scan(a, chat).items;
+}
+function repairArchive(a, chat) {
+  const { fix } = scan(a, chat);
+  for (const f of fix) f(a);
+  return fix.length;
+}
+
+// src/ui/report.ts
+function safeSettings(s) {
+  const copy = JSON.parse(JSON.stringify(s ?? {}));
+  for (const p of copy?.api?.profiles ?? []) if (p && typeof p === "object") p.key = p.key ? "（已去掉）" : "";
+  if (copy?.api) delete copy.api.key;
+  for (const k of Object.keys(copy)) if (typeof copy[k] === "string" && copy[k].length > 2e3) copy[k] = `（${copy[k].length} 字，已省略）`;
+  delete copy.stickerStore;
+  return copy;
+}
+function buildReport(phone, withRaw) {
+  const app = phone.app;
+  const g = globalThis;
+  const st = app.state;
+  const out = {
+    插件版本: VERSION,
+    时间: (/* @__PURE__ */ new Date()).toISOString(),
+    浏览器: navigator.userAgent,
+    屏幕: `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}`,
+    设备: { 触屏: "ontouchstart" in window || navigator.maxTouchPoints > 0, 横屏: window.innerWidth > window.innerHeight, 语言: navigator.language },
+    相关插件: {
+      酒馆助手: !!g.TavernHelper,
+      MVU: !!(g.Mvu ?? g.mvu),
+      别的气泡脚本: bubbleRenderer() ?? "没检测到"
+    },
+    存档: st ? { 记录数: st.events.length, 人物: Object.keys(st.people).length, 联系人: Object.keys(st.contacts).length, 检查: app.checkArchive().map((i) => `${i.level}：${i.text}`) } : "没有打开的聊天",
+    最近的请求: genLog().map((e) => ({
+      功能: e.feature,
+      时间: new Date(e.at).toLocaleString(),
+      用时秒: +(e.ms / 1e3).toFixed(1),
+      发出字数: e.system.length + e.user.length,
+      收到字数: e.raw.length,
+      结果: humanSummary(e),
+      ...e.results?.length ? { 明细: e.results.map((r) => `${r.type} ${r.outcome}${r.reason ? `：${r.reason}` : ""}`) } : {},
+      ...withRaw ? { 发出: `${e.system}
+
+${e.user}`, 收到: e.raw } : { 收到开头: e.raw.slice(0, 200) }
+    })),
+    最近的出错: recentErrors().map((x) => `${new Date(x.at).toLocaleString()} ${x.text}`),
+    待确认: st ? pendingRecords(st) : [],
+    设置: safeSettings(phone.settings),
+    手机存档: st ?? null
+  };
+  return JSON.stringify(out, null, 2);
+}
+function downloadReport(phone, withRaw) {
+  const text = buildReport(phone, withRaw);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = `小手机问题报告-${VERSION}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`;
+  document.body.append(a);
+  a.click();
+  setTimeout(() => (a.remove(), URL.revokeObjectURL(a.href)), 4e3);
 }
 
 // src/ui/charms.ts
@@ -10589,7 +10765,7 @@ var HELP = [
   ["出了问题", [
     "设置 → 写法 → 最近的生成：每次请求发了什么、模型回了什么、哪些被拦下以及原因（说成了人话）。",
     "写着“模型拒绝了这次请求”：是你用的模型因为正文或资料里的内容不肯写，不是程序没触发。可以换个模型，或者在 正文联动 → 显示高级设置 → 手机少带正文原文。",
-    "设置 → 数据与存储 → 导出问题报告：遇到不对劲时导出发给开发者（不含 API 密钥，默认不含正文全文）。",
+    "设置首页最下面、通知中心最下面都有“导出问题报告”：遇到不对劲时导出发给开发者（含手机存档；不含 API 密钥，默认不含正文全文）。",
     "升级插件后出了岔子：数据与存储 → 升级前的存档 → 恢复。",
     "设置 → 数据与存储 → 检查存档：找出零碎的坏记录，能修的一键修好。",
     "聊天太长：数据与存储 → 数据瘦身，把已经整理进记忆的旧聊天压缩掉。",
@@ -11694,6 +11870,17 @@ ${characterCards(4e3).map((c) => c.text).join("\n")}`);
               h("span", { class: "sp-chev" }, icon("chevron", 15))
             )
           )
+        )
+      ),
+      h(
+        "div",
+        { class: "sp-cells sp-grouped" },
+        h(
+          "button",
+          { class: "sp-cell sp-cell-row sp-set-cat", onclick: () => (downloadReport(phone, false), phone.toast("问题报告已导出（在浏览器的下载里）")) },
+          h("span", { class: "sp-set-cat-ic", style: { background: "#ff453a" } }, icon("box", 16)),
+          h("span", { class: "sp-cell-text" }, "导出问题报告"),
+          h("span", { class: "sp-cell-val" }, "遇到不对劲时发给开发者")
         )
       ),
       h(
@@ -20957,7 +21144,7 @@ function weatherView(phone) {
 }
 
 // src/core/jsonfix.ts
-function scan(s) {
+function scan2(s) {
   let out = "";
   const stack = [];
   let inString = false;
@@ -20998,7 +21185,7 @@ function tryParse(s) {
 function closeTruncated(s) {
   let cut = s;
   for (let i = 0; i < 40 && cut.length; i++) {
-    const sc = scan(cut);
+    const sc = scan2(cut);
     if (sc.inString) {
       const k2 = cut.lastIndexOf(",");
       if (k2 <= 0) break;
@@ -21030,7 +21217,7 @@ function looseJson(raw, opts = {}) {
     const body = t.slice(start2, end + 1);
     const r1 = tryParse(body);
     if (r1.ok) return r1.v;
-    const sc = scan(body);
+    const sc = scan2(body);
     const r2 = tryParse(tidy(sc.text));
     if (r2.ok) return r2.v;
   }
@@ -21095,78 +21282,6 @@ function cardAliases(text) {
   }
   for (const m of text.matchAll(/^\s*(?:nickname|nicknames|aliases?|别名|昵称|外号|称呼)\s*[:：]\s*(.+)$/gim)) add(m[1]);
   return [...new Set(out)].slice(0, 10);
-}
-
-// src/core/merge.ts
-function swapIds(node, map) {
-  if (typeof node === "string") return map.get(node) ?? node;
-  if (Array.isArray(node)) {
-    for (let i = 0; i < node.length; i++) node[i] = swapIds(node[i], map);
-    return node;
-  }
-  if (node && typeof node === "object") {
-    const o = node;
-    for (const k of Object.keys(o)) {
-      const v = swapIds(o[k], map);
-      const nk = map.get(k);
-      if (nk !== void 0) {
-        if (!(nk in o)) o[nk] = v;
-        delete o[k];
-      } else o[k] = v;
-    }
-    return o;
-  }
-  return node;
-}
-function userMergePerson(a, chat, opId, fromId, intoId) {
-  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
-  const from = a.people[fromId];
-  const into = a.people[intoId];
-  if (!from || !into) return { ok: false, reason: "人物不存在" };
-  if (fromId === intoId) return { ok: false, reason: "是同一个人" };
-  const said = new Set(
-    a.events.filter((e) => e.type === "dm.send" && e.actor === intoId && isEventEffective(a, e, chat)).map((e) => normText(String(e.payload.text ?? "")))
-  );
-  const moved = a.events.filter((e) => e.actor === fromId).map((e) => e.id);
-  delete a.people[fromId];
-  const map = /* @__PURE__ */ new Map([
-    [fromId, intoId],
-    [dmConvId(fromId), dmConvId(intoId)]
-  ]);
-  const top = a;
-  for (const k of Object.keys(top)) if (k !== "ops") top[k] = swapIds(top[k], map);
-  const conv = a.convs[dmConvId(intoId)];
-  if (conv) conv.id = dmConvId(intoId);
-  const forms = new Set([into.name, ...into.aliases, ...autoAliases(into.name)].map(normName));
-  const extra = [from.name, ...from.aliases].filter((n) => n && !forms.has(normName(n)) && !/^号码\s/.test(n));
-  into.aliases = [.../* @__PURE__ */ new Set([...into.aliases, ...extra])].slice(0, 10);
-  const movedSet = new Set(moved);
-  for (const e of a.events) {
-    if (!movedSet.has(e.id) || e.type !== "dm.send" || !isEventEffective(a, e, chat)) continue;
-    const t = normText(String(e.payload.text ?? ""));
-    if (!t) continue;
-    if (said.has(t)) a.revokedEvents.push(e.id);
-    else said.add(t);
-  }
-  if (a.contacts[intoId]) {
-    for (const e of a.events) if (movedSet.has(e.id) && e.payload.stranger) delete e.payload.stranger;
-  }
-  a.ops[opId] = `merge_${fromId}`;
-  return { ok: true, eventId: `merge_${fromId}`, duplicate: false };
-}
-function likelySame(a) {
-  const ps = Object.values(a.people).filter((p) => !p.status);
-  const out = [];
-  for (const p of ps)
-    for (const q of ps) {
-      if (p.id >= q.id) continue;
-      const pf = [p.name, ...p.aliases].map(normName);
-      const qf = [q.name, ...q.aliases].map(normName);
-      const ps2 = [p.name, ...p.aliases].flatMap(autoAliases).map(normName);
-      const qs2 = [q.name, ...q.aliases].flatMap(autoAliases).map(normName);
-      if (pf.some((x) => qf.includes(x) || qs2.includes(x)) || qf.some((x) => ps2.includes(x))) out.push([p.id, q.id]);
-    }
-  return out;
 }
 
 // src/core/storychat.ts
@@ -22305,97 +22420,6 @@ var rhythmMethods = {
     return { ok: true, eventId: "reply", duplicate: false };
   }
 };
-
-// src/core/check.ts
-function scan2(a, chat) {
-  const items = [];
-  const fix = [];
-  const add = (level, text, f) => {
-    items.push({ level, text });
-    if (f) fix.push(f);
-  };
-  const ids = /* @__PURE__ */ new Set();
-  let dup4 = 0;
-  let maxSeq = 0;
-  let outOfOrder = 0;
-  let prev = -Infinity;
-  for (const e of a.events) {
-    if (ids.has(e.id)) dup4++;
-    ids.add(e.id);
-    maxSeq = Math.max(maxSeq, e.seq);
-    if (e.seq < prev) outOfOrder++;
-    prev = e.seq;
-  }
-  if (dup4)
-    add("fix", `${dup4} 条记录重复了`, (d) => {
-      const seen = /* @__PURE__ */ new Set();
-      d.events = d.events.filter((e) => seen.has(e.id) ? false : (seen.add(e.id), true));
-    });
-  if (outOfOrder) add("fix", `${outOfOrder} 条记录顺序乱了`, (d) => void d.events.sort((x, y) => x.seq - y.seq));
-  if (a.seq < maxSeq) add("fix", "记录编号落后了（新记录可能会和旧的撞号）", (d) => void (d.seq = Math.max(d.seq, ...d.events.map((e) => e.seq))));
-  const people = new Set(Object.keys(a.people));
-  const groups = groupStates(a, chat);
-  const missingConvs = Object.values(a.convs).filter((c) => c.kind === "dm" ? !people.has(c.personId) : !groups.has(c.personId));
-  if (missingConvs.length)
-    add("fix", `${missingConvs.length} 个会话的人或群已经不在了`, (d) => {
-      for (const c of missingConvs) delete d.convs[c.id];
-    });
-  const missingContacts = Object.keys(a.contacts).filter((id) => !people.has(id));
-  if (missingContacts.length)
-    add("fix", `${missingContacts.length} 个联系人对应的人物已经删了`, (d) => {
-      for (const id of missingContacts) delete d.contacts[id];
-    });
-  const strayMemos = Object.keys(a.memos ?? {}).filter((id) => !people.has(id));
-  const strayStages = Object.keys(a.stages ?? {}).filter((id) => !people.has(id.replace(/@mem$/, "")));
-  const strayLater = (a.later ?? []).filter((x) => x.scope.personId && !people.has(x.scope.personId) || x.scope.groupId && !groups.has(x.scope.groupId));
-  const strayGames = (a.games ?? []).filter((g) => !people.has(g.with));
-  const stray = strayMemos.length + strayStages.length + strayLater.length + strayGames.length;
-  if (stray)
-    add("fix", `${stray} 条记忆、关系阶段、待回复、小游戏属于已经删掉的人`, (d) => {
-      for (const id of strayMemos) delete d.memos[id];
-      for (const id of strayStages) delete d.stages[id];
-      d.later = (d.later ?? []).filter((x) => !strayLater.includes(x));
-      d.games = (d.games ?? []).filter((g) => !strayGames.includes(g));
-    });
-  const deadRefs = a.deletedEvents.filter((id) => !ids.has(id)).length + a.revokedEvents.filter((id) => !ids.has(id)).length;
-  if (deadRefs)
-    add("fix", `${deadRefs} 条“已删除 / 已撤销”标记指向的记录已经不在了`, (d) => {
-      d.deletedEvents = d.deletedEvents.filter((id) => ids.has(id));
-      d.revokedEvents = d.revokedEvents.filter((id) => ids.has(id));
-    });
-  const deadOps = Object.entries(a.ops).filter(([, id]) => !ids.has(id) && id.startsWith("ev_")).length;
-  if (deadOps > 50)
-    add("fix", `${deadOps} 条防重复记录已经没用了（占地方）`, (d) => {
-      for (const [k, id] of Object.entries(d.ops)) if (!ids.has(id) && id.startsWith("ev_")) delete d.ops[k];
-    });
-  const dt = a.dating;
-  if (dt) {
-    const prof = new Set(dt.profiles.map((p) => p.id));
-    const lost = dt.matches.filter((m) => !prof.has(m.id));
-    if (lost.length) add("fix", `心动里 ${lost.length} 个配对找不到对方的资料`, (d) => void (d.dating.matches = d.dating.matches.filter((m) => prof.has(m.id))));
-    const oldMeet = dt.matches.filter((m) => m.meet && m.meet.t === void 0).length;
-    if (oldMeet) add("info", `心动里 ${oldMeet} 个约定是旧版本记的，只有原话没有具体时间（下次约的会有）`);
-  }
-  for (const [x, y] of likelySame(a).slice(0, 5)) {
-    const px = a.people[x], py = a.people[y];
-    const stranger = !a.contacts[x] ? px : !a.contacts[y] ? py : null;
-    add("info", `「${px.name}」和「${py.name}」可能是同一个人${stranger ? `：在消息里打开「${stranger.name}」的对话，点上方的“这是……”就能合并` : "（名字的简称对得上）"}`);
-  }
-  const noMemoLong = Object.keys(a.people).filter((id) => !a.memos?.[id] && a.events.filter((e) => e.actor === id && e.type === "dm.send").length > 60).length;
-  if (noMemoLong) add("info", `${noMemoLong} 个人聊了很多但还没有“TA 记得的事”（开着自动整理的话会慢慢补上）`);
-  const size = archiveBytes(a);
-  add(size > 3 * 1024 * 1024 ? "info" : "ok", `大小 ${fmtBytes(size)}，${a.events.length} 条记录${size > 3 * 1024 * 1024 ? "，有点大了，可以用“数据瘦身”压缩旧聊天" : ""}`);
-  if (!items.some((i) => i.level === "fix")) items.unshift({ level: "ok", text: "没发现要修的问题" });
-  return { items, fix };
-}
-function checkArchive(a, chat) {
-  return scan2(a, chat).items;
-}
-function repairArchive(a, chat) {
-  const { fix } = scan2(a, chat);
-  for (const f of fix) f(a);
-  return fix.length;
-}
 
 // src/app/memo.ts
 var lastCheck = 0;
@@ -23657,6 +23681,7 @@ function toggleNotices(phone) {
           } }, icon("close", 12))
         )
       ) : [h("div", { class: "sp-nc-empty" }, icon("bell", 28), h("span", null, all.length ? "都清除了" : "没有新通知"))],
+      h("button", { class: "sp-nc-report", title: "版本、设备、最近的请求和出错、待确认的记录、手机存档，打成一个文件（不含 API 密钥）", onclick: () => (downloadReport(phone, false), phone.toast("问题报告已导出（在浏览器的下载里）")) }, "有问题？导出问题报告"),
       h("div", { class: "sp-nc-grip", onclick: () => closeNotices() })
     );
   };

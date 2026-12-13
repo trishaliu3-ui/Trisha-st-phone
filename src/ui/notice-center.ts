@@ -16,6 +16,7 @@ import { saveSettings } from '../host/st.ts';
 import { h, icon } from './dom.ts';
 import type { Phone } from './phone.ts';
 import { openConversation } from './apps.ts';
+import { downloadReport } from './report.ts';
 
 type Glyph = Parameters<typeof icon>[0];
 
@@ -125,6 +126,7 @@ export function toggleNotices(phone: Phone): void {
             ),
           )
         : [h('div', { class: 'sp-nc-empty' }, icon('bell', 28), h('span', null, all.length ? '都清除了' : '没有新通知'))]),
+      h('button', { class: 'sp-nc-report', title: '版本、设备、最近的请求和出错、待确认的记录、手机存档，打成一个文件（不含 API 密钥）', onclick: () => (downloadReport(phone, false), phone.toast('问题报告已导出（在浏览器的下载里）')) }, '有问题？导出问题报告'),
       h('div', { class: 'sp-nc-grip', onclick: () => closeNotices() }),
     );
   };
