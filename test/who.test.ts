@@ -215,3 +215,14 @@ test('1.5 顺序：你那句还在待确认，TA 的回复先压着；确认后�
   const r2 = applyProposals(a, [{ ref: 'z2', type: 'dm.send', kind: 'new', origin: 'extracted', actor: zhou.id, to: 'user', content: { text: '睡了吗' } }] as never, c);
   assert.equal(r2[0]!.outcome, 'committed');
 });
+
+test('1.6 表情：库里没有就挑意思接近的；实在没有显示“[表情：名字]”', async () => {
+  const { matchSticker, richFromProposal, richLabel } = await import('../src/core/wechat.ts');
+  const lib = [{ id: 's1', meaning: '撒娇' }, { id: 's2', meaning: '哈哈大笑' }, { id: 's3', meaning: '晚安' }] as never[];
+  assert.equal((matchSticker('讨好', lib) as { id: string } | undefined)?.id, 's1');
+  assert.equal((matchSticker('偷笑', lib) as { id: string } | undefined)?.id, 's2');
+  assert.equal(matchSticker('翻白眼', lib), undefined);
+  const r = richFromProposal({ sticker: '翻白眼' } as never, lib)!;
+  assert.equal(r.kind, 'sticker');
+  assert.equal(richLabel({ kind: 'sticker', text: r.text }, false), '[表情：翻白眼]');
+});

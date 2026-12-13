@@ -302,11 +302,11 @@ function convView(ref: ConvRef) {
         const box = h('div', { class: 'sp-sticker sp-sticker-img', title: m.text });
         void imageUrl(m.sticker).then(u => {
           if (u) box.style.backgroundImage = `url("${u}")`;
-          else box.replaceChildren(h('span', { class: 'sp-sticker-text' }, `[${m.text}]`));
+          else box.replaceChildren(h('span', { class: 'sp-sticker-text' }, `[表情：${m.text}]`));
         });
         return box;
       }
-      return h('div', { class: 'sp-sticker sp-sticker-text' }, `[表情] ${m.text}`);
+      return h('div', { class: 'sp-sticker sp-sticker-text', title: '表情库里没有这个表情' }, m.text ? `[表情：${m.text}]` : '[表情]');
     };
 
     const voiceEl = (m: DisplayMessage) => {
@@ -565,7 +565,7 @@ function convView(ref: ConvRef) {
       replyBar.classList.toggle('sp-hidden', !m);
       if (m) {
         const s = app.state!;
-        const t = m.kind === 'text' ? m.text : m.kind === 'image' ? '[图片]' : m.kind === 'voice' ? '[语音]' : m.kind === 'sticker' ? '[表情]' : `[位置] ${m.text}`;
+        const t = m.kind === 'text' ? m.text : m.kind === 'image' ? '[图片]' : m.kind === 'voice' ? '[语音]' : m.kind === 'sticker' ? (m.text ? `[表情：${m.text}]` : '[表情]') : `[位置] ${m.text}`;
         replyBar.replaceChildren(h('span', null, `${displayName(s, m.actor)}：${t}`), h('button', { 'aria-label': '取消引用', onclick: () => setReply(null) }, icon('close', 14)));
         input.focus();
       }

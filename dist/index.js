@@ -275,10 +275,33 @@ function shareLabel(sh) {
 function voiceSeconds(text) {
   return Math.max(1, Math.min(60, Math.round(Array.from(text).length / 4)));
 }
+var STICKER_FAMILIES = [
+  ["讨好", "撒娇", "求求", "拜托", "可怜", "卖萌", "乖巧", "眨眼", "求你"],
+  ["开心", "高兴", "哈哈", "大笑", "笑", "嘿嘿", "得意", "耶", "快乐", "偷笑"],
+  ["生气", "愤怒", "哼", "气死", "不爽", "炸毛", "发火", "凶"],
+  ["哭", "难过", "委屈", "伤心", "大哭", "泪", "呜呜", "心碎"],
+  ["害羞", "脸红", "羞", "捂脸", "不好意思"],
+  ["无语", "尴尬", "汗", "流汗", "沉默", "翻白眼", "呆"],
+  ["震惊", "惊讶", "吃惊", "惊", "啊这", "目瞪口呆"],
+  ["晚安", "睡觉", "困", "打哈欠", "睡了"],
+  ["爱你", "比心", "亲亲", "么么哒", "抱抱", "喜欢", "心动", "贴贴"],
+  ["疑惑", "问号", "不懂", "啥", "黑人问号", "迷惑"],
+  ["点赞", "好的", "ok", "收到", "赞", "没问题", "可以"],
+  ["再见", "拜拜", "溜了", "走了"],
+  ["加油", "冲", "奋斗", "打气"],
+  ["谢谢", "感谢", "谢啦", "抱拳"]
+];
+function family(word) {
+  const w = word.toLowerCase();
+  return STICKER_FAMILIES.findIndex((f) => f.some((x) => w === x || x.length >= 2 && w.includes(x)));
+}
 function matchSticker(meaning, lib) {
   const m = meaning.trim();
   if (!m) return void 0;
-  return lib.find((s) => s.meaning === m) ?? lib.find((s) => s.meaning.includes(m) || m.includes(s.meaning));
+  const exact = lib.find((s) => s.meaning === m) ?? lib.find((s) => s.meaning.includes(m) || m.includes(s.meaning));
+  if (exact) return exact;
+  const f = family(m);
+  return f < 0 ? void 0 : lib.find((s) => family(s.meaning) === f);
 }
 function richFromProposal(c, stickers = [], resolve) {
   if (!c) return null;
@@ -318,7 +341,7 @@ function richLabel(payload, forModel = true) {
     case "location":
       return `[位置：${t}]`;
     case "sticker":
-      return forModel ? `[表情：${t}]` : "[表情]";
+      return t ? `[表情：${t}]` : "[表情]";
     case "share": {
       const sh = payload.share;
       return sh ? forModel ? shareLabel(sh) : `[${SHARE_SOURCES[sh.source] ?? "分享"}] ${sh.title}` : t;
@@ -2198,7 +2221,7 @@ function preview(m, cur2 = "¥") {
   if (m.kind === "image") return "[图片]";
   if (m.kind === "voice") return `[语音] ${m.duration ?? 1}″`;
   if (m.kind === "location") return `[位置] ${m.text}`;
-  if (m.kind === "sticker") return "[表情]";
+  if (m.kind === "sticker") return m.text ? `[表情：${m.text}]` : "[表情]";
   if (m.kind === "share") return `[分享] ${m.share?.title ?? m.text}`;
   if (m.kind === "redpacket") return `[红包] ${m.packet?.note ?? m.text}`;
   if (m.kind === "transfer") return `[转账] ${cur2}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
@@ -15543,11 +15566,11 @@ function convView(ref) {
         const box = h("div", { class: "sp-sticker sp-sticker-img", title: m.text });
         void imageUrl(m.sticker).then((u) => {
           if (u) box.style.backgroundImage = `url("${u}")`;
-          else box.replaceChildren(h("span", { class: "sp-sticker-text" }, `[${m.text}]`));
+          else box.replaceChildren(h("span", { class: "sp-sticker-text" }, `[表情：${m.text}]`));
         });
         return box;
       }
-      return h("div", { class: "sp-sticker sp-sticker-text" }, `[表情] ${m.text}`);
+      return h("div", { class: "sp-sticker sp-sticker-text", title: "表情库里没有这个表情" }, m.text ? `[表情：${m.text}]` : "[表情]");
     };
     const voiceEl = (m) => {
       const d = m.duration ?? 1;
@@ -15792,7 +15815,7 @@ function convView(ref) {
       replyBar.classList.toggle("sp-hidden", !m);
       if (m) {
         const s = app.state;
-        const t = m.kind === "text" ? m.text : m.kind === "image" ? "[图片]" : m.kind === "voice" ? "[语音]" : m.kind === "sticker" ? "[表情]" : `[位置] ${m.text}`;
+        const t = m.kind === "text" ? m.text : m.kind === "image" ? "[图片]" : m.kind === "voice" ? "[语音]" : m.kind === "sticker" ? m.text ? `[表情：${m.text}]` : "[表情]" : `[位置] ${m.text}`;
         replyBar.replaceChildren(h("span", null, `${displayName(s, m.actor)}：${t}`), h("button", { "aria-label": "取消引用", onclick: () => setReply(null) }, icon("close", 14)));
         input.focus();
       }
@@ -22632,7 +22655,7 @@ var PhoneApp = class _PhoneApp {
     if (lines.length) {
       try {
         parsedChat = await store.commit((d) => {
-          const c = { chat: chatView(), source: { kind: "reply", requestId: newId("rq"), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), storyText: stripThinking(rawReply), ...userInputEarly !== void 0 ? { userInput: userInputEarly } : {} };
+          const c = { chat: chatView(), source: { kind: "reply", requestId: newId("rq"), anchor }, limits: { ...DEFAULT_LIMITS, maxMessages: 30 }, now: Date.now(), storyText: stripThinking(rawReply), stickers: allStickers(this.settings), ...userInputEarly !== void 0 ? { userInput: userInputEarly } : {} };
           const props = chatLineProposals(d, c.chat, lines, names());
           if (!props.length) return { changed: false, value: 0 };
           const r = applyProposals(d, props, c);

@@ -59,10 +59,35 @@ export function voiceSeconds(text: string): number {
 }
 
 /** 按含义找表情：完全相同优先，其次互相包含 */
+/** 意思相近的表情（表情库里没有原词时，从同一组里挑一个） */
+const STICKER_FAMILIES: string[][] = [
+  ['讨好', '撒娇', '求求', '拜托', '可怜', '卖萌', '乖巧', '眨眼', '求你'],
+  ['开心', '高兴', '哈哈', '大笑', '笑', '嘿嘿', '得意', '耶', '快乐', '偷笑'],
+  ['生气', '愤怒', '哼', '气死', '不爽', '炸毛', '发火', '凶'],
+  ['哭', '难过', '委屈', '伤心', '大哭', '泪', '呜呜', '心碎'],
+  ['害羞', '脸红', '羞', '捂脸', '不好意思'],
+  ['无语', '尴尬', '汗', '流汗', '沉默', '翻白眼', '呆'],
+  ['震惊', '惊讶', '吃惊', '惊', '啊这', '目瞪口呆'],
+  ['晚安', '睡觉', '困', '打哈欠', '睡了'],
+  ['爱你', '比心', '亲亲', '么么哒', '抱抱', '喜欢', '心动', '贴贴'],
+  ['疑惑', '问号', '不懂', '啥', '黑人问号', '迷惑'],
+  ['点赞', '好的', 'ok', '收到', '赞', '没问题', '可以'],
+  ['再见', '拜拜', '溜了', '走了'],
+  ['加油', '冲', '奋斗', '打气'],
+  ['谢谢', '感谢', '谢啦', '抱拳'],
+];
+function family(word: string): number {
+  const w = word.toLowerCase();
+  return STICKER_FAMILIES.findIndex(f => f.some(x => w === x || (x.length >= 2 && w.includes(x))));
+}
+
 export function matchSticker(meaning: string, lib: StickerDef[]): StickerDef | undefined {
   const m = meaning.trim();
   if (!m) return undefined;
-  return lib.find(s => s.meaning === m) ?? lib.find(s => s.meaning.includes(m) || m.includes(s.meaning));
+  const exact = lib.find(s => s.meaning === m) ?? lib.find(s => s.meaning.includes(m) || m.includes(s.meaning));
+  if (exact) return exact;
+  const f = family(m);
+  return f < 0 ? undefined : lib.find(s => family(s.meaning) === f);
 }
 
 /** 把模型给的 content 转成消息内容；没有内容返回 null */
@@ -109,7 +134,7 @@ export function richLabel(payload: Record<string, unknown>, forModel = true): st
     case 'location':
       return `[位置：${t}]`;
     case 'sticker':
-      return forModel ? `[表情：${t}]` : '[表情]';
+      return t ? `[表情：${t}]` : '[表情]';
     case 'share': {
       const sh = payload.share as ShareContent | undefined;
       return sh ? (forModel ? shareLabel(sh) : `[${SHARE_SOURCES[sh.source] ?? '分享'}] ${sh.title}`) : t;

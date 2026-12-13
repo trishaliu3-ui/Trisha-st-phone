@@ -75,7 +75,7 @@ function preview(m: DisplayMessage, cur = '¥'): string {
   if (m.kind === 'image') return '[图片]';
   if (m.kind === 'voice') return `[语音] ${m.duration ?? 1}″`;
   if (m.kind === 'location') return `[位置] ${m.text}`;
-  if (m.kind === 'sticker') return '[表情]';
+  if (m.kind === 'sticker') return m.text ? `[表情：${m.text}]` : '[表情]';
   if (m.kind === 'share') return `[分享] ${m.share?.title ?? m.text}`;
   if (m.kind === 'redpacket') return `[红包] ${m.packet?.note ?? m.text}`;
   if (m.kind === 'transfer') return `[转账] ${cur}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
