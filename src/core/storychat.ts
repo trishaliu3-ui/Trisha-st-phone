@@ -8,7 +8,7 @@ import type { Proposal } from './protocol.ts';
 import { groupStates } from './social.ts';
 import type { ChatLine } from './storytext.ts';
 import type { Archive } from './types.ts';
-import { findPerson } from './who.ts';
+import { findPerson, normText } from './who.ts';
 
 export function chatLineProposals(a: Archive, chat: ChatView, lines: ChatLine[], names: { user: string; char: string }): Proposal[] {
   const norm = (s: string) => s.trim().toLowerCase();
@@ -30,7 +30,7 @@ export function chatLineProposals(a: Archive, chat: ChatView, lines: ChatLine[],
     a.events
       .filter(e => (e.type === 'dm.send' || e.type === 'group.send') && isEventEffective(a, e, chat))
       .slice(-80)
-      .map(e => `${e.actor}|${String(e.payload.text ?? '').trim()}`),
+      .map(e => `${e.actor}|${normText(String(e.payload.text ?? ''))}`),
   );
   const out: Proposal[] = [];
   /** 还不是人物的发送者（刚出场的人、没存的号码）：先建人物，消息放进陌生人 */
@@ -71,7 +71,7 @@ export function chatLineProposals(a: Archive, chat: ChatView, lines: ChatLine[],
       continue;
     }
     if (l.type === 'redpacket' || l.type === '红包') continue; // 没有金额，记不了
-    const key = `${from}|${text}`;
+    const key = `${from}|${normText(text)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const content =

@@ -130,3 +130,30 @@ test('1.2 合并：外号记成别名，下次正文直接认出', async () => {
   assert.deepEqual(a.people[lin.id]!.aliases, ['阿澈']);
   assert.equal(findOne(a, '阿澈'), lin.id);
 });
+
+test('1.3 去重：括号全角半角、标点不同也算同一句；不管记在哪个名字下；人物的短句照常', () => {
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', toby.id);
+  const send = (actor: string, text: string, origin = 'extracted', ref = 'x') =>
+    applyProposals(a, [{ ref, type: 'dm.send', kind: 'new', origin, actor, to: 'user', content: { text } }] as never, ctx(reply))[0]!;
+  assert.equal(send(toby.id, '我到楼下了（快点）').outcome, 'committed');
+  assert.equal(send(toby.id, '我到楼下了(快点)!').outcome, 'noop');
+  // 陌生人用另一个名字又发了同一句较长的话
+  const stranger = userCreatePerson(a, { name: '楼下那个人', summary: '' }) as Person;
+  assert.equal(send(stranger.id, '我到楼下了 (快点)').outcome, 'noop');
+  // 人物在手机上连着回“嗯”是正常的
+  assert.equal(send(toby.id, '嗯', 'npc_initiative', 'a').outcome, 'committed');
+  assert.equal(send(toby.id, '嗯', 'npc_initiative', 'b').outcome, 'committed');
+  // 正文里提取到的短句重复才去掉
+  assert.equal(send(toby.id, '嗯。', 'extracted', 'c').outcome, 'noop');
+});
+
+test('1.3 去重：固定格式聊天行里标点不同的同一句不再记', () => {
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', toby.id);
+  applyProposals(a, [{ ref: 'm', type: 'dm.send', kind: 'new', origin: 'extracted', actor: toby.id, to: 'user', content: { text: '明天见（别迟到）' } }] as never, ctx(reply));
+  const ps = chatLineProposals(a, chat, [{ type: 'text', from: '托比', to: '小雨', content: '明天见(别迟到)', extra: '', time: '' }] as never, { user: '小雨', char: '青川高中' });
+  assert.equal(ps.length, 0);
+});

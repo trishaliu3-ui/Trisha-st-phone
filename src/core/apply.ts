@@ -1,4 +1,4 @@
-import { findPerson } from './who.ts';
+import { findPerson, normText } from './who.ts';
 import { asleepFor, maxLen, maxPerReply } from './online.ts';
 import { HARD_MAX, splitMessage } from './long-msg.ts';
 import { likedSongs, resolveShare, type ShareCatalog } from './share-ref.ts';
@@ -427,6 +427,23 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
           if (p.to !== undefined && p.to !== 'user') return done('rejected', { reason: '首版只支持人物发给玩家的私聊' });
           personId = pid;
           actor = pid;
+        }
+
+        // 去重：同一个人、同一段对话里，最近说过同样的话（标点、括号、空白不算）就不再记一遍。
+        // 发消息的是陌生人时，最近通讯录里有人说过一模一样的较长的话，也当作同一句（多半是正文用另一个名字又写了一遍）
+        {
+          const t = normText(text);
+          if (t) {
+            const recent = a.events.filter(e => e.type === 'dm.send' && isEventEffective(a, e, ctx.chat)).slice(-40);
+            const same = recent.find(e => {
+              if (normText(String(e.payload.text ?? '')) !== t) return false;
+              if (actor === 'user') return e.actor === 'user' && e.payload.to === personId;
+              // 人物自己在手机上回“嗯”“好”很正常，短句只在从正文提取时去重
+              if (e.actor === actor) return p.origin === 'extracted' || t.length >= 6;
+              return !a.contacts[personId] && e.actor !== 'user' && t.length >= 6 && recent.indexOf(e) >= recent.length - 20;
+            });
+            if (same) return done('noop', { eventId: same.id, reason: '同一句已经记过了' });
+          }
         }
 
         const contact = a.contacts[personId];

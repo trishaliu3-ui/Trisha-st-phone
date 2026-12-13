@@ -3906,6 +3906,19 @@ function applyProposals(a, proposals, ctx2) {
           personId = pid;
           actor = pid;
         }
+        {
+          const t = normText(text);
+          if (t) {
+            const recent = a.events.filter((e) => e.type === "dm.send" && isEventEffective(a, e, ctx2.chat)).slice(-40);
+            const same2 = recent.find((e) => {
+              if (normText(String(e.payload.text ?? "")) !== t) return false;
+              if (actor === "user") return e.actor === "user" && e.payload.to === personId;
+              if (e.actor === actor) return p.origin === "extracted" || t.length >= 6;
+              return !a.contacts[personId] && e.actor !== "user" && t.length >= 6 && recent.indexOf(e) >= recent.length - 20;
+            });
+            if (same2) return done("noop", { eventId: same2.id, reason: "同一句已经记过了" });
+          }
+        }
         const contact = a.contacts[personId];
         const stranger = !contact;
         if (stranger && !(p.origin === "extracted" || strangerThread(a, ctx2.chat, personId))) return done("rejected", { reason: "双方还不是联系人" });
@@ -21119,7 +21132,7 @@ function chatLineProposals(a, chat, lines, names2) {
   const groups = [...groupStates(a, chat).values()];
   const group = (n) => groups.find((g) => norm2(g.name) === norm2(n) && g.userIn)?.id;
   const seen = new Set(
-    a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat)).slice(-80).map((e) => `${e.actor}|${String(e.payload.text ?? "").trim()}`)
+    a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat)).slice(-80).map((e) => `${e.actor}|${normText(String(e.payload.text ?? ""))}`)
   );
   const out = [];
   const fresh = /* @__PURE__ */ new Map();
@@ -21158,7 +21171,7 @@ function chatLineProposals(a, chat, lines, names2) {
       continue;
     }
     if (l.type === "redpacket" || l.type === "红包") continue;
-    const key = `${from}|${text}`;
+    const key = `${from}|${normText(text)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const content = l.type === "voice" || l.type === "语音" ? { voice: text } : l.type === "image" || l.type === "图片" ? { image: text } : l.type === "sticker" || l.type === "表情" ? { sticker: text } : l.type === "location" || l.type === "位置" ? { location: text } : l.type === "file" ? { text: `[文件] ${text}` } : l.type === "video" ? { text: `[视频] ${text}` } : l.type === "gift" ? { text: `[礼物] ${text}` } : { text };
