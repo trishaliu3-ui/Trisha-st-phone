@@ -1,7 +1,7 @@
 /**
  * 会话页（私聊 / 群聊）：气泡、长按菜单、表情、语音、位置、红包、转账卡片、拍一拍。
  */
-import { ask } from './confirm.ts';
+import { ask, choose } from './confirm.ts';
 import { deleteChooser } from './delete-menu.ts';
 import { stickerStoreView } from './sticker-store.ts';
 import { newId } from '../core/archive.ts';
@@ -90,6 +90,23 @@ function convView(ref: ConvRef) {
     const note = h('div', { class: 'sp-blocked sp-hidden' });
     /** 陌生人对话：TA 不在你的通讯录里（可以回，也可以存为联系人） */
     const strangerBar = h('div', { class: 'sp-stranger-bar sp-hidden' });
+    /** “这是……”：陌生人其实是通讯录里的人（正文用了简称、外号），把消息并过去 */
+    const thisIs = async () => {
+      const s0 = app.state;
+      if (!s0) return;
+      const me = s0.people[ref.id];
+      const guess = me ? findOne({ ...s0, people: Object.fromEntries(Object.entries(s0.people).filter(([id]) => id !== ref.id)) }, me.name) : undefined;
+      const options = Object.values(s0.people)
+        .filter(p => p.id !== ref.id && !p.status)
+        .sort((x, y) => Number(y.id === guess) - Number(x.id === guess) || Number(!!s0.contacts[y.id]) - Number(!!s0.contacts[x.id]))
+        .map(p => ({ label: displayName(s0, p.id), sub: p.id === guess ? '名字对得上' : s0.contacts[p.id] ? '通讯录里' : undefined, value: p.id }));
+      if (!options.length) return phone.toast('通讯录里还没有别人');
+      const into = await choose('这是谁？', options, '选中的人会收下这里的消息，这个陌生人会被删掉；同一句话不会出现两遍');
+      if (!into) return;
+      const r = await app.mergePerson(ref.id, into);
+      phone.toast(r.ok ? `已并到「${displayName(app.state ?? s0, into)}」` : r.reason);
+      if (r.ok) back();
+    };
     const menu = h('div', { class: 'sp-menu sp-hidden', role: 'menu' });
     const replyBar = h('div', { class: 'sp-replybar sp-hidden' });
     let replyTo: string | undefined;
@@ -915,6 +932,7 @@ function convView(ref: ConvRef) {
         if (stranger && !strangerBar.childElementCount)
           strangerBar.replaceChildren(
             h('span', null, `${s.people[ref.id]?.name && strangerTitle(s as Archive, app.chat(), ref.id) !== s.people[ref.id]!.name ? `自称「${s.people[ref.id]!.name}」· ` : ''}不在你的通讯录里`),
+            h('button', { class: 'sp-mini-btn sp-btn-plain', onclick: () => void thisIs() }, '这是……'),
             h('button', { class: 'sp-mini-btn', onclick: async () => { const r = await app.addContact(ref.id); phone.toast(r.ok ? '已存进通讯录' : r.reason); strangerBar.replaceChildren(); update(); } }, '存为联系人'),
           );
       }

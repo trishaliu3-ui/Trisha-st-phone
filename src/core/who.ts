@@ -15,6 +15,14 @@ export function normName(s: string): string {
     .replace(/[\s·・•.,，。、'"“”‘’「」『』()（）\[\]【】<>《》_\-—~～!！?？:：;；]/g, '');
 }
 
+/** 比较两句话是不是同一句：统一全角半角、中英文标点、括号、空白（任务 1.3 也用） */
+export function normText(s: string): string {
+  return String(s ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]/gu, '');
+}
+
 const COMPOUND_SURNAMES = ['欧阳', '司马', '上官', '诸葛', '东方', '皇甫', '尉迟', '公孙', '慕容', '长孙', '宇文', '司徒', '令狐', '夏侯', '轩辕', '端木', '独孤', '南宫', '西门', '百里', '呼延', '澹台', '钟离'];
 const CJK = /^[㐀-鿿]+$/;
 

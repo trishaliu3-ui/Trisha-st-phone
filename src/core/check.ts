@@ -4,6 +4,7 @@
  */
 import type { ChatView } from './archive.ts';
 import { archiveBytes, fmtBytes } from './compact.ts';
+import { likelySame } from './merge.ts';
 import { groupStates } from './social.ts';
 import type { Archive } from './types.ts';
 
@@ -87,6 +88,11 @@ function scan(a: Archive, chat: ChatView): Found {
     if (lost.length) add('fix', `心动里 ${lost.length} 个配对找不到对方的资料`, d => void (d.dating!.matches = d.dating!.matches.filter(m => prof.has(m.id))));
     const oldMeet = dt.matches.filter(m => m.meet && m.meet.t === undefined).length;
     if (oldMeet) add('info', `心动里 ${oldMeet} 个约定是旧版本记的，只有原话没有具体时间（下次约的会有）`);
+  }
+  for (const [x, y] of likelySame(a).slice(0, 5)) {
+    const px = a.people[x]!, py = a.people[y]!;
+    const stranger = !a.contacts[x] ? px : !a.contacts[y] ? py : null;
+    add('info', `「${px.name}」和「${py.name}」可能是同一个人${stranger ? `：在消息里打开「${stranger.name}」的对话，点上方的“这是……”就能合并` : '（名字的简称对得上）'}`);
   }
   const noMemoLong = Object.keys(a.people).filter(id => !a.memos?.[id] && a.events.filter(e => e.actor === id && e.type === 'dm.send').length > 60).length;
   if (noMemoLong) add('info', `${noMemoLong} 个人聊了很多但还没有“TA 记得的事”（开着自动整理的话会慢慢补上）`);

@@ -90,3 +90,43 @@ test('固定格式聊天行用简称：认出是已有联系人，不新建陌�
   assert.equal(ps.filter(p => p.type === 'person.create').length, 0);
   assert.equal(ps[0]!.actor, toby.id);
 });
+
+test('1.2 合并：陌生人“这是……”已有联系人，消息并过去、重复那句作废、多出的人删掉、叫法记成别名', async () => {
+  const { userMergePerson } = await import('../src/core/merge.ts');
+  const { checkArchive } = await import('../src/core/check.ts');
+  const { convMessages } = await import('../src/core/views.ts');
+  const { dmConvId, userSendDm } = await import('../src/core/apply.ts');
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', toby.id);
+  applyProposals(a, [{ ref: 'm0', type: 'dm.send', kind: 'new', origin: 'extracted', actor: toby.id, to: 'user', content: { text: '我到楼下了（快点）' } }] as never, ctx(reply));
+  // 旧版本留下的：简称建成了另一个人（陌生人），同一句话又进来一遍，只是括号变了
+  const dupe = userCreatePerson(a, { name: '托比', summary: '正文里发来消息的人' }) as Person;
+  a.events.push({ ...a.events.at(-1)!, id: 'ev_dupe', seq: ++a.seq, actor: dupe.id, payload: { to: 'user', text: '我到楼下了(快点)', stranger: true } });
+  a.events.push({ ...a.events.at(-1)!, id: 'ev_new', seq: ++a.seq, actor: dupe.id, payload: { to: 'user', text: '外面好冷', stranger: true } });
+  userSendDm(a, ctx(), 'u1', dupe.id, '马上');
+  assert.ok(checkArchive(a, chat).some(i => /可能是同一个人[\s\S]*这是……/.test(i.text)));
+  const r = userMergePerson(a, chat, 'mg1', dupe.id, toby.id);
+  assert.equal(r.ok, true);
+  assert.equal(a.people[dupe.id], undefined);
+  assert.equal(a.convs[dmConvId(dupe.id)], undefined);
+  const texts = convMessages(a, chat, dmConvId(toby.id)).map(m => m.text);
+  assert.deepEqual(texts.filter(t => /楼下/.test(t)).length, 1);
+  assert.ok(texts.includes('外面好冷'));
+  assert.ok(texts.includes('马上'));
+  assert.equal(a.events.find(e => e.id === 'ev_new')!.payload.stranger, undefined);
+  // “托比”本来就是自动简称，不用另记；再来一次是重复操作
+  assert.ok(!a.people[toby.id]!.aliases.includes('托比'));
+  assert.equal((userMergePerson(a, chat, 'mg1', dupe.id, toby.id) as { duplicate: boolean }).duplicate, true);
+  assert.ok(!checkArchive(a, chat).some(i => /可能是同一个人/.test(i.text)));
+});
+
+test('1.2 合并：外号记成别名，下次正文直接认出', async () => {
+  const { userMergePerson } = await import('../src/core/merge.ts');
+  const a = createArchive('i');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  const nick = userCreatePerson(a, { name: '阿澈', summary: '' }) as Person;
+  assert.equal(userMergePerson(a, chat, 'mg', nick.id, lin.id).ok, true);
+  assert.deepEqual(a.people[lin.id]!.aliases, ['阿澈']);
+  assert.equal(findOne(a, '阿澈'), lin.id);
+});

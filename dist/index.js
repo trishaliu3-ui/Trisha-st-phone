@@ -58,6 +58,9 @@ var SHOP_BASE = LIST.map(([name, yuan, shop, category, desc, image, imgq, tags, 
 function normName(s) {
   return String(s ?? "").normalize("NFKC").toLowerCase().replace(/^[@＠]+/, "").replace(/[\s·・•.,，。、'"“”‘’「」『』()（）\[\]【】<>《》_\-—~～!！?？:：;；]/g, "");
 }
+function normText(s) {
+  return String(s ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+}
 var COMPOUND_SURNAMES = ["欧阳", "司马", "上官", "诸葛", "东方", "皇甫", "尉迟", "公孙", "慕容", "长孙", "宇文", "司徒", "令狐", "夏侯", "轩辕", "端木", "独孤", "南宫", "西门", "百里", "呼延", "澹台", "钟离"];
 var CJK = /^[㐀-鿿]+$/;
 function autoAliases(name) {
@@ -15322,6 +15325,19 @@ function convView(ref) {
     const voiceBtn = h("button", { class: "sp-round-btn", "aria-label": "语音", title: "切换语音消息（发送后显示为语音，内容作为转写）" }, icon("mic", 20));
     const note = h("div", { class: "sp-blocked sp-hidden" });
     const strangerBar = h("div", { class: "sp-stranger-bar sp-hidden" });
+    const thisIs = async () => {
+      const s0 = app.state;
+      if (!s0) return;
+      const me = s0.people[ref.id];
+      const guess = me ? findOne({ ...s0, people: Object.fromEntries(Object.entries(s0.people).filter(([id]) => id !== ref.id)) }, me.name) : void 0;
+      const options = Object.values(s0.people).filter((p) => p.id !== ref.id && !p.status).sort((x, y) => Number(y.id === guess) - Number(x.id === guess) || Number(!!s0.contacts[y.id]) - Number(!!s0.contacts[x.id])).map((p) => ({ label: displayName(s0, p.id), sub: p.id === guess ? "名字对得上" : s0.contacts[p.id] ? "通讯录里" : void 0, value: p.id }));
+      if (!options.length) return phone.toast("通讯录里还没有别人");
+      const into = await choose("这是谁？", options, "选中的人会收下这里的消息，这个陌生人会被删掉；同一句话不会出现两遍");
+      if (!into) return;
+      const r = await app.mergePerson(ref.id, into);
+      phone.toast(r.ok ? `已并到「${displayName(app.state ?? s0, into)}」` : r.reason);
+      if (r.ok) back();
+    };
     const menu = h("div", { class: "sp-menu sp-hidden", role: "menu" });
     const replyBar = h("div", { class: "sp-replybar sp-hidden" });
     let replyTo;
@@ -16070,6 +16086,7 @@ function convView(ref) {
         if (stranger && !strangerBar.childElementCount)
           strangerBar.replaceChildren(
             h("span", null, `${s.people[ref.id]?.name && strangerTitle(s, app.chat(), ref.id) !== s.people[ref.id].name ? `自称「${s.people[ref.id].name}」· ` : ""}不在你的通讯录里`),
+            h("button", { class: "sp-mini-btn sp-btn-plain", onclick: () => void thisIs() }, "这是……"),
             h("button", { class: "sp-mini-btn", onclick: async () => {
               const r = await app.addContact(ref.id);
               phone.toast(r.ok ? "已存进通讯录" : r.reason);
@@ -21015,6 +21032,78 @@ function cardAliases(text) {
   return [...new Set(out)].slice(0, 10);
 }
 
+// src/core/merge.ts
+function swapIds(node, map) {
+  if (typeof node === "string") return map.get(node) ?? node;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) node[i] = swapIds(node[i], map);
+    return node;
+  }
+  if (node && typeof node === "object") {
+    const o = node;
+    for (const k of Object.keys(o)) {
+      const v = swapIds(o[k], map);
+      const nk = map.get(k);
+      if (nk !== void 0) {
+        if (!(nk in o)) o[nk] = v;
+        delete o[k];
+      } else o[k] = v;
+    }
+    return o;
+  }
+  return node;
+}
+function userMergePerson(a, chat, opId, fromId, intoId) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  const from = a.people[fromId];
+  const into = a.people[intoId];
+  if (!from || !into) return { ok: false, reason: "人物不存在" };
+  if (fromId === intoId) return { ok: false, reason: "是同一个人" };
+  const said = new Set(
+    a.events.filter((e) => e.type === "dm.send" && e.actor === intoId && isEventEffective(a, e, chat)).map((e) => normText(String(e.payload.text ?? "")))
+  );
+  const moved = a.events.filter((e) => e.actor === fromId).map((e) => e.id);
+  delete a.people[fromId];
+  const map = /* @__PURE__ */ new Map([
+    [fromId, intoId],
+    [dmConvId(fromId), dmConvId(intoId)]
+  ]);
+  const top = a;
+  for (const k of Object.keys(top)) if (k !== "ops") top[k] = swapIds(top[k], map);
+  const conv = a.convs[dmConvId(intoId)];
+  if (conv) conv.id = dmConvId(intoId);
+  const forms = new Set([into.name, ...into.aliases, ...autoAliases(into.name)].map(normName));
+  const extra = [from.name, ...from.aliases].filter((n) => n && !forms.has(normName(n)) && !/^号码\s/.test(n));
+  into.aliases = [.../* @__PURE__ */ new Set([...into.aliases, ...extra])].slice(0, 10);
+  const movedSet = new Set(moved);
+  for (const e of a.events) {
+    if (!movedSet.has(e.id) || e.type !== "dm.send" || !isEventEffective(a, e, chat)) continue;
+    const t = normText(String(e.payload.text ?? ""));
+    if (!t) continue;
+    if (said.has(t)) a.revokedEvents.push(e.id);
+    else said.add(t);
+  }
+  if (a.contacts[intoId]) {
+    for (const e of a.events) if (movedSet.has(e.id) && e.payload.stranger) delete e.payload.stranger;
+  }
+  a.ops[opId] = `merge_${fromId}`;
+  return { ok: true, eventId: `merge_${fromId}`, duplicate: false };
+}
+function likelySame(a) {
+  const ps = Object.values(a.people).filter((p) => !p.status);
+  const out = [];
+  for (const p of ps)
+    for (const q of ps) {
+      if (p.id >= q.id) continue;
+      const pf = [p.name, ...p.aliases].map(normName);
+      const qf = [q.name, ...q.aliases].map(normName);
+      const ps2 = [p.name, ...p.aliases].flatMap(autoAliases).map(normName);
+      const qs2 = [q.name, ...q.aliases].flatMap(autoAliases).map(normName);
+      if (pf.some((x) => qf.includes(x) || qs2.includes(x)) || qf.some((x) => ps2.includes(x))) out.push([p.id, q.id]);
+    }
+  return out;
+}
+
 // src/core/storychat.ts
 function chatLineProposals(a, chat, lines, names2) {
   const norm2 = (s) => s.trim().toLowerCase();
@@ -22221,6 +22310,11 @@ function scan2(a, chat) {
     const oldMeet = dt.matches.filter((m) => m.meet && m.meet.t === void 0).length;
     if (oldMeet) add("info", `心动里 ${oldMeet} 个约定是旧版本记的，只有原话没有具体时间（下次约的会有）`);
   }
+  for (const [x, y] of likelySame(a).slice(0, 5)) {
+    const px = a.people[x], py = a.people[y];
+    const stranger = !a.contacts[x] ? px : !a.contacts[y] ? py : null;
+    add("info", `「${px.name}」和「${py.name}」可能是同一个人${stranger ? `：在消息里打开「${stranger.name}」的对话，点上方的“这是……”就能合并` : "（名字的简称对得上）"}`);
+  }
   const noMemoLong = Object.keys(a.people).filter((id) => !a.memos?.[id] && a.events.filter((e) => e.actor === id && e.type === "dm.send").length > 60).length;
   if (noMemoLong) add("info", `${noMemoLong} 个人聊了很多但还没有“TA 记得的事”（开着自动整理的话会慢慢补上）`);
   const size = archiveBytes(a);
@@ -22875,6 +22969,10 @@ ${seed}`;
   }
   addContact(personId) {
     return this.op((d, c) => userAddContact(d, c, newId("op"), personId));
+  }
+  /** “这是……”：把多建出来的人（多半是陌生人）并进已有的人 */
+  mergePerson(fromId, intoId) {
+    return this.op((d, c) => userMergePerson(d, c.chat, newId("op"), fromId, intoId));
   }
   async createPerson(input) {
     return this.op((d, c) => {

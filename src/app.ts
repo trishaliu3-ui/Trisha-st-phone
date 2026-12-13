@@ -10,6 +10,7 @@ import { looseJson } from './core/jsonfix.ts';
 import { cleanOnline, type OnlineStyle } from './core/online.ts';
 import { cardAliases } from './core/aliases.ts';
 import { findOne } from './core/who.ts';
+import { userMergePerson } from './core/merge.ts';
 import { loadArchive, projectArchive } from './core/archive.ts';
 import { chatLines, cleanStory, storyMeta, stripThinking } from './core/storytext.ts';
 import { chatLineProposals } from './core/storychat.ts';
@@ -693,6 +694,11 @@ export class PhoneApp {
 
   addContact(personId: string) {
     return this.op((d, c) => userAddContact(d, c, newId('op'), personId));
+  }
+
+  /** “这是……”：把多建出来的人（多半是陌生人）并进已有的人 */
+  mergePerson(fromId: string, intoId: string) {
+    return this.op((d, c) => userMergePerson(d, c.chat, newId('op'), fromId, intoId));
   }
 
   async createPerson(input: { name: string; summary: string; speechStyle?: string; remark?: string; signature?: string; source?: PersonSource; addContact: boolean }): Promise<OpResult> {
