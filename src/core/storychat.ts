@@ -8,6 +8,7 @@ import type { Proposal } from './protocol.ts';
 import { groupStates } from './social.ts';
 import type { ChatLine } from './storytext.ts';
 import type { Archive } from './types.ts';
+import { findPerson } from './who.ts';
 
 export function chatLineProposals(a: Archive, chat: ChatView, lines: ChatLine[], names: { user: string; char: string }): Proposal[] {
   const norm = (s: string) => s.trim().toLowerCase();
@@ -15,10 +16,9 @@ export function chatLineProposals(a: Archive, chat: ChatView, lines: ChatLine[],
   const person = (n: string): string | undefined => {
     const k = norm(n === '{{char}}' ? names.char : n);
     if (!k) return undefined;
-    for (const p of Object.values(a.people)) {
-      if (p.status) continue;
-      if (norm(p.name) === k || p.aliases.some(x => norm(x) === k) || norm(a.contacts[p.id]?.remark ?? '') === k) return p.id;
-    }
+    // 全名、别名、备注、简称都认（“托比”就是“托比·莫兰”）；几个人都对得上时不猜
+    const who = findPerson(a, n === '{{char}}' ? names.char : n, { skipGone: true });
+    if (who && 'id' in who) return who.id;
     // 角色卡名是“芙林”，聊天里写“Flynn”：卡名对应的人
     if (k === norm(names.char)) return Object.values(a.people).find(p => norm(p.name) === norm(names.char))?.id;
     return undefined;

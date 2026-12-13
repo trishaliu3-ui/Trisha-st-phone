@@ -9,6 +9,7 @@ import type { Zone } from './core/climate.ts';
 import { looseJson } from './core/jsonfix.ts';
 import { cleanOnline, type OnlineStyle } from './core/online.ts';
 import { cardAliases } from './core/aliases.ts';
+import { findOne } from './core/who.ts';
 import { loadArchive, projectArchive } from './core/archive.ts';
 import { chatLines, cleanStory, storyMeta, stripThinking } from './core/storytext.ts';
 import { chatLineProposals } from './core/storychat.ts';
@@ -270,8 +271,8 @@ export class PhoneApp {
     if (stageText) {
       const { char } = host.names();
       const s0 = this.state;
-      const pid = s0 && Object.values(s0.people).find(p => p.name === char || p.aliases.includes(char))?.id;
-      if (pid && s0.stages?.[pid]?.text !== stageText)
+      const pid = s0 ? findOne(s0, char) : undefined;
+      if (pid && s0 && s0.stages?.[pid]?.text !== stageText)
         await store.commit(d => {
           d.stages ??= {};
           d.stages[pid] = { text: stageText, src: '正文状态栏', at: storyNow(d, host.chatView()).minutes };
@@ -1092,7 +1093,7 @@ ${ONLINE_RULE_TEXT}
     const minutes = m.time && this.settings.statusTime !== false ? parseStoryTime(m.time, now.source === 'real' ? null : now.minutes) : null;
     const timeKey = `${store.chatKey}|${m.time ?? ''}`;
     const roles = m.roles
-      .map(r => ({ r, pid: Object.values(s.people).find(p => r.name === p.name || r.name.includes(p.name) || p.aliases.some(x => x.length > 1 && r.name.includes(x)))?.id }))
+      .map(r => ({ r, pid: findOne(s, r.name) ?? Object.values(s.people).find(p => r.name === p.name || r.name.includes(p.name) || p.aliases.some(x => x.length > 1 && r.name.includes(x)))?.id }))
       .filter((x): x is { r: (typeof m.roles)[number]; pid: string } => !!x.pid && s.stages?.[`${x.pid}@mem`]?.text !== x.r.text);
     const setTime = minutes !== null && anchor && timeKey !== this.lastMemTime && minutes !== now.minutes;
     if (!setTime && !roles.length) return;

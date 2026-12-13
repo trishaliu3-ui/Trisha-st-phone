@@ -132,10 +132,10 @@ test('依赖链：新人物 → 加联系人 → 发消息；新建失败时依�
   assert.match(r2[1]?.reason ?? '', /依赖/);
 });
 
-test('同名人物不自动合并也不重复创建', () => {
+test('同名人物不重复创建：只对得上一个人就是他（1.1 起不再问）', () => {
   const { a, chat } = setup();
   const r = applyProposals(a, [{ type: 'person.create', origin: 'npc_initiative', person: { name: '林澈' } }], ctx(chat, replySrc(0)));
-  assert.equal(r[0]?.outcome, 'needs_info');
+  assert.equal(r[0]?.outcome, 'noop');
   assert.equal(Object.keys(a.people).length, 1);
 });
 

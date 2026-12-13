@@ -60,6 +60,7 @@ import { getTrack, player } from './music-store.ts';
 import { momentsView } from './social-views.ts';
 import { shopState } from '../core/shop.ts';
 import { squareState } from '../core/square.ts';
+import { findOne } from '../core/who.ts';
 
 export { onLongPress } from './dom.ts';
 import { onLongPress } from './dom.ts';
@@ -431,7 +432,8 @@ function convView(ref: ConvRef) {
       ], '记下');
       if (!v) return;
       const name = (v[0] ?? '').trim();
-      const who = others.find(p => p.name === name || p.aliases.includes(name) || displayName(s0, p.id) === name);
+      const hit = findOne(s0, name);
+      const who = others.find(p => p.id === hit || p.name === name || p.aliases.includes(name) || displayName(s0, p.id) === name);
       if (!who) return phone.toast(name ? `没找到「${name}」` : '写一下是谁看到的');
       const r = await app.markPeek(who.id, v[1] ?? '', m.actor, v[2] ?? '');
       phone.toast(r.ok ? `记下了：${who.name}只知道这几个字` : r.reason);

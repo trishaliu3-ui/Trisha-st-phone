@@ -1,3 +1,4 @@
+import { findPerson } from './who.ts';
 import { asleepFor, maxLen, maxPerReply } from './online.ts';
 import { HARD_MAX, splitMessage } from './long-msg.ts';
 import { likedSongs, resolveShare, type ShareCatalog } from './share-ref.ts';
@@ -332,16 +333,22 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
         if (!name || name.length > MAX_NAME) return done('rejected', { reason: '人物名称为空或过长' });
         // 正文里刚出场的人（发来消息的陌生人等）可以多建几个；人物主动“生成”的新人仍然克制
         if (newPeople >= (p.origin === 'extracted' ? Math.max(ctx.limits.maxNewPeople, 3) : ctx.limits.maxNewPeople)) return done('rejected', { reason: '超过本轮新人物上限' });
-        const same = Object.values(a.people).find(x => x.name === name || x.aliases.includes(name));
-        if (same) {
-          // 同名不自动合并，也不重复创建：等待玩家确认是否同一人
+        // 认人：全名、别名、备注、简称（“托比”对“托比·莫兰”）只对得上一个人，就是他，后面的 $ref 都指向他；
+        // 几个人都对得上，才等玩家确认
+        const who = findPerson(a, name);
+        if (who && 'id' in who) {
+          refPeople.set(ref, who.id);
+          return done('noop', { reason: `就是已有的「${a.people[who.id]!.name}」` });
+        }
+        if (who) {
+          const names = who.ambiguous.map(id => a.people[id]!.name);
           const ev = pushEvent(a, ctx, {
             type: 'person.create',
             origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative',
             actor: 'system',
-            payload: { name, summary: String(p.person?.summary ?? ''), possibleSame: same.id },
+            payload: { name, summary: String(p.person?.summary ?? ''), possibleSame: who.ambiguous[0], candidates: who.ambiguous },
             status: 'needs_info',
-            reason: `已有同名人物「${same.name}」，需要确认是否同一人`,
+            reason: `「${name}」可能是${names.map(n => `「${n}」`).join('或')}，需要确认是谁`,
           });
           return done('needs_info', { eventId: ev.id, reason: ev.reason });
         }

@@ -54,6 +54,51 @@ var SHOP_BASE = LIST.map(([name, yuan, shop, category, desc, image, imgq, tags, 
   seq: 0
 }));
 
+// src/core/who.ts
+function normName(s) {
+  return String(s ?? "").normalize("NFKC").toLowerCase().replace(/^[@＠]+/, "").replace(/[\s·・•.,，。、'"“”‘’「」『』()（）\[\]【】<>《》_\-—~～!！?？:：;；]/g, "");
+}
+var COMPOUND_SURNAMES = ["欧阳", "司马", "上官", "诸葛", "东方", "皇甫", "尉迟", "公孙", "慕容", "长孙", "宇文", "司徒", "令狐", "夏侯", "轩辕", "端木", "独孤", "南宫", "西门", "百里", "呼延", "澹台", "钟离"];
+var CJK = /^[㐀-鿿]+$/;
+function autoAliases(name) {
+  const n = String(name ?? "").trim();
+  const out = [];
+  const parts2 = n.split(/[·・•\s]+/).filter(Boolean);
+  if (parts2.length >= 2) {
+    out.push(parts2[0], parts2[parts2.length - 1]);
+  } else if (CJK.test(n)) {
+    const compound = COMPOUND_SURNAMES.find((s) => n.startsWith(s));
+    if (compound && n.length === 4) out.push(n.slice(2));
+    else if (!compound && n.length === 3) out.push(n.slice(1));
+  }
+  return [...new Set(out.filter((x) => [...x].length >= 2 && x !== n))];
+}
+function findPerson(a, name, opts = {}) {
+  const k = normName(name);
+  if (!k) return null;
+  const people = Object.values(a.people).filter((p) => !(opts.skipGone && p.status));
+  const exact = people.filter((p) => {
+    const remark = a.contacts[p.id]?.remark;
+    return [p.name, ...p.aliases, ...remark ? [remark] : []].some((x) => normName(x) === k);
+  });
+  if (exact.length === 1) return { id: exact[0].id };
+  if (exact.length > 1) return { ambiguous: exact.map((p) => p.id) };
+  const qShort = new Set(autoAliases(name).map(normName));
+  const loose = people.filter((p) => {
+    const remark = a.contacts[p.id]?.remark;
+    const full = [p.name, ...p.aliases, ...remark ? [remark] : []].map(normName);
+    const short = full.length ? [p.name, ...p.aliases].flatMap(autoAliases).map(normName) : [];
+    return short.includes(k) || full.some((x) => qShort.has(x));
+  });
+  if (loose.length === 1) return { id: loose[0].id };
+  if (loose.length > 1) return { ambiguous: loose.map((p) => p.id) };
+  return null;
+}
+function findOne(a, name, opts = {}) {
+  const r = findPerson(a, name, opts);
+  return r && "id" in r ? r.id : void 0;
+}
+
 // src/core/online.ts
 var TALK_LABEL = { chatty: "话唠", normal: "普通", quiet: "话少", terse: "惜字如金" };
 var SPEED_LABEL = { instant: "秒回", normal: "正常", slow: "回得慢", ghost: "经常已读不回" };
@@ -3770,15 +3815,20 @@ function applyProposals(a, proposals, ctx2) {
         const name = String(p.person?.name ?? "").trim();
         if (!name || name.length > MAX_NAME) return done("rejected", { reason: "人物名称为空或过长" });
         if (newPeople >= (p.origin === "extracted" ? Math.max(ctx2.limits.maxNewPeople, 3) : ctx2.limits.maxNewPeople)) return done("rejected", { reason: "超过本轮新人物上限" });
-        const same2 = Object.values(a.people).find((x) => x.name === name || x.aliases.includes(name));
-        if (same2) {
+        const who3 = findPerson(a, name);
+        if (who3 && "id" in who3) {
+          refPeople.set(ref, who3.id);
+          return done("noop", { reason: `就是已有的「${a.people[who3.id].name}」` });
+        }
+        if (who3) {
+          const names2 = who3.ambiguous.map((id) => a.people[id].name);
           const ev2 = pushEvent(a, ctx2, {
             type: "person.create",
             origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
             actor: "system",
-            payload: { name, summary: String(p.person?.summary ?? ""), possibleSame: same2.id },
+            payload: { name, summary: String(p.person?.summary ?? ""), possibleSame: who3.ambiguous[0], candidates: who3.ambiguous },
             status: "needs_info",
-            reason: `已有同名人物「${same2.name}」，需要确认是否同一人`
+            reason: `「${name}」可能是${names2.map((n) => `「${n}」`).join("或")}，需要确认是谁`
           });
           return done("needs_info", { eventId: ev2.id, reason: ev2.reason });
         }
@@ -15574,7 +15624,8 @@ function convView(ref) {
       ], "记下");
       if (!v) return;
       const name = (v[0] ?? "").trim();
-      const who3 = others.find((p) => p.name === name || p.aliases.includes(name) || displayName(s0, p.id) === name);
+      const hit = findOne(s0, name);
+      const who3 = others.find((p) => p.id === hit || p.name === name || p.aliases.includes(name) || displayName(s0, p.id) === name);
       if (!who3) return phone.toast(name ? `没找到「${name}」` : "写一下是谁看到的");
       const r = await app.markPeek(who3.id, v[1] ?? "", m.actor, v[2] ?? "");
       phone.toast(r.ok ? `记下了：${who3.name}只知道这几个字` : r.reason);
@@ -20971,10 +21022,8 @@ function chatLineProposals(a, chat, lines, names2) {
   const person = (n) => {
     const k = norm2(n === "{{char}}" ? names2.char : n);
     if (!k) return void 0;
-    for (const p of Object.values(a.people)) {
-      if (p.status) continue;
-      if (norm2(p.name) === k || p.aliases.some((x) => norm2(x) === k) || norm2(a.contacts[p.id]?.remark ?? "") === k) return p.id;
-    }
+    const who3 = findPerson(a, n === "{{char}}" ? names2.char : n, { skipGone: true });
+    if (who3 && "id" in who3) return who3.id;
     if (k === norm2(names2.char)) return Object.values(a.people).find((p) => norm2(p.name) === norm2(names2.char))?.id;
     return void 0;
   };
@@ -22432,8 +22481,8 @@ var PhoneApp = class _PhoneApp {
     if (stageText) {
       const { char: char2 } = names();
       const s0 = this.state;
-      const pid = s0 && Object.values(s0.people).find((p) => p.name === char2 || p.aliases.includes(char2))?.id;
-      if (pid && s0.stages?.[pid]?.text !== stageText)
+      const pid = s0 ? findOne(s0, char2) : void 0;
+      if (pid && s0 && s0.stages?.[pid]?.text !== stageText)
         await store.commit((d) => {
           d.stages ??= {};
           d.stages[pid] = { text: stageText, src: "正文状态栏", at: storyNow(d, chatView()).minutes };
@@ -23130,7 +23179,7 @@ ${p.name}：${p.summary}`;
     const now2 = storyNow(s, chat);
     const minutes = m.time && this.settings.statusTime !== false ? parseStoryTime(m.time, now2.source === "real" ? null : now2.minutes) : null;
     const timeKey = `${store.chatKey}|${m.time ?? ""}`;
-    const roles = m.roles.map((r) => ({ r, pid: Object.values(s.people).find((p) => r.name === p.name || r.name.includes(p.name) || p.aliases.some((x) => x.length > 1 && r.name.includes(x)))?.id })).filter((x) => !!x.pid && s.stages?.[`${x.pid}@mem`]?.text !== x.r.text);
+    const roles = m.roles.map((r) => ({ r, pid: findOne(s, r.name) ?? Object.values(s.people).find((p) => r.name === p.name || r.name.includes(p.name) || p.aliases.some((x) => x.length > 1 && r.name.includes(x)))?.id })).filter((x) => !!x.pid && s.stages?.[`${x.pid}@mem`]?.text !== x.r.text);
     const setTime = minutes !== null && anchor && timeKey !== this.lastMemTime && minutes !== now2.minutes;
     if (!setTime && !roles.length) return;
     this.lastMemTime = timeKey;

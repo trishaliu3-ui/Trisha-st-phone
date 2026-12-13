@@ -1,0 +1,92 @@
+// 1.1 认人：简称、别名、备注都认；只对得上一个就归给他，几个都对得上才问
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createArchive, type ChatView } from '../src/core/archive.ts';
+import { applyProposals, DEFAULT_LIMITS, userAddContact, userCreatePerson, type ApplyContext } from '../src/core/apply.ts';
+import { chatLineProposals } from '../src/core/storychat.ts';
+import type { EventSource, Person } from '../src/core/types.ts';
+import { autoAliases, findOne, findPerson, normName } from '../src/core/who.ts';
+
+const chat: ChatView = { messages: [{ mid: 'm0', swipe: 0, isUser: false, isSystem: false, text: '' }] };
+const op: EventSource = { kind: 'phone_op', requestId: 'op', anchor: { mid: 'm0' } };
+const reply: EventSource = { kind: 'reply', requestId: 'r', anchor: { mid: 'm0', swipe: 0 } };
+const ctx = (source: EventSource = op): ApplyContext => ({ chat, source, limits: DEFAULT_LIMITS, now: 1 });
+
+test('自动简称：分隔符两段、三字中文名的名、复姓；一个字的不要', () => {
+  assert.deepEqual(autoAliases('托比·莫兰'), ['托比', '莫兰']);
+  assert.deepEqual(autoAliases('Flynn Harlow'), ['Flynn', 'Harlow']);
+  assert.deepEqual(autoAliases('许宁安'), ['宁安']);
+  assert.deepEqual(autoAliases('欧阳明月'), ['明月']);
+  assert.deepEqual(autoAliases('林澈'), []);
+  assert.deepEqual(autoAliases('房东王姐'), []);
+});
+
+test('统一写法：全角半角、括号、空白、大小写', () => {
+  assert.equal(normName('托比 · 莫兰'), normName('托比·莫兰'));
+  assert.equal(normName('Ｆｌｙｎｎ'), 'flynn');
+  assert.equal(normName('（林澈）'), normName('(林澈)'));
+});
+
+test('找人：简称对全名、全名对简称、别名、备注；几个都对得上返回候选', () => {
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  const xu = userCreatePerson(a, { name: '许宁安', summary: '', aliases: ['学姐'] }) as Person;
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', lin.id);
+  a.contacts[lin.id]!.remark = '同桌';
+  assert.equal(findOne(a, '托比'), toby.id);
+  assert.equal(findOne(a, '莫兰'), toby.id);
+  assert.equal(findOne(a, '托比 · 莫兰'), toby.id);
+  assert.equal(findOne(a, '宁安'), xu.id);
+  assert.equal(findOne(a, '学姐'), xu.id);
+  assert.equal(findOne(a, '同桌'), lin.id);
+  assert.equal(findOne(a, '@林澈'), lin.id);
+  // 只存了简称“托比”的人，正文写全名也认得
+  const b = createArchive('j');
+  const t2 = userCreatePerson(b, { name: '托比', summary: '' }) as Person;
+  assert.equal(findOne(b, '托比·莫兰'), t2.id);
+  // 推出来的简称互相撞不算：“林宁安”不是“许宁安”
+  assert.equal(findPerson(a, '林宁安'), null);
+  // 两个姓莫兰的人：“莫兰”对不上唯一一个
+  const mia = userCreatePerson(a, { name: '米娅·莫兰', summary: '' }) as Person;
+  const r = findPerson(a, '莫兰');
+  assert.ok(r && 'ambiguous' in r);
+  assert.deepEqual(new Set((r as { ambiguous: string[] }).ambiguous), new Set([toby.id, mia.id]));
+  assert.equal(findOne(a, '托比'), toby.id);
+});
+
+test('模型用简称新建人物：归给已有的人，后面的消息也记到他名下，不出现陌生人', () => {
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', toby.id);
+  const r = applyProposals(a, [
+    { ref: 'n1', type: 'person.create', kind: 'new', origin: 'extracted', person: { name: '托比', summary: '正文里发来消息的人' } },
+    { ref: 'm1', type: 'dm.send', kind: 'new', origin: 'extracted', actor: '$n1', to: 'user', content: { text: '到了吗' } },
+  ] as never, ctx(reply));
+  assert.equal(r[0]!.outcome, 'noop');
+  assert.equal(r[1]!.outcome, 'committed');
+  assert.equal(Object.keys(a.people).length, 1);
+  const msg = a.events.find(e => e.type === 'dm.send' && e.payload.text === '到了吗')!;
+  assert.equal(msg.actor, toby.id);
+  assert.notEqual(msg.payload.stranger, true);
+});
+
+test('简称对得上两个人：先问（needs_info，列出候选），不乱归', () => {
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  const mia = userCreatePerson(a, { name: '米娅·莫兰', summary: '' }) as Person;
+  const r = applyProposals(a, [{ ref: 'n1', type: 'person.create', kind: 'new', origin: 'extracted', person: { name: '莫兰' } }] as never, ctx(reply));
+  assert.equal(r[0]!.outcome, 'needs_info');
+  const ev = a.events.find(e => e.type === 'person.create' && e.status === 'needs_info')!;
+  assert.deepEqual(new Set(ev.payload.candidates as string[]), new Set([toby.id, mia.id]));
+  assert.equal(Object.keys(a.people).length, 2);
+});
+
+test('固定格式聊天行用简称：认出是已有联系人，不新建陌生人', () => {
+  const a = createArchive('i');
+  const toby = userCreatePerson(a, { name: '托比·莫兰', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', toby.id);
+  const ps = chatLineProposals(a, chat, [{ type: 'text', from: '托比', to: '小雨', content: '在吗', extra: '', time: '' }] as never, { user: '小雨', char: '青川高中' });
+  assert.equal(ps.filter(p => p.type === 'person.create').length, 0);
+  assert.equal(ps[0]!.actor, toby.id);
+});
