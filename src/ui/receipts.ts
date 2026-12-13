@@ -92,7 +92,7 @@ export function renderReceipts(app: PhoneApp, enabled: boolean, align?: 'left' |
       const title = kind === 'g' ? (groups.get(id)?.name ?? '群聊') : kind === 'm' ? `${displayName(s, evs[0]!.actor)} 的朋友圈` : displayName(s, id);
       const seed = kind === 'd' ? (s.people[id]?.name ?? title) : title;
       const line = (e: PhoneEvent) => {
-        const after = e.status === 'needs_info' ? '待确认，尚未发送' : e.origin !== 'extracted' ? '这段正文之后收到' : '';
+        const after = e.status === 'needs_info' ? (e.payload.waitFor ? '等你确认自己那句后显示' : '待确认，尚未发送') : e.origin !== 'extracted' ? '这段正文之后收到' : '';
         let content: HTMLElement;
         if (e.type === 'transfer.send') {
           const t = transfers.get(String(e.payload.transfer));

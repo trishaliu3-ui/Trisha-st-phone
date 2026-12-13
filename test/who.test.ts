@@ -186,3 +186,32 @@ test('1.4 正文里写了你回的原话：照收，标“正文里发的”，�
   userRevokeEvents(a, chat, [m.eventId], { force: true });
   assert.ok(!convMessages(a, chat, dmConvId(lin.id)).some(x => x.text === '明天早上七点，校门口见'));
 });
+
+test('1.5 顺序：你那句还在待确认，TA 的回复先压着；确认后一起出现，说没发过就一起作废', async () => {
+  const { convMessages } = await import('../src/core/views.ts');
+  const { dmConvId, userConfirmPending, userDiscardPending } = await import('../src/core/apply.ts');
+  const a = createArchive('i');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as Person;
+  const zhou = userCreatePerson(a, { name: '周屿', summary: '' }) as Person;
+  userAddContact(a, ctx(), 'c1', lin.id);
+  userAddContact(a, ctx(), 'c2', zhou.id);
+  const c = { ...ctx(reply), userInput: '回消息', storyText: '小雨回了他们。' };
+  const r = applyProposals(a, [
+    { ref: 'u1', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: lin.id, content: { text: '好啊，明天见' } },
+    { ref: 'l1', type: 'dm.send', kind: 'new', origin: 'extracted', actor: lin.id, to: 'user', content: { text: '那说定了，别迟到' } },
+    { ref: 'u2', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: zhou.id, content: { text: '不借' } },
+    { ref: 'z1', type: 'dm.send', kind: 'new', origin: 'extracted', actor: zhou.id, to: 'user', content: { text: '小气鬼' } },
+    { ref: 'z0', type: 'dm.send', kind: 'new', origin: 'npc_initiative', actor: zhou.id, to: 'user', content: { text: '在吗在吗在吗' } },
+  ] as never, c);
+  assert.deepEqual(r.map(x => x.outcome), ['needs_info', 'needs_info', 'needs_info', 'needs_info', 'needs_info']);
+  const lc = () => convMessages(a, chat, dmConvId(lin.id)).filter(m => m.status === 'committed').map(m => m.text);
+  const zc = () => convMessages(a, chat, dmConvId(zhou.id)).filter(m => m.status === 'committed').map(m => m.text);
+  assert.deepEqual(lc(), []);
+  assert.equal(userConfirmPending(a, r[0]!.eventId!, undefined, chat).ok, true);
+  assert.deepEqual(lc(), ['好啊，明天见', '那说定了，别迟到']);
+  assert.equal(userDiscardPending(a, r[2]!.eventId!), true);
+  assert.deepEqual(zc(), []);
+  // 没有待确认的时候，人物照常回
+  const r2 = applyProposals(a, [{ ref: 'z2', type: 'dm.send', kind: 'new', origin: 'extracted', actor: zhou.id, to: 'user', content: { text: '睡了吗' } }] as never, c);
+  assert.equal(r2[0]!.outcome, 'committed');
+});

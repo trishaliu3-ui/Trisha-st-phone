@@ -3703,6 +3703,7 @@ function pushEvent(a, ctx2, partial) {
 function applyProposals(a, proposals, ctx2) {
   const results = [];
   const refPeople = /* @__PURE__ */ new Map();
+  const held = /* @__PURE__ */ new Map();
   const failedRefs = /* @__PURE__ */ new Set();
   let messages = 0;
   const perPerson = /* @__PURE__ */ new Map();
@@ -3903,6 +3904,7 @@ function applyProposals(a, proposals, ctx2) {
               status: "needs_info",
               reason: "玩家输入中没有这段原文，请确认要发送的内容"
             });
+            held.set(personId, ev2.id);
             return done("needs_info", { eventId: ev2.id, reason: ev2.reason });
           }
         } else {
@@ -3933,6 +3935,18 @@ function applyProposals(a, proposals, ctx2) {
         const q = p;
         const sms = q.via === "sms" || /短信|sms/i.test(String(q.via ?? ""));
         const number = String(q.number ?? "").replace(/[^\d+\-\s()]/g, "").trim().slice(0, 20);
+        const waitFor = actor !== "user" ? held.get(actor) : void 0;
+        if (waitFor) {
+          const ev2 = pushEvent(a, ctx2, {
+            type: "dm.send",
+            origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
+            actor,
+            payload: { to: "user", ...richPayload(rich), ...sms ? { via: "sms" } : {}, ...stranger ? { stranger: true } : {}, waitFor },
+            status: "needs_info",
+            reason: "等你确认自己那句以后再显示"
+          });
+          return done("needs_info", { eventId: ev2.id, reason: ev2.reason });
+        }
         const conv = ensureDmConv(a, personId);
         conv.hidden = false;
         const ev = pushEvent(a, ctx2, {
@@ -4169,12 +4183,18 @@ function userConfirmPending(a, eventId, text, chat) {
   const conv = ensureDmConv(a, personId);
   conv.hidden = false;
   conv.readSeq = Math.max(conv.readSeq, e.seq);
+  for (const x of a.events)
+    if (x.status === "needs_info" && x.payload.waitFor === e.id) {
+      x.status = "committed";
+      delete x.reason;
+    }
   return { ok: true, eventId: e.id, duplicate: false };
 }
 function userDiscardPending(a, eventId) {
   const e = a.events.find((x) => x.id === eventId);
   if (!e || e.status !== "needs_info") return false;
   e.status = "cancelled";
+  for (const x of a.events) if (x.status === "needs_info" && x.payload.waitFor === e.id) x.status = "cancelled";
   return true;
 }
 function ensureCharacterPerson(a, name, summary) {
@@ -10172,7 +10192,7 @@ function renderReceipts(app, enabled, align, inline = { mode: "auto", formats: [
       const title = kind === "g" ? groups.get(id)?.name ?? "群聊" : kind === "m" ? `${displayName(s, evs[0].actor)} 的朋友圈` : displayName(s, id);
       const seed = kind === "d" ? s.people[id]?.name ?? title : title;
       const line = (e) => {
-        const after = e.status === "needs_info" ? "待确认，尚未发送" : e.origin !== "extracted" ? "这段正文之后收到" : "";
+        const after = e.status === "needs_info" ? e.payload.waitFor ? "等你确认自己那句后显示" : "待确认，尚未发送" : e.origin !== "extracted" ? "这段正文之后收到" : "";
         let content;
         if (e.type === "transfer.send") {
           const t = transfers.get(String(e.payload.transfer));

@@ -201,6 +201,8 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   const results: ProposalResult[] = [];
   /** 本批内 ref → 新建人物 ID */
   const refPeople = new Map<string, string>();
+  /** 这一批里你发给谁的话没能记进手机（待确认）：人物 → 那条待确认的事件。TA 之后的回复先压着，等你确认了一起出现 */
+  const held = new Map<string, string>();
   const failedRefs = new Set<string>();
   let messages = 0;
   const perPerson = new Map<string, number>();
@@ -425,6 +427,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
               status: 'needs_info',
               reason: '玩家输入中没有这段原文，请确认要发送的内容',
             });
+            held.set(personId, ev.id);
             return done('needs_info', { eventId: ev.id, reason: ev.reason });
           }
         } else {
@@ -462,6 +465,19 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
         const sms = q.via === 'sms' || /短信|sms/i.test(String(q.via ?? ''));
         const number = String(q.number ?? '').replace(/[^\d+\-\s()]/g, '').trim().slice(0, 20);
 
+        // 你那句还没进手机：TA 针对它的回复先不显示，等你确认那句以后一起出现；你说“没发过”就一起作废
+        const waitFor = actor !== 'user' ? held.get(actor) : undefined;
+        if (waitFor) {
+          const ev = pushEvent(a, ctx, {
+            type: 'dm.send',
+            origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative',
+            actor,
+            payload: { to: 'user', ...richPayload(rich), ...(sms ? { via: 'sms' } : {}), ...(stranger ? { stranger: true } : {}), waitFor },
+            status: 'needs_info',
+            reason: '等你确认自己那句以后再显示',
+          });
+          return done('needs_info', { eventId: ev.id, reason: ev.reason });
+        }
         const conv = ensureDmConv(a, personId);
         conv.hidden = false; // 真正的新消息让已删除的会话重新出现
         const ev = pushEvent(a, ctx, {
@@ -751,6 +767,12 @@ export function userConfirmPending(a: Archive, eventId: string, text?: string, c
   const conv = ensureDmConv(a, personId);
   conv.hidden = false;
   conv.readSeq = Math.max(conv.readSeq, e.seq);
+  // 压着等这句的回复，现在一起出现
+  for (const x of a.events)
+    if (x.status === 'needs_info' && x.payload.waitFor === e.id) {
+      x.status = 'committed';
+      delete x.reason;
+    }
   return { ok: true, eventId: e.id, duplicate: false };
 }
 
@@ -758,6 +780,8 @@ export function userDiscardPending(a: Archive, eventId: string): boolean {
   const e = a.events.find(x => x.id === eventId);
   if (!e || e.status !== 'needs_info') return false;
   e.status = 'cancelled';
+  // 你没发过那句：针对它的回复也不算
+  for (const x of a.events) if (x.status === 'needs_info' && x.payload.waitFor === e.id) x.status = 'cancelled';
   return true;
 }
 
