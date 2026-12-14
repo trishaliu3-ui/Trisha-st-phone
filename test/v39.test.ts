@@ -49,9 +49,10 @@ test('正文里写了你发的朋友圈、评论、广场帖子：记下来；�
   const post = { ref: 'p', type: 'moment.post', origin: 'extracted' as const, actor: 'user', content: { text: '今天的晚霞' } };
   assert.equal(applyProposals(a, [post], ctx(op))[0]!.outcome, 'rejected', '手机操作里模型不能替你发');
   assert.equal(applyProposals(a, [{ ...post, origin: 'npc_initiative' as const }], ctx(reply))[0]!.outcome, 'rejected', '不能编');
-  assert.equal(applyProposals(a, [post], ctx(reply))[0]!.outcome, 'committed');
+  const story = { storyText: '她发了条朋友圈：“今天的晚霞。”又在下面回了一句“好看吧！”' };
+  assert.equal(applyProposals(a, [post], ctx(reply, story))[0]!.outcome, 'committed');
   const m = momentStates(a, chat).find(x => x.actor === 'user')!;
-  assert.equal(applyProposals(a, [{ ref: 'c', type: 'moment.comment', origin: 'extracted' as const, actor: 'user', post: m.id, content: { text: '好看吧' } } as never], ctx(reply))[0]!.outcome, 'committed');
+  assert.equal(applyProposals(a, [{ ref: 'c', type: 'moment.comment', origin: 'extracted' as const, actor: 'user', post: m.id, content: { text: '好看吧' } } as never], ctx(reply, story))[0]!.outcome, 'committed');
   const sq = { ref: 's', type: 'sq.post', origin: 'extracted' as const, actor: 'user', content: { text: '今天也在加班' } };
   assert.equal(applyProposals(a, [sq], ctx(reply))[0]!.outcome, 'rejected', '没有广场账号');
   a.sqMe = { handle: 'rain', name: '雨天' };

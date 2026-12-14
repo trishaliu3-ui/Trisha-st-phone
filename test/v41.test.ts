@@ -188,7 +188,7 @@ test('正文里提取来的帖子删掉以后，再提取一次不会冒出来',
   assert.equal(once().outcome, 'noop');
   assert.equal(squareState(a, chat).posts.size, 0);
   // 删帖（剧情里删）也能删
-  const m = applyProposals(a, [{ type: 'moment.post', origin: 'extracted', actor: 'user', content: { text: '下雨了' } }], ctx(reply))[0]!;
+  const m = applyProposals(a, [{ type: 'moment.post', origin: 'extracted', actor: 'user', content: { text: '下雨了' } }], ctx(reply, { storyText: '发朋友圈说下雨了' }))[0]!;
   assert.ok(userStoryDelete(a, ctx(), 'd', m.eventId!).ok);
   assert.equal(applyProposals(a, [{ type: 'moment.post', origin: 'extracted', actor: 'user', content: { text: '下雨了' } }], ctx(reply))[0]!.outcome, 'noop');
 });

@@ -4,7 +4,8 @@
  * 余额也不会因为某条回复被重新生成而留下半笔账。
  */
 import { resolveShare } from './share-ref.ts';
-import { isEventEffective, newId, storyDeletedIds, type ChatView, idSet } from './archive.ts';
+import { isAnchorActive, isEventEffective, newId, storyDeletedIds, type ChatView, idSet } from './archive.ts';
+import { normText } from './who.ts';
 import { ensureDmConv, MAX_NAME, MAX_TEXT, normalizeForQuote, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import type { Proposal } from './protocol.ts';
 import type { Archive, Conversation, MsgKind, PhoneEvent } from './types.ts';
@@ -217,6 +218,8 @@ export interface MomentComment {
   text: string;
   replyTo?: string;
   seq: number;
+  /** 正文里写到的（从正文提取进手机的） */
+  fromStory?: boolean;
 }
 
 export interface Moment {
@@ -228,6 +231,8 @@ export interface Moment {
   seq: number;
   likes: string[];
   comments: MomentComment[];
+  /** 正文里写到的（从正文提取进手机的） */
+  fromStory?: boolean;
 }
 
 /**
@@ -251,6 +256,7 @@ export function momentStates(a: Archive, chat: ChatView, opts: { story?: boolean
         seq: e.seq,
         likes: [],
         comments: [],
+        ...(e.origin === 'extracted' ? { fromStory: true } : {}),
       });
       continue;
     }
@@ -259,9 +265,49 @@ export function momentStates(a: Archive, chat: ChatView, opts: { story?: boolean
     if (e.type === 'moment.like' && !m.likes.includes(e.actor)) m.likes.push(e.actor);
     else if (e.type === 'moment.unlike') m.likes = m.likes.filter(x => x !== e.actor);
     else if (e.type === 'moment.comment' && !local.has(e.id))
-      m.comments.push({ eventId: e.id, actor: e.actor, text: String(e.payload.text ?? ''), ...(e.payload.replyTo ? { replyTo: String(e.payload.replyTo) } : {}), seq: e.seq });
+      m.comments.push({ eventId: e.id, actor: e.actor, text: String(e.payload.text ?? ''), ...(e.payload.replyTo ? { replyTo: String(e.payload.replyTo) } : {}), seq: e.seq, ...(e.origin === 'extracted' ? { fromStory: true } : {}) });
   }
   return [...posts.values()].filter(m => !local.has(m.id)).sort((x, y) => y.seq - x.seq);
+}
+
+/** 这句话在本轮正文或玩家输入里找得到原文（标点、空白不算） */
+function quotedInStory(ctx: ApplyContext, text: string): boolean {
+  const q = normalizeForQuote(text);
+  if (!q) return false;
+  return normalizeForQuote(ctx.storyText ?? '').includes(q) || normalizeForQuote(ctx.userInput ?? '').includes(q);
+}
+
+/** 记过没有：还在这条剧情线上的同类事件（删掉、当没发生过、说了“不记”的也算记过） */
+function recordedBefore(_a: Archive, ctx: ApplyContext, e: PhoneEvent): boolean {
+  return e.status !== 'rejected' && isAnchorActive(e.source.anchor, ctx.chat);
+}
+
+function sameMoment(a: Archive, ctx: ApplyContext, actor: string, text: string): boolean {
+  const t = normText(text);
+  if (!t) return false;
+  return a.events.some(e => e.type === 'moment.post' && e.actor === actor && (normText(String(e.payload.text || e.payload.image || '')) === t || normText(String(e.payload.asked ?? '')) === t) && recordedBefore(a, ctx, e));
+}
+
+function sameComment(a: Archive, ctx: ApplyContext, actor: string, post: string, text: string): boolean {
+  const t = normText(text);
+  if (!t) return false;
+  return a.events.some(e => e.type === 'moment.comment' && e.actor === actor && e.payload.post === post && (normText(String(e.payload.text ?? '')) === t || normText(String(e.payload.asked ?? '')) === t) && recordedBefore(a, ctx, e));
+}
+
+/** 正文里好像写了你发的朋友圈 / 评论，但原文对不上：等你确认（最新的在前） */
+export function pendingMoments(a: Archive, chat: ChatView): { eventId: string; kind: 'post' | 'comment'; text: string; image?: string; post?: string; postBy?: string }[] {
+  const revoked = idSet(a.revokedEvents);
+  const posts = new Map(momentStates(a, chat, { story: true }).map(m => [m.id, m]));
+  const out: { eventId: string; kind: 'post' | 'comment'; text: string; image?: string; post?: string; postBy?: string }[] = [];
+  for (const e of a.events) {
+    if (e.status !== 'needs_info' || e.actor !== 'user' || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
+    if (e.type === 'moment.post') out.push({ eventId: e.id, kind: 'post', text: String(e.payload.text ?? ''), ...(e.payload.image ? { image: String(e.payload.image) } : {}) });
+    else if (e.type === 'moment.comment') {
+      const m = posts.get(String(e.payload.post));
+      if (m) out.push({ eventId: e.id, kind: 'comment', text: String(e.payload.text ?? ''), post: m.id, postBy: m.actor });
+    }
+  }
+  return out.reverse();
 }
 
 /** 玩家能在朋友圈看到的动态：自己的，以及未拉黑联系人的公开动态。 */
@@ -384,23 +430,29 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
     }
 
     case 'moment.post': {
+      const text = String(p.content?.text ?? '').trim().slice(0, MAX_TEXT);
+      const image = String(p.content?.image ?? '').trim().slice(0, 300);
+      if (!text && !image) return { outcome: 'rejected', reason: '动态内容为空' };
       // 正文里明确写了 {{user}} 发了朋友圈：照记（只在正文后的更新里，不能编）
       if (p.actor === 'user') {
         if (origin !== 'extracted' || ctx.source.kind !== 'reply') return { outcome: 'rejected', reason: '朋友圈只能由玩家自己发（正文里明确写了的除外）' };
-        const text = String(p.content?.text ?? '').trim().slice(0, MAX_TEXT);
-        const image = String(p.content?.image ?? '').trim().slice(0, 300);
-        if (!text && !image) return { outcome: 'rejected', reason: '动态内容为空' };
-        if (a.events.some(e => e.type === 'moment.post' && e.actor === 'user' && String(e.payload.text ?? '') === text)) return { outcome: 'noop', reason: '这条已经记过了' };
-        const ev = pushEvent(a, ctx, { type: 'moment.post', origin: 'extracted', actor: 'user', payload: { text, ...(image ? { image } : {}), visibility: 'all' } });
-        return { outcome: 'committed', eventId: ev.id };
+        // 同一条只收一次：记过的（删掉、当没发生过、说了“不记”的也算）不再冒出来
+        if (sameMoment(a, ctx, 'user', text || image)) return { outcome: 'noop', reason: '这条已经记过了' };
+        const ev = pushEvent(a, ctx, {
+          type: 'moment.post',
+          origin: 'extracted',
+          actor: 'user',
+          payload: { text, ...(image ? { image } : {}), visibility: 'all' },
+          ...(text && !quotedInStory(ctx, text) ? { status: 'needs_info' as const, reason: '正文里没找到这条的原文，请确认要不要记进朋友圈' } : {}),
+        });
+        return ev.status === 'needs_info' ? { outcome: 'needs_info', eventId: ev.id, reason: ev.reason } : { outcome: 'committed', eventId: ev.id };
       }
       const pid = resolvePerson(p.actor);
       if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
       if (!pid || !visibleContact(pid)) return { outcome: 'rejected', reason: '不是可见的联系人' };
-      if (counters.posts >= ctx.limits.maxPosts) return { outcome: 'rejected', reason: '超过本轮动态上限' };
-      const text = String(p.content?.text ?? '').trim().slice(0, MAX_TEXT);
-      const image = String(p.content?.image ?? '').trim().slice(0, 300);
-      if (!text && !image) return { outcome: 'rejected', reason: '动态内容为空' };
+      // 同一个人发过一模一样的动态（多半是正文又写了一遍，或模型重复）：只收一次
+      if (sameMoment(a, ctx, pid, text || image)) return { outcome: 'noop', reason: '这条已经记过了' };
+      if (counters.posts >= ctx.limits.maxPosts + (origin === 'extracted' ? 3 : 0)) return { outcome: 'rejected', reason: '超过本轮动态上限' };
       counters.posts += 1;
       const ev = pushEvent(a, ctx, { type: 'moment.post', origin, actor: pid, payload: { text, ...(image ? { image } : {}), visibility: 'all' } });
       return { outcome: 'committed', eventId: ev.id };
@@ -418,7 +470,8 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       if (!post) return { outcome: 'rejected', reason: storyDeletedIds(a, ctx.chat).has(String(p.post)) ? '这条已经被删了，看不到了' : '动态不存在' };
       // 只能看到玩家的公开动态，或其他联系人的公开动态
       if (post.visibility === 'private' || (post.actor !== 'user' && !visibleContact(post.actor))) return { outcome: 'rejected', reason: '对方看不到这条动态' };
-      if (counters.interactions >= ctx.limits.maxInteractions) return { outcome: 'rejected', reason: '超过本轮互动上限' };
+      const extracted = origin === 'extracted';
+      if (counters.interactions >= ctx.limits.maxInteractions + (extracted ? 5 : 0)) return { outcome: 'rejected', reason: '超过本轮互动上限' };
       if (type === 'moment.like') {
         if (post.likes.includes(pid)) return { outcome: 'noop', reason: '已经点过赞' };
         counters.interactions += 1;
@@ -427,12 +480,19 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       }
       const text = String(p.content?.text ?? '').trim().slice(0, 500);
       if (!text) return { outcome: 'rejected', reason: '评论为空' };
-      // 正文里你的评论：删过的（不管哪种删法）也算记过，重新提取不再冒出来
-      if (asUser && a.events.some(e => e.type === 'moment.comment' && e.actor === 'user' && e.payload.post === post.id && String(e.payload.text ?? '') === text && e.status === 'committed')) return { outcome: 'noop', reason: '这条已经记过了' };
+      // 同一个人在同一条下面的同一句评论只收一次（你的：删过、说了“不记”的也算记过；人物的：正文又写了一遍也只算一次）
+      if (sameComment(a, ctx, pid, post.id, text)) return { outcome: 'noop', reason: '这条已经记过了' };
       const replyTo = p.replyTo && post.comments.some(c => c.eventId === p.replyTo) ? p.replyTo : undefined;
       counters.interactions += 1;
-      const ev = pushEvent(a, ctx, { type: 'moment.comment', origin, actor: pid, payload: { post: post.id, text, ...(replyTo ? { replyTo } : {}) } });
-      return { outcome: 'committed', eventId: ev.id };
+      const pending = asUser && !quotedInStory(ctx, text);
+      const ev = pushEvent(a, ctx, {
+        type: 'moment.comment',
+        origin,
+        actor: pid,
+        payload: { post: post.id, text, ...(replyTo ? { replyTo } : {}) },
+        ...(pending ? { status: 'needs_info' as const, reason: '正文里没找到这条评论的原文，请确认要不要记进朋友圈' } : {}),
+      });
+      return pending ? { outcome: 'needs_info', eventId: ev.id, reason: ev.reason } : { outcome: 'committed', eventId: ev.id };
     }
 
     case 'transfer.send': {

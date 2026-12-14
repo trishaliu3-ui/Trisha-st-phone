@@ -742,6 +742,18 @@ export function markConvRead(a: Archive, convId: string): boolean {
 /** 玩家确认一条“待补充”的消息：确认后才正式发送（重新校验联系人与拉黑状态）。 */
 export function userConfirmPending(a: Archive, eventId: string, text?: string, chat?: ChatView): OpResult {
   const e = a.events.find(x => x.id === eventId);
+  if (e && (e.type === 'moment.post' || e.type === 'moment.comment') && e.status === 'needs_info' && e.actor === 'user') {
+    // 正文里好像写了你发的朋友圈 / 评论：确认后记进手机（可以顺手改成正文里的原话）
+    const finalText = (text ?? String(e.payload.text ?? '')).trim();
+    if (finalText.length > (e.type === 'moment.post' ? MAX_TEXT : 500)) return { ok: false, reason: '内容太长了' };
+    if (!finalText && !e.payload.image) return { ok: false, reason: '内容不能为空' };
+    // 改过字的：记住当初正文里提取出的那句，下次再提取到同一句不再问
+    const asked = String(e.payload.text ?? '');
+    e.payload = { ...e.payload, text: finalText, ...(asked !== finalText ? { asked } : {}) };
+    e.status = 'committed';
+    delete e.reason;
+    return { ok: true, eventId: e.id, duplicate: false };
+  }
   if (!e || (e.type !== 'dm.send' && e.type !== 'group.send') || e.status !== 'needs_info' || e.actor !== 'user') return { ok: false, reason: '这条消息不需要确认' };
   if (e.type === 'group.send') {
     // 群消息：确认时重新检查玩家是否仍在群里

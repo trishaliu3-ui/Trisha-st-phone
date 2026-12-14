@@ -73,7 +73,7 @@ test('程序按它把关：不主动的人不主动找你（回你可以）；�
   assert.equal(applyProposals(a, [{ ...dm, content: { text: 'Хорошо.' } }], ctx(reply))[0]!.outcome, 'committed', '回你可以');
   assert.equal(applyProposals(a, [{ ref: 'm', type: 'moment.post', origin: 'npc_initiative' as const, actor: p.id, content: { text: '。' } }], ctx(reply))[0]!.outcome, 'rejected');
   // 你发的动态：TA 不点赞，但“看过”
-  applyProposals(a, [{ ref: 'u', type: 'moment.post', origin: 'extracted' as const, actor: 'user', content: { text: '今天的书' } }], ctx(reply));
+  applyProposals(a, [{ ref: 'u', type: 'moment.post', origin: 'extracted' as const, actor: 'user', content: { text: '今天的书' } }], ctx(reply, { storyText: '发了条朋友圈：今天的书' }));
   const mine = momentStates(a, chat).find(m => m.actor === 'user')!;
   assert.equal(applyProposals(a, [{ ref: 'l', type: 'moment.like', origin: 'npc_initiative' as const, actor: p.id, post: mine.id } as never], ctx(reply))[0]!.outcome, 'rejected');
   let seen = 0;
