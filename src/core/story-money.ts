@@ -15,14 +15,14 @@ const DAY = 24 * 60;
 export interface MoneyKey {
   type: string;
   actor: string;
-  /** 对方：人物 ID、群 ID、'user'，或店名 / 收款方 */
+  /** 对方：人物 ID、群 ID、'user'；买东西、付款写商品名 / 收款方（payload.payee） */
   to: string;
-  /** 分 */
+  /** 分；0 表示正文没写金额（只按对象比） */
   amount: number;
 }
 
 function toOf(e: PhoneEvent): string {
-  return String(e.payload.group ?? e.payload.to ?? e.payload.payee ?? '');
+  return String(e.payload.payee ?? e.payload.group ?? e.payload.to ?? '');
 }
 
 function amountOf(e: PhoneEvent): number {
@@ -31,7 +31,7 @@ function amountOf(e: PhoneEvent): number {
 
 /** 正文里同一笔钱的事是不是已经记过了（nowMs：现在的现实时间，还没有剧情时间时用它比） */
 export function sameStoryMoney(a: Archive, chat: ChatView, k: MoneyKey, nowMs: number): boolean {
-  const cands = a.events.filter(e => e.type === k.type && e.origin === 'extracted' && e.actor === k.actor && e.status !== 'rejected' && amountOf(e) === k.amount && normText(toOf(e)) === normText(k.to) && isAnchorActive(e.source.anchor, chat));
+  const cands = a.events.filter(e => e.type === k.type && e.origin === 'extracted' && e.actor === k.actor && e.status !== 'rejected' && (k.amount === 0 || amountOf(e) === k.amount || Number(e.payload.asked) === k.amount) && normText(toOf(e)) === normText(k.to) && isAnchorActive(e.source.anchor, chat));
   if (!cands.length) return false;
   const tl = timeline(a, chat);
   // 还没有剧情时间：按现实里记下的时间比

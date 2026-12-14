@@ -11,6 +11,7 @@ import { cleanOnline, type OnlineStyle } from './core/online.ts';
 import { cardAliases } from './core/aliases.ts';
 import { findOne } from './core/who.ts';
 import { userMergePerson } from './core/merge.ts';
+import { userConfirmPay } from './core/story-pay.ts';
 import { loadArchive, projectArchive } from './core/archive.ts';
 import { chatLines, cleanStory, storyMeta, stripThinking } from './core/storytext.ts';
 import { chatLineProposals } from './core/storychat.ts';
@@ -112,7 +113,7 @@ export function scopeKeyOf(scope: Scope): string {
 /** 正文里这些词出现、日期却没变，多半是剧情时间漏更新了 */
 export const DAY_WORDS = /第二天|次日|翌日|隔天|第二日|一夜过去|一夜无话|几天后|过了几天|一周后|又过了一天/;
 export const TIME_WORDS = /第二天|次日|翌日|隔天|几天后|一周后|几个小时|过了很久|过了一会|傍晚|深夜|半夜|天亮|第二天早上|放学后|下班后|周末/;
-export const PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|红包|截图|表情包|群里|群聊|@/;
+export const PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|@/;
 
 export type Status = { kind: 'idle' } | { kind: 'busy'; text: string } | { kind: 'error'; text: string } | { kind: 'info'; text: string };
 
@@ -655,6 +656,11 @@ export class PhoneApp {
 
   confirmTransfer(eventId: string) {
     return this.op((d, c) => userConfirmTransfer(d, c, eventId));
+  }
+
+  /** 正文里写到的你买的东西、付的钱：确认后从钱包扣（amount 可以改金额，正文没写的要填） */
+  confirmPay(eventId: string, amount?: string) {
+    return this.op((d, c) => userConfirmPay(d, c, eventId, amount));
   }
 
   respondTransfer(transferId: string, action: 'accept' | 'return') {

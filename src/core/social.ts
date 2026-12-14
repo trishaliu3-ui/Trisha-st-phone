@@ -13,6 +13,10 @@ import { sendPayload, type SendOpts } from './apply.ts';
 import { applyWechat, redPacketStates, richFromProposal, richPayload } from './wechat.ts';
 import { sameStoryMoney } from './story-money.ts';
 
+/** 账单分类（和 bills.ts 的 BILL_CATS 一致；放这里免得互相引用） */
+export const PAY_CATS = ['餐饮', '交通', '购物', '娱乐', '学习', '日用', '人情', '其他'];
+const BILL_CAT_SET = new Set(PAY_CATS);
+
 // ---------- 推导状态 ----------
 
 export interface GroupState {
@@ -124,7 +128,7 @@ export interface WalletState {
   /** 冻结中（自己发出、对方尚未领取）（分） */
   frozen: number;
   available: number;
-  ledger: { seq: number; label: string; delta: number; status: 'done' | 'frozen' }[];
+  ledger: { seq: number; label: string; delta: number; status: 'done' | 'frozen'; cat?: string }[];
 }
 
 export function walletState(a: Archive, chat: ChatView): WalletState {
@@ -192,6 +196,12 @@ export function walletState(a: Archive, chat: ChatView): WalletState {
       w.balance += amount;
       w.ledger.push({ seq: e.seq, label: '购物退款', delta: amount, status: 'done' });
     }
+  }
+  // 正文里写到、你确认过的付款（店里扫码、打车、请客……）
+  for (const e of effective(a, chat, ['wallet.pay'])) {
+    const amount = Number(e.payload.amount) || 0;
+    w.balance -= amount;
+    w.ledger.push({ seq: e.seq, label: `付款：${String(e.payload.payee ?? '')}${e.payload.note ? `（${String(e.payload.note)}）` : ''}`.slice(0, 40), delta: -amount, status: 'done', ...(e.payload.cat ? { cat: String(e.payload.cat) } : {}) });
   }
   w.available = w.balance - w.frozen;
   w.ledger.sort((x, y) => y.seq - x.seq);
@@ -532,6 +542,26 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       conv.hidden = false;
       counters.addMessage();
       return { outcome: 'committed', eventId: ev.id };
+    }
+
+    case 'wallet.pay': {
+      // 正文里写到 {{user}} 付了钱（不是转给人物列表里的人）：记成待确认，你点“记上”才从钱包扣
+      if (p.actor !== 'user' || origin !== 'extracted' || ctx.source.kind !== 'reply') return { outcome: 'rejected', reason: '付款只记正文里明确写到的、你自己付的钱' };
+      const cents = parseAmount(p.amount ?? '');
+      if (cents === null) return { outcome: 'rejected', reason: '金额缺失或格式不对' };
+      const payee = String((p as any).payee ?? '').trim().slice(0, 24);
+      if (!payee) return { outcome: 'rejected', reason: '不清楚付给了谁' };
+      if (sameStoryMoney(a, ctx.chat, { type: 'wallet.pay', actor: 'user', to: payee, amount: cents }, ctx.now)) return { outcome: 'noop', reason: '这笔付款已经记过了' };
+      const cat = BILL_CAT_SET.has(String((p as any).cat ?? '')) ? String((p as any).cat) : '其他';
+      const ev = pushEvent(a, ctx, {
+        type: 'wallet.pay',
+        origin,
+        actor: 'user',
+        payload: { payee, amount: cents, cat, ...(p.note ? { note: String(p.note).slice(0, 30) } : {}) },
+        status: 'needs_info',
+        reason: '正文里写到你付了这笔钱，确认后从钱包扣',
+      });
+      return { outcome: 'needs_info', eventId: ev.id, reason: ev.reason ?? '' };
     }
 
     case 'transfer.respond': {

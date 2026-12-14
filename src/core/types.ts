@@ -58,6 +58,8 @@ export type EventType =
   | 'transfer.return'
   | 'wallet.init'
   | 'wallet.adjust'
+  /** 正文里写到 {{user}} 在店里、路上付的钱（扫码付款、打车、请吃饭……），确认后从钱包扣 */
+  | 'wallet.pay'
   /** 撤回消息（剧情内的动作，对方可能已经看到） */
   | 'msg.recall'
   /** 拍一拍 */

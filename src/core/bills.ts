@@ -4,7 +4,7 @@
  */
 import type { ChatView } from './archive.ts';
 import { timeline } from './clock.ts';
-import { walletState } from './social.ts';
+import { PAY_CATS, walletState } from './social.ts';
 import type { Archive } from './types.ts';
 
 export interface BillRow {
@@ -18,7 +18,7 @@ export interface BillRow {
   frozen?: boolean;
 }
 
-export const BILL_CATS = ['餐饮', '交通', '购物', '娱乐', '学习', '日用', '人情', '其他'];
+export const BILL_CATS = PAY_CATS;
 
 function catOf(label: string): string {
   if (/红包/.test(label)) return '红包';
@@ -36,7 +36,7 @@ export function billRows(a: Archive, chat: ChatView): BillRow[] {
   const bySeq = new Map(a.events.map(e => [e.seq, e.id]));
   const rows: BillRow[] = w.ledger
     .filter(l => l.label !== '初始余额')
-    .map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: catOf(l.label), at: tl.at.get(bySeq.get(l.seq) ?? '') ?? tl.now.minutes, manual: false, ...(l.status === 'frozen' ? { frozen: true } : {}) }));
+    .map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: l.cat ?? catOf(l.label), at: tl.at.get(bySeq.get(l.seq) ?? '') ?? tl.now.minutes, manual: false, ...(l.status === 'frozen' ? { frozen: true } : {}) }));
   for (const b of a.bills?.items ?? []) {
     // 改了余额的手动记账，钱包里已经有一条修正记录：用手动这条代替，不重复
     rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });

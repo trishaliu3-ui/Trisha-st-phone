@@ -7,10 +7,12 @@
  * - 购物车、收货地址不算剧情，存在存档的 shop 字段里。
  */
 import { SHOP_BASE } from './shop-base.ts';
-import { isEventEffective, newId, type ChatView } from './archive.ts';
+import { isAnchorActive, isEventEffective, newId, type ChatView } from './archive.ts';
+import { normText } from './who.ts';
 import { pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import { timeline } from './clock.ts';
 import type { Proposal } from './protocol.ts';
+import { sameStoryMoney } from './story-money.ts';
 import type { Archive, PhoneEvent } from './types.ts';
 
 export interface ShopReview {
@@ -82,6 +84,8 @@ export interface Order {
   refunded?: { amount: number; reason: string; at: number };
   reviews: { item: string; stars: number; text: string }[];
   seq: number;
+  /** 正文里写到你买的（确认过的） */
+  fromStory?: boolean;
 }
 
 export interface CartLine {
@@ -190,6 +194,7 @@ export function shopState(a: Archive, chat: ChatView): ShopState {
         steps,
         reviews: [],
         seq: e.seq,
+        ...(e.origin === 'extracted' ? { fromStory: true } : {}),
       };
       byId.set(o.id, o);
       st.orders.push(o);
@@ -329,6 +334,7 @@ export function cartAdd(a: Archive, item: string, qty: number, option?: string):
 export function applyShop(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson?: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
   const type = String(p.type);
   if (type === 'shop.gift') return applyGift(a, p, ctx, counts, resolvePerson);
+  if (type === 'shop.order') return applyStoryOrder(a, p, ctx, counts, resolvePerson);
   if (type !== 'shop.item') return { outcome: 'rejected', reason: `不支持的商店操作「${type}」` };
   counts[type] = (counts[type] ?? 0) + 1;
   if (counts[type]! > 20) return { outcome: 'rejected', reason: '超过本轮数量上限' };
@@ -401,6 +407,8 @@ function applyGift(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<st
   if (!name) return { outcome: 'rejected', reason: '礼物缺少名称' };
   // 同一个人同名的礼物还在路上：视为重复
   if (st.received.some(g => g.from === actor && g.name === name && g.stage !== 'delivered')) return { outcome: 'noop', reason: '这份礼物已经在路上了' };
+  // 正文过几楼又提到这份礼物（“他送的围巾到了”）：已经从正文记过就不再记一份
+  if (p.origin === 'extracted' && a.events.some(x => x.type === 'shop.gift' && x.origin === 'extracted' && x.actor === actor && x.status !== 'rejected' && normText(String(x.payload.name ?? '')) === normText(name) && isAnchorActive(x.source.anchor, ctx.chat))) return { outcome: 'noop', reason: '这份礼物已经记过了' };
   const days = Math.max(0.05, Math.min(30, num(q.days, 1)));
   const e = pushEvent(a, ctx, {
     type: 'shop.gift',
@@ -425,4 +433,49 @@ function applyGift(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<st
 export function describeGift(g: ReceivedGift, who: (id: string) => string, now: number): string {
   const status = g.stage === 'delivered' ? '已经送到 {{user}} 手里' : `${STAGE_LABEL[g.stage]}，预计 ${Math.max(1, Math.ceil((g.at + g.span - now) / 60))} 小时后送到`;
   return `${who(g.from)}${g.anonymous ? '（匿名）' : ''}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ''}（${status}）${g.anonymous ? '。{{user}} 不知道是谁送的' : ''}`;
+}
+
+/**
+ * 正文里写到 {{user}} 买了东西（网购、下单、给谁买了礼物）：记成待确认的订单。
+ * 你在好物或通知中心里点“记上”才从钱包扣钱、开始走物流；正文没写价钱的，确认时填。
+ */
+function applyStoryOrder(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson?: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
+  if (p.actor !== 'user' || p.origin !== 'extracted' || ctx.source.kind !== 'reply') return { outcome: 'rejected', reason: '订单只记正文里明确写到的、你自己买的东西（在好物里下单的不用记）' };
+  counts['shop.order'] = (counts['shop.order'] ?? 0) + 1;
+  if (counts['shop.order']! > 3) return { outcome: 'rejected', reason: '一次最多记三笔' };
+  const q = (p as any).item ?? {};
+  const real = q.ref ? shopState(a, ctx.chat).items.get(String(q.ref)) : undefined;
+  const name = String(real?.name ?? q.name ?? '').trim().slice(0, 60);
+  if (!name) return { outcome: 'rejected', reason: '不清楚买的是什么' };
+  const qty = Math.max(1, Math.min(99, Math.round(num(q.qty ?? (p as any).qty, 1))));
+  const price = real ? real.price : Math.max(0, Math.round(num(q.price) * 100));
+  if (price > 1e10) return { outcome: 'rejected', reason: '金额不对' };
+  let to = 'user';
+  if ((p as any).to && (p as any).to !== 'user') {
+    const pid = resolvePerson ? resolvePerson(String((p as any).to)) : a.people[String((p as any).to)] ? String((p as any).to) : undefined;
+    if (!pid || pid === 'failed' || !a.people[pid]) return { outcome: 'rejected', reason: '收件人不存在' };
+    to = pid;
+  }
+  const total = price * qty;
+  if (sameStoryMoney(a, ctx.chat, { type: 'shop.order', actor: 'user', to: name, amount: total }, ctx.now)) return { outcome: 'noop', reason: '这笔已经记过了' };
+  const days = Math.max(0.05, Math.min(30, num(real?.days ?? q.days, 2)));
+  const e = pushEvent(a, ctx, {
+    type: 'shop.order',
+    origin: 'extracted',
+    actor: 'user',
+    payload: {
+      order: newId('od'),
+      payee: name,
+      lines: [{ item: real?.id ?? '', name, price, qty, ...(real?.image || q.image ? { image: String(real?.image ?? q.image).slice(0, 160) } : {}), ...(real?.shop || q.shop ? { shop: String(real?.shop ?? q.shop).slice(0, 30) } : {}) }],
+      ship: 'standard',
+      fee: 0,
+      total,
+      to,
+      span: spanOf(days, 'standard'),
+      ...((p as any).note ? { note: String((p as any).note).slice(0, 100) } : {}),
+    },
+    status: 'needs_info',
+    reason: price ? '正文里写到你买了这个，确认后从钱包扣款' : '正文里写到你买了这个，没写价钱：填上价钱再确认',
+  });
+  return { outcome: 'needs_info', eventId: e.id, reason: e.reason ?? '' };
 }

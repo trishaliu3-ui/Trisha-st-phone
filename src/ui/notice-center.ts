@@ -10,6 +10,7 @@ import { mailPartyName, mailState } from '../core/mail.ts';
 import { shopState, STAGE_LABEL } from '../core/shop.ts';
 import { formatMoney, friendRequests, pendingMoments, transferStates } from '../core/social.ts';
 import { squareState } from '../core/square.ts';
+import { pendingPays } from '../core/story-pay.ts';
 import type { Archive } from '../core/types.ts';
 import { convList, displayName } from '../core/views.ts';
 import { saveSettings } from '../host/st.ts';
@@ -53,6 +54,9 @@ function collect(phone: Phone, s: Archive): Notice[] {
   // 朋友圈：正文里你好像发了 / 评论了，原话对不上
   const pm = pendingMoments(s, chat);
   if (pm.length) out.push({ key: `pend:moments:${pm[0]!.eventId}:${pm.length}`, app: '待确认', glyph: 'moments', color: '#f59e0b', title: '朋友圈', text: `正文里你好像发了 ${pm.length} 条朋友圈或评论，点开确认要不要记进手机`, order: Number.MAX_SAFE_INTEGER - 1, open: () => openMoments(phone) });
+  // 正文里写到你花的钱（买东西、付款）：确认后才扣钱
+  const pp = pendingPays(s, chat);
+  if (pp.length) out.push({ key: `pend:pay:${pp[0]!.eventId}:${pp.length}`, app: '待确认', glyph: 'wallet', color: '#f59e0b', title: '钱包', text: `正文里写到你花了 ${pp.length} 笔钱（${pp.slice(0, 2).map(x => x.title).join('、')}${pp.length > 2 ? '……' : ''}），点开确认要不要从钱包扣`, order: Number.MAX_SAFE_INTEGER - 1, open: open('wallet') });
   // 待收的转账、好友申请
   for (const t of transferStates(s, chat).values()) if (t.status === 'pending' && t.to === 'user') out.push({ key: `tf:${t.id}`, app: '转账', glyph: 'wallet', color: '#f59e0b', title: displayName(s, t.from), text: `转账 ${formatMoney(t.amount)} 待收款${t.note ? `：${t.note}` : ''}`, order: t.seq, open: () => openConversation(phone, t.from, false) });
   for (const r of friendRequests(s, chat)) if (r.status === 'pending' && r.to === 'user') out.push({ key: `fr:${r.eventId}`, app: '好友申请', glyph: 'userplus', color: '#22c55e', title: displayName(s, r.from), text: r.greeting || '请求添加你为好友', order: r.seq, open: open('messages') });

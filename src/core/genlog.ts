@@ -73,7 +73,7 @@ export const OUTCOME_LABEL: Record<string, string> = {
 
 const TYPE_WORD: Record<string, string> = {
   'dm.send': '私聊消息', 'group.send': '群消息', 'moment.post': '朋友圈', 'moment.comment': '评论', 'moment.like': '点赞', 'transfer.send': '转账', 'redpacket.send': '红包',
-  'call.ring': '电话', 'mail.send': '信', 'shop.gift': '礼物', 'clock.set': '改剧情时间', 'calendar.add': '记日历', 'person.evolve': '改人设', 'dm.read': '已读', 'pat': '拍一拍',
+  'call.ring': '电话', 'mail.send': '信', 'shop.gift': '礼物', 'shop.order': '订单', 'wallet.pay': '付款', 'clock.set': '改剧情时间', 'calendar.add': '记日历', 'person.evolve': '改人设', 'dm.read': '已读', 'pat': '拍一拍',
   'sq.post': '广场帖子', 'shop.item': '商品', 'music.like': '收藏歌', 'peek': '瞄到', 'call.log': '通话记录', 'person.create': '新人物', 'contact.add': '加联系人',
 };
 

@@ -297,7 +297,7 @@ function orderCard(c: Ctx, o: Order, onOpen: () => void): HTMLElement {
   return h(
     'button',
     { class: 'sp-shop-ocard', onclick: onOpen },
-    h('div', { class: 'sp-shop-ohead' }, h('span', null, o.lines[0]?.shop || '商店'), h('b', { class: `sp-shop-ostatus sp-st-${o.refunded ? 'refund' : o.stage}` }, orderStatus(o))),
+    h('div', { class: 'sp-shop-ohead' }, h('span', null, o.lines[0]?.shop || (o.fromStory ? '正文里买的' : '商店'), o.fromStory && o.lines[0]?.shop ? h('span', { class: 'sp-story-tag', title: '正文里写到你买的，确认后记进了手机' }, '正文里') : null), h('b', { class: `sp-shop-ostatus sp-st-${o.refunded ? 'refund' : o.stage}` }, orderStatus(o))),
     h('div', { class: 'sp-shop-orow' }, pic({ id: o.lines[0]?.item, name: o.lines[0]?.name ?? '', image: o.lines[0]?.image ?? '' }, 'sm'), h('div', { class: 'sp-shop-cmain' }, h('div', { class: 'sp-shop-cname' }, orderLabel(o)), to ? h('div', { class: 'sp-shop-to' }, icon('gift', 13), to) : null), h('b', null, c.money(o.total))),
   );
 }

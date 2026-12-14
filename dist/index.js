@@ -550,13 +550,13 @@ function agoText(t, now2) {
 // src/core/story-money.ts
 var DAY = 24 * 60;
 function toOf(e) {
-  return String(e.payload.group ?? e.payload.to ?? e.payload.payee ?? "");
+  return String(e.payload.payee ?? e.payload.group ?? e.payload.to ?? "");
 }
 function amountOf(e) {
   return Number(e.payload.amount ?? e.payload.total ?? 0) || 0;
 }
 function sameStoryMoney(a, chat, k, nowMs) {
-  const cands = a.events.filter((e) => e.type === k.type && e.origin === "extracted" && e.actor === k.actor && e.status !== "rejected" && amountOf(e) === k.amount && normText(toOf(e)) === normText(k.to) && isAnchorActive(e.source.anchor, chat));
+  const cands = a.events.filter((e) => e.type === k.type && e.origin === "extracted" && e.actor === k.actor && e.status !== "rejected" && (k.amount === 0 || amountOf(e) === k.amount || Number(e.payload.asked) === k.amount) && normText(toOf(e)) === normText(k.to) && isAnchorActive(e.source.anchor, chat));
   if (!cands.length) return false;
   const tl = timeline(a, chat);
   if (tl.now.source === "real") return cands.some((e) => Math.abs(nowMs - e.createdAt) < DAY * 6e4);
@@ -891,6 +891,8 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
 }
 
 // src/core/social.ts
+var PAY_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
+var BILL_CAT_SET = new Set(PAY_CATS);
 function groupConvId(groupId) {
   return `grp_${groupId}`;
 }
@@ -1015,6 +1017,11 @@ function walletState(a, chat) {
       w.balance += amount;
       w.ledger.push({ seq: e.seq, label: "购物退款", delta: amount, status: "done" });
     }
+  }
+  for (const e of effective(a, chat, ["wallet.pay"])) {
+    const amount = Number(e.payload.amount) || 0;
+    w.balance -= amount;
+    w.ledger.push({ seq: e.seq, label: `付款：${String(e.payload.payee ?? "")}${e.payload.note ? `（${String(e.payload.note)}）` : ""}`.slice(0, 40), delta: -amount, status: "done", ...e.payload.cat ? { cat: String(e.payload.cat) } : {} });
   }
   w.available = w.balance - w.frozen;
   w.ledger.sort((x, y) => y.seq - x.seq);
@@ -1281,6 +1288,24 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       conv.hidden = false;
       counters.addMessage();
       return { outcome: "committed", eventId: ev.id };
+    }
+    case "wallet.pay": {
+      if (p.actor !== "user" || origin !== "extracted" || ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "付款只记正文里明确写到的、你自己付的钱" };
+      const cents = parseAmount(p.amount ?? "");
+      if (cents === null) return { outcome: "rejected", reason: "金额缺失或格式不对" };
+      const payee = String(p.payee ?? "").trim().slice(0, 24);
+      if (!payee) return { outcome: "rejected", reason: "不清楚付给了谁" };
+      if (sameStoryMoney(a, ctx2.chat, { type: "wallet.pay", actor: "user", to: payee, amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这笔付款已经记过了" };
+      const cat = BILL_CAT_SET.has(String(p.cat ?? "")) ? String(p.cat) : "其他";
+      const ev = pushEvent(a, ctx2, {
+        type: "wallet.pay",
+        origin,
+        actor: "user",
+        payload: { payee, amount: cents, cat, ...p.note ? { note: String(p.note).slice(0, 30) } : {} },
+        status: "needs_info",
+        reason: "正文里写到你付了这笔钱，确认后从钱包扣"
+      });
+      return { outcome: "needs_info", eventId: ev.id, reason: ev.reason ?? "" };
     }
     case "transfer.respond": {
       if (p.actor === "user") {
@@ -3381,6 +3406,7 @@ var UPDATE_RULES = [
   { need: ["reply"], text: `人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。`, ex: [`{"ref":"e1","type":"person.evolve","origin":"npc_initiative","actor":"<人物ID>","person":{"summary":"新的完整人设","speechStyle":"新的说话习惯（可省略）"},"basis":"剧情依据"}`] },
   { need: ["reply"], text: `更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 具体在哪儿，city 所在城市——只写城市或地区名，例如“杭州”，架空世界写城名，没换城市就不写；weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。`, ex: [`{"ref":"k1","type":"clock.set","origin":"extracted","date":"<YYYY-MM-DD>","time":"<HH:mm>","place":"<具体地点>","city":"<所在城市>","weather":"<天气>","basis":"<正文依据>"}`] },
   { need: ["reply"], text: `日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。`, ex: [`{"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"<YYYY-MM-DD>","time":"<HH:mm，可省略>","members":["<人物ID>"]}`] },
+  { need: ["reply"], text: `正文里明确写到{{user}}自己花了钱，照正文用 origin "extracted"、actor "user" 记下来，程序会等{{user}}在手机里确认后才从钱包扣：网购、下单、买给谁的礼物用 shop.order（item 写 name，price 和 qty 正文写了才填；买给人物列表里的人写 to）；在店里、路上付的钱（吃饭、打车、扫码付款）用 wallet.pay（payee 写付给谁，amount 金额，cat 选 餐饮、交通、购物、娱乐、学习、日用、人情、其他之一）。钱转给人物列表里的人用 transfer.send。`, ex: [`{"ref":"o1","type":"shop.order","origin":"extracted","actor":"user","item":{"name":"<买的东西>","price":"<正文写了才填>"}}`, `{"ref":"o2","type":"wallet.pay","origin":"extracted","actor":"user","payee":"<店名或收款方>","amount":"<金额>","cat":"餐饮"}`] },
   { need: "always", text: `给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5；买的是好物里的商品时写 item.ref 商品 ID 就行），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。`, ex: [`{"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":"<几天送到>"},"note":"<附言，可省略>","basis":"<正文依据>"}`] },
   { need: "always", text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
   { need: ["reply"], text: `正文里明确写到{{user}}收到了学校、公司、平台等不在人物列表里的人或机构的邮件，用 origin "extracted"、actor "ext"、from 写 {"name":"…","addr":"…"}、cat 写 school / work / service / personal / other 记下来；人物列表里的人不能用 ext。`, ex: [`{"ref":"w2","type":"mail.send","origin":"extracted","actor":"ext","from":{"name":"<机构或人>","addr":"<邮箱>"},"cat":"school","subject":"<主题>","content":{"text":"<正文>"},"basis":"<正文依据>"}`] },
@@ -4666,7 +4692,8 @@ function shopState(a, chat) {
         stage: "paid",
         steps,
         reviews: [],
-        seq: e.seq
+        seq: e.seq,
+        ...e.origin === "extracted" ? { fromStory: true } : {}
       };
       byId.set(o.id, o);
       st.orders.push(o);
@@ -4782,6 +4809,7 @@ function cartAdd(a, item, qty, option) {
 function applyShop(a, p, ctx2, counts, resolvePerson) {
   const type = String(p.type);
   if (type === "shop.gift") return applyGift(a, p, ctx2, counts, resolvePerson);
+  if (type === "shop.order") return applyStoryOrder(a, p, ctx2, counts, resolvePerson);
   if (type !== "shop.item") return { outcome: "rejected", reason: `不支持的商店操作「${type}」` };
   counts[type] = (counts[type] ?? 0) + 1;
   if (counts[type] > 20) return { outcome: "rejected", reason: "超过本轮数量上限" };
@@ -4840,6 +4868,7 @@ function applyGift(a, p, ctx2, counts, resolvePerson) {
   const name = String(q.name ?? "").trim().slice(0, 60);
   if (!name) return { outcome: "rejected", reason: "礼物缺少名称" };
   if (st.received.some((g) => g.from === actor && g.name === name && g.stage !== "delivered")) return { outcome: "noop", reason: "这份礼物已经在路上了" };
+  if (p.origin === "extracted" && a.events.some((x) => x.type === "shop.gift" && x.origin === "extracted" && x.actor === actor && x.status !== "rejected" && normText(String(x.payload.name ?? "")) === normText(name) && isAnchorActive(x.source.anchor, ctx2.chat))) return { outcome: "noop", reason: "这份礼物已经记过了" };
   const days = Math.max(0.05, Math.min(30, num2(q.days, 1)));
   const e = pushEvent(a, ctx2, {
     type: "shop.gift",
@@ -4862,6 +4891,46 @@ function applyGift(a, p, ctx2, counts, resolvePerson) {
 function describeGift(g, who3, now2) {
   const status = g.stage === "delivered" ? "已经送到 {{user}} 手里" : `${STAGE_LABEL[g.stage]}，预计 ${Math.max(1, Math.ceil((g.at + g.span - now2) / 60))} 小时后送到`;
   return `${who3(g.from)}${g.anonymous ? "（匿名）" : ""}给 {{user}} 买了：${g.name}${g.note ? `，附言“${g.note}”` : ""}（${status}）${g.anonymous ? "。{{user}} 不知道是谁送的" : ""}`;
+}
+function applyStoryOrder(a, p, ctx2, counts, resolvePerson) {
+  if (p.actor !== "user" || p.origin !== "extracted" || ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "订单只记正文里明确写到的、你自己买的东西（在好物里下单的不用记）" };
+  counts["shop.order"] = (counts["shop.order"] ?? 0) + 1;
+  if (counts["shop.order"] > 3) return { outcome: "rejected", reason: "一次最多记三笔" };
+  const q = p.item ?? {};
+  const real = q.ref ? shopState(a, ctx2.chat).items.get(String(q.ref)) : void 0;
+  const name = String(real?.name ?? q.name ?? "").trim().slice(0, 60);
+  if (!name) return { outcome: "rejected", reason: "不清楚买的是什么" };
+  const qty = Math.max(1, Math.min(99, Math.round(num2(q.qty ?? p.qty, 1))));
+  const price = real ? real.price : Math.max(0, Math.round(num2(q.price) * 100));
+  if (price > 1e10) return { outcome: "rejected", reason: "金额不对" };
+  let to = "user";
+  if (p.to && p.to !== "user") {
+    const pid = resolvePerson ? resolvePerson(String(p.to)) : a.people[String(p.to)] ? String(p.to) : void 0;
+    if (!pid || pid === "failed" || !a.people[pid]) return { outcome: "rejected", reason: "收件人不存在" };
+    to = pid;
+  }
+  const total = price * qty;
+  if (sameStoryMoney(a, ctx2.chat, { type: "shop.order", actor: "user", to: name, amount: total }, ctx2.now)) return { outcome: "noop", reason: "这笔已经记过了" };
+  const days = Math.max(0.05, Math.min(30, num2(real?.days ?? q.days, 2)));
+  const e = pushEvent(a, ctx2, {
+    type: "shop.order",
+    origin: "extracted",
+    actor: "user",
+    payload: {
+      order: newId("od"),
+      payee: name,
+      lines: [{ item: real?.id ?? "", name, price, qty, ...real?.image || q.image ? { image: String(real?.image ?? q.image).slice(0, 160) } : {}, ...real?.shop || q.shop ? { shop: String(real?.shop ?? q.shop).slice(0, 30) } : {} }],
+      ship: "standard",
+      fee: 0,
+      total,
+      to,
+      span: spanOf(days, "standard"),
+      ...p.note ? { note: String(p.note).slice(0, 100) } : {}
+    },
+    status: "needs_info",
+    reason: price ? "正文里写到你买了这个，确认后从钱包扣款" : "正文里写到你买了这个，没写价钱：填上价钱再确认"
+  });
+  return { outcome: "needs_info", eventId: e.id, reason: e.reason ?? "" };
 }
 
 // src/core/lore-slice.ts
@@ -5011,6 +5080,8 @@ var TYPE_WORD = {
   "call.ring": "电话",
   "mail.send": "信",
   "shop.gift": "礼物",
+  "shop.order": "订单",
+  "wallet.pay": "付款",
   "clock.set": "改剧情时间",
   "calendar.add": "记日历",
   "person.evolve": "改人设",
@@ -7335,8 +7406,60 @@ async function deleteChooser(phone, spec) {
   }
 }
 
+// src/core/story-pay.ts
+function pendingPays(a, chat) {
+  const revoked = idSet(a.revokedEvents);
+  const out = [];
+  for (const e of a.events) {
+    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
+    if (e.type === "shop.order") {
+      const l = (e.payload.lines ?? [])[0];
+      const to = String(e.payload.to ?? "user");
+      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
+    } else if (e.type === "wallet.pay") {
+      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
+    }
+  }
+  return out.reverse();
+}
+function userConfirmPay(a, ctx2, eventId, amountText) {
+  const e = a.events.find((x) => x.id === eventId);
+  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
+  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
+  let cents = old;
+  if (amountText !== void 0 && amountText.trim() !== "") {
+    const c = parseAmount(amountText);
+    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
+    cents = c;
+  }
+  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
+  const w = walletState(a, ctx2.chat);
+  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
+  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
+  if (e.type === "shop.order") {
+    const to = String(e.payload.to ?? "user");
+    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
+    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
+    if (cents !== old && lines[0]) {
+      const qty = Math.max(1, lines[0].qty);
+      lines[0].price = Math.floor(cents / qty);
+      lines[0].qty = qty;
+      if (lines[0].price * qty !== cents) {
+        lines[0].price = cents;
+        lines[0].qty = 1;
+      }
+    }
+    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
+  } else {
+    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
+  }
+  e.status = "committed";
+  delete e.reason;
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+
 // src/core/bills.ts
-var BILL_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
+var BILL_CATS = PAY_CATS;
 function catOf2(label) {
   if (/红包/.test(label)) return "红包";
   if (/转账|收到 .* 的转账/.test(label)) return "转账";
@@ -7350,7 +7473,7 @@ function billRows(a, chat) {
   const w = walletState(a, chat);
   const tl = timeline(a, chat);
   const bySeq = new Map(a.events.map((e) => [e.seq, e.id]));
-  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: catOf2(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
+  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: l.cat ?? catOf2(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
   for (const b of a.bills?.items ?? []) {
     rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });
   }
@@ -12489,7 +12612,7 @@ function orderCard(c, o, onOpen) {
   return h(
     "button",
     { class: "sp-shop-ocard", onclick: onOpen },
-    h("div", { class: "sp-shop-ohead" }, h("span", null, o.lines[0]?.shop || "商店"), h("b", { class: `sp-shop-ostatus sp-st-${o.refunded ? "refund" : o.stage}` }, orderStatus(o))),
+    h("div", { class: "sp-shop-ohead" }, h("span", null, o.lines[0]?.shop || (o.fromStory ? "正文里买的" : "商店"), o.fromStory && o.lines[0]?.shop ? h("span", { class: "sp-story-tag", title: "正文里写到你买的，确认后记进了手机" }, "正文里") : null), h("b", { class: `sp-shop-ostatus sp-st-${o.refunded ? "refund" : o.stage}` }, orderStatus(o))),
     h("div", { class: "sp-shop-orow" }, pic({ id: o.lines[0]?.item, name: o.lines[0]?.name ?? "", image: o.lines[0]?.image ?? "" }, "sm"), h("div", { class: "sp-shop-cmain" }, h("div", { class: "sp-shop-cname" }, orderLabel(o)), to ? h("div", { class: "sp-shop-to" }, icon("gift", 13), to) : null), h("b", null, c.money(o.total)))
   );
 }
@@ -17046,7 +17169,7 @@ function transferView(personId) {
           { class: "sp-sheet sp-pay" },
           h("button", { class: "sp-pay-close", "aria-label": "关闭", onclick: () => mask.remove() }, icon("close", 18)),
           h("div", { class: "sp-pay-to" }, `向${name}转账`),
-          h("div", { class: "sp-pay-amt" }, Number.isFinite(cents) ? formatMoney(cents, cur2) : amount.value),
+          h("div", { class: "sp-paypend-amt" }, Number.isFinite(cents) ? formatMoney(cents, cur2) : amount.value),
           h("div", { class: "sp-pay-row" }, h("span", null, "付款方式"), h("span", null, `零钱（剩余 ${formatMoney(w?.available ?? 0, cur2)}）`)),
           h(
             "button",
@@ -17126,6 +17249,35 @@ function transferDetailView(transferId) {
     return { el: el2, update: render };
   };
 }
+function payPendingEls(phone, after) {
+  const app = phone.app;
+  const s = app.state;
+  if (!s) return [];
+  const cur2 = walletState(s, app.chat()).currency;
+  const list2 = pendingPays(s, app.chat());
+  if (!list2.length) return [];
+  return [
+    h("div", { class: "sp-section-title" }, "正文里写到你花的钱（待确认）"),
+    ...list2.map((x) => {
+      const amt = h("input", { class: "sp-field sp-paypend-amt", inputmode: "decimal", placeholder: "正文没写，填上金额", "aria-label": "金额" });
+      if (x.amount) amt.value = (x.amount / 100).toFixed(2).replace(/\.00$/, "");
+      const what = x.kind === "order" ? `买了 ${x.title}${x.to ? `（送给 ${displayName(s, x.to)}）` : ""}` : `付给 ${x.title}${x.note ? `（${x.note}）` : ""}${x.cat && x.cat !== "其他" ? ` · ${x.cat}` : ""}`;
+      return h(
+        "div",
+        { class: "sp-moment-pending sp-paypend" },
+        h("div", { class: "sp-moment-pending-title" }, what),
+        h("label", { class: "sp-label" }, `金额（${cur2}）`, amt),
+        h("p", { class: "sp-hint" }, x.kind === "order" ? "记上以后从钱包扣钱，订单出现在好物里，按剧情时间送到。" : "记上以后从钱包扣钱，账单里能看到。"),
+        h(
+          "div",
+          { class: "sp-pending-bar" },
+          h("button", { onclick: () => void app.confirmPay(x.eventId, amt.value).then((r) => (phone.toast(r.ok ? "已记上" : r.reason), r.ok && after())) }, "记上"),
+          h("button", { onclick: () => void app.discardPending(x.eventId).then((r) => (r.ok && phone.toast("好，不记"), after())) }, "不记")
+        )
+      );
+    })
+  ];
+}
 function walletView(phone) {
   const app = phone.app;
   const body = h("div", { class: "sp-app-body sp-form" });
@@ -17147,8 +17299,12 @@ function walletView(phone) {
       if (act && body.contains(act) && act.tagName === "INPUT") return;
       return billsBody(phone, body, w.currency, month, (m) => (month = m, render()));
     }
+    const act0 = document.activeElement;
+    if (act0 && body.contains(act0) && act0.tagName === "INPUT") return;
+    const pendN = String(pendingPays(s, app.chat()).length);
     if (!w.initialized) {
-      if (body.querySelector(".sp-wallet-init")) return;
+      if (body.querySelector(".sp-wallet-init") && body.dataset.pend === pendN) return;
+      body.dataset.pend = pendN;
       const amt = h("input", { class: "sp-field", inputmode: "decimal", placeholder: "例如 2000 或 0" });
       const cur2 = h("input", { class: "sp-field", value: "¥", maxlength: 4 });
       body.replaceChildren(
@@ -17160,11 +17316,13 @@ function walletView(phone) {
           const r = await app.initWallet(amt.value, cur2.value);
           phone.toast(r.ok ? "已设置" : r.reason);
           render();
-        } }, "确定")
+        } }, "确定"),
+        ...payPendingEls(phone, render)
       );
       return;
     }
     body.replaceChildren(
+      ...payPendingEls(phone, render),
       h(
         "div",
         { class: "sp-wallet-card" },
@@ -22676,7 +22834,7 @@ function scopeKeyOf(scope) {
 }
 var DAY_WORDS = /第二天|次日|翌日|隔天|第二日|一夜过去|一夜无话|几天后|过了几天|一周后|又过了一天/;
 var TIME_WORDS = /第二天|次日|翌日|隔天|几天后|一周后|几个小时|过了很久|过了一会|傍晚|深夜|半夜|天亮|第二天早上|放学后|下班后|周末/;
-var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|红包|截图|表情包|群里|群聊|@/;
+var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|@/;
 var PhoneApp = class _PhoneApp {
   constructor(settings) {
     this.settings = settings;
@@ -23176,6 +23334,10 @@ ${seed}`;
   }
   confirmTransfer(eventId) {
     return this.op((d, c) => userConfirmTransfer(d, c, eventId));
+  }
+  /** 正文里写到的你买的东西、付的钱：确认后从钱包扣（amount 可以改金额，正文没写的要填） */
+  confirmPay(eventId, amount) {
+    return this.op((d, c) => userConfirmPay(d, c, eventId, amount));
   }
   respondTransfer(transferId, action) {
     return this.op((d, c) => userRespondTransfer(d, c, newId("op"), transferId, action));
@@ -23744,6 +23906,8 @@ function collect(phone, s) {
   }
   const pm = pendingMoments(s, chat);
   if (pm.length) out.push({ key: `pend:moments:${pm[0].eventId}:${pm.length}`, app: "待确认", glyph: "moments", color: "#f59e0b", title: "朋友圈", text: `正文里你好像发了 ${pm.length} 条朋友圈或评论，点开确认要不要记进手机`, order: Number.MAX_SAFE_INTEGER - 1, open: () => openMoments(phone) });
+  const pp = pendingPays(s, chat);
+  if (pp.length) out.push({ key: `pend:pay:${pp[0].eventId}:${pp.length}`, app: "待确认", glyph: "wallet", color: "#f59e0b", title: "钱包", text: `正文里写到你花了 ${pp.length} 笔钱（${pp.slice(0, 2).map((x) => x.title).join("、")}${pp.length > 2 ? "……" : ""}），点开确认要不要从钱包扣`, order: Number.MAX_SAFE_INTEGER - 1, open: open2("wallet") });
   for (const t of transferStates(s, chat).values()) if (t.status === "pending" && t.to === "user") out.push({ key: `tf:${t.id}`, app: "转账", glyph: "wallet", color: "#f59e0b", title: displayName(s, t.from), text: `转账 ${formatMoney(t.amount)} 待收款${t.note ? `：${t.note}` : ""}`, order: t.seq, open: () => openConversation(phone, t.from, false) });
   for (const r of friendRequests(s, chat)) if (r.status === "pending" && r.to === "user") out.push({ key: `fr:${r.eventId}`, app: "好友申请", glyph: "userplus", color: "#22c55e", title: displayName(s, r.from), text: r.greeting || "请求添加你为好友", order: r.seq, open: open2("messages") });
   const seen = s.callSeen ?? 0;

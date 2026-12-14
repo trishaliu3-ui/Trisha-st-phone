@@ -4,6 +4,7 @@ import { deleteChooser } from './delete-menu.ts';
 import { appTitle } from './apps.ts';
 import { newId } from '../core/archive.ts';
 import { formatMoney, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
+import { pendingPays } from '../core/story-pay.ts';
 import { BILL_CATS, billRows, monthKey, monthSummary } from '../core/bills.ts';
 import { storyNow, timeline } from '../core/clock.ts';
 import { displayName } from '../core/views.ts';
@@ -289,7 +290,7 @@ export function transferView(personId: string) {
           { class: 'sp-sheet sp-pay' },
           h('button', { class: 'sp-pay-close', 'aria-label': '关闭', onclick: () => mask.remove() }, icon('close', 18)),
           h('div', { class: 'sp-pay-to' }, `向${name}转账`),
-          h('div', { class: 'sp-pay-amt' }, Number.isFinite(cents) ? formatMoney(cents, cur) : amount.value),
+          h('div', { class: 'sp-paypend-amt' }, Number.isFinite(cents) ? formatMoney(cents, cur) : amount.value),
           h('div', { class: 'sp-pay-row' }, h('span', null, '付款方式'), h('span', null, `零钱（剩余 ${formatMoney(w?.available ?? 0, cur)}）`)),
           h(
             'button',
@@ -388,6 +389,37 @@ export function transferDetailView(transferId: string) {
 
 // ---------- 钱包 ----------
 
+/** 正文里写到你花的钱（买东西、付款）：一条一个框，可以改金额，“记上”才扣钱 */
+function payPendingEls(phone: Phone, after: () => void): HTMLElement[] {
+  const app = phone.app;
+  const s = app.state;
+  if (!s) return [];
+  const cur = walletState(s, app.chat()).currency;
+  const list = pendingPays(s, app.chat());
+  if (!list.length) return [];
+  return [
+    h('div', { class: 'sp-section-title' }, '正文里写到你花的钱（待确认）'),
+    ...list.map(x => {
+      const amt = h('input', { class: 'sp-field sp-paypend-amt', inputmode: 'decimal', placeholder: '正文没写，填上金额', 'aria-label': '金额' }) as HTMLInputElement;
+      if (x.amount) amt.value = (x.amount / 100).toFixed(2).replace(/\.00$/, '');
+      const what = x.kind === 'order' ? `买了 ${x.title}${x.to ? `（送给 ${displayName(s, x.to)}）` : ''}` : `付给 ${x.title}${x.note ? `（${x.note}）` : ''}${x.cat && x.cat !== '其他' ? ` · ${x.cat}` : ''}`;
+      return h(
+        'div',
+        { class: 'sp-moment-pending sp-paypend' },
+        h('div', { class: 'sp-moment-pending-title' }, what),
+        h('label', { class: 'sp-label' }, `金额（${cur}）`, amt),
+        h('p', { class: 'sp-hint' }, x.kind === 'order' ? '记上以后从钱包扣钱，订单出现在好物里，按剧情时间送到。' : '记上以后从钱包扣钱，账单里能看到。'),
+        h(
+          'div',
+          { class: 'sp-pending-bar' },
+          h('button', { onclick: () => void app.confirmPay(x.eventId, amt.value).then(r => (phone.toast(r.ok ? '已记上' : r.reason), r.ok && after())) }, '记上'),
+          h('button', { onclick: () => void app.discardPending(x.eventId).then(r => (r.ok && phone.toast('好，不记'), after())) }, '不记'),
+        ),
+      );
+    }),
+  ];
+}
+
 export function walletView(phone: Phone): View {
   const app = phone.app;
   const body = h('div', { class: 'sp-app-body sp-form' });
@@ -410,9 +442,14 @@ export function walletView(phone: Phone): View {
       if (act && body.contains(act) && act.tagName === 'INPUT') return;
       return billsBody(phone, body, w.currency, month, m => ((month = m), render()));
     }
+    // 正在填初始余额、改待确认的金额时，后台更新不重画，免得冲掉输入
+    const act0 = document.activeElement;
+    if (act0 && body.contains(act0) && act0.tagName === 'INPUT') return;
+    const pendN = String(pendingPays(s, app.chat()).length);
     if (!w.initialized) {
-      // 正在填写初始余额时，后台更新不重绘表单，免得冲掉输入
-      if (body.querySelector('.sp-wallet-init')) return;
+      // 填初始余额的表单已经在了、待确认的条数也没变：不重画，免得冲掉输入
+      if (body.querySelector('.sp-wallet-init') && body.dataset.pend === pendN) return;
+      body.dataset.pend = pendN;
       const amt = h('input', { class: 'sp-field', inputmode: 'decimal', placeholder: '例如 2000 或 0' }) as HTMLInputElement;
       const cur = h('input', { class: 'sp-field', value: '¥', maxlength: 4 }) as HTMLInputElement;
       body.replaceChildren(
@@ -421,10 +458,12 @@ export function walletView(phone: Phone): View {
         h('label', { class: 'sp-label' }, '初始余额', amt),
         h('label', { class: 'sp-label' }, '货币符号', cur),
         h('button', { class: 'sp-btn-primary', onclick: async () => { const r = await app.initWallet(amt.value, cur.value); phone.toast(r.ok ? '已设置' : r.reason); render(); } }, '确定'),
+        ...payPendingEls(phone, render),
       );
       return;
     }
     body.replaceChildren(
+      ...payPendingEls(phone, render),
       h(
         'div',
         { class: 'sp-wallet-card' },
