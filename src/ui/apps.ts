@@ -2,7 +2,7 @@ import { ask } from './confirm.ts';
 import { saveImage } from './assets.ts';
 import { likedSongs } from '../core/share-ref.ts';
 import { MEMO_EVERY, memoBacklog, memoFor } from '../core/memo.ts';
-import { formatMoney, friendRequests, walletState } from '../core/social.ts';
+import { formatMoney, friendRequests, pendingMoments, walletState } from '../core/social.ts';
 import { convList, displayName } from '../core/views.ts';
 import * as host from '../host/st.ts';
 import type { PersonDraft } from '../app.ts';
@@ -354,7 +354,7 @@ function messagesApp(initial: Tab) {
           ),
         );
       } else if (tab === 'discover') {
-        const fresh = newMomentsCount(s, app.chat());
+        const fresh = newMomentsCount(s, app.chat()) + pendingMoments(s, app.chat()).length;
         body.replaceChildren(
           h('div', { class: 'sp-cells sp-grouped' }, cellRow('moments', '朋友圈', () => pane.push(momentsView), fresh ? h('span', { class: 'sp-dot' }) : null)),
           h('div', { class: 'sp-cells sp-grouped' }, cellRow('shake', '摇一摇', () => open(shakeView))),

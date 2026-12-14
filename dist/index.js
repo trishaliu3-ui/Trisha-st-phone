@@ -728,7 +728,8 @@ function momentStates(a, chat, opts = {}) {
         visibility: e.payload.visibility === "private" ? "private" : "all",
         seq: e.seq,
         likes: [],
-        comments: []
+        comments: [],
+        ...e.origin === "extracted" ? { fromStory: true } : {}
       });
       continue;
     }
@@ -737,9 +738,41 @@ function momentStates(a, chat, opts = {}) {
     if (e.type === "moment.like" && !m.likes.includes(e.actor)) m.likes.push(e.actor);
     else if (e.type === "moment.unlike") m.likes = m.likes.filter((x) => x !== e.actor);
     else if (e.type === "moment.comment" && !local.has(e.id))
-      m.comments.push({ eventId: e.id, actor: e.actor, text: String(e.payload.text ?? ""), ...e.payload.replyTo ? { replyTo: String(e.payload.replyTo) } : {}, seq: e.seq });
+      m.comments.push({ eventId: e.id, actor: e.actor, text: String(e.payload.text ?? ""), ...e.payload.replyTo ? { replyTo: String(e.payload.replyTo) } : {}, seq: e.seq, ...e.origin === "extracted" ? { fromStory: true } : {} });
   }
   return [...posts.values()].filter((m) => !local.has(m.id)).sort((x, y) => y.seq - x.seq);
+}
+function quotedInStory(ctx2, text) {
+  const q = normalizeForQuote(text);
+  if (!q) return false;
+  return normalizeForQuote(ctx2.storyText ?? "").includes(q) || normalizeForQuote(ctx2.userInput ?? "").includes(q);
+}
+function recordedBefore(_a, ctx2, e) {
+  return e.status !== "rejected" && isAnchorActive(e.source.anchor, ctx2.chat);
+}
+function sameMoment(a, ctx2, actor, text) {
+  const t = normText(text);
+  if (!t) return false;
+  return a.events.some((e) => e.type === "moment.post" && e.actor === actor && (normText(String(e.payload.text || e.payload.image || "")) === t || normText(String(e.payload.asked ?? "")) === t) && recordedBefore(a, ctx2, e));
+}
+function sameComment(a, ctx2, actor, post, text) {
+  const t = normText(text);
+  if (!t) return false;
+  return a.events.some((e) => e.type === "moment.comment" && e.actor === actor && e.payload.post === post && (normText(String(e.payload.text ?? "")) === t || normText(String(e.payload.asked ?? "")) === t) && recordedBefore(a, ctx2, e));
+}
+function pendingMoments(a, chat) {
+  const revoked = idSet(a.revokedEvents);
+  const posts = new Map(momentStates(a, chat, { story: true }).map((m) => [m.id, m]));
+  const out = [];
+  for (const e of a.events) {
+    if (e.status !== "needs_info" || e.actor !== "user" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
+    if (e.type === "moment.post") out.push({ eventId: e.id, kind: "post", text: String(e.payload.text ?? ""), ...e.payload.image ? { image: String(e.payload.image) } : {} });
+    else if (e.type === "moment.comment") {
+      const m = posts.get(String(e.payload.post));
+      if (m) out.push({ eventId: e.id, kind: "comment", text: String(e.payload.text ?? ""), post: m.id, postBy: m.actor });
+    }
+  }
+  return out.reverse();
 }
 function visibleMoments(a, chat) {
   return momentStates(a, chat).filter((m) => m.actor === "user" || !!a.contacts[m.actor] && !a.contacts[m.actor].blocked && m.visibility === "all");
@@ -839,22 +872,26 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       return { outcome: "committed", eventId: ev.id };
     }
     case "moment.post": {
+      const text = String(p.content?.text ?? "").trim().slice(0, MAX_TEXT);
+      const image = String(p.content?.image ?? "").trim().slice(0, 300);
+      if (!text && !image) return { outcome: "rejected", reason: "动态内容为空" };
       if (p.actor === "user") {
         if (origin !== "extracted" || ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "朋友圈只能由玩家自己发（正文里明确写了的除外）" };
-        const text2 = String(p.content?.text ?? "").trim().slice(0, MAX_TEXT);
-        const image2 = String(p.content?.image ?? "").trim().slice(0, 300);
-        if (!text2 && !image2) return { outcome: "rejected", reason: "动态内容为空" };
-        if (a.events.some((e) => e.type === "moment.post" && e.actor === "user" && String(e.payload.text ?? "") === text2)) return { outcome: "noop", reason: "这条已经记过了" };
-        const ev2 = pushEvent(a, ctx2, { type: "moment.post", origin: "extracted", actor: "user", payload: { text: text2, ...image2 ? { image: image2 } : {}, visibility: "all" } });
-        return { outcome: "committed", eventId: ev2.id };
+        if (sameMoment(a, ctx2, "user", text || image)) return { outcome: "noop", reason: "这条已经记过了" };
+        const ev2 = pushEvent(a, ctx2, {
+          type: "moment.post",
+          origin: "extracted",
+          actor: "user",
+          payload: { text, ...image ? { image } : {}, visibility: "all" },
+          ...text && !quotedInStory(ctx2, text) ? { status: "needs_info", reason: "正文里没找到这条的原文，请确认要不要记进朋友圈" } : {}
+        });
+        return ev2.status === "needs_info" ? { outcome: "needs_info", eventId: ev2.id, reason: ev2.reason } : { outcome: "committed", eventId: ev2.id };
       }
       const pid = resolvePerson(p.actor);
       if (pid === "failed") return { outcome: "rejected", reason: "依赖的提议未通过" };
       if (!pid || !visibleContact(pid)) return { outcome: "rejected", reason: "不是可见的联系人" };
-      if (counters.posts >= ctx2.limits.maxPosts) return { outcome: "rejected", reason: "超过本轮动态上限" };
-      const text = String(p.content?.text ?? "").trim().slice(0, MAX_TEXT);
-      const image = String(p.content?.image ?? "").trim().slice(0, 300);
-      if (!text && !image) return { outcome: "rejected", reason: "动态内容为空" };
+      if (sameMoment(a, ctx2, pid, text || image)) return { outcome: "noop", reason: "这条已经记过了" };
+      if (counters.posts >= ctx2.limits.maxPosts + (origin === "extracted" ? 3 : 0)) return { outcome: "rejected", reason: "超过本轮动态上限" };
       counters.posts += 1;
       const ev = pushEvent(a, ctx2, { type: "moment.post", origin, actor: pid, payload: { text, ...image ? { image } : {}, visibility: "all" } });
       return { outcome: "committed", eventId: ev.id };
@@ -869,7 +906,8 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       const post = momentStates(a, ctx2.chat, { story: true }).find((m) => m.id === p.post);
       if (!post) return { outcome: "rejected", reason: storyDeletedIds(a, ctx2.chat).has(String(p.post)) ? "这条已经被删了，看不到了" : "动态不存在" };
       if (post.visibility === "private" || post.actor !== "user" && !visibleContact(post.actor)) return { outcome: "rejected", reason: "对方看不到这条动态" };
-      if (counters.interactions >= ctx2.limits.maxInteractions) return { outcome: "rejected", reason: "超过本轮互动上限" };
+      const extracted = origin === "extracted";
+      if (counters.interactions >= ctx2.limits.maxInteractions + (extracted ? 5 : 0)) return { outcome: "rejected", reason: "超过本轮互动上限" };
       if (type === "moment.like") {
         if (post.likes.includes(pid)) return { outcome: "noop", reason: "已经点过赞" };
         counters.interactions += 1;
@@ -878,11 +916,18 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       }
       const text = String(p.content?.text ?? "").trim().slice(0, 500);
       if (!text) return { outcome: "rejected", reason: "评论为空" };
-      if (asUser && a.events.some((e) => e.type === "moment.comment" && e.actor === "user" && e.payload.post === post.id && String(e.payload.text ?? "") === text && e.status === "committed")) return { outcome: "noop", reason: "这条已经记过了" };
+      if (sameComment(a, ctx2, pid, post.id, text)) return { outcome: "noop", reason: "这条已经记过了" };
       const replyTo = p.replyTo && post.comments.some((c) => c.eventId === p.replyTo) ? p.replyTo : void 0;
       counters.interactions += 1;
-      const ev = pushEvent(a, ctx2, { type: "moment.comment", origin, actor: pid, payload: { post: post.id, text, ...replyTo ? { replyTo } : {} } });
-      return { outcome: "committed", eventId: ev.id };
+      const pending = asUser && !quotedInStory(ctx2, text);
+      const ev = pushEvent(a, ctx2, {
+        type: "moment.comment",
+        origin,
+        actor: pid,
+        payload: { post: post.id, text, ...replyTo ? { replyTo } : {} },
+        ...pending ? { status: "needs_info", reason: "正文里没找到这条评论的原文，请确认要不要记进朋友圈" } : {}
+      });
+      return pending ? { outcome: "needs_info", eventId: ev.id, reason: ev.reason } : { outcome: "committed", eventId: ev.id };
     }
     case "transfer.send": {
       const cents = parseAmount(p.amount ?? "");
@@ -4182,6 +4227,16 @@ function markConvRead(a, convId) {
 }
 function userConfirmPending(a, eventId, text, chat) {
   const e = a.events.find((x) => x.id === eventId);
+  if (e && (e.type === "moment.post" || e.type === "moment.comment") && e.status === "needs_info" && e.actor === "user") {
+    const finalText2 = (text ?? String(e.payload.text ?? "")).trim();
+    if (finalText2.length > (e.type === "moment.post" ? MAX_TEXT : 500)) return { ok: false, reason: "内容太长了" };
+    if (!finalText2 && !e.payload.image) return { ok: false, reason: "内容不能为空" };
+    const asked = String(e.payload.text ?? "");
+    e.payload = { ...e.payload, text: finalText2, ...asked !== finalText2 ? { asked } : {} };
+    e.status = "committed";
+    delete e.reason;
+    return { ok: true, eventId: e.id, duplicate: false };
+  }
   if (!e || e.type !== "dm.send" && e.type !== "group.send" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这条消息不需要确认" };
   if (e.type === "group.send") {
     const finalText2 = (text ?? String(e.payload.text ?? "")).trim();
@@ -17116,6 +17171,8 @@ function momentsBody(phone, rootEl) {
     const s = app.state;
     const name = (id) => id === "user" ? s.me?.nickname || names().user : displayName(s, id);
     const delComment = (id) => void deleteChooser(phone, { eventId: id, what: "这条评论", story: { label: "删除评论", run: () => app.storyDelete(id) } });
+    const delStoryComment = (id) => void deleteChooser(phone, { eventId: id, what: "这条评论（正文里写到的）" });
+    const storyTag = (title) => h("span", { class: "sp-story-tag", title }, "正文里");
     const actionMenu = h("div", { class: "sp-moment-pop sp-hidden" });
     const liked = m.likes.includes("user");
     actionMenu.append(
@@ -17133,7 +17190,7 @@ function momentsBody(phone, rootEl) {
         "分享"
       ),
       h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.addFav({ kind: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), from: name(m.actor), ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason))) }, icon("star", 15), "收藏"),
-      m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void deleteChooser(phone, { eventId: m.id, what: "这条朋友圈", story: { label: "删帖", run: () => app.storyDelete(m.id) } })) }, icon("close", 13), "删除") : ""
+      m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void deleteChooser(phone, { eventId: m.id, what: "这条朋友圈", story: { label: "删帖", run: () => app.storyDelete(m.id) } })) }, icon("close", 13), "删除") : m.fromStory ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void deleteChooser(phone, { eventId: m.id, what: "这条朋友圈（正文里写到的）" })) }, icon("close", 13), "删除") : ""
     );
     return h(
       "article",
@@ -17142,7 +17199,7 @@ function momentsBody(phone, rootEl) {
       h(
         "div",
         { class: "sp-moment-main" },
-        h("div", { class: "sp-moment-name" }, name(m.actor)),
+        h("div", { class: "sp-moment-name" }, name(m.actor), m.fromStory ? storyTag("正文里写到的，手机里也记上了；不对的话点“··”→ 删除，选“当没发生过”") : null),
         m.text ? h("div", { class: "sp-moment-text" }, m.text) : null,
         m.image ? h("div", { class: "sp-moment-img" }, icon("photo", 22), h("span", null, m.image)) : null,
         h(
@@ -17170,11 +17227,14 @@ function momentsBody(phone, rootEl) {
               { class: "sp-moment-comment", onclick: () => c.actor !== "user" ? openComment(m, { id: c.eventId, name: name(c.actor) }) : delComment(c.eventId) },
               h("b", null, name(c.actor)),
               target ? h("span", null, " 回复 ", h("b", null, name(target.actor))) : null,
-              `：${c.text}`
+              `：${c.text}`,
+              c.fromStory ? storyTag("正文里写到的；长按可以删除") : null
             );
             if (c.actor === "user") {
               b.title = "点一下删除";
               onLongPress(b, (el3) => menuAt(phone, el3, [{ label: "删除", glyph: "trash", danger: true, run: () => delComment(c.eventId) }]));
+            } else if (c.fromStory) {
+              onLongPress(b, (el3) => menuAt(phone, el3, [{ label: "删除", glyph: "trash", danger: true, run: () => delStoryComment(c.eventId) }]));
             }
             return b;
           })
@@ -17187,7 +17247,26 @@ function momentsBody(phone, rootEl) {
     if (!s) return feed.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
     syncCover();
     const list2 = visibleMoments(s, app.chat());
-    feed.replaceChildren(...list2.length ? list2.map(post) : [h("div", { class: "sp-empty" }, "还没有动态。点右上角相机发一条吧。")]);
+    const pend = pendingMoments(s, app.chat()).map((x) => {
+      const who3 = x.postBy ? x.postBy === "user" ? "你自己" : displayName(s, x.postBy) : "";
+      const what = x.kind === "post" ? "正文里你好像发了条朋友圈" : `正文里你好像在${who3}的朋友圈下评论了`;
+      const textBox = h("textarea", { class: "sp-input sp-pending-text", rows: "2", "aria-label": "要记进手机的内容（可以改成正文里的原话）" });
+      textBox.value = x.text;
+      return h(
+        "div",
+        { class: "sp-moment-pending" },
+        h("div", { class: "sp-moment-pending-title" }, what, "，原话对不上，记进手机吗？"),
+        textBox,
+        x.image ? h("div", { class: "sp-moment-img" }, icon("photo", 18), h("span", null, x.image)) : null,
+        h(
+          "div",
+          { class: "sp-pending-bar" },
+          h("button", { onclick: () => void app.confirmPending(x.eventId, textBox.value).then((r) => phone.toast(r.ok ? "已记进朋友圈" : r.reason)) }, "记上"),
+          h("button", { onclick: () => void app.discardPending(x.eventId).then((r) => r.ok && phone.toast("好，不记")) }, "不记")
+        )
+      );
+    });
+    feed.replaceChildren(...pend, ...list2.length ? list2.map(post) : [h("div", { class: "sp-empty" }, "还没有动态。点右上角相机发一条吧。")]);
   };
   const compose3 = async () => {
     const v = await sheet(
@@ -19737,7 +19816,7 @@ function messagesApp(initial) {
           )
         );
       } else if (tab === "discover") {
-        const fresh = newMomentsCount(s, app.chat());
+        const fresh = newMomentsCount(s, app.chat()) + pendingMoments(s, app.chat()).length;
         body.replaceChildren(
           h("div", { class: "sp-cells sp-grouped" }, cellRow("moments", "朋友圈", () => pane.push(momentsView), fresh ? h("span", { class: "sp-dot" }) : null)),
           h("div", { class: "sp-cells sp-grouped" }, cellRow("shake", "摇一摇", () => open2(shakeView)))
@@ -23591,6 +23670,8 @@ function collect(phone, s) {
     if (!c.pending) continue;
     out.push({ key: `pend:${c.key}:${c.pending}`, app: "待确认", glyph: "chat", color: "#f59e0b", title: c.title, text: `正文里你好像回了 TA ${c.pending} 句，点开确认要不要记进手机`, order: Number.MAX_SAFE_INTEGER - 1, open: () => openConversation(phone, c.key, !!c.group) });
   }
+  const pm = pendingMoments(s, chat);
+  if (pm.length) out.push({ key: `pend:moments:${pm[0].eventId}:${pm.length}`, app: "待确认", glyph: "moments", color: "#f59e0b", title: "朋友圈", text: `正文里你好像发了 ${pm.length} 条朋友圈或评论，点开确认要不要记进手机`, order: Number.MAX_SAFE_INTEGER - 1, open: () => openMoments(phone) });
   for (const t of transferStates(s, chat).values()) if (t.status === "pending" && t.to === "user") out.push({ key: `tf:${t.id}`, app: "转账", glyph: "wallet", color: "#f59e0b", title: displayName(s, t.from), text: `转账 ${formatMoney(t.amount)} 待收款${t.note ? `：${t.note}` : ""}`, order: t.seq, open: () => openConversation(phone, t.from, false) });
   for (const r of friendRequests(s, chat)) if (r.status === "pending" && r.to === "user") out.push({ key: `fr:${r.eventId}`, app: "好友申请", glyph: "userplus", color: "#22c55e", title: displayName(s, r.from), text: r.greeting || "请求添加你为好友", order: r.seq, open: open2("messages") });
   const seen = s.callSeen ?? 0;

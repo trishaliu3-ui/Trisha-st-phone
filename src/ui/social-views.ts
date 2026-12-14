@@ -3,7 +3,7 @@ import { ask } from './confirm.ts';
 import { deleteChooser } from './delete-menu.ts';
 import { appTitle } from './apps.ts';
 import { newId } from '../core/archive.ts';
-import { formatMoney, groupStates, momentViewers, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
+import { formatMoney, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
 import { BILL_CATS, billRows, monthKey, monthSummary } from '../core/bills.ts';
 import { storyNow, timeline } from '../core/clock.ts';
 import { displayName } from '../core/views.ts';
@@ -511,6 +511,9 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
     const s = app.state!;
     const name = (id: string) => (id === 'user' ? s.me?.nickname || host.names().user : displayName(s, id));
     const delComment = (id: string) => void deleteChooser(phone, { eventId: id, what: '这条评论', story: { label: '删除评论', run: () => app.storyDelete(id) } });
+    // 正文里写到的人物评论：你删不了别人的评论，但可以只从手机里删，或当没发生过（正文提取错了）
+    const delStoryComment = (id: string) => void deleteChooser(phone, { eventId: id, what: '这条评论（正文里写到的）' });
+    const storyTag = (title: string) => h('span', { class: 'sp-story-tag', title }, '正文里');
     const actionMenu = h('div', { class: 'sp-moment-pop sp-hidden' });
     const liked = m.likes.includes('user');
     actionMenu.append(
@@ -530,7 +533,9 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
       h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void app.addFav({ kind: 'moment', title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ''].filter(Boolean).join('\n'), from: name(m.actor), ref: m.id }).then(r => phone.toast(r.ok ? '已收藏' : r.reason))) }, icon('star', 15), '收藏'),
       m.actor === 'user'
         ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void deleteChooser(phone, { eventId: m.id, what: '这条朋友圈', story: { label: '删帖', run: () => app.storyDelete(m.id) } })) }, icon('close', 13), '删除')
-        : '',
+        : m.fromStory
+          ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void deleteChooser(phone, { eventId: m.id, what: '这条朋友圈（正文里写到的）' })) }, icon('close', 13), '删除')
+          : '',
     );
     return h(
       'article',
@@ -539,7 +544,7 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
       h(
         'div',
         { class: 'sp-moment-main' },
-        h('div', { class: 'sp-moment-name' }, name(m.actor)),
+        h('div', { class: 'sp-moment-name' }, name(m.actor), m.fromStory ? storyTag('正文里写到的，手机里也记上了；不对的话点“··”→ 删除，选“当没发生过”') : null),
         m.text ? h('div', { class: 'sp-moment-text' }, m.text) : null,
         m.image ? h('div', { class: 'sp-moment-img' }, icon('photo', 22), h('span', null, m.image)) : null,
         h(
@@ -570,10 +575,13 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
                   h('b', null, name(c.actor)),
                   target ? h('span', null, ' 回复 ', h('b', null, name(target.actor))) : null,
                   `：${c.text}`,
+                  c.fromStory ? storyTag('正文里写到的；长按可以删除') : null,
                 );
                 if (c.actor === 'user') {
                   b.title = '点一下删除';
                   onLongPress(b, el => menuAt(phone, el, [{ label: '删除', glyph: 'trash', danger: true, run: () => delComment(c.eventId) }]));
+                } else if (c.fromStory) {
+                  onLongPress(b, el => menuAt(phone, el, [{ label: '删除', glyph: 'trash', danger: true, run: () => delStoryComment(c.eventId) }]));
                 }
                 return b;
               }),
@@ -588,7 +596,27 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
     if (!s) return feed.replaceChildren(h('div', { class: 'sp-empty' }, '先在酒馆里打开一个聊天'));
     syncCover();
     const list = visibleMoments(s, app.chat());
-    feed.replaceChildren(...(list.length ? list.map(post) : [h('div', { class: 'sp-empty' }, '还没有动态。点右上角相机发一条吧。')]));
+    // 正文里好像写了你发的朋友圈 / 评论，但原话对不上：放在最上面，等你确认
+    const pend = pendingMoments(s, app.chat()).map(x => {
+      const who = x.postBy ? (x.postBy === 'user' ? '你自己' : displayName(s, x.postBy)) : '';
+      const what = x.kind === 'post' ? '正文里你好像发了条朋友圈' : `正文里你好像在${who}的朋友圈下评论了`;
+      const textBox = h('textarea', { class: 'sp-input sp-pending-text', rows: '2', 'aria-label': '要记进手机的内容（可以改成正文里的原话）' }) as HTMLTextAreaElement;
+      textBox.value = x.text;
+      return h(
+        'div',
+        { class: 'sp-moment-pending' },
+        h('div', { class: 'sp-moment-pending-title' }, what, '，原话对不上，记进手机吗？'),
+        textBox,
+        x.image ? h('div', { class: 'sp-moment-img' }, icon('photo', 18), h('span', null, x.image)) : null,
+        h(
+          'div',
+          { class: 'sp-pending-bar' },
+          h('button', { onclick: () => void app.confirmPending(x.eventId, textBox.value).then(r => phone.toast(r.ok ? '已记进朋友圈' : r.reason)) }, '记上'),
+          h('button', { onclick: () => void app.discardPending(x.eventId).then(r => r.ok && phone.toast('好，不记')) }, '不记'),
+        ),
+      );
+    });
+    feed.replaceChildren(...pend, ...(list.length ? list.map(post) : [h('div', { class: 'sp-empty' }, '还没有动态。点右上角相机发一条吧。')]));
   };
 
   const compose = async () => {
