@@ -1198,6 +1198,7 @@ function squareState(a, chat, opts = {}) {
           ...p.quote ? { quote: String(p.quote) } : {},
           ago: num(p.ago),
           seq: e.seq,
+          ...e.origin === "extracted" ? { fromStory: true } : {},
           baseLikes: num(p.likes),
           baseReposts: num(p.reposts),
           likes: /* @__PURE__ */ new Set(),
@@ -1256,9 +1257,23 @@ function squareState(a, chat, opts = {}) {
         if (e.actor !== "user") st.notices.push({ kind: "dm", actor: e.actor, seq: e.seq, eventId: e.id });
         break;
       }
-      case "sq.trend":
-        st.trends = (p.topics ?? []).map((t) => ({ tag: String(t.tag), heat: num(t.heat), desc: String(t.desc ?? ""), story: !!t.story }));
+      case "sq.trend": {
+        const topics = (p.topics ?? []).map((t) => ({ tag: String(t.tag), heat: num(t.heat), desc: String(t.desc ?? ""), story: !!t.story }));
+        if (e.origin !== "extracted") {
+          st.trends = topics;
+          break;
+        }
+        for (const t of topics) {
+          const old = st.trends.findIndex((x) => normText(x.tag) === normText(t.tag));
+          const top = st.trends[0]?.heat ?? 0;
+          const item = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old].heat : Math.max(top + 1, 1e5)) };
+          if (old >= 0) st.trends.splice(old, 1);
+          st.trends.push(item);
+        }
+        st.trends.sort((x, y) => y.heat - x.heat);
+        st.trends = st.trends.slice(0, 20);
         break;
+      }
     }
   }
   st.feed.sort((x, y) => y.seq - x.seq);
@@ -1429,6 +1444,13 @@ function applySquare(a, p, ctx2, batch, ref) {
   if (type === "sq.trend") {
     const topics = (Array.isArray(q.topics) ? q.topics : []).slice(0, 12).map((t) => ({ tag: String(t?.tag ?? "").replace(/^#|#$/g, "").slice(0, 24), heat: num(t?.heat), desc: String(t?.desc ?? "").slice(0, 60), story: !!t?.story })).filter((t) => t.tag);
     if (!topics.length) return { outcome: "rejected", reason: "热搜为空" };
+    if (origin === "extracted") {
+      if (ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "正文里的热搜只在正文后的更新里记" };
+      const fresh = topics.slice(0, 5).filter((t) => !st.trends.some((x) => x.fromStory && normText(x.tag) === normText(t.tag) && (!t.desc || x.desc === t.desc)));
+      if (!fresh.length) return { outcome: "noop", reason: "这条热搜已经记过了" };
+      const e2 = pushEvent(a, ctx2, { type: "sq.trend", origin, actor: "system", payload: { topics: fresh.map((t) => ({ ...t, story: true })) } });
+      return { outcome: "committed", eventId: e2.id };
+    }
     const e = pushEvent(a, ctx2, { type: "sq.trend", origin, actor: "system", payload: { topics } });
     return { outcome: "committed", eventId: e.id };
   }
@@ -1437,10 +1459,22 @@ function applySquare(a, p, ctx2, batch, ref) {
     const text = String(p.content?.text ?? "").trim().slice(0, 500);
     const image = String(p.content?.image ?? "").trim().slice(0, 300);
     if (!text && !image) return { outcome: "rejected", reason: "帖子为空" };
-    if (a.events.some((x) => x.type === "sq.post" && x.actor === "user" && String(x.payload.text ?? "") === text && x.status === "committed")) return { outcome: "noop", reason: "这条已经记过了" };
+    if (a.events.some((x) => x.type === "sq.post" && x.actor === "user" && normText(String(x.payload.text || x.payload.image || "")) === normText(text || image) && x.status === "committed" && isAnchorActive(x.source.anchor, ctx2.chat))) return { outcome: "noop", reason: "这条已经记过了" };
     const replyTo = q.replyTo ? resolvePost(q.replyTo) : void 0;
     const e = pushEvent(a, ctx2, { type: "sq.post", origin: "extracted", actor: "user", payload: { text, ...image ? { image } : {}, lang: "zh", tags: tagsOf(text), ...replyTo ? { replyTo } : {} } });
     batch.refAccounts.set(`post:${ref}`, e.id);
+    return { outcome: "committed", eventId: e.id };
+  }
+  if (p.actor === "user" && type === "sq.dm" && origin === "extracted" && ctx2.source.kind === "reply") {
+    if (!a.sqMe?.name) return { outcome: "rejected", reason: "你还没有广场账号（在广场 App 里设置一个）" };
+    const to = resolveAcct(q.to);
+    if (!to) return { outcome: "rejected", reason: "私信对象的账号不存在" };
+    const text = String(p.content?.text ?? "").trim().slice(0, 500);
+    if (!text) return { outcome: "rejected", reason: "私信为空" };
+    const qt = normalizeForQuote(text);
+    if (!qt || !(normalizeForQuote(ctx2.storyText ?? "").includes(qt) || normalizeForQuote(ctx2.userInput ?? "").includes(qt))) return { outcome: "rejected", reason: "正文里没找到这条私信的原话，没有记" };
+    if (a.events.some((x) => x.type === "sq.dm" && x.actor === "user" && x.payload.to === to && normText(String(x.payload.text ?? "")) === normText(text) && x.status === "committed" && isAnchorActive(x.source.anchor, ctx2.chat))) return { outcome: "noop", reason: "这条已经记过了" };
+    const e = pushEvent(a, ctx2, { type: "sq.dm", origin: "extracted", actor: "user", payload: { to, text, lang: "zh" } });
     return { outcome: "committed", eventId: e.id };
   }
   if (p.actor === "user") return { outcome: "rejected", reason: "模型不能替玩家在广场上操作" };
@@ -1462,6 +1496,7 @@ function applySquare(a, p, ctx2, batch, ref) {
       const text = String(p.content?.text ?? "").trim().slice(0, 500);
       const image = String(p.content?.image ?? "").trim().slice(0, 300);
       if (!text && !image) return { outcome: "rejected", reason: "帖子为空" };
+      if (a.events.some((x) => x.type === "sq.post" && x.actor === actor && x.status === "committed" && isAnchorActive(x.source.anchor, ctx2.chat) && normText(String(x.payload.text || x.payload.image || "")) === normText(text || image))) return { outcome: "noop", reason: "这条已经记过了" };
       const replyTo = q.replyTo ? resolvePost(q.replyTo) : void 0;
       const quote = q.quote ? resolvePost(q.quote) : void 0;
       if (q.replyTo && !replyTo) return { outcome: "rejected", reason: "回复的帖子不存在" };
@@ -1506,6 +1541,7 @@ function applySquare(a, p, ctx2, batch, ref) {
     case "sq.dm": {
       const text = String(p.content?.text ?? "").trim().slice(0, 500);
       if (!text) return { outcome: "rejected", reason: "私信为空" };
+      if (origin === "extracted" && a.events.some((x) => x.type === "sq.dm" && x.actor === actor && x.status === "committed" && isAnchorActive(x.source.anchor, ctx2.chat) && normText(String(x.payload.text ?? "")) === normText(text))) return { outcome: "noop", reason: "这条已经记过了" };
       const lang = st.accounts.get(actor)?.lang ?? "zh";
       const trans = String(p.content?.trans ?? "").trim().slice(0, 500);
       const e = pushEvent(a, ctx2, { type: "sq.dm", origin, actor, payload: { to: "user", text, lang, ...trans && lang !== "zh" ? { trans } : {} } });
@@ -3314,7 +3350,7 @@ var UPDATE_RULES = [
   { need: "always", text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
   { need: ["reply"], text: `正文里明确写到{{user}}收到了学校、公司、平台等不在人物列表里的人或机构的邮件，用 origin "extracted"、actor "ext"、from 写 {"name":"…","addr":"…"}、cat 写 school / work / service / personal / other 记下来；人物列表里的人不能用 ext。`, ex: [`{"ref":"w2","type":"mail.send","origin":"extracted","actor":"ext","from":{"name":"<机构或人>","addr":"<邮箱>"},"cat":"school","subject":"<主题>","content":{"text":"<正文>"},"basis":"<正文依据>"}`] },
   { need: "always", text: `电话：人物可以按性格和处境给{{user}}打电话（call.ring，call 写 "voice" 语音或 "video" 视频，content.text 写接通后的第一句，voicemail 写没接通时的留言，可省略）。只在打电话比发消息更自然时才打：急事、说不清、想听声音、TA 本来就爱打电话、{{user}}之前打来没接到要回电；深夜、对方在上课上班时要有理由。很少用，一批最多一个。`, ex: [`{"ref":"c2","type":"call.ring","origin":"npc_initiative","actor":"<人物ID>","call":"voice","content":{"text":"<接通后的第一句>"},"voicemail":"<没接时的留言，可省略>","basis":"<为什么打电话>"}`] },
-  { need: ["reply"], text: `社交平台（广场，相当于微博、X、小红书、论坛这类）：正文里明确写到{{user}}发帖、回帖，用 sq.post、actor "user"、origin "extracted" 记下来（照原文；需要{{user}}已经有广场账号，见【广场账号】）。正文里写到认识的人用自己的账号发帖，用 TA 的账号 ID 记（没有账号就不记）。不要编，没写到就不提。`, ex: [`{"ref":"sp1","type":"sq.post","origin":"extracted","actor":"user","content":{"text":"<正文里写的帖子原文>"}}`] },
+  { need: ["reply"], text: `社交平台（广场，相当于微博、X、小红书、论坛这类）：正文里明确写到的广场上的事，照原文用 origin "extracted" 记下来。{{user}}发帖、回帖用 sq.post、actor "user"（{{user}}有广场账号时才记，见【广场账号】）；认识的人用自己的账号发帖，用 TA 的账号 ID 记（有账号的才记）；{{user}}给某个账号发私信用 sq.dm、actor "user"、to 写对方账号 ID；正文里有人刷到热搜、热搜上挂着什么，用 sq.trend，topics 只写正文里出现的那几条。只记正文里写到的。`, ex: [`{"ref":"sp1","type":"sq.post","origin":"extracted","actor":"user","content":{"text":"<正文里写的帖子原文>"}}`, `{"ref":"st1","type":"sq.trend","origin":"extracted","topics":[{"tag":"<正文里的热搜词>","desc":"<正文里能看出的一句说明>"}]}`] },
   { need: ["reply"], text: `正文里明确写到打过的电话用 call.log（origin "extracted"，actor 是打电话的人，with 写另一方，summary 一句话概括），不要再提 call.ring。` }
 ];
 var UPDATE_FORMAT_HEAD = `输出格式（只输出这一个块，不要其他文字）：
@@ -13086,6 +13122,7 @@ function postEl(c, p, opts = {}) {
           acc?.verified ? h("span", { class: "sp-sq-verified", title: "认证账号" }, icon("verified", 14)) : null,
           h("span", { class: "sp-sq-handle" }, `@${sqHandle(c.s, c.st, p.author)}`),
           h("span", { class: "sp-sq-time" }, `· ${c.when(p)}`),
+          p.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的，手机里也记上了；不对的话点“…”→ 删除，选“当没发生过”" }, "正文里") : null,
           h(
             "button",
             {
@@ -13097,7 +13134,7 @@ function postEl(c, p, opts = {}) {
                 const fav = { label: "收藏", glyph: "star", run: () => void app.addFav({ kind: "square", title: `${sqName(c.s, c.st, p.author)} @${sqHandle(c.s, c.st, p.author)}`, desc: [p.text, p.trans ? `（翻译：${p.trans}）` : "", p.image ? `[图片：${p.image}]` : ""].filter(Boolean).join("\n"), ref: p.id }).then((r) => c.phone.toast(r.ok ? "已收藏" : r.reason)) };
                 if (p.author === "user")
                   accountMenu(c, e.currentTarget, "user", [copy, fav, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(c.phone, { eventId: p.id, what: p.replyTo ? "这条回复" : "这条帖子", story: { label: "删帖", run: () => app.storyDelete(p.id) } }) }]);
-                else accountMenu(c, e.currentTarget, p.author, [copy, fav]);
+                else accountMenu(c, e.currentTarget, p.author, p.fromStory ? [copy, fav, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(c.phone, { eventId: p.id, what: "这条帖子（正文里写到的）" }) }] : [copy, fav]);
               }
             },
             icon("more", 16)
@@ -13283,7 +13320,7 @@ function squareApp(phone) {
                   "button",
                   { class: "sp-sq-trend", onclick: () => open2(topicView(t.tag)) },
                   h("span", { class: `sp-sq-rank${i < 3 ? " sp-top" : ""}` }, String(i + 1)),
-                  h("div", { class: "sp-sq-trend-main" }, h("div", { class: "sp-sq-trend-tag" }, `#${t.tag}#`, t.story ? h("span", { class: "sp-sq-hot" }, "剧情") : null), t.desc ? h("div", { class: "sp-row-sub" }, t.desc) : null),
+                  h("div", { class: "sp-sq-trend-main" }, h("div", { class: "sp-sq-trend-tag" }, `#${t.tag}#`, t.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的热搜" }, "正文里") : t.story ? h("span", { class: "sp-sq-hot" }, "剧情") : null), t.desc ? h("div", { class: "sp-row-sub" }, t.desc) : null),
                   h("span", { class: "sp-sq-heat" }, compact(t.heat))
                 )
               )

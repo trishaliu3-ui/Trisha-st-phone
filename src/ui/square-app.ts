@@ -206,6 +206,7 @@ function postEl(c: Ctx, p: SqPost, opts: { by?: string; big?: boolean; noReplyTa
           acc?.verified ? h('span', { class: 'sp-sq-verified', title: '认证账号' }, icon('verified', 14)) : null,
           h('span', { class: 'sp-sq-handle' }, `@${sqHandle(c.s, c.st, p.author)}`),
           h('span', { class: 'sp-sq-time' }, `· ${c.when(p)}`),
+          p.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的，手机里也记上了；不对的话点“…”→ 删除，选“当没发生过”' }, '正文里') : null,
           h(
             'button',
             {
@@ -217,7 +218,8 @@ function postEl(c: Ctx, p: SqPost, opts: { by?: string; big?: boolean; noReplyTa
                 const fav = { label: '收藏', glyph: 'star' as const, run: () => void app.addFav({ kind: 'square', title: `${sqName(c.s, c.st, p.author)} @${sqHandle(c.s, c.st, p.author)}`, desc: [p.text, p.trans ? `（翻译：${p.trans}）` : '', p.image ? `[图片：${p.image}]` : ''].filter(Boolean).join('\n'), ref: p.id }).then(r => c.phone.toast(r.ok ? '已收藏' : r.reason)) };
                 if (p.author === 'user')
                   accountMenu(c, e.currentTarget as HTMLElement, 'user', [copy, fav, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(c.phone, { eventId: p.id, what: p.replyTo ? '这条回复' : '这条帖子', story: { label: '删帖', run: () => app.storyDelete(p.id) } }) }]);
-                else accountMenu(c, e.currentTarget as HTMLElement, p.author, [copy, fav]);
+                // 正文里写到的别人的帖子：删不了别人的帖，但可以只从手机里删，或当没发生过（正文提取错了）
+                else accountMenu(c, e.currentTarget as HTMLElement, p.author, p.fromStory ? [copy, fav, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(c.phone, { eventId: p.id, what: '这条帖子（正文里写到的）' }) }] : [copy, fav]);
               },
             },
             icon('more', 16),
@@ -409,7 +411,7 @@ export function squareApp(phone: Phone): View {
                     'button',
                     { class: 'sp-sq-trend', onclick: () => open(topicView(t.tag)) },
                     h('span', { class: `sp-sq-rank${i < 3 ? ' sp-top' : ''}` }, String(i + 1)),
-                    h('div', { class: 'sp-sq-trend-main' }, h('div', { class: 'sp-sq-trend-tag' }, `#${t.tag}#`, t.story ? h('span', { class: 'sp-sq-hot' }, '剧情') : null), t.desc ? h('div', { class: 'sp-row-sub' }, t.desc) : null),
+                    h('div', { class: 'sp-sq-trend-main' }, h('div', { class: 'sp-sq-trend-tag' }, `#${t.tag}#`, t.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的热搜' }, '正文里') : t.story ? h('span', { class: 'sp-sq-hot' }, '剧情') : null), t.desc ? h('div', { class: 'sp-row-sub' }, t.desc) : null),
                     h('span', { class: 'sp-sq-heat' }, compact(t.heat)),
                   ),
                 ),

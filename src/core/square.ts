@@ -6,8 +6,9 @@
  * - 帖子、回复、转发、引用、点赞、关注、私信、热搜都记成 sq.* 事件，跟着剧情分支走。
  * - 不同国家的账号用自己的语言和说话风格发帖，非中文内容附中文翻译。
  */
-import { isEventEffective, newId, storyDeletedIds, type ChatView, idSet } from './archive.ts';
-import { pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
+import { isAnchorActive, isEventEffective, newId, storyDeletedIds, type ChatView, idSet } from './archive.ts';
+import { normalizeForQuote, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
+import { normText } from './who.ts';
 import type { Proposal } from './protocol.ts';
 import type { Archive, PhoneEvent } from './types.ts';
 
@@ -53,6 +54,8 @@ export interface SqPost {
   reposts: Set<string>;
   replies: string[];
   quotes: string[];
+  /** 正文里写到的（从正文提取进手机的） */
+  fromStory?: boolean;
 }
 
 export interface SqTrend {
@@ -61,6 +64,8 @@ export interface SqTrend {
   desc: string;
   /** 和剧情有关 */
   story: boolean;
+  /** 正文里写到的这条热搜（从正文提取的，和刷新出来的热搜榜合在一起） */
+  fromStory?: boolean;
 }
 
 export interface SqNotice {
@@ -129,6 +134,7 @@ export function squareState(a: Archive, chat: ChatView, opts: { story?: boolean 
           ...(p.quote ? { quote: String(p.quote) } : {}),
           ago: num(p.ago),
           seq: e.seq,
+          ...(e.origin === 'extracted' ? { fromStory: true } : {}),
           baseLikes: num(p.likes),
           baseReposts: num(p.reposts),
           likes: new Set(),
@@ -187,9 +193,24 @@ export function squareState(a: Archive, chat: ChatView, opts: { story?: boolean 
         if (e.actor !== 'user') st.notices.push({ kind: 'dm', actor: e.actor, seq: e.seq, eventId: e.id });
         break;
       }
-      case 'sq.trend':
-        st.trends = ((p.topics as SqTrend[]) ?? []).map(t => ({ tag: String(t.tag), heat: num(t.heat), desc: String(t.desc ?? ''), story: !!t.story }));
+      case 'sq.trend': {
+        const topics = ((p.topics as SqTrend[]) ?? []).map(t => ({ tag: String(t.tag), heat: num(t.heat), desc: String(t.desc ?? ''), story: !!t.story }));
+        if (e.origin !== 'extracted') {
+          st.trends = topics;
+          break;
+        }
+        // 正文里写到的热搜：并进现在的榜单（同名的更新说明），不把整张榜换掉
+        for (const t of topics) {
+          const old = st.trends.findIndex(x => normText(x.tag) === normText(t.tag));
+          const top = st.trends[0]?.heat ?? 0;
+          const item: SqTrend = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old]!.heat : Math.max(top + 1, 100000)) };
+          if (old >= 0) st.trends.splice(old, 1);
+          st.trends.push(item);
+        }
+        st.trends.sort((x, y) => y.heat - x.heat);
+        st.trends = st.trends.slice(0, 20);
         break;
+      }
     }
   }
   st.feed.sort((x, y) => y.seq - x.seq);
@@ -388,6 +409,14 @@ export function applySquare(a: Archive, p: Proposal, ctx: ApplyContext, batch: S
   if (type === 'sq.trend') {
     const topics = (Array.isArray(q.topics) ? q.topics : []).slice(0, 12).map((t: any) => ({ tag: String(t?.tag ?? '').replace(/^#|#$/g, '').slice(0, 24), heat: num(t?.heat), desc: String(t?.desc ?? '').slice(0, 60), story: !!t?.story })).filter((t: SqTrend) => t.tag);
     if (!topics.length) return { outcome: 'rejected', reason: '热搜为空' };
+    if (origin === 'extracted') {
+      // 正文里写到的热搜：只记正文提到的那几条（并进现在的榜单）；已经挂着、说明也一样的不再记
+      if (ctx.source.kind !== 'reply') return { outcome: 'rejected', reason: '正文里的热搜只在正文后的更新里记' };
+      const fresh = topics.slice(0, 5).filter((t: SqTrend) => !st.trends.some(x => x.fromStory && normText(x.tag) === normText(t.tag) && (!t.desc || x.desc === t.desc)));
+      if (!fresh.length) return { outcome: 'noop', reason: '这条热搜已经记过了' };
+      const e = pushEvent(a, ctx, { type: 'sq.trend', origin, actor: 'system', payload: { topics: fresh.map((t: SqTrend) => ({ ...t, story: true })) } });
+      return { outcome: 'committed', eventId: e.id };
+    }
     const e = pushEvent(a, ctx, { type: 'sq.trend', origin, actor: 'system', payload: { topics } });
     return { outcome: 'committed', eventId: e.id };
   }
@@ -398,10 +427,23 @@ export function applySquare(a: Archive, p: Proposal, ctx: ApplyContext, batch: S
     const image = String(p.content?.image ?? '').trim().slice(0, 300);
     if (!text && !image) return { outcome: 'rejected', reason: '帖子为空' };
     // 删掉过的也算记过（不管是只从手机删、还是剧情里删帖），不然重新提取一次又冒出来
-    if (a.events.some(x => x.type === 'sq.post' && x.actor === 'user' && String(x.payload.text ?? '') === text && x.status === 'committed')) return { outcome: 'noop', reason: '这条已经记过了' };
+    if (a.events.some(x => x.type === 'sq.post' && x.actor === 'user' && normText(String(x.payload.text || x.payload.image || '')) === normText(text || image) && x.status === 'committed' && isAnchorActive(x.source.anchor, ctx.chat))) return { outcome: 'noop', reason: '这条已经记过了' };
     const replyTo = q.replyTo ? resolvePost(q.replyTo) : undefined;
     const e = pushEvent(a, ctx, { type: 'sq.post', origin: 'extracted', actor: 'user', payload: { text, ...(image ? { image } : {}), lang: 'zh', tags: tagsOf(text), ...(replyTo ? { replyTo } : {}) } });
     batch.refAccounts.set(`post:${ref}`, e.id);
+    return { outcome: 'committed', eventId: e.id };
+  }
+  // 正文里明确写了 {{user}} 在广场上给谁发了私信：原话在正文或玩家输入里找得到才记
+  if (p.actor === 'user' && type === 'sq.dm' && origin === 'extracted' && ctx.source.kind === 'reply') {
+    if (!a.sqMe?.name) return { outcome: 'rejected', reason: '你还没有广场账号（在广场 App 里设置一个）' };
+    const to = resolveAcct(q.to);
+    if (!to) return { outcome: 'rejected', reason: '私信对象的账号不存在' };
+    const text = String(p.content?.text ?? '').trim().slice(0, 500);
+    if (!text) return { outcome: 'rejected', reason: '私信为空' };
+    const qt = normalizeForQuote(text);
+    if (!qt || !(normalizeForQuote(ctx.storyText ?? '').includes(qt) || normalizeForQuote(ctx.userInput ?? '').includes(qt))) return { outcome: 'rejected', reason: '正文里没找到这条私信的原话，没有记' };
+    if (a.events.some(x => x.type === 'sq.dm' && x.actor === 'user' && x.payload.to === to && normText(String(x.payload.text ?? '')) === normText(text) && x.status === 'committed' && isAnchorActive(x.source.anchor, ctx.chat))) return { outcome: 'noop', reason: '这条已经记过了' };
+    const e = pushEvent(a, ctx, { type: 'sq.dm', origin: 'extracted', actor: 'user', payload: { to, text, lang: 'zh' } });
     return { outcome: 'committed', eventId: e.id };
   }
   if (p.actor === 'user') return { outcome: 'rejected', reason: '模型不能替玩家在广场上操作' };
@@ -424,6 +466,8 @@ export function applySquare(a: Archive, p: Proposal, ctx: ApplyContext, batch: S
       const text = String(p.content?.text ?? '').trim().slice(0, 500);
       const image = String(p.content?.image ?? '').trim().slice(0, 300);
       if (!text && !image) return { outcome: 'rejected', reason: '帖子为空' };
+      // 同一个账号发过一模一样的帖子（多半是正文又写了一遍）：只收一次
+      if (a.events.some(x => x.type === 'sq.post' && x.actor === actor && x.status === 'committed' && isAnchorActive(x.source.anchor, ctx.chat) && normText(String(x.payload.text || x.payload.image || '')) === normText(text || image))) return { outcome: 'noop', reason: '这条已经记过了' };
       const replyTo = q.replyTo ? resolvePost(q.replyTo) : undefined;
       const quote = q.quote ? resolvePost(q.quote) : undefined;
       if (q.replyTo && !replyTo) return { outcome: 'rejected', reason: '回复的帖子不存在' };
@@ -468,6 +512,7 @@ export function applySquare(a: Archive, p: Proposal, ctx: ApplyContext, batch: S
     case 'sq.dm': {
       const text = String(p.content?.text ?? '').trim().slice(0, 500);
       if (!text) return { outcome: 'rejected', reason: '私信为空' };
+      if (origin === 'extracted' && a.events.some(x => x.type === 'sq.dm' && x.actor === actor && x.status === 'committed' && isAnchorActive(x.source.anchor, ctx.chat) && normText(String(x.payload.text ?? '')) === normText(text))) return { outcome: 'noop', reason: '这条已经记过了' };
       const lang = st.accounts.get(actor)?.lang ?? 'zh';
       const trans = String((p.content as any)?.trans ?? '').trim().slice(0, 500);
       const e = pushEvent(a, ctx, { type: 'sq.dm', origin, actor, payload: { to: 'user', text, lang, ...(trans && lang !== 'zh' ? { trans } : {}) } });

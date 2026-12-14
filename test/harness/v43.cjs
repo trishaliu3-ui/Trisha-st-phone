@@ -77,6 +77,32 @@ const out = process.argv[2] || './shots/';
   R.pendingAfter = await p.locator(L('.sp-moment-pending')).count();
   R.feedNames = await p.locator(L('.sp-moment-text')).allInnerTexts();
   await shot('a2-moments-confirmed');
+
+  // 第三段正文：刷到热搜（任务 2.2）
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [
+    { ref: 't1', type: 'sq.trend', origin: 'extracted', topics: [{ tag: '青川高中停电', desc: '晚自习全校停电' }] },
+  ] }) + '</stphone_update>');
+  await p.evaluate(async () => {
+    const es = window.SillyTavern.getContext().eventSource;
+    await es.emit('generation_started', 'normal', {}, false);
+    window.mock.chat.push({ name: '我', is_user: true, mes: '刷广场' });
+    window.mock.chat.push({ name: '青川高中', is_user: false, swipe_id: 0, mes: '热搜第一挂着 #青川高中停电#，底下全是同校的人在刷“晚自习全校停电”。' });
+    window.renderChat();
+    void es.emit('message_received', window.mock.chat.length - 1, 'normal');
+  });
+  await p.waitForTimeout(1200);
+  R.trendEvents = Object.values((await state()).events).filter(e => e.type === 'sq.trend').map(e => `${e.origin}:${e.payload.topics.map(t => t.tag).join(',')}`);
+  await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar').catch(() => {}); await p.waitForTimeout(400);
+  await p.click(L('[data-app="square"]')); await p.waitForTimeout(400);
+  await p.click(L('.sp-btn-primary >> text=创建我的网名账号')); await p.waitForTimeout(200);
+  await p.fill(L('input[placeholder="网名"]'), '凌晨三点的猫');
+  await p.fill(L('input[placeholder^="字母"]'), 'cat_3am');
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [] }) + '</stphone_update>');
+  await p.click(L('.sp-btn-primary >> text=保存')); await p.waitForTimeout(900);
+  await shot('b0-square');
+  await p.click(L('button >> text=热搜')).catch(e => errs.push('没找到热搜按钮 ' + e.message.slice(0, 80))); await p.waitForTimeout(400);
+  R.trendRows = await p.locator(L('.sp-sq-trend-tag')).allInnerTexts();
+  await shot('b1-square-trends');
   console.log(JSON.stringify(R, null, 1));
   console.log('ERRS', errs);
   await b.close();
