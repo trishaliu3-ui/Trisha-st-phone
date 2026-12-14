@@ -270,7 +270,7 @@ function convView(ref: ConvRef) {
           h('span', { class: 'sp-transfer-ic' }, icon(done ? (t?.status === 'accepted' ? 'check' : 'undo') : 'exchange', 22)),
           h('div', { class: 'sp-transfer-txt' }, h('div', { class: 'sp-transfer-amt' }, formatMoney(t?.amount ?? m.amount ?? 0, cur)), h('div', { class: 'sp-transfer-note' }, line)),
         ),
-        h('div', { class: 'sp-transfer-foot' }, '转账'),
+        h('div', { class: 'sp-transfer-foot' }, '转账', m.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的转账，手机里也记上了；不对的话长按删除，选“当没发生过”' }, '正文里') : null),
       );
       const actions: HTMLElement[] = [];
       if (m.status === 'needs_info' && m.mine)
@@ -291,7 +291,7 @@ function convView(ref: ConvRef) {
         'button',
         { class: `sp-packet${status ? ' sp-done' : ''}`, 'aria-label': `红包：${m.text}${status ? `，${status}` : ''}`, onclick: () => p && openPacket(p.id) },
         h('div', { class: 'sp-packet-top' }, h('span', { class: 'sp-packet-ic' }, icon('redpacket', 22)), h('div', { class: 'sp-packet-txt' }, h('div', { class: 'sp-packet-note' }, m.text || '恭喜发财，大吉大利'), status ? h('div', { class: 'sp-packet-st' }, status) : null)),
-        h('div', { class: 'sp-packet-foot' }, p?.mode === 'lucky' ? '拼手气红包' : '红包'),
+        h('div', { class: 'sp-packet-foot' }, p?.mode === 'lucky' ? '拼手气红包' : '红包', m.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的红包，手机里也记上了；不对的话长按删除，选“当没发生过”' }, '正文里') : null),
       );
     };
 

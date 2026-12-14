@@ -250,6 +250,323 @@ function splitMessage(text, max) {
   return pieces.map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.replace(/[\s\p{P}]/gu, ""));
 }
 
+// src/core/climate.ts
+var ZONES = {
+  cold: { label: "寒温带（冬天很冷，例如哈尔滨）", avg: [-17, -12, -3, 8, 16, 21, 23, 21, 15, 6, -5, -14], rain: [0.12, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.45, 0.3, 0.2, 0.15, 0.12] },
+  temperate: { label: "温带（四季分明，例如北京）", avg: [-3, 0, 7, 15, 21, 25, 27, 26, 21, 13, 5, -1], rain: [0.08, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.45, 0.3, 0.15, 0.1, 0.08] },
+  subtropical: { label: "亚热带（湿润，有梅雨，例如上海）", avg: [5, 7, 11, 17, 22, 26, 30, 29, 25, 20, 14, 7], rain: [0.35, 0.4, 0.45, 0.45, 0.45, 0.55, 0.4, 0.4, 0.35, 0.25, 0.3, 0.3] },
+  south: { label: "华南（冬天不冷，例如广州）", avg: [14, 15, 18, 22, 26, 28, 29, 29, 28, 25, 20, 15], rain: [0.2, 0.3, 0.4, 0.5, 0.6, 0.65, 0.6, 0.6, 0.45, 0.2, 0.15, 0.15] },
+  tropical: { label: "热带（常年炎热，例如三亚、新加坡）", avg: [24, 25, 26, 28, 29, 29, 29, 28, 28, 27, 26, 24], rain: [0.3, 0.25, 0.3, 0.35, 0.5, 0.55, 0.55, 0.6, 0.6, 0.5, 0.4, 0.3] },
+  plateau: { label: "高原（四季如春、昼夜温差大，例如昆明）", avg: [9, 11, 15, 18, 20, 20, 20, 20, 18, 16, 12, 9], rain: [0.1, 0.1, 0.1, 0.15, 0.3, 0.6, 0.7, 0.65, 0.5, 0.4, 0.2, 0.1] },
+  oceanic: { label: "海洋性（凉爽多雨，例如伦敦）", avg: [5, 5, 7, 9, 13, 16, 18, 18, 15, 12, 8, 6], rain: [0.5, 0.4, 0.4, 0.4, 0.4, 0.35, 0.35, 0.4, 0.4, 0.5, 0.5, 0.5] },
+  desert: { label: "干旱（很少下雨，例如迪拜）", avg: [19, 20, 23, 27, 31, 33, 35, 35, 33, 29, 25, 21], rain: [0.06, 0.06, 0.06, 0.03, 0.01, 0, 0, 0, 0, 0.01, 0.03, 0.06] },
+  southern: { label: "南半球（季节相反，例如悉尼）", avg: [23, 23, 22, 19, 16, 13, 12, 14, 16, 19, 20, 22], rain: [0.35, 0.4, 0.4, 0.35, 0.35, 0.35, 0.3, 0.25, 0.25, 0.3, 0.35, 0.35] }
+};
+var CITIES = [
+  ["cold", "哈尔滨|长春|吉林|沈阳|齐齐哈尔|大庆|牡丹江|佳木斯|漠河|呼和浩特|包头|乌鲁木齐|莫斯科|圣彼得堡|赫尔辛基|斯德哥尔摩|奥斯陆|蒙特利尔|多伦多|渥太华"],
+  ["temperate", "北京|天津|石家庄|太原|济南|青岛|郑州|西安|兰州|银川|西宁|大连|唐山|保定|烟台|威海|洛阳|开封|首尔|釜山|纽约|芝加哥|波士顿|华盛顿|柏林|慕尼黑|维也纳|布拉格|布达佩斯|华沙"],
+  ["subtropical", "上海|杭州|南京|苏州|无锡|宁波|合肥|武汉|长沙|南昌|成都|重庆|贵阳|福州|温州|绍兴|扬州|镇江|常州|嘉兴|湖州|金华|桂林|东京|横滨|大阪|京都|名古屋|奈良|台北|台中"],
+  ["south", "广州|深圳|东莞|佛山|珠海|中山|惠州|香港|澳门|南宁|海口|厦门|泉州|汕头|潮州|台南|高雄|冲绳|那霸|洛杉矶"],
+  ["tropical", "三亚|新加坡|曼谷|普吉|吉隆坡|雅加达|巴厘|马尼拉|胡志明|河内|迈阿密|檀香山|夏威夷|马尔代夫"],
+  ["plateau", "昆明|大理|丽江|香格里拉|拉萨|西双版纳"],
+  ["oceanic", "伦敦|巴黎|阿姆斯特丹|都柏林|爱丁堡|布鲁塞尔|西雅图|温哥华|旧金山|哥本哈根"],
+  ["desert", "迪拜|阿布扎比|开罗|多哈|利雅得|拉斯维加斯|吐鲁番|敦煌"],
+  ["southern", "悉尼|墨尔本|布里斯班|珀斯|奥克兰|惠灵顿|布宜诺斯艾利斯|开普敦|圣保罗|里约"]
+];
+var CITY_RE = new RegExp(CITIES.map(([, s]) => s).join("|"));
+function cityOf(place) {
+  const t = (place ?? "").trim();
+  if (!t) return void 0;
+  const known = CITY_RE.exec(t)?.[0];
+  if (known) return known.replace(/市$/, "");
+  const m = /^([一-龥]{1,6}?(?:市|县|州|府|镇|城))/.exec(t);
+  return m?.[1];
+}
+var HINTS = [
+  ["tropical", /热带|雨林|南洋|海岛|椰林|四季皆夏|终年炎热/],
+  ["desert", /沙漠|大漠|戈壁|荒漠|西域|绿洲/],
+  ["plateau", /高原|雪域|雪山脚下|四季如春/],
+  ["cold", /极北|冰原|雪原|塞北|关外|苦寒|终年积雪|北境/],
+  ["south", /岭南|闽南|粤|南疆|瘴/],
+  ["subtropical", /江南|水乡|梅雨|烟雨|姑苏|苏杭|金陵|临安/],
+  ["oceanic", /雾都|英伦|多雨的港口/],
+  ["southern", /南半球/]
+];
+var worldText = "";
+function setClimateText(t) {
+  worldText = t;
+}
+function guessZone(text) {
+  let best;
+  let n = 0;
+  for (const [z, re] of HINTS) {
+    const c = (text.match(new RegExp(re.source, "g")) ?? []).length;
+    if (c > n) {
+      n = c;
+      best = z;
+    }
+  }
+  return best;
+}
+function zoneOf(city, override) {
+  const set = override?.[city ?? ""] ?? override?.["*"];
+  if (set) return { zone: set, guessed: false };
+  if (city) {
+    for (const [z, s] of CITIES) if (new RegExp(`^(?:${s})`).test(city)) return { zone: z, guessed: false };
+  }
+  const fromName = city ? guessZone(city) : void 0;
+  if (fromName) return { zone: fromName, guessed: true, why: "按城市名推测" };
+  const fromWorld = worldText ? guessZone(worldText) : void 0;
+  if (fromWorld) return { zone: fromWorld, guessed: true, why: "按世界书里的描写推测" };
+  return { zone: "temperate", guessed: true };
+}
+
+// src/core/clock.ts
+var WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+var DATE_RE = /^(\d{1,4})-(\d{1,2})-(\d{1,2})$/;
+var TIME_RE = /^(\d{1,2}):(\d{2})$/;
+function toMinutes(date, time = "00:00") {
+  const d = DATE_RE.exec(date.trim());
+  const t = TIME_RE.exec(time.trim());
+  if (!d || !t) return null;
+  const [y, m, day] = [Number(d[1]), Number(d[2]), Number(d[3])];
+  const [hh, mm] = [Number(t[1]), Number(t[2])];
+  if (m < 1 || m > 12 || day < 1 || day > 31 || hh > 23 || mm > 59) return null;
+  const ms = Date.UTC(y, m - 1, day, hh, mm);
+  const check = new Date(ms);
+  if (check.getUTCDate() !== day) return null;
+  return Math.round(ms / 6e4);
+}
+function parts(minutes) {
+  const dt = new Date(minutes * 6e4);
+  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), hh: dt.getUTCHours(), mm: dt.getUTCMinutes(), wd: dt.getUTCDay() };
+}
+var pad = (n) => String(n).padStart(2, "0");
+var dateStr = (p) => `${p.y}-${pad(p.m)}-${pad(p.d)}`;
+var timeStr = (p) => `${pad(p.hh)}:${pad(p.mm)}`;
+var dayIndex = (minutes) => Math.floor(minutes / 1440);
+function realMinutes(now2 = /* @__PURE__ */ new Date()) {
+  return Math.round(Date.UTC(now2.getFullYear(), now2.getMonth(), now2.getDate(), now2.getHours(), now2.getMinutes()) / 6e4);
+}
+function chatTimeLabel(t, now2) {
+  const p = parts(t);
+  const diff = dayIndex(now2) - dayIndex(t);
+  const hm2 = timeStr(p);
+  if (diff === 0) return hm2;
+  if (diff === 1) return `昨天 ${hm2}`;
+  if (diff > 1 && diff < 7) return `${WEEKDAYS[p.wd]} ${hm2}`;
+  const n = parts(now2);
+  return p.y === n.y ? `${p.m}月${p.d}日 ${hm2}` : `${p.y}年${p.m}月${p.d}日 ${hm2}`;
+}
+var TICKS = /* @__PURE__ */ new Set(["dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "redpacket.send", "redpacket.grab", "pat", "moment.post", "moment.comment", "contact.request", "contact.respond"]);
+function hash(s) {
+  let n = 0;
+  for (const ch of s) n = n * 31 + ch.charCodeAt(0) >>> 0;
+  return n;
+}
+var tlCache = /* @__PURE__ */ new WeakMap();
+var chatSigCache = /* @__PURE__ */ new WeakMap();
+function chatSig(chat) {
+  const c = chatSigCache.get(chat);
+  if (c && c.n === chat.messages.length) return c.s;
+  const s = chat.messages.map((m) => `${m.mid}:${m.swipe ?? ""}`).join(",");
+  chatSigCache.set(chat, { n: chat.messages.length, s });
+  return s;
+}
+function timeline(a, chat, real = realMinutes()) {
+  const key = `${a.rev}|${a.seq}|${a.events.length}|${a.revokedEvents.length}|${a.deletedEvents.length}|${real}|${chatSig(chat)}`;
+  const hit = tlCache.get(a);
+  if (hit && hit.key === key) return hit.tl;
+  const tl = timelineRaw(a, chat, real);
+  tlCache.set(a, { key, tl });
+  return tl;
+}
+function timelineRaw(a, chat, real) {
+  const at = /* @__PURE__ */ new Map();
+  let cur2 = null;
+  let meta = { source: "real" };
+  let wx = null;
+  const before = [];
+  for (const e of a.events) {
+    if (!isEventEffective(a, e, chat)) continue;
+    if (e.type === "clock.set") {
+      const m = Number(e.payload.minutes);
+      if (!Number.isFinite(m)) continue;
+      if (cur2 === null && before.length) {
+        const last = before.at(-1)[1];
+        for (const [id, t] of before) at.set(id, Math.min(m, m - 1 - (last - t)));
+        before.length = 0;
+      }
+      cur2 = m;
+      meta = {
+        source: e.payload.source ?? "story",
+        ...e.payload.label ? { label: String(e.payload.label) } : {},
+        // 换了城市又没说在哪儿：之前的具体位置不算了
+        ...e.payload.place ? { place: String(e.payload.place) } : meta.place && !(e.payload.city && e.payload.city !== meta.city) ? { place: meta.place } : {},
+        // 城市：写了就用；没写从地点里认；都没有就沿用之前的（从宿舍走到食堂，城市不变）
+        ...(() => {
+          const c = e.payload.city ? String(e.payload.city) : cityOf(e.payload.place ? String(e.payload.place) : "") ?? meta.city;
+          return c ? { city: c } : {};
+        })()
+      };
+      if (e.payload.weather) wx = { text: String(e.payload.weather), day: dayIndex(m) };
+      at.set(e.id, cur2);
+      continue;
+    }
+    if (cur2 === null) {
+      const t = realMinutes(new Date(e.createdAt));
+      at.set(e.id, t);
+      before.push([e.id, t]);
+      continue;
+    }
+    if (TICKS.has(e.type)) cur2 += e.actor === "user" ? 1 : 1 + hash(e.id) % 3;
+    else if (e.type === "call.log" && !e.payload.summary) cur2 += Math.max(1, Math.round((Number(e.payload.secs) || 0) / 60));
+    at.set(e.id, cur2);
+  }
+  if (cur2 === null) return { at, now: { minutes: real, source: "real" } };
+  const today = dayIndex(cur2);
+  const w = wx;
+  return { at, now: { minutes: cur2, ...meta, ...w && w.day === today ? { weather: w.text } : {}, ...w && w.day === today - 1 ? { prevWeather: w.text } : {} } };
+}
+function storyNow(a, chat) {
+  return timeline(a, chat).now;
+}
+var CN = { 零: 0, "〇": 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+function cnNum(s) {
+  if (/^\d+$/.test(s)) return Number(s);
+  if (!s || [...s].some((c) => !(c in CN))) return null;
+  if (s.length === 1) return CN[s];
+  if (s[0] === "十") return 10 + (CN[s[1]] ?? 0);
+  if (s[1] === "十") return CN[s[0]] * 10 + (s[2] ? CN[s[2]] : 0);
+  return null;
+}
+function parseStoryTime(raw, prev) {
+  const s = raw.replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  const base2 = prev !== null ? parts(prev) : null;
+  let y;
+  let mo;
+  let d;
+  let hh;
+  let mm = 0;
+  let m;
+  if (m = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/.exec(s)) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if (m = /(\d{1,2}|[一二三四五六七八九十]{1,3})月(\d{1,2}|[一二三四五六七八九十]{1,3})[日号]/.exec(s)) {
+    mo = cnNum(m[1]) ?? void 0;
+    d = cnNum(m[2]) ?? void 0;
+  }
+  if (m = /(\d{1,2}):(\d{2})/.exec(s)) [hh, mm] = [Number(m[1]), Number(m[2])];
+  else if (m = /(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})[点時时](半|(\d{1,2}|[零〇一二三四五六七八九十]{1,3})分?)?/.exec(s)) {
+    hh = cnNum(m[1]) ?? void 0;
+    if (m[2] === "半") mm = 30;
+    else if (m[3]) mm = cnNum(m[3]) ?? 0;
+  }
+  if (hh !== void 0) {
+    const pm = /下午|傍晚|晚上|夜里|夜晚|今晚|晚间/.test(s);
+    const late = /深夜|半夜|凌晨/.test(s);
+    if (pm && hh < 12) hh += 12;
+    if (late && hh === 12) hh = 0;
+    if (/中午/.test(s) && hh < 6) hh += 12;
+    if (/\b(PM|P\.M\.)\b/i.test(s) && hh < 12) hh += 12;
+    else if (/\b(AM|A\.M\.)\b/i.test(s) && hh === 12) hh = 0;
+  }
+  const hasDate = mo !== void 0 && d !== void 0;
+  if (!hasDate && hh === void 0) return null;
+  const year = y ?? base2?.y ?? (/* @__PURE__ */ new Date()).getFullYear();
+  const month = mo ?? base2?.m ?? (/* @__PURE__ */ new Date()).getMonth() + 1;
+  const day = d ?? base2?.d ?? (/* @__PURE__ */ new Date()).getDate();
+  const hour = hh ?? (hasDate ? base2?.hh ?? 8 : 8);
+  const minute = hh === void 0 ? base2?.mm ?? 0 : mm;
+  let out = toMinutes(`${year}-${month}-${day}`, `${hour}:${pad(minute)}`);
+  if (out === null) return null;
+  if (!hasDate && prev !== null && out < prev) out += 1440;
+  return out;
+}
+function clockPayload(c) {
+  return {
+    minutes: c.minutes,
+    source: c.source,
+    ...c.label?.trim() ? { label: c.label.trim().slice(0, 40) } : {},
+    ...c.place?.trim() ? { place: c.place.trim().slice(0, 30) } : {},
+    ...c.city?.trim() ? { city: c.city.trim().slice(0, 20) } : {},
+    ...c.weather?.trim() ? { weather: c.weather.trim().slice(0, 20) } : {}
+  };
+}
+function same(a, chat, c) {
+  const now2 = storyNow(a, chat);
+  if (now2.source === "real") return false;
+  return Math.abs(now2.minutes - c.minutes) <= 2 && (!c.place || c.place === now2.place) && (!c.city || c.city === now2.city) && (!c.weather || c.weather === now2.weather) && (!c.label || c.label === now2.label);
+}
+function setClock(a, ctx2, c) {
+  if (same(a, ctx2.chat, c)) return null;
+  return pushEvent(a, ctx2, { type: "clock.set", origin: "system", actor: "system", payload: clockPayload(c) });
+}
+function userSetClock(a, ctx2, opId, c) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  const e = pushEvent(a, { ...ctx2, source: { ...ctx2.source, anchor: null } }, { type: "clock.set", origin: "user", actor: "user", payload: clockPayload({ ...c, source: "user" }), opId });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+function applyClock(a, p, ctx2, done) {
+  if (done.clock) return { outcome: "rejected", reason: "一批里只能设置一次时间" };
+  const prev = storyNow(a, ctx2.chat);
+  const prevMin = prev.source === "real" ? null : prev.minutes;
+  const text = [p.date ?? "", p.time ?? ""].join(" ").trim();
+  let minutes = prevMin;
+  if (text) {
+    const pd = p.date && DATE_RE.test(p.date) ? p.date : null;
+    minutes = pd ? toMinutes(pd, p.time && TIME_RE.test(p.time) ? p.time : prevMin !== null ? timeStr(parts(prevMin)) : "08:00") : parseStoryTime(text, prevMin);
+  }
+  if (minutes === null) return { outcome: "rejected", reason: "看不懂这个时间" };
+  done.clock = true;
+  const e = setClock(a, ctx2, { minutes, source: "story", ...p.label ? { label: p.label } : {}, ...p.place ? { place: p.place } : {}, ...p.city ? { city: p.city } : {}, ...p.weather ? { weather: p.weather } : {} });
+  return e ? { outcome: "committed", eventId: e.id } : { outcome: "noop", reason: "时间没有变化" };
+}
+function dmReadState(a, chat, personId) {
+  let lastMine;
+  let read = false;
+  for (const e of a.events) {
+    if (!isEventEffective(a, e, chat) || e.payload.group) continue;
+    if (e.actor === "user" && e.payload.to === personId && ["dm.send", "transfer.send", "redpacket.send"].includes(e.type)) {
+      lastMine = e;
+      read = false;
+    } else if (lastMine && e.actor === personId && ["dm.send", "dm.read", "transfer.send", "transfer.accept", "transfer.return", "redpacket.send", "redpacket.grab", "pat"].includes(e.type)) {
+      read = true;
+    }
+  }
+  return { ...lastMine ? { lastMine: lastMine.id } : {}, read };
+}
+function agoText(t, now2) {
+  const d = now2 - t;
+  if (d < 0) return "";
+  if (d < 60) return "刚刚";
+  if (d < 24 * 60) return `${Math.round(d / 60)} 小时前`;
+  const days = Math.floor(d / 1440);
+  if (days < 7) return `${days} 天前`;
+  if (days < 30) return `${Math.round(days / 7)} 周前`;
+  if (days < 365) return `${Math.round(days / 30)} 个月前`;
+  return `${Math.round(days / 365)} 年前`;
+}
+
+// src/core/story-money.ts
+var DAY = 24 * 60;
+function toOf(e) {
+  return String(e.payload.group ?? e.payload.to ?? e.payload.payee ?? "");
+}
+function amountOf(e) {
+  return Number(e.payload.amount ?? e.payload.total ?? 0) || 0;
+}
+function sameStoryMoney(a, chat, k, nowMs) {
+  const cands = a.events.filter((e) => e.type === k.type && e.origin === "extracted" && e.actor === k.actor && e.status !== "rejected" && amountOf(e) === k.amount && normText(toOf(e)) === normText(k.to) && isAnchorActive(e.source.anchor, chat));
+  if (!cands.length) return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === "real") return cands.some((e) => Math.abs(nowMs - e.createdAt) < DAY * 6e4);
+  const now2 = tl.now.minutes;
+  return cands.some((e) => {
+    const at = tl.at.get(e.id);
+    return at === void 0 || Math.abs(now2 - at) < DAY;
+  });
+}
+
 // src/core/wechat.ts
 var SHARE_SOURCES = { moment: "朋友圈", link: "链接", chat: "聊天记录", square: "广场", calendar: "日程", shop: "商品", book: "小说片段", note: "备忘录", photo: "照片", fav: "收藏", mail: "信件", game: "小游戏", music: "音乐", dating: "约会软件截图", weather: "天气", location: "位置", bill: "账单" };
 function cleanShare(sh) {
@@ -530,12 +847,14 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
     case "redpacket.send": {
       const pid = npc();
       if (typeof pid !== "string") return pid;
-      if (!String(p.basis ?? "").trim()) return { outcome: "rejected", reason: "发红包需要写明合理原因" };
+      const fromStory = origin === "extracted" && ctx2.source.kind === "reply";
+      if (!fromStory && !String(p.basis ?? "").trim()) return { outcome: "rejected", reason: "发红包需要写明合理原因" };
       const cents = parseAmount(p.amount ?? "");
       if (cents === null) return { outcome: "rejected", reason: "金额缺失或格式不对" };
-      if (cents > ctx2.limits.maxNpcTransfer) return { outcome: "rejected", reason: "超过人物单笔上限" };
-      if (counters.messages() >= ctx2.limits.maxMessages) return { outcome: "rejected", reason: "超过本轮消息上限" };
+      if (cents > ctx2.limits.maxNpcTransfer * (fromStory ? 10 : 1)) return { outcome: "rejected", reason: "超过人物单笔上限" };
+      if (counters.messages() >= ctx2.limits.maxMessages + (fromStory ? 2 : 0)) return { outcome: "rejected", reason: "超过本轮消息上限" };
       const gid = resolveGroup(p.group);
+      if (fromStory && sameStoryMoney(a, ctx2.chat, { type: "redpacket.send", actor: pid, to: gid ?? "user", amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这个红包已经记过了" };
       let count = 1;
       if (gid) {
         const g = groupStates(a, ctx2.chat).get(gid);
@@ -936,6 +1255,7 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
         if (origin !== "extracted") return { outcome: "rejected", reason: "模型不能替玩家付款" };
         const pid2 = resolvePerson(p.to);
         if (pid2 === "failed" || !pid2) return { outcome: "needs_info", reason: "不清楚转给谁" };
+        if (sameStoryMoney(a, ctx2.chat, { type: "transfer.send", actor: "user", to: pid2, amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这笔转账已经记过了" };
         const ev2 = pushEvent(a, ctx2, {
           type: "transfer.send",
           origin,
@@ -950,9 +1270,12 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       if (pid === "failed") return { outcome: "rejected", reason: "依赖的提议未通过" };
       if (!pid || !visibleContact(pid)) return { outcome: "rejected", reason: "不是可见的联系人" };
       if (p.to !== void 0 && p.to !== "user") return { outcome: "rejected", reason: "只支持人物转给玩家" };
-      if (!String(p.basis ?? "").trim()) return { outcome: "rejected", reason: "人物转账需要写明合理原因" };
-      if (cents > ctx2.limits.maxNpcTransfer) return { outcome: "rejected", reason: `超过人物单笔转账上限 ${formatMoney(ctx2.limits.maxNpcTransfer)}` };
-      if (counters.messages() >= ctx2.limits.maxMessages && !(p.__part > 1)) return { outcome: "rejected", reason: "超过本轮消息上限" };
+      const fromStory = origin === "extracted" && ctx2.source.kind === "reply";
+      if (!fromStory && !String(p.basis ?? "").trim()) return { outcome: "rejected", reason: "人物转账需要写明合理原因" };
+      const cap = ctx2.limits.maxNpcTransfer * (fromStory ? 10 : 1);
+      if (cents > cap) return { outcome: "rejected", reason: `超过人物单笔转账上限 ${formatMoney(cap)}` };
+      if (fromStory && sameStoryMoney(a, ctx2.chat, { type: "transfer.send", actor: pid, to: "user", amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这笔转账已经记过了" };
+      if (counters.messages() >= ctx2.limits.maxMessages + (fromStory ? 2 : 0) && !(p.__part > 1)) return { outcome: "rejected", reason: "超过本轮消息上限" };
       const ev = pushEvent(a, ctx2, { type: "transfer.send", origin, actor: pid, payload: { transfer: newId("tf"), to: "user", amount: cents, note: String(p.note ?? "").slice(0, 40) } });
       const conv = ensureDmConv(a, pid);
       conv.hidden = false;
@@ -960,6 +1283,14 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       return { outcome: "committed", eventId: ev.id };
     }
     case "transfer.respond": {
+      if (p.actor === "user") {
+        if (origin !== "extracted" || ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "模型不能替玩家收款" };
+        const t2 = transferStates(a, ctx2.chat).get(String(p.transfer));
+        if (!t2 || t2.to !== "user") return { outcome: "rejected", reason: "找不到转给你的这笔转账" };
+        if (t2.status !== "pending") return { outcome: "noop", reason: "这笔转账已经处理过" };
+        const ev2 = pushEvent(a, ctx2, { type: p.action === "return" ? "transfer.return" : "transfer.accept", origin, actor: "user", payload: { transfer: t2.id } });
+        return { outcome: "committed", eventId: ev2.id };
+      }
       const pid = resolvePerson(p.actor);
       if (!pid || pid === "failed") return { outcome: "rejected", reason: "回应者不存在" };
       const t = transferStates(a, ctx2.chat).get(String(p.transfer));
@@ -1613,303 +1944,6 @@ function likedSongs(a, chat, pid) {
   return a.events.filter((e) => e.type === "music.like" && e.actor === pid && isEventEffective(a, e, chat)).map((e) => ({ ref: String(e.payload.ref), title: String(e.payload.title ?? "") }));
 }
 
-// src/core/climate.ts
-var ZONES = {
-  cold: { label: "寒温带（冬天很冷，例如哈尔滨）", avg: [-17, -12, -3, 8, 16, 21, 23, 21, 15, 6, -5, -14], rain: [0.12, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.45, 0.3, 0.2, 0.15, 0.12] },
-  temperate: { label: "温带（四季分明，例如北京）", avg: [-3, 0, 7, 15, 21, 25, 27, 26, 21, 13, 5, -1], rain: [0.08, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.45, 0.3, 0.15, 0.1, 0.08] },
-  subtropical: { label: "亚热带（湿润，有梅雨，例如上海）", avg: [5, 7, 11, 17, 22, 26, 30, 29, 25, 20, 14, 7], rain: [0.35, 0.4, 0.45, 0.45, 0.45, 0.55, 0.4, 0.4, 0.35, 0.25, 0.3, 0.3] },
-  south: { label: "华南（冬天不冷，例如广州）", avg: [14, 15, 18, 22, 26, 28, 29, 29, 28, 25, 20, 15], rain: [0.2, 0.3, 0.4, 0.5, 0.6, 0.65, 0.6, 0.6, 0.45, 0.2, 0.15, 0.15] },
-  tropical: { label: "热带（常年炎热，例如三亚、新加坡）", avg: [24, 25, 26, 28, 29, 29, 29, 28, 28, 27, 26, 24], rain: [0.3, 0.25, 0.3, 0.35, 0.5, 0.55, 0.55, 0.6, 0.6, 0.5, 0.4, 0.3] },
-  plateau: { label: "高原（四季如春、昼夜温差大，例如昆明）", avg: [9, 11, 15, 18, 20, 20, 20, 20, 18, 16, 12, 9], rain: [0.1, 0.1, 0.1, 0.15, 0.3, 0.6, 0.7, 0.65, 0.5, 0.4, 0.2, 0.1] },
-  oceanic: { label: "海洋性（凉爽多雨，例如伦敦）", avg: [5, 5, 7, 9, 13, 16, 18, 18, 15, 12, 8, 6], rain: [0.5, 0.4, 0.4, 0.4, 0.4, 0.35, 0.35, 0.4, 0.4, 0.5, 0.5, 0.5] },
-  desert: { label: "干旱（很少下雨，例如迪拜）", avg: [19, 20, 23, 27, 31, 33, 35, 35, 33, 29, 25, 21], rain: [0.06, 0.06, 0.06, 0.03, 0.01, 0, 0, 0, 0, 0.01, 0.03, 0.06] },
-  southern: { label: "南半球（季节相反，例如悉尼）", avg: [23, 23, 22, 19, 16, 13, 12, 14, 16, 19, 20, 22], rain: [0.35, 0.4, 0.4, 0.35, 0.35, 0.35, 0.3, 0.25, 0.25, 0.3, 0.35, 0.35] }
-};
-var CITIES = [
-  ["cold", "哈尔滨|长春|吉林|沈阳|齐齐哈尔|大庆|牡丹江|佳木斯|漠河|呼和浩特|包头|乌鲁木齐|莫斯科|圣彼得堡|赫尔辛基|斯德哥尔摩|奥斯陆|蒙特利尔|多伦多|渥太华"],
-  ["temperate", "北京|天津|石家庄|太原|济南|青岛|郑州|西安|兰州|银川|西宁|大连|唐山|保定|烟台|威海|洛阳|开封|首尔|釜山|纽约|芝加哥|波士顿|华盛顿|柏林|慕尼黑|维也纳|布拉格|布达佩斯|华沙"],
-  ["subtropical", "上海|杭州|南京|苏州|无锡|宁波|合肥|武汉|长沙|南昌|成都|重庆|贵阳|福州|温州|绍兴|扬州|镇江|常州|嘉兴|湖州|金华|桂林|东京|横滨|大阪|京都|名古屋|奈良|台北|台中"],
-  ["south", "广州|深圳|东莞|佛山|珠海|中山|惠州|香港|澳门|南宁|海口|厦门|泉州|汕头|潮州|台南|高雄|冲绳|那霸|洛杉矶"],
-  ["tropical", "三亚|新加坡|曼谷|普吉|吉隆坡|雅加达|巴厘|马尼拉|胡志明|河内|迈阿密|檀香山|夏威夷|马尔代夫"],
-  ["plateau", "昆明|大理|丽江|香格里拉|拉萨|西双版纳"],
-  ["oceanic", "伦敦|巴黎|阿姆斯特丹|都柏林|爱丁堡|布鲁塞尔|西雅图|温哥华|旧金山|哥本哈根"],
-  ["desert", "迪拜|阿布扎比|开罗|多哈|利雅得|拉斯维加斯|吐鲁番|敦煌"],
-  ["southern", "悉尼|墨尔本|布里斯班|珀斯|奥克兰|惠灵顿|布宜诺斯艾利斯|开普敦|圣保罗|里约"]
-];
-var CITY_RE = new RegExp(CITIES.map(([, s]) => s).join("|"));
-function cityOf(place) {
-  const t = (place ?? "").trim();
-  if (!t) return void 0;
-  const known = CITY_RE.exec(t)?.[0];
-  if (known) return known.replace(/市$/, "");
-  const m = /^([一-龥]{1,6}?(?:市|县|州|府|镇|城))/.exec(t);
-  return m?.[1];
-}
-var HINTS = [
-  ["tropical", /热带|雨林|南洋|海岛|椰林|四季皆夏|终年炎热/],
-  ["desert", /沙漠|大漠|戈壁|荒漠|西域|绿洲/],
-  ["plateau", /高原|雪域|雪山脚下|四季如春/],
-  ["cold", /极北|冰原|雪原|塞北|关外|苦寒|终年积雪|北境/],
-  ["south", /岭南|闽南|粤|南疆|瘴/],
-  ["subtropical", /江南|水乡|梅雨|烟雨|姑苏|苏杭|金陵|临安/],
-  ["oceanic", /雾都|英伦|多雨的港口/],
-  ["southern", /南半球/]
-];
-var worldText = "";
-function setClimateText(t) {
-  worldText = t;
-}
-function guessZone(text) {
-  let best;
-  let n = 0;
-  for (const [z, re] of HINTS) {
-    const c = (text.match(new RegExp(re.source, "g")) ?? []).length;
-    if (c > n) {
-      n = c;
-      best = z;
-    }
-  }
-  return best;
-}
-function zoneOf(city, override) {
-  const set = override?.[city ?? ""] ?? override?.["*"];
-  if (set) return { zone: set, guessed: false };
-  if (city) {
-    for (const [z, s] of CITIES) if (new RegExp(`^(?:${s})`).test(city)) return { zone: z, guessed: false };
-  }
-  const fromName = city ? guessZone(city) : void 0;
-  if (fromName) return { zone: fromName, guessed: true, why: "按城市名推测" };
-  const fromWorld = worldText ? guessZone(worldText) : void 0;
-  if (fromWorld) return { zone: fromWorld, guessed: true, why: "按世界书里的描写推测" };
-  return { zone: "temperate", guessed: true };
-}
-
-// src/core/clock.ts
-var WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
-var DATE_RE = /^(\d{1,4})-(\d{1,2})-(\d{1,2})$/;
-var TIME_RE = /^(\d{1,2}):(\d{2})$/;
-function toMinutes(date, time = "00:00") {
-  const d = DATE_RE.exec(date.trim());
-  const t = TIME_RE.exec(time.trim());
-  if (!d || !t) return null;
-  const [y, m, day] = [Number(d[1]), Number(d[2]), Number(d[3])];
-  const [hh, mm] = [Number(t[1]), Number(t[2])];
-  if (m < 1 || m > 12 || day < 1 || day > 31 || hh > 23 || mm > 59) return null;
-  const ms = Date.UTC(y, m - 1, day, hh, mm);
-  const check = new Date(ms);
-  if (check.getUTCDate() !== day) return null;
-  return Math.round(ms / 6e4);
-}
-function parts(minutes) {
-  const dt = new Date(minutes * 6e4);
-  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), hh: dt.getUTCHours(), mm: dt.getUTCMinutes(), wd: dt.getUTCDay() };
-}
-var pad = (n) => String(n).padStart(2, "0");
-var dateStr = (p) => `${p.y}-${pad(p.m)}-${pad(p.d)}`;
-var timeStr = (p) => `${pad(p.hh)}:${pad(p.mm)}`;
-var dayIndex = (minutes) => Math.floor(minutes / 1440);
-function realMinutes(now2 = /* @__PURE__ */ new Date()) {
-  return Math.round(Date.UTC(now2.getFullYear(), now2.getMonth(), now2.getDate(), now2.getHours(), now2.getMinutes()) / 6e4);
-}
-function chatTimeLabel(t, now2) {
-  const p = parts(t);
-  const diff = dayIndex(now2) - dayIndex(t);
-  const hm2 = timeStr(p);
-  if (diff === 0) return hm2;
-  if (diff === 1) return `昨天 ${hm2}`;
-  if (diff > 1 && diff < 7) return `${WEEKDAYS[p.wd]} ${hm2}`;
-  const n = parts(now2);
-  return p.y === n.y ? `${p.m}月${p.d}日 ${hm2}` : `${p.y}年${p.m}月${p.d}日 ${hm2}`;
-}
-var TICKS = /* @__PURE__ */ new Set(["dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "redpacket.send", "redpacket.grab", "pat", "moment.post", "moment.comment", "contact.request", "contact.respond"]);
-function hash(s) {
-  let n = 0;
-  for (const ch of s) n = n * 31 + ch.charCodeAt(0) >>> 0;
-  return n;
-}
-var tlCache = /* @__PURE__ */ new WeakMap();
-var chatSigCache = /* @__PURE__ */ new WeakMap();
-function chatSig(chat) {
-  const c = chatSigCache.get(chat);
-  if (c && c.n === chat.messages.length) return c.s;
-  const s = chat.messages.map((m) => `${m.mid}:${m.swipe ?? ""}`).join(",");
-  chatSigCache.set(chat, { n: chat.messages.length, s });
-  return s;
-}
-function timeline(a, chat, real = realMinutes()) {
-  const key = `${a.rev}|${a.seq}|${a.events.length}|${a.revokedEvents.length}|${a.deletedEvents.length}|${real}|${chatSig(chat)}`;
-  const hit = tlCache.get(a);
-  if (hit && hit.key === key) return hit.tl;
-  const tl = timelineRaw(a, chat, real);
-  tlCache.set(a, { key, tl });
-  return tl;
-}
-function timelineRaw(a, chat, real) {
-  const at = /* @__PURE__ */ new Map();
-  let cur2 = null;
-  let meta = { source: "real" };
-  let wx = null;
-  const before = [];
-  for (const e of a.events) {
-    if (!isEventEffective(a, e, chat)) continue;
-    if (e.type === "clock.set") {
-      const m = Number(e.payload.minutes);
-      if (!Number.isFinite(m)) continue;
-      if (cur2 === null && before.length) {
-        const last = before.at(-1)[1];
-        for (const [id, t] of before) at.set(id, Math.min(m, m - 1 - (last - t)));
-        before.length = 0;
-      }
-      cur2 = m;
-      meta = {
-        source: e.payload.source ?? "story",
-        ...e.payload.label ? { label: String(e.payload.label) } : {},
-        // 换了城市又没说在哪儿：之前的具体位置不算了
-        ...e.payload.place ? { place: String(e.payload.place) } : meta.place && !(e.payload.city && e.payload.city !== meta.city) ? { place: meta.place } : {},
-        // 城市：写了就用；没写从地点里认；都没有就沿用之前的（从宿舍走到食堂，城市不变）
-        ...(() => {
-          const c = e.payload.city ? String(e.payload.city) : cityOf(e.payload.place ? String(e.payload.place) : "") ?? meta.city;
-          return c ? { city: c } : {};
-        })()
-      };
-      if (e.payload.weather) wx = { text: String(e.payload.weather), day: dayIndex(m) };
-      at.set(e.id, cur2);
-      continue;
-    }
-    if (cur2 === null) {
-      const t = realMinutes(new Date(e.createdAt));
-      at.set(e.id, t);
-      before.push([e.id, t]);
-      continue;
-    }
-    if (TICKS.has(e.type)) cur2 += e.actor === "user" ? 1 : 1 + hash(e.id) % 3;
-    else if (e.type === "call.log" && !e.payload.summary) cur2 += Math.max(1, Math.round((Number(e.payload.secs) || 0) / 60));
-    at.set(e.id, cur2);
-  }
-  if (cur2 === null) return { at, now: { minutes: real, source: "real" } };
-  const today = dayIndex(cur2);
-  const w = wx;
-  return { at, now: { minutes: cur2, ...meta, ...w && w.day === today ? { weather: w.text } : {}, ...w && w.day === today - 1 ? { prevWeather: w.text } : {} } };
-}
-function storyNow(a, chat) {
-  return timeline(a, chat).now;
-}
-var CN = { 零: 0, "〇": 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-function cnNum(s) {
-  if (/^\d+$/.test(s)) return Number(s);
-  if (!s || [...s].some((c) => !(c in CN))) return null;
-  if (s.length === 1) return CN[s];
-  if (s[0] === "十") return 10 + (CN[s[1]] ?? 0);
-  if (s[1] === "十") return CN[s[0]] * 10 + (s[2] ? CN[s[2]] : 0);
-  return null;
-}
-function parseStoryTime(raw, prev) {
-  const s = raw.replace(/\s+/g, " ").trim();
-  if (!s) return null;
-  const base2 = prev !== null ? parts(prev) : null;
-  let y;
-  let mo;
-  let d;
-  let hh;
-  let mm = 0;
-  let m;
-  if (m = /(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/.exec(s)) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  else if (m = /(\d{1,2}|[一二三四五六七八九十]{1,3})月(\d{1,2}|[一二三四五六七八九十]{1,3})[日号]/.exec(s)) {
-    mo = cnNum(m[1]) ?? void 0;
-    d = cnNum(m[2]) ?? void 0;
-  }
-  if (m = /(\d{1,2}):(\d{2})/.exec(s)) [hh, mm] = [Number(m[1]), Number(m[2])];
-  else if (m = /(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})[点時时](半|(\d{1,2}|[零〇一二三四五六七八九十]{1,3})分?)?/.exec(s)) {
-    hh = cnNum(m[1]) ?? void 0;
-    if (m[2] === "半") mm = 30;
-    else if (m[3]) mm = cnNum(m[3]) ?? 0;
-  }
-  if (hh !== void 0) {
-    const pm = /下午|傍晚|晚上|夜里|夜晚|今晚|晚间/.test(s);
-    const late = /深夜|半夜|凌晨/.test(s);
-    if (pm && hh < 12) hh += 12;
-    if (late && hh === 12) hh = 0;
-    if (/中午/.test(s) && hh < 6) hh += 12;
-    if (/\b(PM|P\.M\.)\b/i.test(s) && hh < 12) hh += 12;
-    else if (/\b(AM|A\.M\.)\b/i.test(s) && hh === 12) hh = 0;
-  }
-  const hasDate = mo !== void 0 && d !== void 0;
-  if (!hasDate && hh === void 0) return null;
-  const year = y ?? base2?.y ?? (/* @__PURE__ */ new Date()).getFullYear();
-  const month = mo ?? base2?.m ?? (/* @__PURE__ */ new Date()).getMonth() + 1;
-  const day = d ?? base2?.d ?? (/* @__PURE__ */ new Date()).getDate();
-  const hour = hh ?? (hasDate ? base2?.hh ?? 8 : 8);
-  const minute = hh === void 0 ? base2?.mm ?? 0 : mm;
-  let out = toMinutes(`${year}-${month}-${day}`, `${hour}:${pad(minute)}`);
-  if (out === null) return null;
-  if (!hasDate && prev !== null && out < prev) out += 1440;
-  return out;
-}
-function clockPayload(c) {
-  return {
-    minutes: c.minutes,
-    source: c.source,
-    ...c.label?.trim() ? { label: c.label.trim().slice(0, 40) } : {},
-    ...c.place?.trim() ? { place: c.place.trim().slice(0, 30) } : {},
-    ...c.city?.trim() ? { city: c.city.trim().slice(0, 20) } : {},
-    ...c.weather?.trim() ? { weather: c.weather.trim().slice(0, 20) } : {}
-  };
-}
-function same(a, chat, c) {
-  const now2 = storyNow(a, chat);
-  if (now2.source === "real") return false;
-  return Math.abs(now2.minutes - c.minutes) <= 2 && (!c.place || c.place === now2.place) && (!c.city || c.city === now2.city) && (!c.weather || c.weather === now2.weather) && (!c.label || c.label === now2.label);
-}
-function setClock(a, ctx2, c) {
-  if (same(a, ctx2.chat, c)) return null;
-  return pushEvent(a, ctx2, { type: "clock.set", origin: "system", actor: "system", payload: clockPayload(c) });
-}
-function userSetClock(a, ctx2, opId, c) {
-  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
-  const e = pushEvent(a, { ...ctx2, source: { ...ctx2.source, anchor: null } }, { type: "clock.set", origin: "user", actor: "user", payload: clockPayload({ ...c, source: "user" }), opId });
-  return { ok: true, eventId: e.id, duplicate: false };
-}
-function applyClock(a, p, ctx2, done) {
-  if (done.clock) return { outcome: "rejected", reason: "一批里只能设置一次时间" };
-  const prev = storyNow(a, ctx2.chat);
-  const prevMin = prev.source === "real" ? null : prev.minutes;
-  const text = [p.date ?? "", p.time ?? ""].join(" ").trim();
-  let minutes = prevMin;
-  if (text) {
-    const pd = p.date && DATE_RE.test(p.date) ? p.date : null;
-    minutes = pd ? toMinutes(pd, p.time && TIME_RE.test(p.time) ? p.time : prevMin !== null ? timeStr(parts(prevMin)) : "08:00") : parseStoryTime(text, prevMin);
-  }
-  if (minutes === null) return { outcome: "rejected", reason: "看不懂这个时间" };
-  done.clock = true;
-  const e = setClock(a, ctx2, { minutes, source: "story", ...p.label ? { label: p.label } : {}, ...p.place ? { place: p.place } : {}, ...p.city ? { city: p.city } : {}, ...p.weather ? { weather: p.weather } : {} });
-  return e ? { outcome: "committed", eventId: e.id } : { outcome: "noop", reason: "时间没有变化" };
-}
-function dmReadState(a, chat, personId) {
-  let lastMine;
-  let read = false;
-  for (const e of a.events) {
-    if (!isEventEffective(a, e, chat) || e.payload.group) continue;
-    if (e.actor === "user" && e.payload.to === personId && ["dm.send", "transfer.send", "redpacket.send"].includes(e.type)) {
-      lastMine = e;
-      read = false;
-    } else if (lastMine && e.actor === personId && ["dm.send", "dm.read", "transfer.send", "transfer.accept", "transfer.return", "redpacket.send", "redpacket.grab", "pat"].includes(e.type)) {
-      read = true;
-    }
-  }
-  return { ...lastMine ? { lastMine: lastMine.id } : {}, read };
-}
-function agoText(t, now2) {
-  const d = now2 - t;
-  if (d < 0) return "";
-  if (d < 60) return "刚刚";
-  if (d < 24 * 60) return `${Math.round(d / 60)} 小时前`;
-  const days = Math.floor(d / 1440);
-  if (days < 7) return `${days} 天前`;
-  if (days < 30) return `${Math.round(days / 7)} 周前`;
-  if (days < 365) return `${Math.round(days / 30)} 个月前`;
-  return `${Math.round(days / 365)} 年前`;
-}
-
 // src/core/calendar.ts
 var USER_KINDS = [["activity", "活动"], ["date", "约会"], ["plan", "安排"], ["exam", "考试"], ["work", "工作"], ["reminder", "提醒"], ["anniversary", "纪念日"], ["class", "课程"], ["shift", "班次"]];
 var SCHEDULE_KINDS = ["class", "shift"];
@@ -2354,12 +2388,12 @@ function convMessages(a, chat, convId, shared) {
     }
     if (e.type === "redpacket.send") {
       const p = packets.get(String(e.payload.packet));
-      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {} });
+      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
       continue;
     }
     if (e.type === "transfer.send") {
       const t = transfers.get(String(e.payload.transfer));
-      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {} });
+      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
     } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
       const who3 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
       const members = (e.payload.members ?? []).map(name).join("、");
@@ -3338,6 +3372,7 @@ var UPDATE_RULES = [
   { need: "always", text: `人物在消息里说“转给你了”只是文字，不产生到账；真正的转账要单独用 transfer.send，并在 basis 写明合理原因，金额符合人物经济状况。不要为了制造内容而发钱。`, ex: [`{"ref":"t1","type":"transfer.send","origin":"npc_initiative","actor":"<人物ID>","to":"user","amount":"<金额>","note":"<备注>","basis":"<原因>"}`] },
   { need: ["transfer-in"], text: `收到{{user}}的转账时，人物可以按人设用 transfer.respond 收下（accept）或退还（return），也可以暂时不处理。`, ex: [`{"ref":"r1","type":"transfer.respond","origin":"npc_initiative","actor":"<人物ID>","transfer":"<转账ID>","action":"accept"}`] },
   { need: "always", text: `红包：人物可以按人设和场合用 redpacket.send 发红包（私聊 to "user"；群里写 group、count 个数、mode "lucky" 拼手气或 "normal"），basis 写原因，不要随意发钱。`, ex: [`{"ref":"h1","type":"redpacket.send","origin":"npc_initiative","actor":"<人物ID>","group":"<群ID>","amount":"<总金额>","count":"<个数>","mode":"lucky 或 normal","note":"<祝福语>","basis":"<原因>"}`] },
+  { need: ["reply"], text: `正文里明确写到的转账、红包，照正文用 origin "extracted" 记下来，金额照正文：人物转给{{user}}用 transfer.send（actor 是转账的人），人物发红包用 redpacket.send；{{user}}转给人物用 transfer.send、actor "user"、to 写对方（程序会等{{user}}在手机里确认）；正文写了{{user}}收下或退回了人物的转账，用 transfer.respond、actor "user"。同一笔正文再提起时，记一次就够。`, ex: [`{"ref":"t2","type":"transfer.send","origin":"extracted","actor":"user","to":"<人物ID>","amount":"<正文里的金额>","note":"<备注，可省略>"}`] },
   { need: ["packets"], text: `能领的人可以用 redpacket.grab 领取（packet 填红包 ID）；群红包手快有手慢无，不是每个人都要领。`, ex: [`{"ref":"h2","type":"redpacket.grab","origin":"npc_initiative","actor":"<人物ID>","packet":"<红包ID>"}`] },
   { need: ["requests"], text: `收到{{user}}的好友申请时，人物按人设和与{{user}}的关系用 contact.respond 通过（accept）或不通过（decline），也可以暂时不处理；通过后可以接着发一句私聊。`, ex: [`{"ref":"f1","type":"contact.respond","origin":"npc_initiative","actor":"<人物ID>","action":"accept"}`] },
   { need: "always", text: `人物也可以在剧情里有认识契机时用 contact.request 向{{user}}发好友申请（不能直接成为联系人）。`, ex: [`{"ref":"f2","type":"contact.request","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"打招呼的话"}}`] },
@@ -15815,7 +15850,7 @@ function convView(ref) {
           h("span", { class: "sp-transfer-ic" }, icon(done ? t?.status === "accepted" ? "check" : "undo" : "exchange", 22)),
           h("div", { class: "sp-transfer-txt" }, h("div", { class: "sp-transfer-amt" }, formatMoney(t?.amount ?? m.amount ?? 0, cur2)), h("div", { class: "sp-transfer-note" }, line))
         ),
-        h("div", { class: "sp-transfer-foot" }, "转账")
+        h("div", { class: "sp-transfer-foot" }, "转账", m.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的转账，手机里也记上了；不对的话长按删除，选“当没发生过”" }, "正文里") : null)
       );
       const actions = [];
       if (m.status === "needs_info" && m.mine)
@@ -15835,7 +15870,7 @@ function convView(ref) {
         "button",
         { class: `sp-packet${status ? " sp-done" : ""}`, "aria-label": `红包：${m.text}${status ? `，${status}` : ""}`, onclick: () => p && openPacket(p.id) },
         h("div", { class: "sp-packet-top" }, h("span", { class: "sp-packet-ic" }, icon("redpacket", 22)), h("div", { class: "sp-packet-txt" }, h("div", { class: "sp-packet-note" }, m.text || "恭喜发财，大吉大利"), status ? h("div", { class: "sp-packet-st" }, status) : null)),
-        h("div", { class: "sp-packet-foot" }, p?.mode === "lucky" ? "拼手气红包" : "红包")
+        h("div", { class: "sp-packet-foot" }, p?.mode === "lucky" ? "拼手气红包" : "红包", m.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的红包，手机里也记上了；不对的话长按删除，选“当没发生过”" }, "正文里") : null)
       );
     };
     const stickerEl = (m) => {

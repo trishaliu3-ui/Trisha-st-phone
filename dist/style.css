@@ -3389,6 +3389,10 @@
 #stphone-root .sp-moment-pending .sp-pending-bar {
   justify-content: flex-end;
 }
+#stphone-root .sp-transfer-foot .sp-story-tag {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.22);
+}
 
 /* src/ui/styles/11-host-isolation.css */
 #stphone-root input,

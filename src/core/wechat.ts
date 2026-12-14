@@ -2,6 +2,7 @@
  * 常见聊天软件的细节功能：富消息（语音、位置、表情）、撤回、拍一拍、红包。
  * 和其他社交状态一样，红包领取情况、撤回状态都由“当前生效的事件”推导。
  */
+import { sameStoryMoney } from './story-money.ts';
 import { isEventEffective, newId, type ChatView } from './archive.ts';
 import { ensureDmConv, MAX_TEXT, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import type { Proposal } from './protocol.ts';
@@ -377,12 +378,15 @@ export function applyWechat(a: Archive, p: Proposal, ctx: ApplyContext, counters
     case 'redpacket.send': {
       const pid = npc();
       if (typeof pid !== 'string') return pid;
-      if (!String(p.basis ?? '').trim()) return { outcome: 'rejected', reason: '发红包需要写明合理原因' };
+      // 正文里写到的红包：依据就是正文，上限放宽到十倍，不被本轮消息数挤掉（多放两条），同一个只收一次
+      const fromStory = origin === 'extracted' && ctx.source.kind === 'reply';
+      if (!fromStory && !String(p.basis ?? '').trim()) return { outcome: 'rejected', reason: '发红包需要写明合理原因' };
       const cents = parseAmount(p.amount ?? '');
       if (cents === null) return { outcome: 'rejected', reason: '金额缺失或格式不对' };
-      if (cents > ctx.limits.maxNpcTransfer) return { outcome: 'rejected', reason: '超过人物单笔上限' };
-      if (counters.messages() >= ctx.limits.maxMessages) return { outcome: 'rejected', reason: '超过本轮消息上限' };
+      if (cents > ctx.limits.maxNpcTransfer * (fromStory ? 10 : 1)) return { outcome: 'rejected', reason: '超过人物单笔上限' };
+      if (counters.messages() >= ctx.limits.maxMessages + (fromStory ? 2 : 0)) return { outcome: 'rejected', reason: '超过本轮消息上限' };
       const gid = resolveGroup(p.group);
+      if (fromStory && sameStoryMoney(a, ctx.chat, { type: 'redpacket.send', actor: pid, to: gid ?? 'user', amount: cents }, ctx.now)) return { outcome: 'noop', reason: '这个红包已经记过了' };
       let count = 1;
       if (gid) {
         const g = groupStates(a, ctx.chat).get(gid);

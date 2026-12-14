@@ -33,7 +33,7 @@ export interface DisplayMessage {
   replyTo?: { actor: string; text: string };
   /** 短信（不是聊天软件里的消息） */
   sms?: boolean;
-  /** {{user}} 发的这句是从正文里收进来的（不是在手机上打的字） */
+  /** 从正文里收进来的：{{user}} 发的这句（不是在手机上打的字），或正文里写到的转账、红包 */
   fromStory?: boolean;
 }
 
@@ -138,12 +138,12 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
     }
     if (e.type === 'redpacket.send') {
       const p = packets.get(String(e.payload.packet));
-      out.push({ ...base, kind: 'redpacket', text: String(e.payload.note ?? ''), amount: Number(e.payload.amount), ...(p ? { packet: p } : {}) });
+      out.push({ ...base, kind: 'redpacket', text: String(e.payload.note ?? ''), amount: Number(e.payload.amount), ...(p ? { packet: p } : {}), ...(e.origin === 'extracted' ? { fromStory: true } : {}) });
       continue;
     }
     if (e.type === 'transfer.send') {
       const t = transfers.get(String(e.payload.transfer));
-      out.push({ ...base, kind: 'transfer', text: String(e.payload.note ?? ''), amount: Number(e.payload.amount), ...(t ? { transfer: t } : {}) });
+      out.push({ ...base, kind: 'transfer', text: String(e.payload.note ?? ''), amount: Number(e.payload.amount), ...(t ? { transfer: t } : {}), ...(e.origin === 'extracted' ? { fromStory: true } : {}) });
     } else if (e.type !== 'group.send' && e.type.startsWith('group.')) {
       const who = e.actor === 'user' ? '你' : e.actor === 'system' ? '' : name(e.actor);
       const members = ((e.payload.members as string[]) ?? []).map(name).join('、');

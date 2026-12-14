@@ -350,3 +350,4 @@
 #stphone-root .sp-moment-pending-title { font-size: 13px; color: var(--sp-text); margin-bottom: 6px; }
 #stphone-root .sp-moment-pending .sp-pending-text { width: 100%; box-sizing: border-box; min-height: 44px; resize: vertical; font-size: 14px; }
 #stphone-root .sp-moment-pending .sp-pending-bar { justify-content: flex-end; }
+#stphone-root .sp-transfer-foot .sp-story-tag { color: inherit; background: rgba(255, 255, 255, 0.22); }

@@ -11,6 +11,7 @@ import type { Proposal } from './protocol.ts';
 import type { Archive, Conversation, MsgKind, PhoneEvent } from './types.ts';
 import { sendPayload, type SendOpts } from './apply.ts';
 import { applyWechat, redPacketStates, richFromProposal, richPayload } from './wechat.ts';
+import { sameStoryMoney } from './story-money.ts';
 
 // ---------- 推导状态 ----------
 
@@ -503,6 +504,8 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
         if (origin !== 'extracted') return { outcome: 'rejected', reason: '模型不能替玩家付款' };
         const pid = resolvePerson(p.to);
         if (pid === 'failed' || !pid) return { outcome: 'needs_info', reason: '不清楚转给谁' };
+        // 正文下一楼又提了一遍同一笔：只收一次
+        if (sameStoryMoney(a, ctx.chat, { type: 'transfer.send', actor: 'user', to: pid, amount: cents }, ctx.now)) return { outcome: 'noop', reason: '这笔转账已经记过了' };
         const ev = pushEvent(a, ctx, {
           type: 'transfer.send',
           origin,
@@ -517,9 +520,13 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       if (pid === 'failed') return { outcome: 'rejected', reason: '依赖的提议未通过' };
       if (!pid || !visibleContact(pid)) return { outcome: 'rejected', reason: '不是可见的联系人' };
       if (p.to !== undefined && p.to !== 'user') return { outcome: 'rejected', reason: '只支持人物转给玩家' };
-      if (!String(p.basis ?? '').trim()) return { outcome: 'rejected', reason: '人物转账需要写明合理原因' };
-      if (cents > ctx.limits.maxNpcTransfer) return { outcome: 'rejected', reason: `超过人物单笔转账上限 ${formatMoney(ctx.limits.maxNpcTransfer)}` };
-      if (counters.messages() >= ctx.limits.maxMessages && !((p as { __part?: number }).__part! > 1)) return { outcome: 'rejected', reason: '超过本轮消息上限' };
+      // 正文里写到的转账是已经发生的事：依据就是正文，上限放宽到十倍，不被本轮消息数挤掉（多放两条）
+      const fromStory = origin === 'extracted' && ctx.source.kind === 'reply';
+      if (!fromStory && !String(p.basis ?? '').trim()) return { outcome: 'rejected', reason: '人物转账需要写明合理原因' };
+      const cap = ctx.limits.maxNpcTransfer * (fromStory ? 10 : 1);
+      if (cents > cap) return { outcome: 'rejected', reason: `超过人物单笔转账上限 ${formatMoney(cap)}` };
+      if (fromStory && sameStoryMoney(a, ctx.chat, { type: 'transfer.send', actor: pid, to: 'user', amount: cents }, ctx.now)) return { outcome: 'noop', reason: '这笔转账已经记过了' };
+      if (counters.messages() >= ctx.limits.maxMessages + (fromStory ? 2 : 0) && !((p as { __part?: number }).__part! > 1)) return { outcome: 'rejected', reason: '超过本轮消息上限' };
       const ev = pushEvent(a, ctx, { type: 'transfer.send', origin, actor: pid, payload: { transfer: newId('tf'), to: 'user', amount: cents, note: String(p.note ?? '').slice(0, 40) } });
       const conv = ensureDmConv(a, pid);
       conv.hidden = false;
@@ -528,6 +535,15 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
     }
 
     case 'transfer.respond': {
+      // 正文里明确写了 {{user}} 收下或退回了人物的转账：照正文记（收钱不动你的余额以外的东西，退回只是不收）
+      if (p.actor === 'user') {
+        if (origin !== 'extracted' || ctx.source.kind !== 'reply') return { outcome: 'rejected', reason: '模型不能替玩家收款' };
+        const t = transferStates(a, ctx.chat).get(String(p.transfer));
+        if (!t || t.to !== 'user') return { outcome: 'rejected', reason: '找不到转给你的这笔转账' };
+        if (t.status !== 'pending') return { outcome: 'noop', reason: '这笔转账已经处理过' };
+        const ev = pushEvent(a, ctx, { type: p.action === 'return' ? 'transfer.return' : 'transfer.accept', origin, actor: 'user', payload: { transfer: t.id } });
+        return { outcome: 'committed', eventId: ev.id };
+      }
       const pid = resolvePerson(p.actor);
       if (!pid || pid === 'failed') return { outcome: 'rejected', reason: '回应者不存在' };
       const t = transferStates(a, ctx.chat).get(String(p.transfer));
