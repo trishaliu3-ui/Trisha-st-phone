@@ -4,6 +4,7 @@ import { chatTimeLabel, storyNow } from '../core/clock.ts';
 import { ask } from './confirm.ts';
 import { appTitle } from './apps.ts';
 /** 约会 App：匿名资料、刷卡片（左滑跳过 / 右滑喜欢 / 超级喜欢）、配对后聊天 */
+import { matchMeet, matchMet } from '../core/dating-story.ts';
 import { datingPool, LOOKING, meetRelation, type DatingMe, type DatingProfile, type Gender, type Want } from '../core/dating.ts';
 import { imageUrl } from './assets.ts';
 import { avatarColor, h, icon, longPress } from './dom.ts';
@@ -340,7 +341,9 @@ function chatView(id: string): ViewFactory {
       if (!m || !p) return list.replaceChildren(h('div', { class: 'sp-empty' }, '这个配对不在了'));
       const busy = app.datingBusy.has(id);
       const nowM = storyNow(app.state!, app.chat()).minutes;
-      const next = JSON.stringify([m.msgs.length, m.ended, busy, m.meet, Math.floor(nowM / 10)]);
+      const meet = matchMeet(app.state!, app.chat(), m);
+      const met = matchMet(app.state!, app.chat(), m);
+      const next = JSON.stringify([m.msgs.length, m.ended, busy, meet, met, Math.floor(nowM / 10)]);
       if (next === sig) return;
       sig = next;
       if (m.msgs.length > m.read) void app.datingSet(dd => { const mm = dd.matches.find(x => x.id === id); if (mm) mm.read = mm.msgs.length; });
@@ -354,7 +357,8 @@ function chatView(id: string): ViewFactory {
             const gap = x.st !== undefined && (prev?.st === undefined || x.st - prev.st >= 60);
             return [gap ? h('div', { class: 'sp-dt-time' }, chatTimeLabel(x.st!, nowM)) : null, h('div', { class: `sp-dt-msg sp-${x.who}` }, x.text)].filter((n): n is HTMLDivElement => !!n);
           }),
-          m.meet ? h('div', { class: 'sp-dt-meet' }, icon('calendar', 14), ` 约好了：${m.meet.t !== undefined ? meetRelation(m.meet.t, nowM) : m.meet.when} · ${m.meet.where}`) : null,
+          meet ? h('div', { class: 'sp-dt-meet' }, icon('calendar', 14), ` 约好了：${meet.t !== undefined ? meetRelation(meet.t, nowM) : meet.when} · ${meet.where}${meet.at === m.meet?.at ? '' : ' · 正文里'}`) : null,
+          met ? h('div', { class: 'sp-dt-meet' }, icon('heart', 14), ' 正文里你们已经见过面了') : null,
           phone.settings.airplane && !m.ended && !busy && m.msgs.at(-1)?.who === 'me' ? h('button', { class: 'sp-btn-small sp-dt-askreply', onclick: () => void app.datingReply(id) }, '飞行模式中 · 让 TA 回复') : null,
           busy ? h('div', { class: 'sp-dt-msg sp-them sp-typing' }, '…') : null,
           m.ended ? h('div', { class: 'sp-dt-ended' }, m.ended === 'them' ? '对方取消了配对' : '你取消了配对') : null,

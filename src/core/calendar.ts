@@ -376,3 +376,6 @@ export function overduePlans(a: Archive, chat: ChatView, now: number): { item: C
   }
   return out;
 }
+
+/** 给别的模块用：整理一条日程（心动里约的见面记进日历时用） */
+export const cleanCalItem = cleanItem;

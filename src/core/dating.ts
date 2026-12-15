@@ -11,6 +11,7 @@ import { chatTimeLabel, dayIndex, parts, parseStoryTime, storyNow, timeStr, toMi
 import { layered } from './layers.ts';
 import { GUARD_BUDGET, personGuard } from './style.ts';
 import type { Archive } from './types.ts';
+import { matchMeet, matchRevealed } from './dating-story.ts';
 
 export type Gender = 'male' | 'female' | 'other';
 export type Want = 'all' | 'male' | 'female';
@@ -225,11 +226,13 @@ export function buildDatingChatPrompt(a: Archive, chat: ChatView, matchId: strin
   const me = d.me;
   const nowT = storyNow(a, chat);
   const now = nowT.minutes;
+  const meet = matchMeet(a, chat, m);
+  const revealed = matchRevealed(a, chat, m);
   const user = [
     `【你】网名「${p.nick}」｜${p.age} 岁${p.wants ? `｜来找：${p.wants}` : ''}｜${p.bio || '（简介空着）'}｜标签：${p.tags.join('、')}${p.prompts.length ? `\n资料问答：${p.prompts.map(x => `${x.q}：${x.a}`).join('；')}` : ''}\n打字的样子：${p.voice || '普通'}${
       person
         ? `\n你其实是 ${person.name}：${person.summary}${person.speechStyle ? `｜说话风格：${person.speechStyle}` : ''}${personGuard(a, chat, person, { budget: GUARD_BUDGET.focus, publicOnly: true })}\n${
-            m.revealed
+            revealed
               ? '你们已经知道彼此是谁了（交换了联系方式或者见过面），按你们现在的真实关系说话。'
               : acquainted(a, person.id)
                 ? '你在约会软件上用的是匿名身份，不会主动暴露自己是谁；你不知道对面这个匿名的人是谁，也不要猜成你认识的人，不要提只有你们俩才知道的事。'
@@ -243,7 +246,7 @@ export function buildDatingChatPrompt(a: Archive, chat: ChatView, matchId: strin
     `任务：对方刚发了消息（或者刚配对）。你来这里想找的是「${p.wants || '还不确定'}」，对对方的兴趣是 ${Math.round(p.interest * 100)}%。按你的性格、目的和此刻的时间决定怎么回：
 - 可以回一两条，也可以晚点回（返回空数组）。节奏按约会软件的习惯来：看对眼的人很快就会调情、问对方想要什么、约时间地点；没兴趣的人回得敷衍、慢慢不回。
 - 双方说定了见面（时间和地点都有了），写进 meet：{"when":"说定的时间（原话）","date":"YYYY-MM-DD","time":"HH:mm","where":"说定的地方"}，date 和 time 按【现在】换算成具体哪天几点。见面之后的事不在这里写。
-- 兴趣很低、对方让你不舒服或者聊不下去，可以取消配对（unmatch 写 true，可以先说一句也可以直接走）。${m.meet ? `\n- 你们已经约了：${m.meet.t !== undefined ? `${meetRelation(m.meet.t, now)}，原话是“${m.meet.when}”` : m.meet.when}，在${m.meet.where}。按这个时间和现在的关系说话：还没到就确认、改时间、临时放鸽子或者聊见面的事；快到了就问到哪了、说自己在路上；已经过了就当见过面了（见面的经过在正文里，你不知道细节就别编），或者问对方怎么没来。` : ''}
+- 兴趣很低、对方让你不舒服或者聊不下去，可以取消配对（unmatch 写 true，可以先说一句也可以直接走）。${meet ? `\n- 你们已经约了：${meet.t !== undefined ? `${meetRelation(meet.t, now)}，原话是“${meet.when}”` : meet.when}，在${meet.where}。按这个时间和现在的关系说话：还没到就确认、改时间、临时放鸽子或者聊见面的事；快到了就问到哪了、说自己在路上；已经过了就当见过面了（见面的经过在正文里，你不知道细节就别编），或者问对方怎么没来。` : ''}
 输出格式：{"msgs":["<你发的消息>"],"meet":null,"unmatch":false}`,
   ].join('\n\n');
   const sub = (s: string) => s.replaceAll('{{user}}', names.user).replaceAll('{{char}}', names.char);
@@ -251,7 +254,7 @@ export function buildDatingChatPrompt(a: Archive, chat: ChatView, matchId: strin
 }
 
 /** 给正文的概况：只有 {{user}} 知道 */
-export function datingSummary(a: Archive, who: (id: string) => string, now?: number): string[] {
+export function datingSummary(a: Archive, who: (id: string) => string, now?: number, chat?: ChatView): string[] {
   const d = a.dating;
   if (!d?.me) return [];
   const live = d.matches.filter(m => !m.ended && m.msgs.length);
@@ -261,7 +264,8 @@ export function datingSummary(a: Archive, who: (id: string) => string, now?: num
     const p = d.profiles.find(x => x.id === m.id);
     if (!p) continue;
     const last = m.msgs.at(-1)!;
-    lines.push(`  · 「${p.nick}」${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ''}${m.meet ? `，约好了见面：${m.meet.t !== undefined ? meetRelation(m.meet.t, now ?? m.meet.t) : m.meet.when}，${m.meet.where}` : ''}，聊了 ${m.msgs.length} 条，最后一条是${last.who === 'me' ? '{{user}}' : '对方'}发的：${last.text.slice(0, 40)}${m.revealed && p.person ? `（{{user}}已经知道 TA 就是 ${who(p.person)}）` : ''}`);
+    const meet = matchMeet(a, chat, m);
+    lines.push(`  · 「${p.nick}」${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ''}${meet ? `，约好了见面：${meet.t !== undefined ? meetRelation(meet.t, now ?? meet.t) : meet.when}，${meet.where}` : ''}，聊了 ${m.msgs.length} 条，最后一条是${last.who === 'me' ? '{{user}}' : '对方'}发的：${last.text.slice(0, 40)}${matchRevealed(a, chat, m) && p.person ? `（{{user}}已经知道 TA 就是 ${who(p.person)}）` : ''}`);
   }
   return lines;
 }
@@ -331,18 +335,19 @@ export function msgStamp(m: DatingMsg, now: number): string {
  * 快到约定时间时，单独提醒正文：今天有个约、对方长什么样、在 App 里说好了什么。
  * 去不去由 {{user}} 决定。匿名的人到底是谁，只在约定时间到了（{{user}} 可能已经在现场）才告诉正文，由正文写当面认出来的那一刻。
  */
-export function datingMeetBlock(a: Archive, who: (id: string) => string, now: number): string[] {
+export function datingMeetBlock(a: Archive, who: (id: string) => string, now: number, chat?: ChatView): string[] {
   const d = a.dating;
   if (!d?.me) return [];
   const out: string[] = [];
   for (const m of d.matches) {
-    const t = m.meet?.t;
-    if (m.ended || t === undefined || now < t - 6 * 60 || now > t + 3 * 60) continue;
+    const meet = matchMeet(a, chat, m);
+    const t = meet?.t;
+    if (m.ended || !meet || t === undefined || now < t - 6 * 60 || now > t + 3 * 60) continue;
     const p = d.profiles.find(x => x.id === m.id);
     if (!p) continue;
     const said = m.msgs.slice(-6).map(x => `${x.who === 'me' ? '{{user}}' : p.nick}：${x.text}`).join(' / ');
-    out.push(`- ${meetRelation(t, now)} 在「${m.meet!.where}」见「${p.nick}」（${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ''}）。照片上的样子：${(p.photos ?? [p.look]).filter(Boolean).join('；') || '（没有）'}。App 里最后聊的：${said}`);
-    if (p.person && !m.revealed && now >= t - 30) {
+    out.push(`- ${meetRelation(t, now)} 在「${meet.where}」见「${p.nick}」（${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ''}）。照片上的样子：${(p.photos ?? [p.look]).filter(Boolean).join('；') || '（没有）'}。App 里最后聊的：${said}`);
+    if (p.person && !matchRevealed(a, chat, m) && now >= t - 30) {
       out.push(`  如果{{user}}真的去了：到场的人其实是 ${who(p.person)}（${acquainted(a, p.person) ? '{{user}}认识 TA，但在 App 上没认出来；TA 也不知道对面是{{user}}' : '{{user}}之前不认识 TA'}）。当面认出来、或者第一次见面的那一刻交给正文写；{{user}}没去就不要提。`);
     }
   }

@@ -14,6 +14,7 @@ import { applySquare, type SquareBatch } from './square.ts';
 import { applyShop } from './shop.ts';
 import { applyMail } from './mail.ts';
 import { applyCall } from './calls.ts';
+import { applyDatingStory } from './dating-story.ts';
 import { recentTexts, styleAllowance, styleProblem } from './style.ts';
 import { applyPeek } from './knowing.ts';
 
@@ -506,6 +507,11 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
 
       case 'calendar.add': {
         const r = applyCalendar(a, p, ctx, resolvePerson);
+        return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      }
+
+      case 'dating.story': {
+        const r = applyDatingStory(a, p, ctx);
         return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
       }
 

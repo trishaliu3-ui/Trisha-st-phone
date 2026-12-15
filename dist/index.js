@@ -2235,6 +2235,7 @@ function overduePlans(a, chat, now2) {
   }
   return out;
 }
+var cleanCalItem = cleanItem;
 
 // src/core/mail.ts
 var DISTANCE = {
@@ -3075,6 +3076,114 @@ function lastContact(a, chat, pid) {
   return last;
 }
 
+// src/core/dating-story.ts
+function datingStory(a, chat) {
+  const out = /* @__PURE__ */ new Map();
+  for (const e of a.events) {
+    if (e.type !== "dating.story" || !isEventEffective(a, e, chat)) continue;
+    const id = String(e.payload.match ?? "");
+    const f = out.get(id) ?? { met: false };
+    if (e.payload.what === "met") f.met = true;
+    else if (e.payload.what === "meet" && e.payload.meet) f.meet = { value: e.payload.meet, at: e.createdAt };
+    else if (e.payload.what === "cancel") f.meet = { value: null, at: e.createdAt };
+    out.set(id, f);
+  }
+  return out;
+}
+function matchMeet(a, chat, m) {
+  if (!chat) return m.meet;
+  const f = datingStory(a, chat).get(m.id)?.meet;
+  if (!f) return m.meet;
+  if (m.meet && m.meet.at > f.at) return m.meet;
+  return f.value ?? void 0;
+}
+function matchRevealed(a, chat, m) {
+  return !!m.revealed || !!chat && !!datingStory(a, chat).get(m.id)?.met;
+}
+function matchMet(a, chat, m) {
+  return !!chat && !!datingStory(a, chat).get(m.id)?.met;
+}
+function datingStoryLines(a, chat, now2, rel) {
+  const d = a.dating;
+  if (!d?.me) return [];
+  const out = [];
+  for (const m of d.matches) {
+    if (m.ended || !m.msgs.length && !matchMeet(a, chat, m)) continue;
+    const p = d.profiles.find((x) => x.id === m.id);
+    if (!p) continue;
+    const meet = matchMeet(a, chat, m);
+    out.push(`- ${m.id}｜「${p.nick}」${p.age} 岁｜${meet ? `约好了：${meet.t !== void 0 ? rel(meet.t, now2) : meet.when}，${meet.where}` : "还没约见面"}${matchMet(a, chat, m) ? "｜已经见过面" : ""}`);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+function findMatch(a, key) {
+  const d = a.dating;
+  if (!d || !key) return void 0;
+  const byId = d.matches.find((m) => m.id === key);
+  if (byId) return byId;
+  const k = normText(key);
+  const hits = d.matches.filter((m) => {
+    const p = d.profiles.find((x) => x.id === m.id);
+    return p && normText(p.nick) === k;
+  });
+  return hits.length === 1 ? hits[0] : void 0;
+}
+var pad2 = (n) => String(n).padStart(2, "0");
+function calItemFor(a, chat, nick) {
+  const title = normText(`和「${nick}」见面`);
+  return calendarItems(a, chat).find((i) => normText(i.title) === title);
+}
+function applyDatingStory(a, p, ctx2) {
+  const x = p;
+  if (p.origin !== "extracted" || ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "心动上的事只记正文里写明的" };
+  if (!a.dating?.me) return { outcome: "rejected", reason: "{{user}}还没在心动上建资料" };
+  const m = findMatch(a, String(x.match ?? "").trim());
+  if (!m) return { outcome: "rejected", reason: "心动里没有这个配对" };
+  if (m.ended) return { outcome: "rejected", reason: "这个配对已经取消了" };
+  const prof = a.dating.profiles.find((y) => y.id === m.id);
+  if (!prof) return { outcome: "rejected", reason: "心动里没有这个配对" };
+  const what = String(x.what ?? "");
+  const cur2 = matchMeet(a, ctx2.chat, m);
+  const cal = calItemFor(a, ctx2.chat, prof.nick);
+  if (what === "met") {
+    if (matchMet(a, ctx2.chat, m)) return { outcome: "noop", reason: "已经记过见面了" };
+    const e2 = pushEvent(a, ctx2, { type: "dating.story", origin: "extracted", actor: "user", payload: { match: m.id, what: "met" } });
+    return { outcome: "committed", eventId: e2.id };
+  }
+  if (what === "cancel") {
+    if (!cur2) return { outcome: "noop", reason: "本来就没约" };
+    const e2 = pushEvent(a, ctx2, { type: "dating.story", origin: "extracted", actor: "user", payload: { match: m.id, what: "cancel" } });
+    if (cal) pushEvent(a, ctx2, { type: "calendar.remove", origin: "extracted", actor: "system", payload: { item: cal.id } });
+    return { outcome: "committed", eventId: e2.id };
+  }
+  if (what !== "meet") return { outcome: "rejected", reason: "what 只能是 meet、cancel 或 met" };
+  const now2 = storyNow(a, ctx2.chat).minutes;
+  const meet = toMeet({ when: x.when ?? p.time ?? p.date, where: x.where ?? p.place ?? cur2?.where ?? "", date: p.date, time: p.time }, now2);
+  if (!meet) return { outcome: "needs_info", reason: "约见面要写时间（when）和地点（where）" };
+  meet.at = ctx2.now;
+  if (cur2 && cur2.t === meet.t && normText(cur2.where) === normText(meet.where)) return { outcome: "noop", reason: "和现在的约定一样" };
+  const e = pushEvent(a, ctx2, { type: "dating.story", origin: "extracted", actor: "user", payload: { match: m.id, what: "meet", meet } });
+  if (meet.t !== void 0) {
+    const pt = parts(meet.t);
+    const date = `${pt.y}-${pad2(pt.m)}-${pad2(pt.d)}`;
+    const gone = !cal && sameCalendarItem(a, ctx2.chat, { title: `和「${prof.nick}」见面`, date }) === "removed";
+    if (!gone) {
+      const item = cleanCalItem({
+        ...cal ? { item: cal.id } : {},
+        title: `和「${prof.nick}」见面`,
+        date,
+        time: `${pad2(pt.hh)}:${pad2(pt.mm)}`,
+        place: meet.where,
+        note: "心动上约的（只有你知道）",
+        kind: "date"
+      });
+      if (typeof item !== "string") pushEvent(a, ctx2, { type: "calendar.add", origin: "extracted", actor: "system", payload: { ...item, ...cal ? { changed: true } : {} } });
+    }
+  }
+  return { outcome: "committed", eventId: e.id };
+}
+
 // src/core/dating.ts
 var LOOKING = ["约会", "约炮", "短期关系", "暧昧聊天", "认真谈", "还不确定"];
 var PROMPT_QS = ["第一次见面去哪", "我的绿灯", "我的红灯", "看对眼的标准", "周末晚上一般在", "最近一次心动", "介意的事", "一个冷知识", "你会因为什么右滑我"];
@@ -3198,12 +3307,14 @@ function buildDatingChatPrompt(a, chat, matchId, names2) {
   const me = d.me;
   const nowT = storyNow(a, chat);
   const now2 = nowT.minutes;
+  const meet = matchMeet(a, chat, m);
+  const revealed = matchRevealed(a, chat, m);
   const user = [
     `【你】网名「${p.nick}」｜${p.age} 岁${p.wants ? `｜来找：${p.wants}` : ""}｜${p.bio || "（简介空着）"}｜标签：${p.tags.join("、")}${p.prompts.length ? `
 资料问答：${p.prompts.map((x) => `${x.q}：${x.a}`).join("；")}` : ""}
 打字的样子：${p.voice || "普通"}${person ? `
 你其实是 ${person.name}：${person.summary}${person.speechStyle ? `｜说话风格：${person.speechStyle}` : ""}${personGuard(a, chat, person, { budget: GUARD_BUDGET.focus, publicOnly: true })}
-${m.revealed ? "你们已经知道彼此是谁了（交换了联系方式或者见过面），按你们现在的真实关系说话。" : acquainted(a, person.id) ? "你在约会软件上用的是匿名身份，不会主动暴露自己是谁；你不知道对面这个匿名的人是谁，也不要猜成你认识的人，不要提只有你们俩才知道的事。" : "你和对面这个人在现实里不认识，就是在这里刚认识的网友；设定里还没揭晓的秘密、身份、过去不要说出来。"}` : ""}`,
+${revealed ? "你们已经知道彼此是谁了（交换了联系方式或者见过面），按你们现在的真实关系说话。" : acquainted(a, person.id) ? "你在约会软件上用的是匿名身份，不会主动暴露自己是谁；你不知道对面这个匿名的人是谁，也不要猜成你认识的人，不要提只有你们俩才知道的事。" : "你和对面这个人在现实里不认识，就是在这里刚认识的网友；设定里还没揭晓的秘密、身份、过去不要说出来。"}` : ""}`,
     `【现在】
 ${describeNow(nowT, a, chat)}`,
     `【对方的匿名资料（你只知道这些）】
@@ -3215,14 +3326,14 @@ ${m.msgs.slice(-24).map((x) => `${msgStamp(x, now2)}${x.who === "me" ? "对方" 
     `任务：对方刚发了消息（或者刚配对）。你来这里想找的是「${p.wants || "还不确定"}」，对对方的兴趣是 ${Math.round(p.interest * 100)}%。按你的性格、目的和此刻的时间决定怎么回：
 - 可以回一两条，也可以晚点回（返回空数组）。节奏按约会软件的习惯来：看对眼的人很快就会调情、问对方想要什么、约时间地点；没兴趣的人回得敷衍、慢慢不回。
 - 双方说定了见面（时间和地点都有了），写进 meet：{"when":"说定的时间（原话）","date":"YYYY-MM-DD","time":"HH:mm","where":"说定的地方"}，date 和 time 按【现在】换算成具体哪天几点。见面之后的事不在这里写。
-- 兴趣很低、对方让你不舒服或者聊不下去，可以取消配对（unmatch 写 true，可以先说一句也可以直接走）。${m.meet ? `
-- 你们已经约了：${m.meet.t !== void 0 ? `${meetRelation(m.meet.t, now2)}，原话是“${m.meet.when}”` : m.meet.when}，在${m.meet.where}。按这个时间和现在的关系说话：还没到就确认、改时间、临时放鸽子或者聊见面的事；快到了就问到哪了、说自己在路上；已经过了就当见过面了（见面的经过在正文里，你不知道细节就别编），或者问对方怎么没来。` : ""}
+- 兴趣很低、对方让你不舒服或者聊不下去，可以取消配对（unmatch 写 true，可以先说一句也可以直接走）。${meet ? `
+- 你们已经约了：${meet.t !== void 0 ? `${meetRelation(meet.t, now2)}，原话是“${meet.when}”` : meet.when}，在${meet.where}。按这个时间和现在的关系说话：还没到就确认、改时间、临时放鸽子或者聊见面的事；快到了就问到哪了、说自己在路上；已经过了就当见过面了（见面的经过在正文里，你不知道细节就别编），或者问对方怎么没来。` : ""}
 输出格式：{"msgs":["<你发的消息>"],"meet":null,"unmatch":false}`
   ].join("\n\n");
   const sub = (s) => s.replaceAll("{{user}}", names2.user).replaceAll("{{char}}", names2.char);
   return { system: sub(RULES), user: sub(user) };
 }
-function datingSummary(a, who3, now2) {
+function datingSummary(a, who3, now2, chat) {
   const d = a.dating;
   if (!d?.me) return [];
   const live = d.matches.filter((m) => !m.ended && m.msgs.length);
@@ -3232,7 +3343,8 @@ function datingSummary(a, who3, now2) {
     const p = d.profiles.find((x) => x.id === m.id);
     if (!p) continue;
     const last = m.msgs.at(-1);
-    lines.push(`  · 「${p.nick}」${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ""}${m.meet ? `，约好了见面：${m.meet.t !== void 0 ? meetRelation(m.meet.t, now2 ?? m.meet.t) : m.meet.when}，${m.meet.where}` : ""}，聊了 ${m.msgs.length} 条，最后一条是${last.who === "me" ? "{{user}}" : "对方"}发的：${last.text.slice(0, 40)}${m.revealed && p.person ? `（{{user}}已经知道 TA 就是 ${who3(p.person)}）` : ""}`);
+    const meet = matchMeet(a, chat, m);
+    lines.push(`  · 「${p.nick}」${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ""}${meet ? `，约好了见面：${meet.t !== void 0 ? meetRelation(meet.t, now2 ?? meet.t) : meet.when}，${meet.where}` : ""}，聊了 ${m.msgs.length} 条，最后一条是${last.who === "me" ? "{{user}}" : "对方"}发的：${last.text.slice(0, 40)}${matchRevealed(a, chat, m) && p.person ? `（{{user}}已经知道 TA 就是 ${who3(p.person)}）` : ""}`);
   }
   return lines;
 }
@@ -3284,18 +3396,19 @@ function toMeet(raw, now2) {
 function msgStamp(m, now2) {
   return m.st === void 0 ? "" : `(${chatTimeLabel(m.st, now2)}) `;
 }
-function datingMeetBlock(a, who3, now2) {
+function datingMeetBlock(a, who3, now2, chat) {
   const d = a.dating;
   if (!d?.me) return [];
   const out = [];
   for (const m of d.matches) {
-    const t = m.meet?.t;
-    if (m.ended || t === void 0 || now2 < t - 6 * 60 || now2 > t + 3 * 60) continue;
+    const meet = matchMeet(a, chat, m);
+    const t = meet?.t;
+    if (m.ended || !meet || t === void 0 || now2 < t - 6 * 60 || now2 > t + 3 * 60) continue;
     const p = d.profiles.find((x) => x.id === m.id);
     if (!p) continue;
     const said = m.msgs.slice(-6).map((x) => `${x.who === "me" ? "{{user}}" : p.nick}：${x.text}`).join(" / ");
-    out.push(`- ${meetRelation(t, now2)} 在「${m.meet.where}」见「${p.nick}」（${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ""}）。照片上的样子：${(p.photos ?? [p.look]).filter(Boolean).join("；") || "（没有）"}。App 里最后聊的：${said}`);
-    if (p.person && !m.revealed && now2 >= t - 30) {
+    out.push(`- ${meetRelation(t, now2)} 在「${meet.where}」见「${p.nick}」（${p.age} 岁${p.wants ? `，来找「${p.wants}」` : ""}）。照片上的样子：${(p.photos ?? [p.look]).filter(Boolean).join("；") || "（没有）"}。App 里最后聊的：${said}`);
+    if (p.person && !matchRevealed(a, chat, m) && now2 >= t - 30) {
       out.push(`  如果{{user}}真的去了：到场的人其实是 ${who3(p.person)}（${acquainted(a, p.person) ? "{{user}}认识 TA，但在 App 上没认出来；TA 也不知道对面是{{user}}" : "{{user}}之前不认识 TA"}）。当面认出来、或者第一次见面的那一刻交给正文写；{{user}}没去就不要提。`);
     }
   }
@@ -3454,11 +3567,11 @@ function buildInjection(a, chat, opts = {}) {
   const ms = mailState(a, chat);
   for (const m of ms.mails.slice(0, 12)) if (!m.delivered || ms.now - m.arrive < 3 * 1440) history.push(`- ${describeMail(m, (id) => who(a, id), ms.now)}`);
   for (const g of shop.received.slice(0, 10)) if (g.stage !== "delivered" || shop.now - (g.at + g.span) < 3 * 1440) history.push(`- ${describeGift(g, (id) => who(a, id), shop.now)}`);
-  history.push(...datingSummary(a, (id) => who(a, id), storyNow(a, chat).minutes).map((l) => l.startsWith("  ") ? l : `- ${l}`));
+  history.push(...datingSummary(a, (id) => who(a, id), storyNow(a, chat).minutes, chat).map((l) => l.startsWith("  ") ? l : `- ${l}`));
   if (history.length) out.push("【手机：近期记录（已在剧情中体现，仅供参考，不要重复结算）】", ...fresh.length ? [] : [PRIVACY_LINE], ...history);
   {
     const t = storyNow(a, chat);
-    if (t.source !== "real") out.push(...datingMeetBlock(a, (id) => who(a, id), t.minutes));
+    if (t.source !== "real") out.push(...datingMeetBlock(a, (id) => who(a, id), t.minutes, chat));
   }
   const soon = upcomingLines(a, chat, storyNow(a, chat), 7, opts.festivals ?? true);
   if (soon.length) out.push("【手机日历：接下来 7 天】", ...soon.map((x) => `- ${x}`));
@@ -3517,6 +3630,7 @@ var UPDATE_RULES = [
   { need: ["reply"], text: `更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 具体在哪儿，city 所在城市——只写城市或地区名，例如“杭州”，架空世界写城名，没换城市就不写；weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。`, ex: [`{"ref":"k1","type":"clock.set","origin":"extracted","date":"<YYYY-MM-DD>","time":"<HH:mm>","place":"<具体地点>","city":"<所在城市>","weather":"<天气>","basis":"<正文依据>"}`] },
   { need: ["reply"], text: `日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、place、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。`, ex: [`{"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"<YYYY-MM-DD>","time":"<HH:mm，可省略>","members":["<人物ID>"]}`] },
   { need: ["reply-cal"], text: `日历里带 [ID] 的是正文里约好的事：正文改了它的时间、地点，用 calendar.add 加 item 写那条的 ID，只写变了的字段；取消了用 calendar.remove 加 item。` },
+  { need: ["reply-dating"], text: `心动（约会软件）：正文里写到{{user}}和【心动】里的某个配对约好了见面、改了时间地点、取消了约，或者两人已经当面见到了，用 dating.story 记（origin "extracted"，match 写配对 ID）：what 写 meet（when 原话，date、time 换算成具体哪天几点，where 地点）、cancel 或 met。`, ex: [`{"ref":"dt1","type":"dating.story","origin":"extracted","match":"<配对ID>","what":"meet","when":"<原话>","date":"<YYYY-MM-DD>","time":"<HH:mm>","where":"<地点>"}`] },
   { need: ["reply-wallet"], text: `正文里明确写到{{user}}自己花的钱，用 origin "extracted"、actor "user" 记（{{user}}在手机里确认后才扣钱）：网购、下单、买礼物用 shop.order（item.name；price、qty 正文写了才填；送人写 to）；店里、路上付的钱用 wallet.pay（payee 付给谁，amount，cat 选 餐饮/交通/购物/娱乐/学习/日用/人情/其他）。`, ex: [`{"ref":"o1","type":"shop.order","origin":"extracted","actor":"user","item":{"name":"<买的东西>","price":"<正文写了才填>"}}`, `{"ref":"o2","type":"wallet.pay","origin":"extracted","actor":"user","payee":"<付给谁>","amount":"<金额>","cat":"餐饮"}`] },
   { need: "always", text: `给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5；买的是好物里的商品时写 item.ref 商品 ID 就行），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。`, ex: [`{"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":"<几天送到>"},"note":"<附言，可省略>","basis":"<正文依据>"}`] },
   { need: "always", text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
@@ -3663,7 +3777,11 @@ ${od.map((x) => `- ${agoText(x.minutes, tl.now.minutes)}：${x.item.title}（${x
 ${a.sqMe?.name ? `- user｜{{user}}的账号「${a.sqMe.name}」
 ` : "- {{user}}还没有广场账号\n"}${accs.map((x) => `- ${x.id}｜${x.name}｜${displayName(a, x.person)} 的${x.open ? "实名" : "小号"}账号`).join("\n")}`);
   }
+  const datingLines = input.mode === "reply" && tl.now.source !== "real" ? datingStoryLines(a, chat, tl.now.minutes, meetRelation) : [];
+  if (datingLines.length) sections.push(`【心动（约会软件上的配对，只有{{user}}知道）】
+${datingLines.join("\n")}`);
   const need = /* @__PURE__ */ new Set();
+  if (datingLines.length) need.add("reply-dating");
   if (input.mode === "reply") need.add("reply");
   if (input.mode === "reply" && wallet.initialized) need.add("reply-wallet");
   if (input.mode === "reply" && soon.some((x) => x.startsWith("[cal"))) need.add("reply-cal");
@@ -4282,6 +4400,10 @@ function applyProposals(a, proposals, ctx2) {
       }
       case "calendar.add": {
         const r = applyCalendar(a, p, ctx2, resolvePerson);
+        return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
+      }
+      case "dating.story": {
+        const r = applyDatingStory(a, p, ctx2);
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
       }
       case "calendar.remove": {
@@ -5242,7 +5364,8 @@ var TYPE_WORD = {
   "peek": "瞄到",
   "call.log": "通话记录",
   "person.create": "新人物",
-  "contact.add": "加联系人"
+  "contact.add": "加联系人",
+  "dating.story": "心动上的约"
 };
 function addedWords(results) {
   const m = /* @__PURE__ */ new Map();
@@ -19096,7 +19219,9 @@ ${chat.join("\n")}` : ""].filter(Boolean).join("\n") });
       if (!m || !p) return list2.replaceChildren(h("div", { class: "sp-empty" }, "这个配对不在了"));
       const busy = app.datingBusy.has(id);
       const nowM = storyNow(app.state, app.chat()).minutes;
-      const next = JSON.stringify([m.msgs.length, m.ended, busy, m.meet, Math.floor(nowM / 10)]);
+      const meet = matchMeet(app.state, app.chat(), m);
+      const met = matchMet(app.state, app.chat(), m);
+      const next = JSON.stringify([m.msgs.length, m.ended, busy, meet, met, Math.floor(nowM / 10)]);
       if (next === sig) return;
       sig = next;
       if (m.msgs.length > m.read) void app.datingSet((dd) => {
@@ -19112,7 +19237,8 @@ ${chat.join("\n")}` : ""].filter(Boolean).join("\n") });
             const gap = x.st !== void 0 && (prev?.st === void 0 || x.st - prev.st >= 60);
             return [gap ? h("div", { class: "sp-dt-time" }, chatTimeLabel(x.st, nowM)) : null, h("div", { class: `sp-dt-msg sp-${x.who}` }, x.text)].filter((n) => !!n);
           }),
-          m.meet ? h("div", { class: "sp-dt-meet" }, icon("calendar", 14), ` 约好了：${m.meet.t !== void 0 ? meetRelation(m.meet.t, nowM) : m.meet.when} · ${m.meet.where}`) : null,
+          meet ? h("div", { class: "sp-dt-meet" }, icon("calendar", 14), ` 约好了：${meet.t !== void 0 ? meetRelation(meet.t, nowM) : meet.when} · ${meet.where}${meet.at === m.meet?.at ? "" : " · 正文里"}`) : null,
+          met ? h("div", { class: "sp-dt-meet" }, icon("heart", 14), " 正文里你们已经见过面了") : null,
           phone.settings.airplane && !m.ended && !busy && m.msgs.at(-1)?.who === "me" ? h("button", { class: "sp-btn-small sp-dt-askreply", onclick: () => void app.datingReply(id) }, "飞行模式中 · 让 TA 回复") : null,
           busy ? h("div", { class: "sp-dt-msg sp-them sp-typing" }, "…") : null,
           m.ended ? h("div", { class: "sp-dt-ended" }, m.ended === "them" ? "对方取消了配对" : "你取消了配对") : null
@@ -22665,8 +22791,8 @@ var datingMethods = {
     const prof = this.state?.dating?.profiles.find((x) => x.id === id);
     if (newMeet && mm?.meet?.t !== void 0 && prof) {
       const pt = parts(mm.meet.t);
-      const pad2 = (n) => String(n).padStart(2, "0");
-      await this.addCalendar({ title: `和「${prof.nick}」见面`, date: `${pt.y}-${pad2(pt.m)}-${pad2(pt.d)}`, time: `${pad2(pt.hh)}:${pad2(pt.mm)}`, place: mm.meet.where, note: "心动上约的（只有你知道）", kind: "date" });
+      const pad3 = (n) => String(n).padStart(2, "0");
+      await this.addCalendar({ title: `和「${prof.nick}」见面`, date: `${pt.y}-${pad3(pt.m)}-${pad3(pt.d)}`, time: `${pad3(pt.hh)}:${pad3(pt.mm)}`, place: mm.meet.where, note: "心动上约的（只有你知道）", kind: "date" });
     }
   },
   /**
@@ -22985,7 +23111,7 @@ function scopeKeyOf(scope) {
 }
 var DAY_WORDS = /第二天|次日|翌日|隔天|第二日|一夜过去|一夜无话|几天后|过了几天|一周后|又过了一天/;
 var TIME_WORDS = /第二天|次日|翌日|隔天|几天后|一周后|几个小时|过了很久|过了一会|傍晚|深夜|半夜|天亮|第二天早上|放学后|下班后|周末/;
-var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|来电|未接|挂断|邮件|邮箱|来信|回信|寄信|写信|信封|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|@/;
+var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|来电|未接|挂断|邮件|邮箱|来信|回信|寄信|写信|信封|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|心动|约会软件|配对|@/;
 var PhoneApp = class _PhoneApp {
   constructor(settings) {
     this.settings = settings;
