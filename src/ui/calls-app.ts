@@ -64,12 +64,12 @@ export function callsApp(phone: Phone): View {
           h(
             'span',
             { class: 'sp-cl-main' },
-            h('b', null, displayName(s, c.with)),
+            h('b', null, displayName(s, c.with), c.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的通话，手机里也记上了；不对的话长按 → 删除，选“当没发生过”' }, '正文里') : null),
             h('small', null, icon(c.caller === 'user' ? 'callout' : 'callin', 12), icon(c.kind === 'video' ? 'video' : 'phone', 12), resultText(c), c.voicemail ? ' · 有留言' : '', c.summary ? ` · ${c.summary}` : ''),
           ),
           h('time', null, chatTimeLabel(c.at, now)),
           callBtns(c.with),
-        ), el => menuAt(phone, el, [{ label: '详情', glyph: 'phone', run: () => open(callDetailView(c.id)) }, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, { eventId: c.id, what: '这条通话记录' }) }])),
+        ), el => menuAt(phone, el, [{ label: '详情', glyph: 'phone', run: () => open(callDetailView(c.id)) }, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, { eventId: c.id, what: c.fromStory ? '这条通话记录（正文里写到的）' : '这条通话记录' }) }])),
       );
     };
     if (tab === 'contacts') {
@@ -113,7 +113,7 @@ export function callDetailView(id: string): ViewFactory {
       const name = displayName(s, c.with);
       body.replaceChildren(
         ...nn(
-          h('div', { class: 'sp-cl-head' }, pav(s, c.with, 72), h('b', null, name), h('small', null, `${c.caller === 'user' ? '呼出' : '呼入'}${c.kind === 'video' ? '视频' : '语音'}通话 · ${resultText(c)}`)),
+          h('div', { class: 'sp-cl-head' }, pav(s, c.with, 72), h('b', null, name), h('small', null, `${c.caller === 'user' ? '呼出' : '呼入'}${c.kind === 'video' ? '视频' : '语音'}通话 · ${resultText(c)}`, c.fromStory ? h('span', { class: 'sp-story-tag' }, '正文里') : null)),
           h(
             'div',
             { class: 'sp-api-row sp-cl-actions' },

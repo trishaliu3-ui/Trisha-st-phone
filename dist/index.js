@@ -2237,7 +2237,8 @@ function mailState(a, chat) {
       seq: e.seq,
       ...party(p.ext) ? { ext: party(p.ext) } : {},
       cat: catOf(p.cat),
-      ...p.lang && p.translation ? { lang: String(p.lang), translation: String(p.translation) } : {}
+      ...p.lang && p.translation ? { lang: String(p.lang), translation: String(p.translation) } : {},
+      ...e.origin === "extracted" ? { fromStory: true } : {}
     });
   }
   mails.sort((x, y) => y.seq - x.seq);
@@ -2275,47 +2276,109 @@ function userSendMail(a, ctx2, opId, input) {
   });
   return { ok: true, eventId: e.id, duplicate: false };
 }
+var SAME_MAIL_MIN = 3 * 24 * 60;
+function sameStoryMail(a, chat, k, nowMs) {
+  const body = normText(k.body);
+  const subject = normText(k.subject);
+  const cands = a.events.filter((e) => {
+    if (e.type !== "mail.send" || e.status === "rejected" || e.actor !== k.from || String(e.payload.to) !== k.to) return false;
+    if (k.ext !== void 0 && normText(party(e.payload.ext)?.name ?? "") !== normText(k.ext)) return false;
+    if (!(e.origin === "extracted" ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat))) return false;
+    const b = normText(String(e.payload.text ?? ""));
+    const sameBody = !!body && !!b && (b === body || Math.min(b.length, body.length) >= 12 && (b.includes(body) || body.includes(b)));
+    const sameSubject = !!subject && normText(String(e.payload.subject ?? "")) === subject;
+    return sameBody || sameSubject;
+  });
+  if (!cands.length) return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === "real") return cands.some((e) => Math.abs(nowMs - e.createdAt) < SAME_MAIL_MIN * 6e4);
+  const now2 = tl.now.minutes;
+  return cands.some((e) => {
+    const at = tl.at.get(e.id);
+    return at === void 0 || Math.abs(now2 - at) < SAME_MAIL_MIN;
+  });
+}
+function spanOf(style, days, fromStory) {
+  if (style === "email") return 1;
+  const d = Number(days);
+  if (Number.isFinite(d) && d > 0) return Math.max(60, Math.round(Math.min(30, d) * 1440));
+  return fromStory ? 1 : 2 * 1440;
+}
 function applyMail(a, p, ctx2, counts, resolvePerson) {
-  if (p.actor === "user") return { outcome: "rejected", reason: "玩家的信要在手机里写" };
+  const story = p.origin === "extracted";
+  if (p.actor === "user") return story ? applyUserStoryMail(a, p, ctx2, counts, resolvePerson) : { outcome: "rejected", reason: "玩家的信要在手机里写" };
   const q = p;
   if (p.actor === "ext" || !p.actor && q.from) return applyExtMail(a, p, ctx2, counts);
-  counts["mail.send"] = (counts["mail.send"] ?? 0) + 1;
-  if (counts["mail.send"] > 2) return { outcome: "rejected", reason: "一次最多两封" };
+  const key = story ? "mail.story" : "mail.send";
+  counts[key] = (counts[key] ?? 0) + 1;
+  if (counts[key] > (story ? 3 : 2)) return { outcome: "rejected", reason: story ? "一次最多记三封" : "一次最多两封" };
   const actor = resolvePerson(p.actor);
   if (!actor || actor === "failed" || !a.people[actor]) return { outcome: "rejected", reason: "写信的人不存在" };
-  if (a.people[actor].status) return { outcome: "rejected", reason: "这个人已经不能写信了" };
+  if (!story && a.people[actor].status) return { outcome: "rejected", reason: "这个人已经不能写信了" };
   if (a.contacts[actor]?.blocked) return { outcome: "rejected", reason: "已被拉黑" };
   const body = String(p.content?.text ?? "").trim().slice(0, 5e3);
-  if (body.length < 10) return { outcome: "rejected", reason: "信太短了，短话请发消息" };
+  if (body.length < (story ? 4 : 10)) return { outcome: "rejected", reason: story ? "信的内容太少了" : "信太短了，短话请发消息" };
   const style = q.style === "letter" ? "letter" : "email";
-  const days = Number(q.days);
-  const span = style === "email" ? 1 : Math.max(60, Math.round((Number.isFinite(days) && days > 0 ? Math.min(30, days) : 2) * 1440));
+  const subject = String(q.subject ?? "").slice(0, 60);
+  if (story && sameStoryMail(a, ctx2.chat, { from: actor, to: "user", subject, body }, ctx2.now)) return { outcome: "noop", reason: "这封已经记过了" };
+  const span = spanOf(style, q.days, story);
   const e = pushEvent(a, ctx2, {
     type: "mail.send",
-    origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
+    origin: story ? "extracted" : "npc_initiative",
     actor,
-    payload: { mail: newId("ml"), to: "user", style, subject: String(q.subject ?? "").slice(0, 60), text: body, span, ...style === "letter" ? { paper: "plain" } : {}, ...q.replyTo ? { replyTo: String(q.replyTo) } : {} }
+    payload: { mail: newId("ml"), to: "user", style, subject, text: body, span, ...style === "letter" ? { paper: "plain" } : {}, ...q.replyTo ? { replyTo: String(q.replyTo) } : {} }
+  });
+  return { outcome: "committed", eventId: e.id };
+}
+function applyUserStoryMail(a, p, ctx2, counts, resolvePerson) {
+  const q = p;
+  counts["mail.story"] = (counts["mail.story"] ?? 0) + 1;
+  if (counts["mail.story"] > 3) return { outcome: "rejected", reason: "一次最多记三封" };
+  const ext = p.to === "ext" ? party(q.ext) : void 0;
+  let to = "ext";
+  if (p.to === "ext") {
+    if (!ext) return { outcome: "rejected", reason: "缺少收件人" };
+  } else {
+    const pid = resolvePerson(p.to);
+    if (!pid || pid === "failed" || !a.people[pid]) return { outcome: "rejected", reason: "收信人不存在" };
+    to = pid;
+  }
+  const body = String(p.content?.text ?? "").trim().slice(0, 5e3);
+  if (body.length < 4) return { outcome: "rejected", reason: "信的内容太少了" };
+  const quote = normalizeForQuote(body);
+  if (!(normalizeForQuote(ctx2.storyText ?? "").includes(quote) || normalizeForQuote(ctx2.userInput ?? "").includes(quote))) return { outcome: "rejected", reason: "正文里没找到这封信的原文，没有记" };
+  const style = q.style === "letter" ? "letter" : "email";
+  const subject = String(q.subject ?? "").trim().slice(0, 60);
+  if (sameStoryMail(a, ctx2.chat, { from: "user", to, ...ext ? { ext: ext.name } : {}, subject, body }, ctx2.now)) return { outcome: "noop", reason: "这封已经记过了" };
+  const days = Number(q.days);
+  const span = style === "email" ? 1 : Number.isFinite(days) && days > 0 ? Math.max(60, Math.round(Math.min(30, days) * 1440)) : DISTANCE.near.minutes;
+  const e = pushEvent(a, ctx2, {
+    type: "mail.send",
+    origin: "extracted",
+    actor: "user",
+    payload: { mail: newId("ml"), to, style, subject, text: body, span, ...style === "letter" ? { paper: "plain" } : {}, ...q.replyTo ? { replyTo: String(q.replyTo) } : {}, ...ext ? { ext, cat: catOf(q.cat) } : {} }
   });
   return { outcome: "committed", eventId: e.id };
 }
 function applyExtMail(a, p, ctx2, counts) {
   counts["mail.ext"] = (counts["mail.ext"] ?? 0) + 1;
   if (counts["mail.ext"] > 3) return { outcome: "rejected", reason: "一次最多三封外部邮件" };
+  const story = p.origin === "extracted";
   const q = p;
   const from = party(q.from);
   if (!from) return { outcome: "rejected", reason: "缺少发件人" };
   if (Object.values(a.people).some((x) => x.name === from.name)) return { outcome: "rejected", reason: "这是人物列表里的人，应该用人物 ID 写信" };
   const body = String(p.content?.text ?? "").trim().slice(0, 5e3);
-  if (body.length < 10) return { outcome: "rejected", reason: "邮件太短了" };
+  if (body.length < (story ? 4 : 10)) return { outcome: "rejected", reason: "邮件太短了" };
   const subject = String(q.subject ?? "").trim().slice(0, 60);
+  if (story && sameStoryMail(a, ctx2.chat, { from: "ext", to: "user", ext: from.name, subject, body }, ctx2.now)) return { outcome: "noop", reason: "这封已经记过了" };
   const style = q.style === "letter" ? "letter" : "email";
-  const days = Number(q.days);
-  const span = style === "email" ? 1 : Math.max(60, Math.round((Number.isFinite(days) && days > 0 ? Math.min(30, days) : 2) * 1440));
+  const span = spanOf(style, q.days, story);
   const lang = String(q.lang ?? "").trim().slice(0, 20);
   const translation = String(q.translation ?? "").trim().slice(0, 5e3);
   const e = pushEvent(a, ctx2, {
     type: "mail.send",
-    origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
+    origin: story ? "extracted" : "npc_initiative",
     actor: "ext",
     payload: { mail: newId("ml"), to: "user", style, subject, text: body, span, ext: from, cat: catOf(q.cat), ...lang && translation && !/^zh/i.test(lang) ? { lang, translation } : {}, ...style === "letter" ? { paper: "plain" } : {}, ...q.replyTo ? { replyTo: String(q.replyTo) } : {} }
   });
@@ -3409,10 +3472,10 @@ var UPDATE_RULES = [
   { need: ["reply-wallet"], text: `正文里明确写到{{user}}自己花的钱，用 origin "extracted"、actor "user" 记（{{user}}在手机里确认后才扣钱）：网购、下单、买礼物用 shop.order（item.name；price、qty 正文写了才填；送人写 to）；店里、路上付的钱用 wallet.pay（payee 付给谁，amount，cat 选 餐饮/交通/购物/娱乐/学习/日用/人情/其他）。`, ex: [`{"ref":"o1","type":"shop.order","origin":"extracted","actor":"user","item":{"name":"<买的东西>","price":"<正文写了才填>"}}`, `{"ref":"o2","type":"wallet.pay","origin":"extracted","actor":"user","payee":"<付给谁>","amount":"<金额>","cat":"餐饮"}`] },
   { need: "always", text: `给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5；买的是好物里的商品时写 item.ref 商品 ID 就行），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。`, ex: [`{"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":"<几天送到>"},"note":"<附言，可省略>","basis":"<正文依据>"}`] },
   { need: "always", text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
-  { need: ["reply"], text: `正文里明确写到{{user}}收到了学校、公司、平台等不在人物列表里的人或机构的邮件，用 origin "extracted"、actor "ext"、from 写 {"name":"…","addr":"…"}、cat 写 school / work / service / personal / other 记下来；人物列表里的人不能用 ext。`, ex: [`{"ref":"w2","type":"mail.send","origin":"extracted","actor":"ext","from":{"name":"<机构或人>","addr":"<邮箱>"},"cat":"school","subject":"<主题>","content":{"text":"<正文>"},"basis":"<正文依据>"}`] },
+  { need: ["reply"], text: `正文里明确写到的信和邮件用 mail.send 记（origin "extracted"，content.text 照正文原文或正文转述的那几句，style 写 email 或 letter）：人物列表里的人写给{{user}}的，actor 写 TA 的 ID；{{user}}在正文里写给别人的，actor "user"、to 写对方 ID，content.text 只用正文里{{user}}写下的原文；学校、公司、平台等不在人物列表里的人或机构寄来的，actor "ext"、from 写 {"name":"…","addr":"…"}、cat 写 school / work / service / personal / other（人物列表里的人用自己的 ID）。`, ex: [`{"ref":"w3","type":"mail.send","origin":"extracted","actor":"<写信人ID 或 user>","to":"<收信人ID 或 user>","style":"letter","subject":"<正文写了才填>","content":{"text":"<正文原文>"}}`, `{"ref":"w2","type":"mail.send","origin":"extracted","actor":"ext","from":{"name":"<机构或人>","addr":"<邮箱>"},"cat":"school","subject":"<主题>","content":{"text":"<正文>"},"basis":"<正文依据>"}`] },
   { need: "always", text: `电话：人物可以按性格和处境给{{user}}打电话（call.ring，call 写 "voice" 语音或 "video" 视频，content.text 写接通后的第一句，voicemail 写没接通时的留言，可省略）。只在打电话比发消息更自然时才打：急事、说不清、想听声音、TA 本来就爱打电话、{{user}}之前打来没接到要回电；深夜、对方在上课上班时要有理由。很少用，一批最多一个。`, ex: [`{"ref":"c2","type":"call.ring","origin":"npc_initiative","actor":"<人物ID>","call":"voice","content":{"text":"<接通后的第一句>"},"voicemail":"<没接时的留言，可省略>","basis":"<为什么打电话>"}`] },
   { need: ["reply"], text: `社交平台（广场，相当于微博、X、小红书、论坛这类）：正文里明确写到的广场上的事，照原文用 origin "extracted" 记下来。{{user}}发帖、回帖用 sq.post、actor "user"（{{user}}有广场账号时才记，见【广场账号】）；认识的人用自己的账号发帖，用 TA 的账号 ID 记（有账号的才记）；{{user}}给某个账号发私信用 sq.dm、actor "user"、to 写对方账号 ID；正文里有人刷到热搜、热搜上挂着什么，用 sq.trend，topics 只写正文里出现的那几条。只记正文里写到的。`, ex: [`{"ref":"sp1","type":"sq.post","origin":"extracted","actor":"user","content":{"text":"<正文里写的帖子原文>"}}`, `{"ref":"st1","type":"sq.trend","origin":"extracted","topics":[{"tag":"<正文里的热搜词>","desc":"<正文里能看出的一句说明>"}]}`] },
-  { need: ["reply"], text: `正文里明确写到打过的电话用 call.log（origin "extracted"，actor 是打电话的人，with 写另一方，summary 一句话概括），不要再提 call.ring。` }
+  { need: ["reply"], text: `正文里明确写到打过的电话（接通的、没接到的、被挂断的）用 call.log 记（origin "extracted"）：actor 是打电话的人（{{user}}打的写 "user"），with 写另一方，call 写 voice 或 video，result 写 done（接通）、missed（没接到）或 declined（被挂断），summary 一句话概括说了什么；没接通时对方留了语音留言写进 voicemail；正文写了打了多久就写 mins（分钟）。正文里已经发生的通话都用 call.log，call.ring 只留给人物此刻新打来的电话。`, ex: [`{"ref":"c3","type":"call.log","origin":"extracted","actor":"<打电话的人ID 或 user>","with":"<另一方ID>","call":"voice","result":"missed","summary":"<一句话>","voicemail":"<留言，没有就省略>"}`] }
 ];
 var UPDATE_FORMAT_HEAD = `输出格式（只输出这一个块，不要其他文字）：
 <stphone_update>
@@ -3614,8 +3677,24 @@ function callFromEvent(e, at = 0) {
     at,
     seq: e.seq,
     ...p.ring ? { ring: String(p.ring) } : {},
-    ...p.summary ? { summary: String(p.summary) } : {}
+    ...p.summary ? { summary: String(p.summary) } : {},
+    ...e.origin === "extracted" ? { fromStory: true } : {}
   };
+}
+var SAME_CALL_MIN = 3 * 60;
+function sameStoryCall(a, chat, k, nowMs) {
+  const done = k.result === "done";
+  const cands = a.events.filter(
+    (e) => e.type === "call.log" && e.status !== "rejected" && String(e.payload.caller ?? "user") === k.caller && String(e.payload.with ?? "") === k.with && String(e.payload.result ?? "done") === "done" === done && (e.origin === "extracted" ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat))
+  );
+  if (!cands.length) return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === "real") return cands.some((e) => Math.abs(nowMs - e.createdAt) < SAME_CALL_MIN * 6e4);
+  const now2 = tl.now.minutes;
+  return cands.some((e) => {
+    const at = tl.at.get(e.id);
+    return at === void 0 || Math.abs(now2 - at) < SAME_CALL_MIN;
+  });
 }
 function callState(a, chat, nowMs = Date.now()) {
   const tl = timeline(a, chat);
@@ -3685,11 +3764,26 @@ function applyCall(a, p, ctx2, counts, resolvePerson) {
     const caller = p.actor === "user" ? "user" : resolvePerson(p.actor);
     const other = p.actor === "user" ? resolvePerson(String(q.with ?? p.to ?? "")) : caller;
     if (!caller || caller === "failed" || !other || other === "failed" || !a.people[other]) return { outcome: "rejected", reason: "通话的人不存在" };
+    const result = q.result === "missed" || q.result === "declined" ? q.result : "done";
+    if (sameStoryCall(a, ctx2.chat, { caller, with: other, result }, ctx2.now)) return { outcome: "noop", reason: "这通电话已经记过了" };
+    counts["call.log"] = (counts["call.log"] ?? 0) + 1;
+    if (counts["call.log"] > 3) return { outcome: "rejected", reason: "一次最多记三通电话" };
+    const vm = cleanSpoken(String(q.voicemail ?? ""));
+    const mins = Number(q.mins);
     const e2 = pushEvent(a, ctx2, {
       type: "call.log",
       origin: "extracted",
       actor: "user",
-      payload: { caller, with: other, kind, result: q.result === "missed" ? "missed" : "done", secs: 0, lines: [], summary: String(q.summary ?? p.content?.text ?? "").slice(0, 200) }
+      payload: {
+        caller,
+        with: other,
+        kind,
+        result,
+        secs: result === "done" && Number.isFinite(mins) && mins > 0 ? Math.round(Math.min(600, mins) * 60) : 0,
+        lines: [],
+        summary: String(q.summary ?? p.content?.text ?? "").slice(0, 200),
+        ...vm && result !== "done" ? { voicemail: { who: caller === "user" ? "user" : "them", text: vm } } : {}
+      }
     });
     return { outcome: "committed", eventId: e2.id };
   }
@@ -4636,7 +4730,7 @@ function stagesFor(at, span) {
     { stage: "delivered", at: at + span }
   ];
 }
-function spanOf(days, ship) {
+function spanOf2(days, ship) {
   const d = Math.max(0.05, days) * (ship === "express" ? 0.5 : 1);
   return Math.max(60, Math.round(d * 24 * 60));
 }
@@ -4769,7 +4863,7 @@ function userOrder(a, ctx2, opId, input, available) {
       fee,
       total,
       to: input.to,
-      span: spanOf(days, input.ship),
+      span: spanOf2(days, input.ship),
       ...input.note?.trim() ? { note: input.note.trim().slice(0, 100) } : {},
       ...input.anonymous ? { anonymous: true } : {},
       ...input.address?.trim() ? { address: input.address.trim().slice(0, 80) } : {}
@@ -4925,7 +5019,7 @@ function applyStoryOrder(a, p, ctx2, counts, resolvePerson) {
       fee: 0,
       total,
       to,
-      span: spanOf(days, "standard"),
+      span: spanOf2(days, "standard"),
       ...p.note ? { note: String(p.note).slice(0, 100) } : {}
     },
     status: "needs_info",
@@ -18047,12 +18141,13 @@ function mailApp(phone) {
                   h("b", null, mailPartyName(m, sideOf, who2(s), "我")),
                   m.from === "ext" || m.to === "ext" ? h("span", { class: "sp-ml-tag", dataset: { cat: m.cat } }, MAIL_CATS[m.cat]) : null,
                   m.lang ? h("span", { class: "sp-ml-tag" }, m.lang.toUpperCase()) : null,
+                  m.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的，手机里也记上了；不对的话长按 → 删除，选“当没发生过”" }, "正文里") : null,
                   h("time", null, box === "out" && !m.delivered ? `在路上 · 约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时` : chatTimeLabel(m.delivered ? m.arrive : m.at, now2))
                 ),
                 h("div", { class: "sp-ml-subject" }, icon(m.style === "email" ? "mail" : "note", 13), m.subject || (m.style === "email" ? "（无主题）" : "一封信")),
                 h("div", { class: "sp-ml-preview" }, (m.translation ?? m.body).replace(/\s+/g, " ").slice(0, 60))
               )
-            ), (el3) => menuAt(phone, el3, [{ label: "打开", glyph: "mail", run: () => open2(readView(m.id)) }, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, { eventId: m.eventId, what: "这封信" }) }]))
+            ), (el3) => menuAt(phone, el3, [{ label: "打开", glyph: "mail", run: () => open2(readView(m.id)) }, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, { eventId: m.eventId, what: m.fromStory ? "这封信（正文里写到的）" : "这封信" }) }]))
           );
         })
       ) : h(
@@ -18121,6 +18216,7 @@ function readView(id) {
             h("div", { class: "sp-ml-text" }, text),
             h("div", { class: "sp-ml-sign" }, fromName, h("small", null, chatTimeLabel(m.at, now2)))
           ),
+          m.fromStory ? h("p", { class: "sp-hint" }, h("span", { class: "sp-story-tag" }, "正文里"), " 正文里写到的，手机里也记上了。不对的话在列表里长按它 → 删除，选“当没发生过”。") : null,
           m.from === "user" && !m.delivered ? h("p", { class: "sp-hint" }, `还在路上，约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后送到。`) : null,
           thread.length ? h("div", { class: "sp-section-title" }, "往来") : null,
           ...thread.map((x) => h("button", { class: "sp-ml-thread", onclick: () => phone.openDetail(phone.activePane, readView(x.id)) }, `${mailPartyName(x, "from", who2(s), "我")}：${x.subject || x.body.slice(0, 20)}`)),
@@ -18276,12 +18372,12 @@ function callsApp(phone) {
           h(
             "span",
             { class: "sp-cl-main" },
-            h("b", null, displayName(s, c.with)),
+            h("b", null, displayName(s, c.with), c.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的通话，手机里也记上了；不对的话长按 → 删除，选“当没发生过”" }, "正文里") : null),
             h("small", null, icon(c.caller === "user" ? "callout" : "callin", 12), icon(c.kind === "video" ? "video" : "phone", 12), resultText(c), c.voicemail ? " · 有留言" : "", c.summary ? ` · ${c.summary}` : "")
           ),
           h("time", null, chatTimeLabel(c.at, now2)),
           callBtns(c.with)
-        ), (el3) => menuAt(phone, el3, [{ label: "详情", glyph: "phone", run: () => open2(callDetailView(c.id)) }, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, { eventId: c.id, what: "这条通话记录" }) }]))
+        ), (el3) => menuAt(phone, el3, [{ label: "详情", glyph: "phone", run: () => open2(callDetailView(c.id)) }, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, { eventId: c.id, what: c.fromStory ? "这条通话记录（正文里写到的）" : "这条通话记录" }) }]))
       );
     };
     if (tab === "contacts") {
@@ -18320,7 +18416,7 @@ function callDetailView(id) {
       const name = displayName(s, c.with);
       body.replaceChildren(
         ...nn(
-          h("div", { class: "sp-cl-head" }, pav(s, c.with, 72), h("b", null, name), h("small", null, `${c.caller === "user" ? "呼出" : "呼入"}${c.kind === "video" ? "视频" : "语音"}通话 · ${resultText(c)}`)),
+          h("div", { class: "sp-cl-head" }, pav(s, c.with, 72), h("b", null, name), h("small", null, `${c.caller === "user" ? "呼出" : "呼入"}${c.kind === "video" ? "视频" : "语音"}通话 · ${resultText(c)}`, c.fromStory ? h("span", { class: "sp-story-tag" }, "正文里") : null)),
           h(
             "div",
             { class: "sp-api-row sp-cl-actions" },
@@ -22835,7 +22931,7 @@ function scopeKeyOf(scope) {
 }
 var DAY_WORDS = /第二天|次日|翌日|隔天|第二日|一夜过去|一夜无话|几天后|过了几天|一周后|又过了一天/;
 var TIME_WORDS = /第二天|次日|翌日|隔天|几天后|一周后|几个小时|过了很久|过了一会|傍晚|深夜|半夜|天亮|第二天早上|放学后|下班后|周末/;
-var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|@/;
+var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|来电|未接|挂断|邮件|邮箱|来信|回信|寄信|写信|信封|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|@/;
 var PhoneApp = class _PhoneApp {
   constructor(settings) {
     this.settings = settings;

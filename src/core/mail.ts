@@ -6,8 +6,9 @@
  *   外文邮件可以带中文翻译。{{user}} 也可以给任意邮箱地址写信。
  * 都记成 mail.send 事件，跟着剧情分支走；送达时间按剧情时间推算。
  */
-import { isEventEffective, newId, type ChatView, idSet } from './archive.ts';
-import { pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
+import { isAnchorActive, isEventEffective, newId, type ChatView, idSet } from './archive.ts';
+import { normalizeForQuote, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
+import { normText } from './who.ts';
 import { timeline } from './clock.ts';
 import type { Proposal } from './protocol.ts';
 import type { Archive } from './types.ts';
@@ -57,6 +58,8 @@ export interface Mail {
   /** 外文邮件：语言和中文翻译 */
   lang?: string;
   translation?: string;
+  /** 正文里写到的（不是在手机上写的、也不是人物在手机上主动寄的） */
+  fromStory?: boolean;
 }
 
 function party(v: unknown): MailParty | undefined {
@@ -97,6 +100,7 @@ export function mailState(a: Archive, chat: ChatView): { mails: Mail[]; now: num
       ...(party(p.ext) ? { ext: party(p.ext)! } : {}),
       cat: catOf(p.cat),
       ...(p.lang && p.translation ? { lang: String(p.lang), translation: String(p.translation) } : {}),
+      ...(e.origin === 'extracted' ? { fromStory: true } : {}),
     });
   }
   mails.sort((x, y) => y.seq - x.seq);
@@ -141,27 +145,105 @@ export function userSendMail(
   return { ok: true, eventId: e.id, duplicate: false };
 }
 
-/** 人物写信 / 发邮件给 {{user}} */
+/** 正文里同一封信的判断窗口（剧情时间，分钟） */
+const SAME_MAIL_MIN = 3 * 24 * 60;
+
+/**
+ * 正文里写到的这封信 / 邮件是不是已经记过了：同一个写信人、同一个收信人（外部的比名字），
+ * 正文一样（标点空白不算，或者一封是另一封的一部分），或者主题一样；三天（剧情时间）之内、还在这条剧情线上。
+ * 正文常常下一楼再提“他昨天那封邮件里说……”，这时不该再收一封。
+ */
+export function sameStoryMail(a: Archive, chat: ChatView, k: { from: string; to: string; ext?: string; subject: string; body: string }, nowMs: number): boolean {
+  const body = normText(k.body);
+  const subject = normText(k.subject);
+  const cands = a.events.filter(e => {
+    if (e.type !== 'mail.send' || e.status === 'rejected' || e.actor !== k.from || String(e.payload.to) !== k.to) return false;
+    if (k.ext !== undefined && normText(party(e.payload.ext)?.name ?? '') !== normText(k.ext)) return false;
+    if (!(e.origin === 'extracted' ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat))) return false;
+    const b = normText(String(e.payload.text ?? ''));
+    const sameBody = !!body && !!b && (b === body || (Math.min(b.length, body.length) >= 12 && (b.includes(body) || body.includes(b))));
+    const sameSubject = !!subject && normText(String(e.payload.subject ?? '')) === subject;
+    return sameBody || sameSubject;
+  });
+  if (!cands.length) return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === 'real') return cands.some(e => Math.abs(nowMs - e.createdAt) < SAME_MAIL_MIN * 60000);
+  const now = tl.now.minutes;
+  return cands.some(e => {
+    const at = tl.at.get(e.id);
+    return at === undefined || Math.abs(now - at) < SAME_MAIL_MIN;
+  });
+}
+
+/** 书信路上要几天 → 分钟；正文里写到的信默认已经送到（正文写“收到了信”） */
+function spanOf(style: MailStyle, days: unknown, fromStory: boolean): number {
+  if (style === 'email') return 1;
+  const d = Number(days);
+  if (Number.isFinite(d) && d > 0) return Math.max(60, Math.round(Math.min(30, d) * 1440));
+  return fromStory ? 1 : 2 * 1440;
+}
+
+/** 人物写信 / 发邮件给 {{user}}；正文里写到的（origin extracted）也走这里，{{user}} 在正文里写的信见 applyUserStoryMail */
 export function applyMail(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
-  if (p.actor === 'user') return { outcome: 'rejected', reason: '玩家的信要在手机里写' };
+  const story = p.origin === 'extracted';
+  if (p.actor === 'user') return story ? applyUserStoryMail(a, p, ctx, counts, resolvePerson) : { outcome: 'rejected', reason: '玩家的信要在手机里写' };
   const q = p as Proposal & { subject?: string; style?: string; days?: number; replyTo?: string; from?: unknown; cat?: string; lang?: string; translation?: string };
   if (p.actor === 'ext' || (!p.actor && q.from)) return applyExtMail(a, p, ctx, counts);
-  counts['mail.send'] = (counts['mail.send'] ?? 0) + 1;
-  if (counts['mail.send']! > 2) return { outcome: 'rejected', reason: '一次最多两封' };
+  const key = story ? 'mail.story' : 'mail.send';
+  counts[key] = (counts[key] ?? 0) + 1;
+  if (counts[key]! > (story ? 3 : 2)) return { outcome: 'rejected', reason: story ? '一次最多记三封' : '一次最多两封' };
   const actor = resolvePerson(p.actor);
   if (!actor || actor === 'failed' || !a.people[actor]) return { outcome: 'rejected', reason: '写信的人不存在' };
-  if (a.people[actor]!.status) return { outcome: 'rejected', reason: '这个人已经不能写信了' };
+  if (!story && a.people[actor]!.status) return { outcome: 'rejected', reason: '这个人已经不能写信了' };
   if (a.contacts[actor]?.blocked) return { outcome: 'rejected', reason: '已被拉黑' };
   const body = String(p.content?.text ?? '').trim().slice(0, 5000);
-  if (body.length < 10) return { outcome: 'rejected', reason: '信太短了，短话请发消息' };
+  // 正文里写到的信常常只转述了一两句，照收；人物主动写的太短就该发消息
+  if (body.length < (story ? 4 : 10)) return { outcome: 'rejected', reason: story ? '信的内容太少了' : '信太短了，短话请发消息' };
   const style: MailStyle = q.style === 'letter' ? 'letter' : 'email';
-  const days = Number(q.days);
-  const span = style === 'email' ? 1 : Math.max(60, Math.round((Number.isFinite(days) && days > 0 ? Math.min(30, days) : 2) * 1440));
+  const subject = String(q.subject ?? '').slice(0, 60);
+  if (story && sameStoryMail(a, ctx.chat, { from: actor, to: 'user', subject, body }, ctx.now)) return { outcome: 'noop', reason: '这封已经记过了' };
+  const span = spanOf(style, q.days, story);
   const e = pushEvent(a, ctx, {
     type: 'mail.send',
-    origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative',
+    origin: story ? 'extracted' : 'npc_initiative',
     actor,
-    payload: { mail: newId('ml'), to: 'user', style, subject: String(q.subject ?? '').slice(0, 60), text: body, span, ...(style === 'letter' ? { paper: 'plain' } : {}), ...(q.replyTo ? { replyTo: String(q.replyTo) } : {}) },
+    payload: { mail: newId('ml'), to: 'user', style, subject, text: body, span, ...(style === 'letter' ? { paper: 'plain' } : {}), ...(q.replyTo ? { replyTo: String(q.replyTo) } : {}) },
+  });
+  return { outcome: 'committed', eventId: e.id };
+}
+
+/**
+ * {{user}} 在正文里写信、发邮件：正文（或玩家输入）里找得到信的原文才记，标“正文里”。
+ * 找不到原文就不记——手机里你写的信只能是你写过的话，不替你编。
+ */
+function applyUserStoryMail(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
+  const q = p as Proposal & { subject?: string; style?: string; days?: number; replyTo?: string; ext?: unknown; cat?: string };
+  counts['mail.story'] = (counts['mail.story'] ?? 0) + 1;
+  if (counts['mail.story']! > 3) return { outcome: 'rejected', reason: '一次最多记三封' };
+  const ext = p.to === 'ext' ? party(q.ext) : undefined;
+  let to = 'ext';
+  if (p.to === 'ext') {
+    if (!ext) return { outcome: 'rejected', reason: '缺少收件人' };
+  } else {
+    const pid = resolvePerson(p.to);
+    if (!pid || pid === 'failed' || !a.people[pid]) return { outcome: 'rejected', reason: '收信人不存在' };
+    to = pid;
+  }
+  const body = String(p.content?.text ?? '').trim().slice(0, 5000);
+  if (body.length < 4) return { outcome: 'rejected', reason: '信的内容太少了' };
+  const quote = normalizeForQuote(body);
+  if (!(normalizeForQuote(ctx.storyText ?? '').includes(quote) || normalizeForQuote(ctx.userInput ?? '').includes(quote))) return { outcome: 'rejected', reason: '正文里没找到这封信的原文，没有记' };
+  const style: MailStyle = q.style === 'letter' ? 'letter' : 'email';
+  const subject = String(q.subject ?? '').trim().slice(0, 60);
+  if (sameStoryMail(a, ctx.chat, { from: 'user', to, ...(ext ? { ext: ext.name } : {}), subject, body }, ctx.now)) return { outcome: 'noop', reason: '这封已经记过了' };
+  // 你寄出的书信照样要走几天（正文没写就算同城一天）；邮件立刻到
+  const days = Number(q.days);
+  const span = style === 'email' ? 1 : Number.isFinite(days) && days > 0 ? Math.max(60, Math.round(Math.min(30, days) * 1440)) : DISTANCE.near.minutes;
+  const e = pushEvent(a, ctx, {
+    type: 'mail.send',
+    origin: 'extracted',
+    actor: 'user',
+    payload: { mail: newId('ml'), to, style, subject, text: body, span, ...(style === 'letter' ? { paper: 'plain' } : {}), ...(q.replyTo ? { replyTo: String(q.replyTo) } : {}), ...(ext ? { ext, cat: catOf(q.cat) } : {}) },
   });
   return { outcome: 'committed', eventId: e.id };
 }
@@ -170,22 +252,23 @@ export function applyMail(a: Archive, p: Proposal, ctx: ApplyContext, counts: Re
 function applyExtMail(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>): { outcome: Outcome; eventId?: string; reason?: string } {
   counts['mail.ext'] = (counts['mail.ext'] ?? 0) + 1;
   if (counts['mail.ext']! > 3) return { outcome: 'rejected', reason: '一次最多三封外部邮件' };
+  const story = p.origin === 'extracted';
   const q = p as Proposal & { subject?: string; style?: string; days?: number; replyTo?: string; from?: unknown; cat?: string; lang?: string; translation?: string };
   const from = party(q.from);
   if (!from) return { outcome: 'rejected', reason: '缺少发件人' };
   // 通讯录里的人要用自己的身份写，不能冒充成外部来信
   if (Object.values(a.people).some(x => x.name === from.name)) return { outcome: 'rejected', reason: '这是人物列表里的人，应该用人物 ID 写信' };
   const body = String(p.content?.text ?? '').trim().slice(0, 5000);
-  if (body.length < 10) return { outcome: 'rejected', reason: '邮件太短了' };
+  if (body.length < (story ? 4 : 10)) return { outcome: 'rejected', reason: '邮件太短了' };
   const subject = String(q.subject ?? '').trim().slice(0, 60);
+  if (story && sameStoryMail(a, ctx.chat, { from: 'ext', to: 'user', ext: from.name, subject, body }, ctx.now)) return { outcome: 'noop', reason: '这封已经记过了' };
   const style: MailStyle = q.style === 'letter' ? 'letter' : 'email';
-  const days = Number(q.days);
-  const span = style === 'email' ? 1 : Math.max(60, Math.round((Number.isFinite(days) && days > 0 ? Math.min(30, days) : 2) * 1440));
+  const span = spanOf(style, q.days, story);
   const lang = String(q.lang ?? '').trim().slice(0, 20);
   const translation = String(q.translation ?? '').trim().slice(0, 5000);
   const e = pushEvent(a, ctx, {
     type: 'mail.send',
-    origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative',
+    origin: story ? 'extracted' : 'npc_initiative',
     actor: 'ext',
     payload: { mail: newId('ml'), to: 'user', style, subject, text: body, span, ext: from, cat: catOf(q.cat), ...(lang && translation && !/^zh/i.test(lang) ? { lang, translation } : {}), ...(style === 'letter' ? { paper: 'plain' } : {}), ...(q.replyTo ? { replyTo: String(q.replyTo) } : {}) },
   });

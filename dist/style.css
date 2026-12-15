@@ -10597,6 +10597,11 @@
 #stphone-root .sp-ml-tag[data-cat=service] {
   color: #6b7380;
 }
+#stphone-root .sp-ml-top .sp-story-tag {
+  flex: none;
+  align-self: center;
+  margin-left: 0;
+}
 #stphone-root .sp-ml-extav {
   border-radius: 10px !important;
 }

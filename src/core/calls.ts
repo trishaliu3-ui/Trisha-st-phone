@@ -6,7 +6,7 @@
  *   接了就通话，没接 / 拒接就记未接来电（有留言的显示在语音信箱）。
  * 通话记录跟着剧情分支走；进行中的通话只在界面里，不进存档。
  */
-import { isEventEffective, type ChatView, idSet } from './archive.ts';
+import { isAnchorActive, isEventEffective, type ChatView, idSet } from './archive.ts';
 import { pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import { busyLine } from './calendar.ts';
 import { describeNow } from './context.ts';
@@ -44,6 +44,8 @@ export interface CallRecord {
   ring?: string;
   /** 正文里写到的通话：一句话概括 */
   summary?: string;
+  /** 正文里写到的（不是在手机上打的） */
+  fromStory?: boolean;
 }
 
 export interface IncomingCall {
@@ -84,7 +86,37 @@ export function callFromEvent(e: PhoneEvent, at = 0): CallRecord {
     seq: e.seq,
     ...(p.ring ? { ring: String(p.ring) } : {}),
     ...(p.summary ? { summary: String(p.summary) } : {}),
+    ...(e.origin === 'extracted' ? { fromStory: true } : {}),
   };
+}
+
+/** 正文里同一通电话的判断窗口（剧情时间，分钟） */
+const SAME_CALL_MIN = 3 * 60;
+
+/**
+ * 正文里写到的这通电话是不是已经记过了：同一个打电话的人、同一个对象、都接通了（或都没接通），
+ * 三小时（剧情时间）之内、还在这条剧情线上的通话记录——不管是正文里收的，还是在手机上真打的。
+ * 正文常常下一楼再提“刚才他打来电话……”，或者把你刚在手机上打的那通写进剧情，这些都不该再记一条。
+ */
+export function sameStoryCall(a: Archive, chat: ChatView, k: { caller: string; with: string; result: CallResult }, nowMs: number): boolean {
+  const done = k.result === 'done';
+  const cands = a.events.filter(
+    e =>
+      e.type === 'call.log' &&
+      e.status !== 'rejected' &&
+      String(e.payload.caller ?? 'user') === k.caller &&
+      String(e.payload.with ?? '') === k.with &&
+      (String(e.payload.result ?? 'done') === 'done') === done &&
+      (e.origin === 'extracted' ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat)),
+  );
+  if (!cands.length) return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === 'real') return cands.some(e => Math.abs(nowMs - e.createdAt) < SAME_CALL_MIN * 60000);
+  const now = tl.now.minutes;
+  return cands.some(e => {
+    const at = tl.at.get(e.id);
+    return at === undefined || Math.abs(now - at) < SAME_CALL_MIN;
+  });
 }
 
 /** 通话记录（新的在前）、正在响的来电、响过但没处理的来电（算未接） */
@@ -168,18 +200,33 @@ export function userCallLog(
 
 /** 更新器的提议：人物打来电话（call.ring），或正文里写到的通话（call.log，origin extracted） */
 export function applyCall(a: Archive, p: Proposal, ctx: ApplyContext, counts: Record<string, number>, resolvePerson: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
-  const q = p as Proposal & { call?: string; voicemail?: string; summary?: string; result?: string; with?: string };
+  const q = p as Proposal & { call?: string; voicemail?: string; summary?: string; result?: string; with?: string; mins?: number };
   const kind: CallKind = q.call === 'video' ? 'video' : 'voice';
   if (p.type === 'call.log') {
     if (p.origin !== 'extracted') return { outcome: 'rejected', reason: '通话记录只能来自正文里明确发生的通话' };
     const caller = p.actor === 'user' ? 'user' : resolvePerson(p.actor);
     const other = p.actor === 'user' ? resolvePerson(String(q.with ?? p.to ?? '')) : caller;
     if (!caller || caller === 'failed' || !other || other === 'failed' || !a.people[other]) return { outcome: 'rejected', reason: '通话的人不存在' };
+    const result: CallResult = q.result === 'missed' || q.result === 'declined' ? q.result : 'done';
+    if (sameStoryCall(a, ctx.chat, { caller, with: other, result }, ctx.now)) return { outcome: 'noop', reason: '这通电话已经记过了' };
+    counts['call.log'] = (counts['call.log'] ?? 0) + 1;
+    if (counts['call.log']! > 3) return { outcome: 'rejected', reason: '一次最多记三通电话' };
+    const vm = cleanSpoken(String(q.voicemail ?? ''));
+    const mins = Number(q.mins);
     const e = pushEvent(a, ctx, {
       type: 'call.log',
       origin: 'extracted',
       actor: 'user',
-      payload: { caller, with: other, kind, result: q.result === 'missed' ? 'missed' : 'done', secs: 0, lines: [], summary: String(q.summary ?? p.content?.text ?? '').slice(0, 200) },
+      payload: {
+        caller,
+        with: other,
+        kind,
+        result,
+        secs: result === 'done' && Number.isFinite(mins) && mins > 0 ? Math.round(Math.min(600, mins) * 60) : 0,
+        lines: [],
+        summary: String(q.summary ?? p.content?.text ?? '').slice(0, 200),
+        ...(vm && result !== 'done' ? { voicemail: { who: caller === 'user' ? 'user' : 'them', text: vm } } : {}),
+      },
     });
     return { outcome: 'committed', eventId: e.id };
   }

@@ -94,12 +94,13 @@ export function mailApp(phone: Phone): View {
                       h('b', null, mailPartyName(m, sideOf, who(s), '我')),
                       m.from === 'ext' || m.to === 'ext' ? h('span', { class: 'sp-ml-tag', dataset: { cat: m.cat } }, MAIL_CATS[m.cat]) : null,
                       m.lang ? h('span', { class: 'sp-ml-tag' }, m.lang.toUpperCase()) : null,
+                      m.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的，手机里也记上了；不对的话长按 → 删除，选“当没发生过”' }, '正文里') : null,
                       h('time', null, box === 'out' && !m.delivered ? `在路上 · 约 ${Math.max(1, Math.ceil((m.arrive - now) / 60))} 小时` : chatTimeLabel(m.delivered ? m.arrive : m.at, now)),
                     ),
                     h('div', { class: 'sp-ml-subject' }, icon(m.style === 'email' ? 'mail' : 'note', 13), m.subject || (m.style === 'email' ? '（无主题）' : '一封信')),
                     h('div', { class: 'sp-ml-preview' }, (m.translation ?? m.body).replace(/\s+/g, ' ').slice(0, 60)),
                   ),
-                ), el => menuAt(phone, el, [{ label: '打开', glyph: 'mail', run: () => open(readView(m.id)) }, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, { eventId: m.eventId, what: '这封信' }) }])),
+                ), el => menuAt(phone, el, [{ label: '打开', glyph: 'mail', run: () => open(readView(m.id)) }, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, { eventId: m.eventId, what: m.fromStory ? '这封信（正文里写到的）' : '这封信' }) }])),
               );
             }),
           )
@@ -174,6 +175,7 @@ export function readView(id: string): ViewFactory {
                 h('div', { class: 'sp-ml-text' }, text),
                 h('div', { class: 'sp-ml-sign' }, fromName, h('small', null, chatTimeLabel(m.at, now))),
               ),
+          m.fromStory ? h('p', { class: 'sp-hint' }, h('span', { class: 'sp-story-tag' }, '正文里'), ' 正文里写到的，手机里也记上了。不对的话在列表里长按它 → 删除，选“当没发生过”。') : null,
           m.from === 'user' && !m.delivered ? h('p', { class: 'sp-hint' }, `还在路上，约 ${Math.max(1, Math.ceil((m.arrive - now) / 60))} 小时后送到。`) : null,
           thread.length ? h('div', { class: 'sp-section-title' }, '往来') : null,
           ...thread.map(x => h('button', { class: 'sp-ml-thread', onclick: () => phone.openDetail(phone.activePane, readView(x.id)) }, `${mailPartyName(x, 'from', who(s), '我')}：${x.subject || x.body.slice(0, 20)}`)),
