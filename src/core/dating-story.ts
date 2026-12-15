@@ -64,6 +64,19 @@ export function matchMet(a: Archive, chat: ChatView | undefined, m: DatingMatch)
   return !!chat && !!datingStory(a, chat).get(m.id)?.met;
 }
 
+/**
+ * 有一个心动上约的见面就在这几个小时（前 6 小时到后 3 小时），还没记“见过面”：
+ * 这时正文多半写的是赴约本身，不会提到手机，正文后更新也要跑，才能记下见面、改约、放鸽子。
+ */
+export function meetDue(a: Archive, chat: ChatView, now: number): boolean {
+  const d = a.dating;
+  if (!d?.me) return false;
+  return d.matches.some(m => {
+    const t = matchMeet(a, chat, m)?.t;
+    return !m.ended && t !== undefined && now >= t - 6 * 60 && now <= t + 3 * 60 && !matchMet(a, chat, m);
+  });
+}
+
 /** 给正文后更新看的配对列表（只有{{user}}知道）；没有可说的返回空 */
 export function datingStoryLines(a: Archive, chat: ChatView, now: number, rel: (t: number, now: number) => string): string[] {
   const d = a.dating;

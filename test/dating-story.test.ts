@@ -7,7 +7,7 @@ import { calendarItems, userAddCalendar, userRemoveCalendar } from '../src/core/
 import { setClock, toMinutes } from '../src/core/clock.ts';
 import { buildUpdatePrompt } from '../src/core/context.ts';
 import { buildDatingChatPrompt, cleanProfiles, datingMeetBlock, datingOf, datingSummary, swipe } from '../src/core/dating.ts';
-import { matchMeet, matchRevealed } from '../src/core/dating-story.ts';
+import { matchMeet, matchRevealed, meetDue } from '../src/core/dating-story.ts';
 import type { Archive, EventSource, Person } from '../src/core/types.ts';
 
 const chat: ChatView = { messages: [{ mid: 'm0', swipe: 0, isUser: false, isSystem: false, text: '' }, { mid: 'm1', swipe: 0, isUser: false, isSystem: false, text: '' }] };
@@ -136,4 +136,17 @@ test('正文后更新的提示词：有在聊的配对时才带“心动”一�
   const q = buildUpdatePrompt(b, chat, input);
   assert.doesNotMatch(q.system, /dating\.story/);
   assert.doesNotMatch(buildUpdatePrompt(a, chat, { ...input, mode: 'refresh' }).system, /dating\.story/);
+});
+
+test('约定就在这几个小时、还没见到：正文没提手机也要更新', () => {
+  const { a, id } = setup();
+  const m = datingOf(a).matches[0]!;
+  assert.equal(meetDue(a, chat, T0), false, '没约');
+  m.meet = { when: '今晚七点', where: '车站', at: 1, t: T0 + 4 * 60 };
+  assert.equal(meetDue(a, chat, T0), true);
+  assert.equal(meetDue(a, chat, T0 - 3 * 60), false, '太早');
+  assert.equal(meetDue(a, chat, T0 + 8 * 60), false, '过去很久了');
+  applyProposals(a, [{ type: 'dating.story', origin: 'extracted', match: id, what: 'met' }] as never, ctx(reply));
+  assert.equal(meetDue(a, chat, T0), false, '见过了');
+  assert.equal(meetDue(a, swiped, T0), true, '换个回复就还没见');
 });

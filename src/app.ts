@@ -28,6 +28,7 @@ import { userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './cor
 import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
 import { userEditPersona } from './core/persona.ts';
 import { dayIndex, parseStoryTime, parts, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
+import { meetDue } from './core/dating-story.ts';
 import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
 import { memoryInfo } from './host/memory.ts';
@@ -329,7 +330,13 @@ export class PhoneApp {
     this.sinceUpdate += 1;
     // 智能：正文提到手机、剧情时间明显推进，或隔了几轮没检查时，才请人物看看要不要主动发消息/发圈
     // 有“跟正文一起”等待回复的会话时，这一轮一定要更新
-    const waitingStory = [...this.awaiting.values()].some(sc => this.replyModeOf(sc) === 'story');
+    // 心动上约的见面就在这几个小时：正文写赴约时不一定提手机，也要更新（记下见面、改约）
+    const datingDue = !!this.state && (() => {
+      const c = host.chatView();
+      const t = storyNow(this.state!, c);
+      return t.source !== 'real' && meetDue(this.state!, c, t.minutes);
+    })();
+    const waitingStory = datingDue || [...this.awaiting.values()].some(sc => this.replyModeOf(sc) === 'story');
     if ((mode === 'mention' || mode === 'extract') && !mentioned && !waitingStory) return;
     if (mode === 'smart' && !mentioned && !timePassed && !waitingStory && this.sinceUpdate < Math.max(1, this.settings.updateEvery)) return;
     this.sinceUpdate = 0;

@@ -358,7 +358,7 @@ function chatView(id: string): ViewFactory {
             return [gap ? h('div', { class: 'sp-dt-time' }, chatTimeLabel(x.st!, nowM)) : null, h('div', { class: `sp-dt-msg sp-${x.who}` }, x.text)].filter((n): n is HTMLDivElement => !!n);
           }),
           meet ? h('div', { class: 'sp-dt-meet' }, icon('calendar', 14), ` 约好了：${meet.t !== undefined ? meetRelation(meet.t, nowM) : meet.when} · ${meet.where}${meet.at === m.meet?.at ? '' : ' · 正文里'}`) : null,
-          met ? h('div', { class: 'sp-dt-meet' }, icon('heart', 14), ' 正文里你们已经见过面了') : null,
+          met ? h('div', { class: 'sp-dt-meet' }, icon('heart', 14), ` 正文里你们已经见过面了${p.person && app.state?.people[p.person] ? `（是${app.state.people[p.person]!.name}）` : ''}`) : null,
           phone.settings.airplane && !m.ended && !busy && m.msgs.at(-1)?.who === 'me' ? h('button', { class: 'sp-btn-small sp-dt-askreply', onclick: () => void app.datingReply(id) }, '飞行模式中 · 让 TA 回复') : null,
           busy ? h('div', { class: 'sp-dt-msg sp-them sp-typing' }, '…') : null,
           m.ended ? h('div', { class: 'sp-dt-ended' }, m.ended === 'them' ? '对方取消了配对' : '你取消了配对') : null,

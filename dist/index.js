@@ -3103,6 +3103,14 @@ function matchRevealed(a, chat, m) {
 function matchMet(a, chat, m) {
   return !!chat && !!datingStory(a, chat).get(m.id)?.met;
 }
+function meetDue(a, chat, now2) {
+  const d = a.dating;
+  if (!d?.me) return false;
+  return d.matches.some((m) => {
+    const t = matchMeet(a, chat, m)?.t;
+    return !m.ended && t !== void 0 && now2 >= t - 6 * 60 && now2 <= t + 3 * 60 && !matchMet(a, chat, m);
+  });
+}
 function datingStoryLines(a, chat, now2, rel) {
   const d = a.dating;
   if (!d?.me) return [];
@@ -19238,7 +19246,7 @@ ${chat.join("\n")}` : ""].filter(Boolean).join("\n") });
             return [gap ? h("div", { class: "sp-dt-time" }, chatTimeLabel(x.st, nowM)) : null, h("div", { class: `sp-dt-msg sp-${x.who}` }, x.text)].filter((n) => !!n);
           }),
           meet ? h("div", { class: "sp-dt-meet" }, icon("calendar", 14), ` 约好了：${meet.t !== void 0 ? meetRelation(meet.t, nowM) : meet.when} · ${meet.where}${meet.at === m.meet?.at ? "" : " · 正文里"}`) : null,
-          met ? h("div", { class: "sp-dt-meet" }, icon("heart", 14), " 正文里你们已经见过面了") : null,
+          met ? h("div", { class: "sp-dt-meet" }, icon("heart", 14), ` 正文里你们已经见过面了${p.person && app.state?.people[p.person] ? `（是${app.state.people[p.person].name}）` : ""}`) : null,
           phone.settings.airplane && !m.ended && !busy && m.msgs.at(-1)?.who === "me" ? h("button", { class: "sp-btn-small sp-dt-askreply", onclick: () => void app.datingReply(id) }, "飞行模式中 · 让 TA 回复") : null,
           busy ? h("div", { class: "sp-dt-msg sp-them sp-typing" }, "…") : null,
           m.ended ? h("div", { class: "sp-dt-ended" }, m.ended === "them" ? "对方取消了配对" : "你取消了配对") : null
@@ -23304,7 +23312,12 @@ var PhoneApp = class _PhoneApp {
 ${reply}`);
     const timePassed = TIME_WORDS.test(reply);
     this.sinceUpdate += 1;
-    const waitingStory = [...this.awaiting.values()].some((sc) => this.replyModeOf(sc) === "story");
+    const datingDue = !!this.state && (() => {
+      const c = chatView();
+      const t = storyNow(this.state, c);
+      return t.source !== "real" && meetDue(this.state, c, t.minutes);
+    })();
+    const waitingStory = datingDue || [...this.awaiting.values()].some((sc) => this.replyModeOf(sc) === "story");
     if ((mode === "mention" || mode === "extract") && !mentioned && !waitingStory) return;
     if (mode === "smart" && !mentioned && !timePassed && !waitingStory && this.sinceUpdate < Math.max(1, this.settings.updateEvery)) return;
     this.sinceUpdate = 0;
