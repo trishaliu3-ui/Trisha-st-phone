@@ -5,6 +5,7 @@
 import { isEventEffective, newId, type ChatView } from './archive.ts';
 import { pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import { dayIndex, parts, toMinutes } from './clock.ts';
+import { normText } from './who.ts';
 import type { Proposal } from './protocol.ts';
 import type { Archive } from './types.ts';
 
@@ -258,14 +259,75 @@ export function userRemoveCalendar(a: Archive, ctx: ApplyContext, opId: string, 
   return { ok: true, eventId: e.id, duplicate: false };
 }
 
-/** 正文里约好的事（“周六一起看比赛”）：模型换算成具体日期后提议 */
+/** 两个标题算不算同一件事：标点空白不算，一个包含另一个也算（“看电影”和“和林澈看电影”） */
+function sameTitle(x: string, y: string): boolean {
+  const a = normText(x);
+  const b = normText(y);
+  if (!a || !b) return false;
+  return a === b || (Math.min(a.length, b.length) >= 2 && (a.includes(b) || b.includes(a)));
+}
+
+/**
+ * 正文里约好的事是不是已经在日历上（或者你删过）：
+ * 同一天、标题说的是同一件事；或者同一天同一时间、有同一个人参与。
+ * 你在日历里删掉的、正文后来又提起，不再加回来（删过就是不想要）。
+ */
+export function sameCalendarItem(a: Archive, chat: ChatView, item: { title: string; date: string; time?: string; people?: string[] }): CalItem | 'removed' | null {
+  const hit = (i: { title: string; date: string; time?: string; people?: string[] }) =>
+    i.date === item.date && (sameTitle(i.title, item.title) || (!!item.time && i.time === item.time && !!item.people?.length && !!i.people?.some(x => item.people!.includes(x))));
+  const found = calendarItems(a, chat).find(hit);
+  if (found) return found;
+  const removed = new Set(a.events.filter(e => e.type === 'calendar.remove' && e.origin === 'user' && isEventEffective(a, e, chat)).map(e => String(e.payload.item)));
+  if (!removed.size) return null;
+  const gone = a.events.some(e => e.type === 'calendar.add' && removed.has(String(e.payload.item)) && isEventEffective(a, e, chat) && hit({ title: String(e.payload.title ?? ''), date: String(e.payload.date ?? ''), ...(e.payload.time ? { time: String(e.payload.time) } : {}), ...(Array.isArray(e.payload.people) ? { people: e.payload.people as string[] } : {}) }));
+  return gone ? 'removed' : null;
+}
+
+/**
+ * 正文里约好的事（“周六一起看比赛”）：模型换算成具体日期后提议。
+ * 带 item（日历里已有的那条的 ID）时是改时间、改地点：只改正文里记下的约定，你自己记的日程不动。
+ */
 export function applyCalendar(a: Archive, p: Proposal, ctx: ApplyContext, resolvePerson: (k: string | undefined) => string | undefined | 'failed'): { outcome: Outcome; eventId?: string; reason?: string } {
   const people = (p.members ?? []).map(resolvePerson).filter((x): x is string => !!x && x !== 'failed');
+  const itemId = String((p as { item?: unknown }).item ?? '').trim();
+  const origin = p.origin === 'extracted' ? 'extracted' : 'npc_initiative';
+  if (itemId) {
+    const old = calendarItems(a, ctx.chat).find(i => i.id === itemId);
+    if (!old) return { outcome: 'rejected', reason: '日历里没有这一条' };
+    if (old.from !== 'story') return { outcome: 'rejected', reason: '这是{{user}}自己记的日程，只有{{user}}能改' };
+    const payload = cleanItem({
+      item: old.id,
+      title: p.title ?? old.title,
+      date: p.date ?? old.date,
+      ...((p.time ?? old.time) ? { time: p.time ?? old.time } : {}),
+      ...((p.place ?? old.place) ? { place: p.place ?? old.place } : {}),
+      ...((p.note ?? old.note) ? { note: p.note ?? old.note } : {}),
+      kind: old.kind,
+      ...(old.repeat !== 'none' ? { repeat: old.repeat } : {}),
+      people: people.length ? people : (old.people ?? []),
+    });
+    if (typeof payload === 'string') return { outcome: 'rejected', reason: payload };
+    if (payload.title === old.title && payload.date === old.date && (payload.time ?? '') === (old.time ?? '') && (payload.place ?? '') === (old.place ?? '') && (payload.note ?? '') === (old.note ?? '')) return { outcome: 'noop', reason: '没有变化' };
+    const e = pushEvent(a, ctx, { type: 'calendar.add', origin, actor: 'system', payload: { ...payload, changed: true } });
+    return { outcome: 'committed', eventId: e.id };
+  }
   const payload = cleanItem({ title: p.title ?? p.name ?? '', date: p.date ?? '', ...(p.time ? { time: p.time } : {}), ...(p.place ? { place: p.place } : {}), ...(p.note ? { note: p.note } : {}), kind: 'plan', people });
   if (typeof payload === 'string') return { outcome: 'rejected', reason: payload };
-  const dup = calendarItems(a, ctx.chat).find(i => i.title === payload.title && i.date === payload.date);
+  const dup = sameCalendarItem(a, ctx.chat, { title: String(payload.title), date: String(payload.date), ...(payload.time ? { time: String(payload.time) } : {}), people });
+  if (dup === 'removed') return { outcome: 'noop', reason: '{{user}}从日历里删过这一条' };
   if (dup) return { outcome: 'noop', reason: '已经记在日历上了' };
-  const e = pushEvent(a, ctx, { type: 'calendar.add', origin: p.origin === 'extracted' ? 'extracted' : 'npc_initiative', actor: 'system', payload });
+  const e = pushEvent(a, ctx, { type: 'calendar.add', origin, actor: 'system', payload });
+  return { outcome: 'committed', eventId: e.id };
+}
+
+/** 正文里约好的事取消了：只取消正文里记下的约定，你自己记的日程不动 */
+export function applyCalendarCancel(a: Archive, p: Proposal, ctx: ApplyContext): { outcome: Outcome; eventId?: string; reason?: string } {
+  if (p.origin !== 'extracted') return { outcome: 'rejected', reason: '只有正文里写明取消了，才从日历上划掉' };
+  const itemId = String((p as { item?: unknown }).item ?? '').trim();
+  const old = calendarItems(a, ctx.chat).find(i => i.id === itemId);
+  if (!old) return { outcome: 'noop', reason: '日历里没有这一条' };
+  if (old.from !== 'story') return { outcome: 'rejected', reason: '这是{{user}}自己记的日程，只有{{user}}能删' };
+  const e = pushEvent(a, ctx, { type: 'calendar.remove', origin: 'extracted', actor: 'system', payload: { item: old.id } });
   return { outcome: 'committed', eventId: e.id };
 }
 

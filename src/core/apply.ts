@@ -9,7 +9,7 @@ import type { Archive, Contact, Conversation, EventSource, EventStatus, MsgKind,
 import { cleanShare, richFromProposal, richPayload, voiceSeconds, type StickerDef } from './wechat.ts';
 import { applyEvolve } from './persona.ts';
 import { applyClock, dmReadState, storyNow, timeline } from './clock.ts';
-import { applyCalendar } from './calendar.ts';
+import { applyCalendar, applyCalendarCancel } from './calendar.ts';
 import { applySquare, type SquareBatch } from './square.ts';
 import { applyShop } from './shop.ts';
 import { applyMail } from './mail.ts';
@@ -506,6 +506,11 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
 
       case 'calendar.add': {
         const r = applyCalendar(a, p, ctx, resolvePerson);
+        return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      }
+
+      case 'calendar.remove': {
+        const r = applyCalendarCancel(a, p, ctx);
         return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
       }
 

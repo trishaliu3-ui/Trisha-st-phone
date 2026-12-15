@@ -2144,13 +2144,60 @@ function userRemoveCalendar(a, ctx2, opId, itemId) {
   const e = pushEvent(a, { ...ctx2, source: { ...ctx2.source, anchor: null } }, { type: "calendar.remove", origin: "user", actor: "user", payload: { item: itemId }, opId });
   return { ok: true, eventId: e.id, duplicate: false };
 }
+function sameTitle(x, y) {
+  const a = normText(x);
+  const b = normText(y);
+  if (!a || !b) return false;
+  return a === b || Math.min(a.length, b.length) >= 2 && (a.includes(b) || b.includes(a));
+}
+function sameCalendarItem(a, chat, item) {
+  const hit = (i) => i.date === item.date && (sameTitle(i.title, item.title) || !!item.time && i.time === item.time && !!item.people?.length && !!i.people?.some((x) => item.people.includes(x)));
+  const found = calendarItems(a, chat).find(hit);
+  if (found) return found;
+  const removed = new Set(a.events.filter((e) => e.type === "calendar.remove" && e.origin === "user" && isEventEffective(a, e, chat)).map((e) => String(e.payload.item)));
+  if (!removed.size) return null;
+  const gone = a.events.some((e) => e.type === "calendar.add" && removed.has(String(e.payload.item)) && isEventEffective(a, e, chat) && hit({ title: String(e.payload.title ?? ""), date: String(e.payload.date ?? ""), ...e.payload.time ? { time: String(e.payload.time) } : {}, ...Array.isArray(e.payload.people) ? { people: e.payload.people } : {} }));
+  return gone ? "removed" : null;
+}
 function applyCalendar(a, p, ctx2, resolvePerson) {
   const people = (p.members ?? []).map(resolvePerson).filter((x) => !!x && x !== "failed");
+  const itemId = String(p.item ?? "").trim();
+  const origin = p.origin === "extracted" ? "extracted" : "npc_initiative";
+  if (itemId) {
+    const old = calendarItems(a, ctx2.chat).find((i) => i.id === itemId);
+    if (!old) return { outcome: "rejected", reason: "日历里没有这一条" };
+    if (old.from !== "story") return { outcome: "rejected", reason: "这是{{user}}自己记的日程，只有{{user}}能改" };
+    const payload2 = cleanItem({
+      item: old.id,
+      title: p.title ?? old.title,
+      date: p.date ?? old.date,
+      ...p.time ?? old.time ? { time: p.time ?? old.time } : {},
+      ...p.place ?? old.place ? { place: p.place ?? old.place } : {},
+      ...p.note ?? old.note ? { note: p.note ?? old.note } : {},
+      kind: old.kind,
+      ...old.repeat !== "none" ? { repeat: old.repeat } : {},
+      people: people.length ? people : old.people ?? []
+    });
+    if (typeof payload2 === "string") return { outcome: "rejected", reason: payload2 };
+    if (payload2.title === old.title && payload2.date === old.date && (payload2.time ?? "") === (old.time ?? "") && (payload2.place ?? "") === (old.place ?? "") && (payload2.note ?? "") === (old.note ?? "")) return { outcome: "noop", reason: "没有变化" };
+    const e2 = pushEvent(a, ctx2, { type: "calendar.add", origin, actor: "system", payload: { ...payload2, changed: true } });
+    return { outcome: "committed", eventId: e2.id };
+  }
   const payload = cleanItem({ title: p.title ?? p.name ?? "", date: p.date ?? "", ...p.time ? { time: p.time } : {}, ...p.place ? { place: p.place } : {}, ...p.note ? { note: p.note } : {}, kind: "plan", people });
   if (typeof payload === "string") return { outcome: "rejected", reason: payload };
-  const dup4 = calendarItems(a, ctx2.chat).find((i) => i.title === payload.title && i.date === payload.date);
+  const dup4 = sameCalendarItem(a, ctx2.chat, { title: String(payload.title), date: String(payload.date), ...payload.time ? { time: String(payload.time) } : {}, people });
+  if (dup4 === "removed") return { outcome: "noop", reason: "{{user}}从日历里删过这一条" };
   if (dup4) return { outcome: "noop", reason: "已经记在日历上了" };
-  const e = pushEvent(a, ctx2, { type: "calendar.add", origin: p.origin === "extracted" ? "extracted" : "npc_initiative", actor: "system", payload });
+  const e = pushEvent(a, ctx2, { type: "calendar.add", origin, actor: "system", payload });
+  return { outcome: "committed", eventId: e.id };
+}
+function applyCalendarCancel(a, p, ctx2) {
+  if (p.origin !== "extracted") return { outcome: "rejected", reason: "只有正文里写明取消了，才从日历上划掉" };
+  const itemId = String(p.item ?? "").trim();
+  const old = calendarItems(a, ctx2.chat).find((i) => i.id === itemId);
+  if (!old) return { outcome: "noop", reason: "日历里没有这一条" };
+  if (old.from !== "story") return { outcome: "rejected", reason: "这是{{user}}自己记的日程，只有{{user}}能删" };
+  const e = pushEvent(a, ctx2, { type: "calendar.remove", origin: "extracted", actor: "system", payload: { item: old.id } });
   return { outcome: "committed", eventId: e.id };
 }
 var hm = (t) => {
@@ -3333,7 +3380,7 @@ function describeEvent(a, e, opts = {}) {
     case "call.log":
       return describeCall(callFromEvent(e), (id) => who(a, id));
     case "calendar.add":
-      return `日历记下：${String(e.payload.date ?? "")}${e.payload.time ? ` ${String(e.payload.time)}` : ""} ${String(e.payload.title ?? "")}`;
+      return `${e.payload.changed ? "日历上的约定改到" : "日历记下"}：${String(e.payload.date ?? "")}${e.payload.time ? ` ${String(e.payload.time)}` : ""} ${String(e.payload.title ?? "")}`;
     default:
       return "";
   }
@@ -3353,14 +3400,14 @@ function describeNow(t, a, chat) {
   return `${t.label ? `${t.label}（约 ` : ""}${p.y}年${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}${t.label ? "）" : ""}${l ? ` 农历${l.month}${l.day}` : ""} ${timeStr(p)}${t.city && !(t.place ?? "").includes(t.city) ? `，城市：${t.city}` : ""}${t.place ? `，地点：${t.place}` : ""}${wl ? `
 天气（${t.weather ? "正文写的" : "手机上的天气预报，正文没写时就是这样"}）：${wl}` : t.weather ? `，天气：${t.weather}` : ""}`;
 }
-function upcomingLines(a, chat, now2, days, real) {
+function upcomingLines(a, chat, now2, days, real, ids = false) {
   if (now2.source === "real") return [];
   return upcoming(a, chat, now2.minutes, days, { real }).map((u) => {
     const p = parts(u.minutes);
     const when = u.inDays === 0 ? "今天" : u.inDays === 1 ? "明天" : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
     const it = u.item;
     const with_ = it.people?.length ? `，和 ${it.people.map((x) => displayName(a, x)).join("、")}` : "";
-    return `${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.repeat && it.repeat !== "none" ? `（${it.repeat === "weekly" ? "每周" : it.repeat === "monthly" ? "每月" : "每年"}重复）` : "（一次性）"}${it.from === "user" ? "（{{user}} 自己记的，只有 {{user}} 知道，除非告诉过别人）" : ""}${it.note ? `（${it.note}）` : ""}`;
+    return `${ids && it.from === "story" ? `[${it.id}] ` : ""}${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.repeat && it.repeat !== "none" ? `（${it.repeat === "weekly" ? "每周" : it.repeat === "monthly" ? "每月" : "每年"}重复）` : "（一次性）"}${it.from === "user" ? "（{{user}} 自己记的，只有 {{user}} 知道，除非告诉过别人）" : ""}${it.note ? `（${it.note}）` : ""}`;
   });
 }
 var PRIVACY_LINE = "隐私：手机里的内容默认只有当事人知道。私聊只有双方知道，群聊只有群成员知道；{{user}} 自己的购物、账单、日历、听歌、相册、备忘录、匿名账号和约会软件只有 {{user}} 知道。除非 {{user}} 分享过、当面说过或让人看到了手机，其他人物不会知道。别人瞄到屏幕、偷看手机、看到弹出的通知、听到电话的片段，只知道看到、听到的那几个字，不知道前因后果、是谁的完整对话、之前聊了什么；可以按性格猜、试探、问或者误会，但猜的不一定对，不能说出没看到的内容。";
@@ -3468,7 +3515,7 @@ var UPDATE_RULES = [
   { need: "always", text: `人物可以用 pat 拍一拍（target 填 "user" 或人物 ID，群里加 group），也可以用 msg.recall 撤回自己刚发的消息（refers 填消息 ID），但都要符合性格，不要频繁使用。看到{{user}}撤回的消息，人物可以按是否看到来反应。`, ex: [`{"ref":"y1","type":"pat","origin":"npc_initiative","actor":"<人物ID>","target":"user"}`, `{"ref":"z1","type":"msg.recall","origin":"npc_initiative","actor":"<人物ID>","refers":"<自己发的消息ID>"}`] },
   { need: ["reply"], text: `人设变化：当剧情（含下方长期记忆）显示某人对{{user}}的态度、关系、性格或说话方式已经发生了**持续的**明显变化（不是一时情绪），用 person.evolve 更新人设：person.summary 写新的完整人设（保留仍然成立的部分），person.speechStyle 写新的说话习惯（没变就省略），basis 写剧情依据。不要频繁改，没有变化就不要提。`, ex: [`{"ref":"e1","type":"person.evolve","origin":"npc_initiative","actor":"<人物ID>","person":{"summary":"新的完整人设","speechStyle":"新的说话习惯（可省略）"},"basis":"剧情依据"}`] },
   { need: ["reply"], text: `更新时间：reply 模式下，如果正文让日期、时间、地点或天气明显变了，用 clock.set 更新（date 写 YYYY-MM-DD，time 写 HH:mm，只写能确定的部分；架空历法可以另写 label 原文；place 具体在哪儿，city 所在城市——只写城市或地区名，例如“杭州”，架空世界写城名，没换城市就不写；weather 天气）。剧情时间未知时，从正文推断一个合理的时间。没有变化就不要提。`, ex: [`{"ref":"k1","type":"clock.set","origin":"extracted","date":"<YYYY-MM-DD>","time":"<HH:mm>","place":"<具体地点>","city":"<所在城市>","weather":"<天气>","basis":"<正文依据>"}`] },
-  { need: ["reply"], text: `日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。`, ex: [`{"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"<YYYY-MM-DD>","time":"<HH:mm，可省略>","members":["<人物ID>"]}`] },
+  { need: ["reply"], text: `日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、place、note，members 填参与的人物 ID。正文里改了日历上已有约定（带 [ID] 的那几条）的时间或地点，用 calendar.add 加 item 写那条的 ID，只写变了的字段；约定取消了用 calendar.remove 加 item。临近的节日、生日、约定，人物可以自然地提起或准备。`, ex: [`{"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"<YYYY-MM-DD>","time":"<HH:mm，可省略>","members":["<人物ID>"]}`, `{"ref":"a2","type":"calendar.add","origin":"extracted","item":"<日历里那条的ID>","date":"<改到哪天>","time":"<改到几点>"}`] },
   { need: ["reply-wallet"], text: `正文里明确写到{{user}}自己花的钱，用 origin "extracted"、actor "user" 记（{{user}}在手机里确认后才扣钱）：网购、下单、买礼物用 shop.order（item.name；price、qty 正文写了才填；送人写 to）；店里、路上付的钱用 wallet.pay（payee 付给谁，amount，cat 选 餐饮/交通/购物/娱乐/学习/日用/人情/其他）。`, ex: [`{"ref":"o1","type":"shop.order","origin":"extracted","actor":"user","item":{"name":"<买的东西>","price":"<正文写了才填>"}}`, `{"ref":"o2","type":"wallet.pay","origin":"extracted","actor":"user","payee":"<付给谁>","amount":"<金额>","cat":"餐饮"}`] },
   { need: "always", text: `给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5；买的是好物里的商品时写 item.ref 商品 ID 就行），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。`, ex: [`{"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":"<几天送到>"},"note":"<附言，可省略>","basis":"<正文依据>"}`] },
   { need: "always", text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
@@ -3552,7 +3599,7 @@ function buildUpdatePrompt(a, chat, input) {
 信的内容：
 ${input.mailArrived.text}` : input.callMissed && input.scopePersonId ? `任务：{{user}} 刚才给 ${displayName(a, input.scopePersonId)} 打电话，TA 没接到。${input.callMissed}
 TA 什么时候看到未接来电、要不要回，按 TA 此刻的状态、性格和两人的关系来：可以回个电话（call.ring，第一句要接得上“刚才没接到”），可以发条消息，也可以暂时不理。` : input.nudge && input.scopePersonId ? `任务：${input.nudge}按 TA 的性格、两人现在的关系和此刻的时间决定说什么（可以很短、很敷衍，也可以认真回）；不要假装一直在线。` : input.nudge && input.scopeGroupId ? `任务：${input.nudge}判断群里此刻谁会接话、说什么（可以只有一个人回，也可以没人回）；不要假装大家一直在线。` : input.giftArrived && input.scopePersonId ? `任务：{{user}} 送给 ${displayName(a, input.scopePersonId)} 的礼物刚刚送到了：${input.giftArrived}。按 TA 的性格、两人现在的关系和 TA 此刻的状态，判断 TA 会不会发消息、说什么。用 TA 平时说话的方式自然回应，不要套固定反应（比如每次都嘴硬、每次都很感动）；也可以先不回。匿名送的，TA 不知道是谁送的。` : input.scopePersonId && pendingRequests.some((r) => r.to === input.scopePersonId) ? `任务：{{user}} 刚向 ${displayName(a, input.scopePersonId)} 发了好友申请。按人设和两人的关系判断对方此刻会不会通过（也可以暂时不处理），通过的话可以顺便发一句话。` : `任务：{{user}} 刚在手机上给 ${input.scopePersonId ? displayName(a, input.scopePersonId) : "对方"} 发了消息${pendingToNpc.some((t) => t.to === input.scopePersonId) ? "（其中有待领取的转账）" : ""}。判断对方此刻是否会回复、回复什么（可以不回、晚点回，或只回一两句），符合人设和当前状态。`;
-  const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true);
+  const soon = upcomingLines(a, chat, tl.now, 14, input.festivals ?? true, true);
   const sections = [
     `【隐私】下面每一段都写了谁知道。人物只能用 TA 自己知道的内容：A 不会知道 {{user}} 和 B 的私聊、通话、信件和礼物；{{user}} 的购物、账单、日历、听歌、约会软件、匿名账号只有 {{user}} 知道，除非 {{user}} 分享过或在剧情里说过。`,
     `【当前剧情时间】
@@ -4233,6 +4280,10 @@ function applyProposals(a, proposals, ctx2) {
       }
       case "calendar.add": {
         const r = applyCalendar(a, p, ctx2, resolvePerson);
+        return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
+      }
+      case "calendar.remove": {
+        const r = applyCalendarCancel(a, p, ctx2);
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
       }
       case "music.like": {
@@ -5179,6 +5230,7 @@ var TYPE_WORD = {
   "wallet.pay": "付款",
   "clock.set": "改剧情时间",
   "calendar.add": "记日历",
+  "calendar.remove": "划掉日程",
   "person.evolve": "改人设",
   "dm.read": "已读",
   "pat": "拍一拍",
