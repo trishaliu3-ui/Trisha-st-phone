@@ -1143,9 +1143,9 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       const g = gid ? groupStates(a, ctx2.chat).get(gid) : void 0;
       if (!g) return { outcome: "rejected", reason: "群聊不存在" };
       if (!g.userIn) return { outcome: "rejected", reason: "{{user}} 已不在这个群里，收不到新消息" };
-      const rich = richFromProposal(p.content, ctx2.stickers, (sh) => resolveShare(a, ctx2.chat, sh, ctx2.shareCatalog));
-      const text = rich?.text ?? "";
-      if (!rich || !text) return { outcome: "needs_info", reason: p.missing || "缺少消息内容" };
+      const rich2 = richFromProposal(p.content, ctx2.stickers, (sh) => resolveShare(a, ctx2.chat, sh, ctx2.shareCatalog));
+      const text = rich2?.text ?? "";
+      if (!rich2 || !text) return { outcome: "needs_info", reason: p.missing || "缺少消息内容" };
       if (text.length > MAX_TEXT) return { outcome: "rejected", reason: `消息超过 ${MAX_TEXT} 字` };
       if (counters.messages() >= ctx2.limits.maxMessages && !(p.__part > 1)) return { outcome: "rejected", reason: "超过本轮消息上限" };
       let actor;
@@ -1164,7 +1164,7 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
         actor = pid;
       }
       const replyTo = p.replyTo && a.events.some((e) => e.id === p.replyTo && e.type === "group.send" && e.payload.group === gid) ? p.replyTo : void 0;
-      const ev = pushEvent(a, ctx2, { type: "group.send", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, ...richPayload(rich), ...replyTo ? { replyTo } : {} } });
+      const ev = pushEvent(a, ctx2, { type: "group.send", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, ...richPayload(rich2), ...replyTo ? { replyTo } : {} } });
       const conv = ensureGroupConv(a, gid);
       conv.hidden = false;
       if (actor === "user") conv.readSeq = ev.seq;
@@ -1619,13 +1619,14 @@ function squareState(a, chat, opts = {}) {
           st.trends = topics;
           break;
         }
-        for (const t of topics) {
+        const top = Math.max(st.trends[0]?.heat ?? 0, ...st.trends.map((x) => x.heat), 0);
+        const base2 = Math.max(top + 1, 1e5);
+        topics.forEach((t, i) => {
           const old = st.trends.findIndex((x) => normText(x.tag) === normText(t.tag));
-          const top = st.trends[0]?.heat ?? 0;
-          const item = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old].heat : Math.max(top + 1, 1e5)) };
+          const item = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old].heat : base2 + (topics.length - i)) };
           if (old >= 0) st.trends.splice(old, 1);
           st.trends.push(item);
-        }
+        });
         st.trends.sort((x, y) => y.heat - x.heat);
         st.trends = st.trends.slice(0, 20);
         break;
@@ -3013,8 +3014,8 @@ function styleProblem(text, recent, kind = "chat", chatMax = 160, persona) {
   if (t.length >= 6 && recent.some((r) => similarity(r, t) >= 0.8)) return "和这个人最近说过的话几乎一样（重复）";
   const ban = [...CLICHES, ...extraBans].find((w) => t.includes(w));
   if (ban) return `用了套路说法「${ban}」`;
-  const head = t.replace(/[\s\p{P}]/gu, "").slice(0, 3);
-  if (kind === "chat" && head.length === 3 && recent.slice(0, 5).filter((r) => r.replace(/[\s\p{P}]/gu, "").startsWith(head)).length >= 2) return `开头又是「${head}」（重复的开场）`;
+  const head2 = t.replace(/[\s\p{P}]/gu, "").slice(0, 3);
+  if (kind === "chat" && head2.length === 3 && recent.slice(0, 5).filter((r) => r.replace(/[\s\p{P}]/gu, "").startsWith(head2)).length >= 2) return `开头又是「${head2}」（重复的开场）`;
   return null;
 }
 function overused(recent) {
@@ -3926,8 +3927,8 @@ function buildUpdatePrompt(a, chat, input) {
     const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
-    const num3 = strange ? strangerNumber(a, chat, conv.personId) : "";
-    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道${strange ? `；陌生人对话，TA 不在{{user}}的通讯录里${num3 ? `，{{user}}手机上显示的是号码 ${num3}` : ""}` : ""}）`);
+    const num4 = strange ? strangerNumber(a, chat, conv.personId) : "";
+    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道${strange ? `；陌生人对话，TA 不在{{user}}的通讯录里${num4 ? `，{{user}}手机上显示的是号码 ${num4}` : ""}` : ""}）`);
     for (const e of msgs) recentDm3.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
   }
   const groupLines = [];
@@ -4550,9 +4551,9 @@ function applyProposals(a, proposals, ctx2) {
           }
           return done("needs_info", { reason: "提到了过去发送的消息，但找不到对应记录" });
         }
-        const rich = richFromProposal(p.content, ctx2.stickers, (sh) => resolveShare(a, ctx2.chat, sh, ctx2.shareCatalog));
-        const text = rich?.text ?? "";
-        if (!rich || !text) return done("needs_info", { reason: p.missing || "缺少消息内容" });
+        const rich2 = richFromProposal(p.content, ctx2.stickers, (sh) => resolveShare(a, ctx2.chat, sh, ctx2.shareCatalog));
+        const text = rich2?.text ?? "";
+        if (!rich2 || !text) return done("needs_info", { reason: p.missing || "缺少消息内容" });
         if (text.length > MAX_TEXT) return done("rejected", { reason: `消息超过 ${MAX_TEXT} 字` });
         if (messages >= ctx2.limits.maxMessages && !(p.__part > 1)) return done("rejected", { reason: "超过本轮消息上限" });
         let personId;
@@ -4616,7 +4617,7 @@ function applyProposals(a, proposals, ctx2) {
             type: "dm.send",
             origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
             actor,
-            payload: { to: "user", ...richPayload(rich), ...sms ? { via: "sms" } : {}, ...stranger ? { stranger: true } : {}, waitFor },
+            payload: { to: "user", ...richPayload(rich2), ...sms ? { via: "sms" } : {}, ...stranger ? { stranger: true } : {}, waitFor },
             status: "needs_info",
             reason: "等你确认自己那句以后再显示"
           });
@@ -4630,7 +4631,7 @@ function applyProposals(a, proposals, ctx2) {
           actor,
           payload: {
             ...actor === "user" ? { to: personId } : { to: "user" },
-            ...richPayload(rich),
+            ...richPayload(rich2),
             ...dmReply(a, p.replyTo, personId) ? { replyTo: p.replyTo } : {},
             ...sms ? { via: "sms" } : {},
             ...fromStory ? { fromStory: true } : {},
@@ -7276,9 +7277,9 @@ function parseDatabase(entries) {
     }
   }
   const headEntry = acu.find((x) => /重要角色表-表头/.test(x.title));
-  const head = headEntry ? tables(headEntry.content)[0]?.head ?? [] : [];
-  const ni = head.findIndex((h2) => /姓名|名字/.test(h2));
-  const ri = head.findIndex((h2) => /人际关系|关系/.test(h2));
+  const head2 = headEntry ? tables(headEntry.content)[0]?.head ?? [] : [];
+  const ni = head2.findIndex((h2) => /姓名|名字/.test(h2));
+  const ri = head2.findIndex((h2) => /人际关系|关系/.test(h2));
   if (ni >= 0 && ri >= 0)
     for (const e of acu.filter((x) => /重要角色表-\d+$/.test(x.title))) {
       const cells = e.content.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
@@ -7677,8 +7678,8 @@ async function loreEntries() {
 function isFormatEntry(e) {
   if (/^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title)) return true;
   if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
-  const head = e.content.slice(0, 300);
-  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head);
+  const head2 = e.content.slice(0, 300);
+  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head2) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head2);
 }
 function isMemoryEntry(e) {
   return /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
@@ -8963,23 +8964,23 @@ function decoGeometry(t, W, H, Wf) {
   const k = Math.max(0.4, Math.min(2.2, t.earScale || 1));
   const cx = W / 2;
   const out = { protrude: 0 };
-  let head;
+  let head2;
   if (t.plushHead) {
     const hw = Wf * 0.8;
     const hh = hw * 0.66;
-    head = { x: cx - hw / 2, y: -hh * 0.7, w: hw, h: hh };
-    out.head = head;
+    head2 = { x: cx - hw / 2, y: -hh * 0.7, w: hw, h: hh };
+    out.head = head2;
   }
   const d = Wf * 0.3 * k;
   if (t.caseEars === "bear") {
-    const y = head ? head.y - d * 0.32 : -d * 0.62;
-    const off = head ? head.w * 0.36 : cx - Wf * 0.22;
+    const y = head2 ? head2.y - d * 0.32 : -d * 0.62;
+    const off = head2 ? head2.w * 0.36 : cx - Wf * 0.22;
     out.earL = { x: cx - off - d / 2, y, w: d, h: d };
     out.earR = { x: cx + off - d / 2, y, w: d, h: d };
   } else if (t.caseEars === "cat") {
     const s = d * 0.78;
-    const y = head ? head.y - s * 0.32 : -s * 0.55;
-    const off = head ? head.w * 0.3 : cx - Wf * 0.22;
+    const y = head2 ? head2.y - s * 0.32 : -s * 0.55;
+    const off = head2 ? head2.w * 0.3 : cx - Wf * 0.22;
     out.earL = { x: cx - off - s / 2, y, w: s, h: s, rot: -12 };
     out.earR = { x: cx + off - s / 2, y, w: s, h: s, rot: 12 };
   } else if (t.caseEars === "dog") {
@@ -8999,8 +9000,8 @@ function decoGeometry(t, W, H, Wf) {
   } else if (t.caseEars === "bunny") {
     const w = d * 0.46;
     const hgt = d * 1.45;
-    const y = head ? head.y - hgt * 0.78 : -hgt * 0.86;
-    const off = head ? head.w * 0.17 : Wf * 0.17;
+    const y = head2 ? head2.y - hgt * 0.78 : -hgt * 0.86;
+    const off = head2 ? head2.w * 0.17 : Wf * 0.17;
     out.earL = { x: cx - off - w / 2, y, w, h: hgt, rot: -9 };
     out.earR = { x: cx + off - w / 2, y, w, h: hgt, rot: 9 };
   }
@@ -10368,8 +10369,8 @@ function parseTxt(buf, fileName) {
   const g = guessTitle(fileName);
   const top = text.slice(0, 500);
   const t = /^\s*《([^》\n]{1,40})》/.exec(top)?.[1];
-  const head = /作者[：:]\s*([^\n]{1,20})/.exec(top);
-  return { title: t?.trim() || g.title, author: head?.[1]?.trim() || g.author, chapters: splitChapters(text) };
+  const head2 = /作者[：:]\s*([^\n]{1,20})/.exec(top);
+  return { title: t?.trim() || g.title, author: head2?.[1]?.trim() || g.author, chapters: splitChapters(text) };
 }
 function readZip2(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -11052,7 +11053,7 @@ function paintInline(textEl, lines, isUser, align) {
   if (!lines.length) return 0;
   const byRaw = new Map(lines.map((l) => [norm(l.raw), l]));
   let painted = 0;
-  const containers = [textEl, ...Array.from(textEl.querySelectorAll("p, div, li, blockquote"))].filter((el2) => !el2.closest(`.${WRAP}`));
+  const containers = [textEl, ...Array.from(textEl.querySelectorAll("p, div, li, blockquote"))].filter((el2) => !el2.closest(`.${WRAP}, .stphone-scard`));
   for (const el2 of containers) {
     const runs = runsOf(el2);
     let group = [];
@@ -11105,6 +11106,378 @@ function paintInline(textEl, lines, isUser, align) {
   return painted;
 }
 
+// src/core/story-cards.ts
+var STORY_CARD_TYPES = ["sq.post", "sq.trend", "sq.dm", "moment.comment", "call.log", "mail.send", "calendar.add", "game.result", "dating.story"];
+var clip = (s, n) => Array.from(s).length > n ? `${Array.from(s).slice(0, n).join("")}…` : s;
+var CALL_RESULT = { done: "已接通", missed: "未接", declined: "被挂断", cancelled: "已取消", unreachable: "打不通" };
+function storyCardEvents(a, view, anchor) {
+  const revoked = idSet(a.revokedEvents);
+  const deleted = idSet(a.deletedEvents);
+  return a.events.filter(
+    (e) => STORY_CARD_TYPES.includes(e.type) && e.source.kind === "reply" && e.source.anchor?.mid === anchor.mid && e.source.anchor?.swipe === anchor.swipe && e.status === "committed" && !revoked.has(e.id) && !deleted.has(e.id) && isAnchorActive(e.source.anchor, view)
+  );
+}
+function storyCards(a, view, anchor, sq) {
+  const events = storyCardEvents(a, view, anchor);
+  if (!events.length) return [];
+  const needSq = events.some((e) => e.type.startsWith("sq."));
+  const st = needSq ? typeof sq === "function" ? sq() : sq ?? squareState(a, view) : void 0;
+  const out = [];
+  const dmCards = /* @__PURE__ */ new Map();
+  const comCards = /* @__PURE__ */ new Map();
+  let trend;
+  const moments = events.some((e) => e.type === "moment.comment") ? momentStates(a, view) : [];
+  for (const e of events) {
+    const p = e.payload;
+    switch (e.type) {
+      case "sq.post": {
+        if (!st) break;
+        const post = st.posts.get(e.id);
+        if (!post) break;
+        const parent = post.replyTo ? st.posts.get(post.replyTo) : void 0;
+        out.push({
+          kind: "sq.post",
+          ids: [e.id],
+          name: sqName(a, st, e.actor),
+          handle: sqHandle(a, st, e.actor),
+          text: post.text,
+          ...post.trans ? { trans: post.trans } : {},
+          ...post.image ? { image: post.image } : {},
+          likes: likeCount(post),
+          reposts: repostCount(post),
+          mine: e.actor === "user",
+          ...parent ? { replyTo: sqName(a, st, parent.author) } : {},
+          match: [post.text]
+        });
+        break;
+      }
+      case "sq.trend": {
+        if (!st) break;
+        const topics = (Array.isArray(p.topics) ? p.topics : []).map((t) => String(t.tag ?? "")).filter(Boolean);
+        if (e.origin !== "extracted") break;
+        trend ??= { kind: "sq.trend", ids: [], items: [], match: [] };
+        trend.ids.push(e.id);
+        for (const tag of topics) {
+          const rank = st.trends.findIndex((t2) => normText(t2.tag) === normText(tag));
+          if (rank < 0 || trend.items.some((i) => normText(i.tag) === normText(tag))) continue;
+          const t = st.trends[rank];
+          trend.items.push({ rank: rank + 1, tag: t.tag, heat: t.heat, desc: t.desc });
+          trend.match.push(t.tag);
+        }
+        break;
+      }
+      case "sq.dm": {
+        if (!st) break;
+        const other = e.actor === "user" ? String(p.to) : e.actor;
+        const text = String(p.text ?? p.content?.text ?? "");
+        if (!text) break;
+        let c = dmCards.get(other);
+        if (!c) {
+          c = { kind: "sq.dm", ids: [], name: sqName(a, st, other), lines: [], match: [] };
+          dmCards.set(other, c);
+          out.push(c);
+        }
+        c.ids.push(e.id);
+        c.lines.push({ mine: e.actor === "user", text });
+        c.match.push(text);
+        break;
+      }
+      case "moment.comment": {
+        const m = moments.find((x) => x.id === String(p.post));
+        const text = String(p.text ?? "");
+        if (!m || !text) break;
+        let c = comCards.get(m.id);
+        if (!c) {
+          c = { kind: "moment.comment", ids: [], owner: displayName(a, m.actor), post: clip(m.text, 40), lines: [], match: [] };
+          comCards.set(m.id, c);
+          out.push(c);
+        }
+        c.ids.push(e.id);
+        c.lines.push({ name: displayName(a, e.actor), text });
+        c.match.push(text);
+        break;
+      }
+      case "call.log": {
+        const caller = String(p.caller ?? "user");
+        const other = caller === "user" ? String(p.with ?? "") : caller;
+        const vm = p.voicemail;
+        out.push({
+          kind: "call",
+          ids: [e.id],
+          name: displayName(a, other),
+          outgoing: caller === "user",
+          video: p.kind === "video",
+          result: CALL_RESULT[String(p.result ?? "done")] ?? "已接通",
+          secs: Math.max(0, Number(p.secs) || 0),
+          summary: String(p.summary ?? ""),
+          ...vm?.text ? { voicemail: String(vm.text) } : {},
+          match: vm?.text ? [String(vm.text)] : []
+        });
+        break;
+      }
+      case "mail.send": {
+        const ext = p.ext;
+        const from = e.actor === "user" ? displayName(a, "user") : ext?.name ? String(ext.name) : displayName(a, e.actor);
+        const to = String(p.to ?? "") === "user" ? displayName(a, "user") : ext?.name && e.actor === "user" ? String(ext.name) : displayName(a, String(p.to ?? ""));
+        const body = String(p.text ?? "");
+        out.push({ kind: "mail", ids: [e.id], from, to, subject: String(p.subject ?? ""), excerpt: clip(body.replace(/\s+/g, " ").trim(), 60), match: [body, String(p.subject ?? "")].filter(Boolean) });
+        break;
+      }
+      case "calendar.add": {
+        if (e.origin !== "extracted") break;
+        out.push({
+          kind: "calendar",
+          ids: [e.id],
+          title: String(p.title ?? ""),
+          date: String(p.date ?? ""),
+          ...p.time ? { time: String(p.time) } : {},
+          ...p.place ? { place: String(p.place) } : {},
+          match: []
+        });
+        break;
+      }
+      case "game.result": {
+        out.push({
+          kind: "game",
+          ids: [e.id],
+          name: String(p.kindName ?? GAME_INFO[p.kind]?.name ?? "小游戏"),
+          with: displayName(a, String(p.with ?? "")),
+          result: String(p.result ?? ""),
+          match: []
+        });
+        break;
+      }
+      case "dating.story": {
+        const prof = a.dating?.profiles?.find((x) => x.id === String(p.match));
+        const what = p.what === "met" ? "met" : p.what === "cancel" ? "cancel" : "meet";
+        const meet = p.meet;
+        out.push({
+          kind: "dating",
+          ids: [e.id],
+          name: prof?.nick ?? "心动上的人",
+          what,
+          ...meet?.when ? { when: String(meet.when) } : {},
+          ...meet?.where ? { place: String(meet.where) } : {},
+          match: []
+        });
+        break;
+      }
+    }
+  }
+  if (trend?.items.length) {
+    trend.items.sort((x, y) => x.rank - y.rank);
+    out.unshift(trend);
+  }
+  return out;
+}
+function leftoverLen(run, needle) {
+  const r = normText(run);
+  const n = normText(needle);
+  if (!n || !r.includes(n)) return Infinity;
+  return Array.from(r.replace(n, "").replace(/\d+/g, "").replace(/热搜|爆|热|新|沸|榜|第|广场|微博|私信|评论|朋友圈|回复/g, "")).length;
+}
+var REPLACE_SLACK = 16;
+var MIN_NEEDLE = 4;
+function placeCards(runs, cards) {
+  const used = /* @__PURE__ */ new Set();
+  const out = [];
+  cards.forEach((c, ci) => {
+    const hits = [];
+    for (const m of c.match) {
+      if (normText(m).length < 2) continue;
+      let best = -1;
+      let bestLeft = Infinity;
+      runs.forEach((r, i) => {
+        if (used.has(i)) return;
+        const left2 = leftoverLen(r, m);
+        if (left2 < bestLeft) {
+          best = i;
+          bestLeft = left2;
+        }
+      });
+      if (best >= 0 && (normText(m).length >= MIN_NEEDLE || bestLeft <= REPLACE_SLACK)) hits.push({ idx: best, left: bestLeft });
+    }
+    if (!hits.length) return;
+    hits.sort((x, y) => x.idx - y.idx);
+    const block2 = [hits[0]];
+    for (const h2 of hits.slice(1)) {
+      const prev = block2.at(-1);
+      const between = runs.slice(prev.idx + 1, h2.idx);
+      if (h2.idx === prev.idx) continue;
+      if (between.every((r) => !normText(r) || isListGlue(r))) block2.push(h2);
+      else break;
+    }
+    const start2 = block2[0].idx;
+    const end = block2.at(-1).idx;
+    const replace = block2.every((b) => b.left <= REPLACE_SLACK) && runs.slice(start2, end + 1).every((r, i) => block2.some((b) => b.idx === start2 + i) || !normText(r) || isListGlue(r));
+    for (let i = start2; i <= end; i++) used.add(i);
+    out.push({ card: ci, start: start2, end, replace });
+  });
+  return out.sort((x, y) => x.start - y.start);
+}
+function isListGlue(r) {
+  const t = normText(r).replace(/热搜榜?|广场|微博|实时|榜单|前\d+|top\d+/g, "");
+  return t.length === 0;
+}
+
+// src/ui/story-cards.ts
+var CARD = "stphone-scard";
+var HIDE = "stphone-scard-src";
+function num3(n) {
+  if (n >= 1e8) return `${(n / 1e8).toFixed(1).replace(/\.0$/, "")}亿`;
+  if (n >= 1e4) return `${(n / 1e4).toFixed(1).replace(/\.0$/, "")}万`;
+  return String(n);
+}
+function rich(text) {
+  const el2 = h("div", { class: "spr-text" });
+  let last = 0;
+  for (const m of text.matchAll(/#[^\s#＃]{1,24}#?|@[^\s@，。,.:：!！?？]{1,20}/g)) {
+    if (m.index > last) el2.append(text.slice(last, m.index));
+    el2.append(h("span", { class: "spr-tag" }, m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) el2.append(text.slice(last));
+  return el2;
+}
+function head(app, title, sub, seed) {
+  return h(
+    "div",
+    { class: "spr-head" },
+    title ? h("span", { class: "spr-av", style: { background: avatarColor(seed ?? title) } }, Array.from(title)[0] ?? "?") : null,
+    title ? h("span", { class: "spr-name" }, title) : null,
+    sub ? h("span", { class: "spr-handle" }, sub) : null,
+    h("span", { class: "spr-app" }, app)
+  );
+}
+function mmss(secs) {
+  const m = Math.floor(secs / 60);
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}` : `${m}:${String(secs % 60).padStart(2, "0")}`;
+}
+function storyCardEl(c) {
+  const box = (label, ...kids) => h("div", { class: `stphone-receipt ${CARD} spr-k-${c.kind.replace(".", "-")}`, role: "figure", "aria-label": `手机：${label}` }, ...kids);
+  switch (c.kind) {
+    case "sq.post":
+      return box(
+        `${c.name} 的广场帖子`,
+        head("广场", c.name, `@${c.handle}`),
+        c.replyTo ? h("div", { class: "spr-sub" }, `回复 ${c.replyTo}`) : null,
+        rich(c.text),
+        c.trans ? h("div", { class: "spr-sub spr-trans" }, c.trans) : null,
+        c.image ? h("div", { class: "spr-sub" }, `[图片：${c.image}]`) : null,
+        h("div", { class: "spr-foot" }, h("span", null, `转发 ${num3(c.reposts)}`), h("span", null, `赞 ${num3(c.likes)}`), h("span", { class: "spr-story" }, "正文里"))
+      );
+    case "sq.trend":
+      return box(
+        "广场热搜",
+        h("div", { class: "spr-head" }, h("span", { class: "spr-name" }, "热搜"), h("span", { class: "spr-app" }, "广场")),
+        h(
+          "div",
+          { class: "spr-trends" },
+          c.items.map(
+            (i) => h(
+              "div",
+              { class: "spr-trend" },
+              h("span", { class: `spr-rank${i.rank <= 3 ? " spr-top" : ""}` }, String(i.rank)),
+              h("div", { class: "spr-trend-main" }, h("div", { class: "spr-trend-tag" }, `#${i.tag.replace(/^#|#$/g, "")}#`), i.desc ? h("div", { class: "spr-sub" }, i.desc) : null),
+              h("span", { class: "spr-heat" }, num3(i.heat))
+            )
+          )
+        )
+      );
+    case "sq.dm":
+      return box(
+        `和 ${c.name} 的广场私信`,
+        head("广场 · 私信", c.name),
+        h("div", { class: "spr-body" }, c.lines.map((l) => h("div", { class: `spr-msg ${l.mine ? "spr-mine" : "spr-other"}` }, h("div", { class: "spr-bubble" }, l.text))))
+      );
+    case "moment.comment":
+      return box(
+        `${c.owner} 的朋友圈评论`,
+        head("朋友圈", c.owner),
+        h("div", { class: "spr-quote" }, c.post),
+        h("div", { class: "spr-comments" }, c.lines.map((l) => h("div", null, h("b", null, `${l.name}：`), l.text)))
+      );
+    case "call":
+      return box(
+        `和 ${c.name} 的通话`,
+        head("电话", c.name),
+        h(
+          "div",
+          { class: `spr-call${c.result === "已接通" ? "" : " spr-missed"}` },
+          `${c.outgoing ? "去电" : "来电"} · ${c.video ? "视频" : "语音"} · ${c.result}${c.secs ? ` · ${mmss(c.secs)}` : ""}`
+        ),
+        c.summary ? h("div", { class: "spr-sub" }, c.summary) : null,
+        c.voicemail ? h("div", { class: "spr-quote" }, `留言：${c.voicemail}`) : null
+      );
+    case "mail":
+      return box(
+        `${c.from} 的信`,
+        head("信笺", c.from, `→ ${c.to}`),
+        c.subject ? h("div", { class: "spr-mail-subject" }, c.subject) : null,
+        c.excerpt ? h("div", { class: "spr-sub" }, c.excerpt) : null
+      );
+    case "calendar":
+      return box("日历", head("日历"), h("div", { class: "spr-cal" }, h("b", null, `${c.date}${c.time ? ` ${c.time}` : ""}`), h("div", null, c.title), c.place ? h("div", { class: "spr-sub" }, c.place) : null));
+    case "game":
+      return box(`${c.name} 的结果`, head("游园会", c.name), h("div", null, `和 ${c.with}：${c.result}`));
+    case "dating": {
+      const what = c.what === "met" ? "你们见到面了" : c.what === "cancel" ? "这次的约取消了" : `约好了：${[c.when, c.place].filter(Boolean).join(" · ") || "见面"}`;
+      return box(`心动上和「${c.name}」`, head("心动", `「${c.name}」`, void 0, c.name), h("div", { class: "spr-dating" }, what));
+    }
+  }
+}
+function restoreStoryCards(textEl) {
+  delete textEl.dataset.spCards;
+  delete textEl.dataset.spCardsLeft;
+  for (const el2 of Array.from(textEl.querySelectorAll(`.${CARD}`))) el2.remove();
+  for (const s of Array.from(textEl.querySelectorAll(`.${HIDE}`))) s.replaceWith(...Array.from(s.childNodes));
+}
+function paintStoryCards(textEl, cards, align) {
+  const el0 = textEl;
+  const sig = `${align}|${JSON.stringify(cards)}`;
+  if (el0.dataset.spCards === sig) {
+    const left3 = JSON.parse(el0.dataset.spCardsLeft ?? "[]");
+    if (left3.length === cards.length || textEl.querySelector(`.${CARD}`)) return left3;
+  }
+  restoreStoryCards(textEl);
+  if (!cards.length) return [];
+  const containers = [textEl, ...Array.from(textEl.querySelectorAll("p, div, li, blockquote"))].filter((el2) => !el2.closest(`.stphone-inline, .${CARD}`));
+  const runs = containers.flatMap((el2) => runsOf(el2));
+  const places = placeCards(
+    runs.map((r) => r.text),
+    cards
+  );
+  const placed = /* @__PURE__ */ new Set();
+  for (const pl of places) {
+    const card3 = storyCardEl(cards[pl.card]);
+    card3.dataset.align = align;
+    card3.classList.add("stphone-scard-inline");
+    const block2 = runs.slice(pl.start, pl.end + 1);
+    const first = block2.find((r) => r.nodes.length)?.nodes[0];
+    if (!first?.parentNode) continue;
+    if (pl.replace) {
+      first.parentNode.insertBefore(card3, first);
+      for (const r of block2) {
+        const nodes = [...r.nodes, ...r.br ? [r.br] : []];
+        if (!nodes.length || !nodes[0].parentNode) continue;
+        const hide = h("span", { class: HIDE, hidden: true });
+        nodes[0].parentNode.insertBefore(hide, nodes[0]);
+        hide.append(...nodes);
+      }
+    } else {
+      const lastRun = block2.at(-1);
+      const after = lastRun.br ?? lastRun.nodes.at(-1);
+      if (!after?.parentNode) continue;
+      after.parentNode.insertBefore(card3, after.nextSibling);
+    }
+    placed.add(pl.card);
+  }
+  const left2 = cards.filter((_, i) => !placed.has(i));
+  el0.dataset.spCards = sig;
+  el0.dataset.spCardsLeft = JSON.stringify(left2);
+  return left2;
+}
+
 // src/ui/receipts.ts
 var HOST_CLASS = "stphone-receipt-host";
 var rerender = null;
@@ -11137,6 +11510,9 @@ function renderReceipts(app, enabled, align, inline = { mode: "auto", formats: [
   const view = s ? app.chat() : null;
   const groups = s && view ? groupStates(s, view) : /* @__PURE__ */ new Map();
   const transfers = s && view ? transferStates(s, view) : /* @__PURE__ */ new Map();
+  let sq;
+  const sqOf = () => sq ??= squareState(s, view);
+  const inPlace = inline.mode !== "off";
   for (const mes of Array.from(chatEl.querySelectorAll(".mes[mesid]"))) {
     mes.querySelector(`:scope .${HOST_CLASS}`)?.remove();
     const msg = messageAt(Number(mes.getAttribute("mesid")));
@@ -11146,14 +11522,27 @@ function renderReceipts(app, enabled, align, inline = { mode: "auto", formats: [
       if (paint && lines.length) paintInline(textEl, lines, isUser, align ?? "left");
       else restoreInline(textEl);
     }
-    if (!enabled || !s || !view) continue;
-    if (!msg?.stphone_mid || msg.is_user) continue;
+    if (!enabled || !s || !view || !msg?.stphone_mid || msg.is_user) {
+      if (textEl) restoreStoryCards(textEl);
+      continue;
+    }
     const inText = new Set(lines.map((l) => l.content.trim()));
     const anchor = { mid: String(msg.stphone_mid), swipe: Number(msg.swipe_id ?? 0) };
+    let leftCards = [];
+    try {
+      const cards2 = storyCards(s, view, anchor, sqOf);
+      if (textEl && inPlace) leftCards = paintStoryCards(textEl, cards2, align ?? "left");
+      else {
+        if (textEl) restoreStoryCards(textEl);
+        leftCards = cards2;
+      }
+    } catch (err) {
+      console.error("[stphone] 正文里的手机卡片画不出来", err);
+    }
     const events = s.events.filter(
       (e) => TYPES3.includes(e.type) && e.source.kind === "reply" && e.source.anchor?.mid === anchor.mid && e.source.anchor?.swipe === anchor.swipe && (e.status === "committed" || e.status === "needs_info") && !(e.origin === "extracted" && inText.has(String(e.payload.text ?? e.payload.voice ?? e.payload.image ?? e.payload.sticker ?? e.payload.location ?? "").trim())) && !idSet(s.revokedEvents).has(e.id) && isAnchorActive(e.source.anchor, view)
     );
-    if (!events.length) continue;
+    if (!events.length && !leftCards.length) continue;
     const byConv = /* @__PURE__ */ new Map();
     for (const e of events) {
       const key = e.payload.group ? `g:${String(e.payload.group)}` : e.type === "moment.post" ? `m:${e.id}` : `d:${e.actor === "user" ? String(e.payload.to) : e.actor}`;
@@ -11194,7 +11583,7 @@ function renderReceipts(app, enabled, align, inline = { mode: "auto", formats: [
         h("div", { class: "spr-body" }, evs.map(line))
       );
     });
-    const hostEl = h("div", { class: HOST_CLASS, dataset: { align: align ?? "left" } }, cards);
+    const hostEl = h("div", { class: HOST_CLASS, dataset: { align: align ?? "left" } }, cards, leftCards.map(storyCardEl));
     const text = mes.querySelector(".mes_text");
     if (text) text.after(hostEl);
     else mes.querySelector(".mes_block")?.append(hostEl);
@@ -11604,21 +11993,21 @@ function buildSettings(phone, scope, page) {
   const row = (label, control, note) => h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null), control);
   const slider = (min, max, step, get, set, unit = "") => {
     const input = h("input", { type: "range", min, max, step, value: String(get()) });
-    const num3 = h("input", { class: "sp-set-num", type: "number", inputmode: "decimal", min, max, step, value: String(get()), "aria-label": "数值" });
+    const num4 = h("input", { class: "sp-set-num", type: "number", inputmode: "decimal", min, max, step, value: String(get()), "aria-label": "数值" });
     const fill = () => input.style.setProperty("--p", `${(Number(input.value) - min) / (max - min) * 100}%`);
     const put = (v) => {
       const x = Math.min(max, Math.max(min, Math.round(v / step) * step));
       input.value = String(x);
-      num3.value = String(x);
+      num4.value = String(x);
       fill();
       set(x);
       changed();
     };
     fill();
     input.addEventListener("input", () => put(Number(input.value)));
-    num3.addEventListener("change", () => Number.isFinite(Number(num3.value)) ? put(Number(num3.value)) : num3.value = input.value);
+    num4.addEventListener("change", () => Number.isFinite(Number(num4.value)) ? put(Number(num4.value)) : num4.value = input.value);
     const nudge = (d) => h("button", { class: "sp-set-step", "aria-label": d > 0 ? "加" : "减", onclick: () => put(Number(input.value) + d * step) }, d > 0 ? "+" : "−");
-    return h("span", { class: "sp-set-slider" }, nudge(-1), input, nudge(1), h("span", { class: "sp-set-numbox" }, num3, unit ? h("small", null, unit.trim()) : null));
+    return h("span", { class: "sp-set-slider" }, nudge(-1), input, nudge(1), h("span", { class: "sp-set-numbox" }, num4, unit ? h("small", null, unit.trim()) : null));
   };
   const colorRow = (label, get, set, presets, note) => {
     const chip = h("button", { class: "sp-set-color", style: { background: get() }, "aria-label": `${label}：点开调色`, "aria-expanded": "false" });
@@ -13405,11 +13794,11 @@ function orderView(orderId) {
       const idx = o.steps.findIndex((s) => s.stage === o.stage);
       const eta = o.at + o.span - now2;
       const toName = o.to === "user" ? "" : c.s.contacts[o.to]?.remark || c.s.people[o.to]?.name || "对方";
-      const head = o.refunded ? "钱已退回钱包" : o.stage === "delivered" ? o.to === "user" ? "已签收" : `${toName} 已经收到了` : eta < 60 ? "马上就到" : eta < 1440 ? `预计 ${Math.ceil(eta / 60)} 小时后送达` : `预计 ${Math.ceil(eta / 1440)} 天后送达`;
+      const head2 = o.refunded ? "钱已退回钱包" : o.stage === "delivered" ? o.to === "user" ? "已签收" : `${toName} 已经收到了` : eta < 60 ? "马上就到" : eta < 1440 ? `预计 ${Math.ceil(eta / 60)} 小时后送达` : `预计 ${Math.ceil(eta / 1440)} 天后送达`;
       const canRefund = !o.refunded && !(o.to !== "user" && o.stage === "delivered");
       body.replaceChildren(
         ...nn(
-          h("div", { class: `sp-shop-ohero sp-st-${o.refunded ? "refund" : o.stage}` }, h("b", null, orderStatus(o)), h("span", null, head)),
+          h("div", { class: `sp-shop-ohero sp-st-${o.refunded ? "refund" : o.stage}` }, h("b", null, orderStatus(o)), h("span", null, head2)),
           h(
             "ol",
             { class: "sp-shop-track" },
@@ -15005,7 +15394,7 @@ function playerView(phone) {
   const picked = /* @__PURE__ */ new Set();
   let lastLine = -2;
   let lastId = "";
-  const head = h("div", { class: "sp-mu-head" });
+  const head2 = h("div", { class: "sp-mu-head" });
   const embed = h("div", { class: "sp-mu-embed" });
   const seek = h("input", { type: "range", class: "sp-mu-seek", min: 0, max: 1e3, value: 0 });
   const tNow = h("span");
@@ -15021,7 +15410,7 @@ function playerView(phone) {
     if (Number.isFinite(d)) player.audio.currentTime = Number(seek.value) / 1e3 * d;
   });
   editBtn.onclick = () => player.current && phone.openDetail(phone.activePane, editView(player.current.id));
-  body.append(head, embed, h("div", { class: "sp-mu-progress" }, seek, h("div", { class: "sp-mu-times" }, tNow, tAll)), ctrls, acts, lyr);
+  body.append(head2, embed, h("div", { class: "sp-mu-progress" }, seek, h("div", { class: "sp-mu-times" }, tNow, tAll)), ctrls, acts, lyr);
   const drawLyrics = (t) => {
     const parsed = parseLyrics(t.lyrics);
     lyr.dataset.synced = String(parsed.synced);
@@ -15085,7 +15474,7 @@ function playerView(phone) {
   const draw = () => {
     const t = player.current;
     if (!t) {
-      head.replaceChildren(h("div", { class: "sp-empty" }, "还没有在放歌"));
+      head2.replaceChildren(h("div", { class: "sp-empty" }, "还没有在放歌"));
       embed.replaceChildren();
       ctrls.replaceChildren();
       acts.replaceChildren();
@@ -15097,7 +15486,7 @@ function playerView(phone) {
       selecting = false;
       picked.clear();
       const feel = describeFeel(t.feel);
-      head.replaceChildren(coverEl(t, 168), h("div", { class: "sp-mu-title" }, h("b", null, t.title), h("span", null, [t.artist || "未知歌手", t.album].filter(Boolean).join(" · ")), feel ? h("small", null, feel) : null));
+      head2.replaceChildren(coverEl(t, 168), h("div", { class: "sp-mu-title" }, h("b", null, t.title), h("span", null, [t.artist || "未知歌手", t.album].filter(Boolean).join(" · ")), feel ? h("small", null, feel) : null));
       embed.replaceChildren(
         ...t.kind === "link" ? nn(
           t.embed ? h("iframe", { class: "sp-mu-iframe", src: t.embed, allow: "autoplay; encrypted-media", loading: "lazy", referrerpolicy: "no-referrer", title: t.title }) : null,
@@ -22026,9 +22415,9 @@ function chatLineProposals(a, chat, lines, names2) {
     const content = l.type === "voice" || l.type === "语音" ? { voice: text } : l.type === "image" || l.type === "图片" ? { image: text } : l.type === "sticker" || l.type === "表情" ? { sticker: text } : l.type === "location" || l.type === "位置" ? { location: text } : l.type === "file" ? { text: `[文件] ${text}` } : l.type === "video" ? { text: `[视频] ${text}` } : l.type === "gift" ? { text: `[礼物] ${text}` } : { text };
     const quote = from === "user" ? { quote: true } : {};
     const sms = l.type === "sms" ? { via: "sms" } : {};
-    const num3 = from.startsWith("$") && /^[+\d][\d\s\-()]{4,}$/.test(l.from.trim()) ? { number: l.from.trim() } : {};
+    const num4 = from.startsWith("$") && /^[+\d][\d\s\-()]{4,}$/.test(l.from.trim()) ? { number: l.from.trim() } : {};
     if (g) out.push({ type: "group.send", kind: "new", origin: "extracted", group: g, actor: from, content: { ...content, ...quote } });
-    else out.push({ type: "dm.send", kind: "new", origin: "extracted", actor: from, to, ...sms, ...num3, content: { ...content, ...quote } });
+    else out.push({ type: "dm.send", kind: "new", origin: "extracted", actor: from, to, ...sms, ...num4, content: { ...content, ...quote } });
   }
   return out.slice(0, 30);
 }
@@ -23473,8 +23862,8 @@ ${reply}`);
       const born = res.results.filter((r) => r.outcome === "committed" && r.type === "person.create").length;
       const pending = res.results.filter((r) => r.outcome === "needs_info").length;
       const what = addedWords(res.results.filter((r) => r.type !== "person.create"));
-      const head = label === "正文后更新" || label === "从正文提取" ? "从正文更新：" : "";
-      this.setStatus({ kind: "info", text: n || pending || born ? `${head}新增 ${n} 条${what && what !== `${n} 条私聊消息` ? `（${what}）` : n && what ? "消息" : ""}${born ? `，新认识 ${born} 个人` : ""}${pending ? `，${pending} 条待确认` : ""}` : "暂无新内容" });
+      const head2 = label === "正文后更新" || label === "从正文提取" ? "从正文更新：" : "";
+      this.setStatus({ kind: "info", text: n || pending || born ? `${head2}新增 ${n} 条${what && what !== `${n} 条私聊消息` ? `（${what}）` : n && what ? "消息" : ""}${born ? `，新认识 ${born} 个人` : ""}${pending ? `，${pending} 条待确认` : ""}` : "暂无新内容" });
     }
   }
   // ---------- 玩家操作 ----------
