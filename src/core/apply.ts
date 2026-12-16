@@ -15,6 +15,7 @@ import { applyShop } from './shop.ts';
 import { applyMail } from './mail.ts';
 import { applyCall } from './calls.ts';
 import { applyDatingStory } from './dating-story.ts';
+import { applyStoryGame } from './story-media.ts';
 import { recentTexts, styleAllowance, styleProblem } from './style.ts';
 import { applyPeek } from './knowing.ts';
 
@@ -512,6 +513,11 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
 
       case 'dating.story': {
         const r = applyDatingStory(a, p, ctx);
+        return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+      }
+
+      case 'game.result': {
+        const r = applyStoryGame(a, p, ctx, resolvePerson);
         return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
       }
 

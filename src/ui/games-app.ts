@@ -15,6 +15,8 @@ import { h, icon } from './dom.ts';
 import type { Phone, View, ViewFactory } from './phone.ts';
 import { nav, nn, pav } from './social-views.ts';
 import { pickPerson } from './chat-view.ts';
+import { deleteChooser } from './delete-menu.ts';
+import { storyGames } from '../core/story-media.ts';
 
 const KINDS: GameKind[] = ['gomoku', 'truth', 'guess', 'soup', 'chain'];
 const GLYPH: Record<GameKind, Parameters<typeof icon>[0]> = { gomoku: 'grid', truth: 'heart2', guess: 'chat', soup: 'search', chain: 'link' };
@@ -84,6 +86,8 @@ export function gamesApp(phone: Phone): View {
     if (!s) return body.replaceChildren(h('div', { class: 'sp-empty' }, '先在酒馆里打开一个聊天'));
     const going = (s.games ?? []).filter(g => !g.over);
     const done = (s.games ?? []).filter(g => g.over).slice(0, 8);
+    // 正文里写到的对局（跟着剧情走）
+    const told = storyGames(s, app.chat()).slice(0, 8);
     body.replaceChildren(
       ...nn(
         going.length ? h('div', { class: 'sp-section-title' }, '进行中') : null,
@@ -101,7 +105,16 @@ export function gamesApp(phone: Phone): View {
           { class: 'sp-gm-grid' },
           KINDS.map(k => h('button', { class: `sp-gm-card sp-gm-card-${k}`, onclick: () => void start(k) }, h('span', { class: 'sp-gm-ic' }, icon(GLYPH[k], 22)), h('b', null, GAME_INFO[k].name), h('small', null, GAME_INFO[k].desc))),
         ),
-        done.length ? h('div', { class: 'sp-section-title' }, '最近') : null,
+        done.length || told.length ? h('div', { class: 'sp-section-title' }, '最近') : null,
+        ...told.map(g =>
+          h(
+            'div',
+            { class: 'sp-gm-row sp-gm-done' },
+            pav(s, g.with, 30),
+            h('span', null, h('b', null, `${g.name} · ${displayName(s, g.with)}`, h('span', { class: 'sp-story-tag', title: '正文里写到的对局，手机里也记上了；不对的话点“删除”，选“当没发生过”' }, '正文里')), h('small', null, g.result.replaceAll('{{user}}', '你'))),
+            h('button', { class: 'sp-mini-btn', onclick: () => void deleteChooser(phone, { eventId: g.id, what: '这局的结果（正文里写到的）' }) }, '删除'),
+          ),
+        ),
         ...done.map(g => h('div', { class: 'sp-gm-row sp-gm-done' }, pav(s, g.with, 30), h('span', null, h('b', null, `${GAME_INFO[g.kind].name} · ${displayName(s, g.with)}`), h('small', null, (g.over ?? '').replaceAll('{{user}}', '你'))), h('button', { class: 'sp-mini-btn', onclick: () => void app.deleteGame(g.id) }, '删除'))),
       ),
     );

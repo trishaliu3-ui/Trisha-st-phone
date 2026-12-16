@@ -1,6 +1,7 @@
 import { isCounted, isEventEffective, type ChatView, idSet } from './archive.ts';
 import { asleepFor } from './online.ts';
 import { shareables, type ShareCatalog } from './share-ref.ts';
+import { mediaMentioned } from './story-media.ts';
 import { formatMoney, friendRequests, groupStates, momentStates, transferStates, walletState } from './social.ts';
 import { PROTOCOL_VERSION, type Anchor, type Archive, type PhoneEvent, type ShareContent } from './types.ts';
 import { displayName } from './views.ts';
@@ -318,6 +319,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: ['reply'], text: `日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、place、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。`, ex: [`{"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"<YYYY-MM-DD>","time":"<HH:mm，可省略>","members":["<人物ID>"]}`] },
   { need: ['reply-cal'], text: `日历里带 [ID] 的是正文里约好的事：正文改了它的时间、地点，用 calendar.add 加 item 写那条的 ID，只写变了的字段；取消了用 calendar.remove 加 item。` },
   { need: ['reply-dating'], text: `心动（约会软件）：正文里写到{{user}}和【心动】里的某个配对约好了见面、改了时间地点、取消了约，或者两人已经当面见到了，用 dating.story 记（origin "extracted"，match 写配对 ID）：what 写 meet（when 原话，date、time 换算成具体哪天几点，where 地点）、cancel 或 met。`, ex: [`{"ref":"dt1","type":"dating.story","origin":"extracted","match":"<配对ID>","what":"meet","when":"<原话>","date":"<YYYY-MM-DD>","time":"<HH:mm>","where":"<地点>"}`] },
+  { need: ['reply-media'], text: `正文里写到手机上的歌、书、小游戏，照正文用 origin "extracted" 记：人物给{{user}}发来歌或书（链接、片段）用 dm.send 的 content.share，source 写 music 或 book，title 写歌名或书名，author 写歌手或作者（正文写了才填），desc 写正文里的介绍或片段；{{user}}和人物在手机上玩的游戏分出了结果，用 game.result（with 对方 ID，game 游戏名，result 照正文写谁赢了）。`, ex: [`{"ref":"gr1","type":"game.result","origin":"extracted","with":"<人物ID>","game":"五子棋","result":"{{user}}赢了"}`] },
   { need: ['reply-wallet'], text: `正文里明确写到{{user}}自己花的钱，用 origin "extracted"、actor "user" 记（{{user}}在手机里确认后才扣钱）：网购、下单、买礼物用 shop.order（item.name；price、qty 正文写了才填；送人写 to）；店里、路上付的钱用 wallet.pay（payee 付给谁，amount，cat 选 餐饮/交通/购物/娱乐/学习/日用/人情/其他）。`, ex: [`{"ref":"o1","type":"shop.order","origin":"extracted","actor":"user","item":{"name":"<买的东西>","price":"<正文写了才填>"}}`, `{"ref":"o2","type":"wallet.pay","origin":"extracted","actor":"user","payee":"<付给谁>","amount":"<金额>","cat":"餐饮"}`] },
   { need: 'always', text: `给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5；买的是好物里的商品时写 item.ref 商品 ID 就行），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。`, ex: [`{"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":"<几天送到>"},"note":"<附言，可省略>","basis":"<正文依据>"}`] },
   { need: 'always', text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
@@ -492,6 +494,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   // 设了钱包才记正文里你花的钱（确认时要从钱包扣）
   if (input.mode === 'reply' && wallet.initialized) need.add('reply-wallet');
   if (input.mode === 'reply' && soon.some(x => x.startsWith('[cal'))) need.add('reply-cal');
+  if (input.mode === 'reply' && mediaMentioned(`${input.userInput ?? ''}\n${input.replyText ?? ''}`)) need.add('reply-media');
   if (!input.scopePersonId && [...groups.values()].some(g => g.userIn)) need.add('group');
   if (!narrow || input.scopeMoments) need.add('moments');
   if (!input.scopeGroupId && !input.scopeMoments) need.add('dm');

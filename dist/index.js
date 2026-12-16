@@ -1963,6 +1963,11 @@ ${it.desc}`, ref: it.id };
   const title = String(raw.title ?? "").trim().slice(0, 80);
   const desc = String(raw.desc ?? "").trim().slice(0, 600);
   if (!title && !desc) return null;
+  if ((src === "music" || src === "book") && title) {
+    const author = String(raw.author ?? "").trim().slice(0, 40);
+    const named = /[《「“]/.test(title) ? title : `《${title}》`;
+    return { source: src, title: src === "music" && author && !named.includes(author) ? `${named} - ${author}` : named, desc, ...author ? { author } : {} };
+  }
   return { source: "link", title: title || desc.slice(0, 20), desc };
 }
 function likedSongs(a, chat, pid) {
@@ -2450,145 +2455,6 @@ function describeMail(m, who3, now2) {
 var ARCHIVE_VERSION = 1;
 var PROTOCOL_VERSION = 1;
 
-// src/core/views.ts
-function strangerTitle(a, chat, personId) {
-  return strangerNumber(a, chat, personId) || a.people[personId]?.name || "陌生人";
-}
-function isPlainMessage(m) {
-  return ["text", "image", "voice", "location", "sticker", "share"].includes(m.kind) && !m.recalled;
-}
-function anchorOk(e, chat) {
-  const a = e.source.anchor;
-  if (!a) return true;
-  const m = chat.messages.find((x) => x.mid === a.mid);
-  return !!m && (a.swipe === void 0 || a.swipe === m.swipe);
-}
-function shown(a, e, chat) {
-  if (a.deletedEvents.length && idSet(a.deletedEvents).has(e.id) || a.revokedEvents.length && idSet(a.revokedEvents).has(e.id)) return false;
-  return isEventEffective(a, e, chat) || e.status === "needs_info" && e.actor === "user" && anchorOk(e, chat);
-}
-function preview(m, cur2 = "¥") {
-  if (m.recalled || m.kind === "system") return m.text;
-  if (m.kind === "image") return "[图片]";
-  if (m.kind === "voice") return `[语音] ${m.duration ?? 1}″`;
-  if (m.kind === "location") return `[位置] ${m.text}`;
-  if (m.kind === "sticker") return m.text ? `[表情：${m.text}]` : "[表情]";
-  if (m.kind === "share") return `[分享] ${m.share?.title ?? m.text}`;
-  if (m.kind === "redpacket") return `[红包] ${m.packet?.note ?? m.text}`;
-  if (m.kind === "transfer") return `[转账] ${cur2}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
-  return m.text;
-}
-function sharedOf(a, chat) {
-  return { transfers: transferStates(a, chat), byId: new Map(a.events.map((e) => [e.id, e])), recalled: recalledMap(a, chat), packets: redPacketStates(a, chat) };
-}
-function convMessages(a, chat, convId, shared) {
-  const conv = a.convs[convId];
-  if (!conv) return [];
-  const key = conv.personId;
-  const sh = shared ?? sharedOf(a, chat);
-  const transfers = sh.transfers;
-  const byId = sh.byId;
-  const recalled = sh.recalled;
-  const packets = sh.packets;
-  const name = (id) => id === "user" ? "你" : a.people[id]?.name ?? "某人";
-  const out = [];
-  for (const e of a.events) {
-    if (e.seq <= conv.clearedSeq || !shown(a, e, chat)) continue;
-    let belongs = false;
-    if (e.type === "redpacket.grab") {
-      const p = packets.get(String(e.payload.packet));
-      if (!p || !p.grabs.some((g) => g.eventId === e.id)) continue;
-      const inConv = conv.kind === "dm" ? !p.group && (p.from === key || p.to === key) : p.group === key;
-      if (!inConv || e.actor !== "user" && p.from !== "user") continue;
-      const text = e.actor === "user" ? p.from === "user" ? "你领取了自己发的红包" : `你领取了${name(p.from)}的红包` : `${name(e.actor)}领取了你的红包`;
-      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: e.actor, status: e.status, kind: "system", text });
-      continue;
-    }
-    if (conv.kind === "dm") {
-      belongs = ["dm.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
-    } else {
-      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
-    }
-    if (!belongs) continue;
-    const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
-    const rc = recalled.get(e.id);
-    if (rc) {
-      out.push({ ...base2, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
-      continue;
-    }
-    if (e.type === "pat") {
-      const t = String(e.payload.target);
-      const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
-      out.push({ ...base2, mine: false, kind: "system", text });
-      continue;
-    }
-    if (e.type === "redpacket.send") {
-      const p = packets.get(String(e.payload.packet));
-      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
-      continue;
-    }
-    if (e.type === "transfer.send") {
-      const t = transfers.get(String(e.payload.transfer));
-      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
-    } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
-      const who3 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
-      const members = (e.payload.members ?? []).map(name).join("、");
-      const text = e.type === "group.create" ? `${who3 ? `${who3}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who3}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who3}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who3}将群名改为「${String(e.payload.name ?? "")}」` : `${who3}退出了群聊`;
-      out.push({ ...base2, mine: false, kind: "system", text });
-    } else {
-      const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
-      const r = rid ? byId.get(rid) : void 0;
-      const k = String(e.payload.kind ?? "text");
-      out.push({
-        ...base2,
-        kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
-        ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
-        text: String(e.payload.text ?? ""),
-        ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
-        ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
-        ...e.payload.via === "sms" ? { sms: true } : {},
-        ...e.payload.fromStory ? { fromStory: true } : {},
-        ...r && !idSet(a.deletedEvents).has(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}
-      });
-    }
-  }
-  return out;
-}
-function convList(a, chat) {
-  const groups = groupStates(a, chat);
-  const sh = sharedOf(a, chat);
-  const out = [];
-  for (const conv of Object.values(a.convs)) {
-    if (conv.hidden) continue;
-    let summary;
-    if (conv.kind === "group") {
-      const g = groups.get(conv.personId);
-      if (!g) continue;
-      summary = { conv, key: g.id, title: g.name, group: g, pinned: false };
-    } else {
-      const person = a.people[conv.personId];
-      if (!person) continue;
-      const stranger = !a.contacts[person.id] && strangerThread(a, chat, person.id);
-      summary = { conv, key: person.id, title: stranger ? strangerTitle(a, chat, person.id) : displayName(a, person.id), person, pinned: a.contacts[person.id]?.pinned ?? false, ...stranger ? { stranger: true } : {} };
-    }
-    const msgs = convMessages(a, chat, conv.id, sh);
-    const unread = msgs.filter((m) => !m.mine && m.kind !== "system" && m.status === "committed" && m.seq > conv.readSeq).length;
-    const last = [...msgs].reverse().find((m) => m.kind !== "system" || m.recalled) ?? msgs.at(-1);
-    const pending = msgs.filter((m) => m.mine && m.status === "needs_info").length;
-    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread, ...pending ? { pending } : {} });
-  }
-  return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
-}
-function totalUnread(a, chat) {
-  return convList(a, chat).reduce((n, c) => n + (c.person && a.contacts[c.person.id]?.muted ? 0 : c.unread), 0);
-}
-function displayName(a, personId) {
-  if (personId === "user") return a.me?.nickname || "我";
-  const p = a.people[personId];
-  if (!p) return "未知";
-  return a.contacts[personId]?.remark || p.name;
-}
-
 // src/core/layers.ts
 var STYLE_SLOT = "<<STPHONE_STYLE_LAYER>>";
 var FEATURE_RULES = {};
@@ -2776,6 +2642,145 @@ function weatherLine(a, chat, t = storyNow(a, chat), city) {
   if (!today || !tomorrow) return "";
   const hour = parts(t.minutes).hh;
   return `${c ? `${c}，` : ""}今天${condText(today)} ${today.lo}~${today.hi}°（此刻${condAt(today, hour)} ${tempAt(today.lo, today.hi, hour)}°），明天${condText(tomorrow)} ${tomorrow.lo}~${tomorrow.hi}°`;
+}
+
+// src/core/views.ts
+function strangerTitle(a, chat, personId) {
+  return strangerNumber(a, chat, personId) || a.people[personId]?.name || "陌生人";
+}
+function isPlainMessage(m) {
+  return ["text", "image", "voice", "location", "sticker", "share"].includes(m.kind) && !m.recalled;
+}
+function anchorOk(e, chat) {
+  const a = e.source.anchor;
+  if (!a) return true;
+  const m = chat.messages.find((x) => x.mid === a.mid);
+  return !!m && (a.swipe === void 0 || a.swipe === m.swipe);
+}
+function shown(a, e, chat) {
+  if (a.deletedEvents.length && idSet(a.deletedEvents).has(e.id) || a.revokedEvents.length && idSet(a.revokedEvents).has(e.id)) return false;
+  return isEventEffective(a, e, chat) || e.status === "needs_info" && e.actor === "user" && anchorOk(e, chat);
+}
+function preview(m, cur2 = "¥") {
+  if (m.recalled || m.kind === "system") return m.text;
+  if (m.kind === "image") return "[图片]";
+  if (m.kind === "voice") return `[语音] ${m.duration ?? 1}″`;
+  if (m.kind === "location") return `[位置] ${m.text}`;
+  if (m.kind === "sticker") return m.text ? `[表情：${m.text}]` : "[表情]";
+  if (m.kind === "share") return `[分享] ${m.share?.title ?? m.text}`;
+  if (m.kind === "redpacket") return `[红包] ${m.packet?.note ?? m.text}`;
+  if (m.kind === "transfer") return `[转账] ${cur2}${((m.transfer?.amount ?? m.amount ?? 0) / 100).toFixed(2)}`;
+  return m.text;
+}
+function sharedOf(a, chat) {
+  return { transfers: transferStates(a, chat), byId: new Map(a.events.map((e) => [e.id, e])), recalled: recalledMap(a, chat), packets: redPacketStates(a, chat) };
+}
+function convMessages(a, chat, convId, shared) {
+  const conv = a.convs[convId];
+  if (!conv) return [];
+  const key = conv.personId;
+  const sh = shared ?? sharedOf(a, chat);
+  const transfers = sh.transfers;
+  const byId = sh.byId;
+  const recalled = sh.recalled;
+  const packets = sh.packets;
+  const name = (id) => id === "user" ? "你" : a.people[id]?.name ?? "某人";
+  const out = [];
+  for (const e of a.events) {
+    if (e.seq <= conv.clearedSeq || !shown(a, e, chat)) continue;
+    let belongs = false;
+    if (e.type === "redpacket.grab") {
+      const p = packets.get(String(e.payload.packet));
+      if (!p || !p.grabs.some((g) => g.eventId === e.id)) continue;
+      const inConv = conv.kind === "dm" ? !p.group && (p.from === key || p.to === key) : p.group === key;
+      if (!inConv || e.actor !== "user" && p.from !== "user") continue;
+      const text = e.actor === "user" ? p.from === "user" ? "你领取了自己发的红包" : `你领取了${name(p.from)}的红包` : `${name(e.actor)}领取了你的红包`;
+      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: e.actor, status: e.status, kind: "system", text });
+      continue;
+    }
+    if (conv.kind === "dm") {
+      belongs = ["dm.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
+    } else {
+      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
+    }
+    if (!belongs) continue;
+    const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
+    const rc = recalled.get(e.id);
+    if (rc) {
+      out.push({ ...base2, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
+      continue;
+    }
+    if (e.type === "pat") {
+      const t = String(e.payload.target);
+      const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
+      out.push({ ...base2, mine: false, kind: "system", text });
+      continue;
+    }
+    if (e.type === "redpacket.send") {
+      const p = packets.get(String(e.payload.packet));
+      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
+      continue;
+    }
+    if (e.type === "transfer.send") {
+      const t = transfers.get(String(e.payload.transfer));
+      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
+    } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
+      const who3 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
+      const members = (e.payload.members ?? []).map(name).join("、");
+      const text = e.type === "group.create" ? `${who3 ? `${who3}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who3}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who3}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who3}将群名改为「${String(e.payload.name ?? "")}」` : `${who3}退出了群聊`;
+      out.push({ ...base2, mine: false, kind: "system", text });
+    } else {
+      const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
+      const r = rid ? byId.get(rid) : void 0;
+      const k = String(e.payload.kind ?? "text");
+      out.push({
+        ...base2,
+        kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
+        ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
+        text: String(e.payload.text ?? ""),
+        ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
+        ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
+        ...e.payload.via === "sms" ? { sms: true } : {},
+        ...e.payload.fromStory ? { fromStory: true } : {},
+        ...r && !idSet(a.deletedEvents).has(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}
+      });
+    }
+  }
+  return out;
+}
+function convList(a, chat) {
+  const groups = groupStates(a, chat);
+  const sh = sharedOf(a, chat);
+  const out = [];
+  for (const conv of Object.values(a.convs)) {
+    if (conv.hidden) continue;
+    let summary;
+    if (conv.kind === "group") {
+      const g = groups.get(conv.personId);
+      if (!g) continue;
+      summary = { conv, key: g.id, title: g.name, group: g, pinned: false };
+    } else {
+      const person = a.people[conv.personId];
+      if (!person) continue;
+      const stranger = !a.contacts[person.id] && strangerThread(a, chat, person.id);
+      summary = { conv, key: person.id, title: stranger ? strangerTitle(a, chat, person.id) : displayName(a, person.id), person, pinned: a.contacts[person.id]?.pinned ?? false, ...stranger ? { stranger: true } : {} };
+    }
+    const msgs = convMessages(a, chat, conv.id, sh);
+    const unread = msgs.filter((m) => !m.mine && m.kind !== "system" && m.status === "committed" && m.seq > conv.readSeq).length;
+    const last = [...msgs].reverse().find((m) => m.kind !== "system" || m.recalled) ?? msgs.at(-1);
+    const pending = msgs.filter((m) => m.mine && m.status === "needs_info").length;
+    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread, ...pending ? { pending } : {} });
+  }
+  return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
+}
+function totalUnread(a, chat) {
+  return convList(a, chat).reduce((n, c) => n + (c.person && a.contacts[c.person.id]?.muted ? 0 : c.unread), 0);
+}
+function displayName(a, personId) {
+  if (personId === "user") return a.me?.nickname || "我";
+  const p = a.people[personId];
+  if (!p) return "未知";
+  return a.contacts[personId]?.remark || p.name;
 }
 
 // src/core/knowing.ts
@@ -3074,6 +3079,238 @@ function lastContact(a, chat, pid) {
   let last = null;
   for (const e of a.events) if ((e.type === "dm.send" || e.type === "call.log") && (e.actor === "user" && (e.payload.to === pid || e.payload.with === pid) || e.actor === pid && !e.payload.group) && isEventEffective(a, e, chat)) last = tl.at.get(e.id) ?? last;
   return last;
+}
+
+// src/core/games.ts
+var GAME_INFO = {
+  gomoku: { name: "五子棋", desc: "15×15 的棋盘，先连成五子的一方获胜。" },
+  truth: { name: "真心话大冒险", desc: "轮流选真心话或大冒险。" },
+  guess: { name: "你说我猜", desc: "一个人描述，另一个人猜词。" },
+  soup: { name: "海龟汤", desc: "听一个离奇的故事，只能问“是不是”，猜出真相。" },
+  chain: { name: "接龙 / 飞花令", desc: "成语接龙，或者轮流说带同一个字的诗句。" }
+};
+var TIER_LABEL = { daily: "日常", flirty: "暧昧", adult: "成人" };
+var LING_ZI = ["月", "花", "春", "风", "雨", "山", "水", "酒", "雪", "夜", "云", "人"];
+function gameSay(v) {
+  const t = String(v ?? "").replace(/[（(][^）)]{0,20}[）)]/g, "").replace(/\*[^*]{0,30}\*/g, "").trim();
+  return t.length > 60 ? `${t.slice(0, 60)}…` : t;
+}
+function hintLeaks(hint, word) {
+  const w = word.trim();
+  return !!w && hint.includes(w);
+}
+function guessHit(guess, word) {
+  const g = guess.trim();
+  const w = word.trim();
+  if (!g || !w) return false;
+  return g.includes(w) || w.includes(g) && g.length >= Math.max(2, w.length - 1);
+}
+var N = 15;
+function emptyBoard() {
+  return Array(N * N).fill(0);
+}
+var DIRS = [
+  [1, 0],
+  [0, 1],
+  [1, 1],
+  [1, -1]
+];
+function isWin(b, idx) {
+  const who3 = b[idx];
+  if (!who3) return false;
+  const x0 = idx % N;
+  const y0 = Math.floor(idx / N);
+  for (const [dx, dy] of DIRS) {
+    let n = 1;
+    for (const s of [1, -1]) {
+      let x = x0 + dx * s;
+      let y = y0 + dy * s;
+      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who3) {
+        n++;
+        x += dx * s;
+        y += dy * s;
+      }
+    }
+    if (n >= 5) return true;
+  }
+  return false;
+}
+function lineScore(b, idx, who3) {
+  const x0 = idx % N;
+  const y0 = Math.floor(idx / N);
+  let total = 0;
+  for (const [dx, dy] of DIRS) {
+    let n = 1;
+    let open2 = 0;
+    for (const s of [1, -1]) {
+      let x = x0 + dx * s;
+      let y = y0 + dy * s;
+      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who3) {
+        n++;
+        x += dx * s;
+        y += dy * s;
+      }
+      if (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === 0) open2++;
+    }
+    if (n >= 5) total += 1e6;
+    else if (n === 4) total += open2 === 2 ? 1e5 : open2 === 1 ? 1e4 : 0;
+    else if (n === 3) total += open2 === 2 ? 5e3 : open2 === 1 ? 500 : 0;
+    else if (n === 2) total += open2 === 2 ? 200 : open2 === 1 ? 50 : 0;
+    else total += open2 * 5;
+  }
+  return total;
+}
+function aiMove(b, level, rnd = Math.random) {
+  if (b.every((v) => v === 0)) return Math.floor(N / 2) * N + Math.floor(N / 2);
+  const cands = [];
+  for (let i = 0; i < N * N; i++) {
+    if (b[i]) continue;
+    const x = i % N;
+    const y = Math.floor(i / N);
+    let near = false;
+    for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2 && !near; dx++) if (b[(y + dy) * N + (x + dx)] && x + dx >= 0 && x + dx < N && y + dy >= 0 && y + dy < N) near = true;
+    if (!near) continue;
+    const atk = lineScore(b, i, 2);
+    const def = lineScore(b, i, 1);
+    const s = level === 3 ? atk * 1.1 + def : level === 2 ? atk + def * 0.8 : atk * 0.6 + def * 0.35;
+    cands.push({ i, s: s * (1 + (rnd() - 0.5) * (level === 1 ? 0.9 : level === 2 ? 0.3 : 0.08)) });
+  }
+  cands.sort((x, y) => y.s - x.s);
+  const pick = level === 1 && cands.length > 2 && rnd() < 0.35 ? cands[1 + Math.floor(rnd() * Math.min(3, cands.length - 1))] : cands[0];
+  return pick.i;
+}
+function userThreat(b) {
+  let best = 0;
+  for (let i = 0; i < N * N; i++) if (!b[i]) best = Math.max(best, lineScore(b, i, 1));
+  return best;
+}
+function levelFor(p) {
+  const t = `${p?.summary ?? ""}${p?.speechStyle ?? ""}`;
+  if (/好胜|要强|学霸|聪明|冷静|理性|天才|竞技|棋/.test(t)) return 3;
+  if (/温柔|随和|宠|让着|笨拙|迷糊|天然/.test(t)) return 1;
+  return 2;
+}
+function chainOk(mode, prev, next, key) {
+  const t = next.trim();
+  if (!t) return "说点什么吧";
+  if (mode === "idiom") {
+    if (!/^[一-龥]{4}$/.test(t)) return "成语要四个字";
+    if (prev && t[0] !== prev[prev.length - 1]) return `要用「${prev[prev.length - 1]}」开头`;
+    return null;
+  }
+  if (key && !t.includes(key)) return `句子里要有「${key}」字`;
+  if (t.length < 4) return "句子太短了";
+  return null;
+}
+function gameOf(a, id) {
+  return a.games?.find((g) => g.id === id);
+}
+function newGame(a, kind, withId, state) {
+  a.games ??= [];
+  const g = { id: newId("gm"), kind, with: withId, state, log: [], created: Date.now() };
+  a.games.unshift(g);
+  a.games = a.games.slice(0, 30);
+  return g;
+}
+function userGameResult(a, ctx2, opId, g, result, highlight = "") {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  g.over = result;
+  const e = pushEvent(a, ctx2, { type: "game.result", origin: "user", actor: "user", payload: { game: g.id, kind: g.kind, with: g.with, result: result.slice(0, 80), ...highlight ? { highlight: highlight.slice(0, 200) } : {} }, opId });
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+var GAME_RULES = layered(
+  "游园会",
+  `你在“小手机”的小游戏里扮演一个人物，和{{user}}在手机上一起玩。只输出一个 JSON 对象，不要其他文字。`,
+  `- 现在在玩游戏，注意力在游戏上：认真出招、想赢、会着急、会耍赖、会嘲讽或者夸对方一句，像真的在玩。不要把游戏聊成谈情说爱，也不要每句都在撩。
+- 出招和说话分开：格式里的出招字段（猜的词、提示、判定、题目）必须照游戏规则来；say 只是边玩边说的一小句，可以不说。
+- 性格决定玩法：好胜的较真、怕输的耍赖、闷的话少、爱闹的话多。和{{user}}的关系决定分寸：刚认识的客气，熟了才会损人。
+- 尺度按这局选的来：日常就是普通朋友能问的；暧昧可以试探好感、聊喜欢的类型；成人可以直接问经验、偏好、尺度。这个人物愿不愿意接、怎么接，按人设和你们的关系决定，可以拒答、反问、喝酒（认罚）。
+- 不借游戏说出剧情里还没揭晓的秘密。`
+);
+function recentDm(a, chat, pid) {
+  const lines = a.events.filter((e) => e.type === "dm.send" && !e.payload.group && (e.actor === pid || e.payload.to === pid) && isEventEffective(a, e, chat)).slice(-3).map((e) => `${e.actor === "user" ? "{{user}}" : "TA"}：${String(e.payload.text ?? "").slice(0, 40)}`);
+  return lines.join("\n") || "（最近没聊什么）";
+}
+function buildGamePrompt(a, chat, g, task, format, names2) {
+  const p = a.people[g.with];
+  const user = [
+    `【你扮演的人物】
+${p ? `${displayName(a, p.id)}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personGuard(a, chat, p, { budget: GUARD_BUDGET.focus })}` : "（未知）"}`,
+    `【你们平时怎么说话（只看语气，别接着聊）】
+${recentDm(a, chat, g.with)}`,
+    ...g.state.tier ? [`【这局的尺度】${TIER_LABEL[g.state.tier] ?? "日常"}`] : [],
+    `【这局${GAME_INFO[g.kind].name}到现在】
+${g.log.slice(-16).map((l) => `${l.who === "user" ? "{{user}}" : "TA"}：${l.text}`).join("\n") || "（刚开始）"}`,
+    `任务：${task}`,
+    `输出格式：${format}`
+  ].join("\n\n");
+  const sub = (s) => s.replaceAll("{{user}}", names2.user).replaceAll("{{char}}", names2.char);
+  return { system: sub(GAME_RULES), user: sub(user) };
+}
+
+// src/core/story-media.ts
+var MEDIA_WORDS = /歌|音乐|专辑|小说|《|五子棋|下棋|游戏|一局|对局|开黑|排位|真心话|大冒险|海龟汤|接龙|飞花令|你说我猜/;
+function mediaMentioned(text) {
+  return MEDIA_WORDS.test(text);
+}
+function gameKindOf(name) {
+  const n = normText(name);
+  if (!n) return void 0;
+  for (const [k, v] of Object.entries(GAME_INFO)) {
+    if (k === name.trim()) return k;
+    const full = normText(v.name);
+    if (full === n || full.includes(n) || n.includes(full)) return k;
+  }
+  if (/飞花令|成语接龙|接龙/.test(name)) return "chain";
+  if (/真心话|大冒险/.test(name)) return "truth";
+  return void 0;
+}
+function storyGames(a, chat) {
+  return a.events.filter((e) => e.type === "game.result" && e.origin === "extracted" && isEventEffective(a, e, chat)).map((e) => ({
+    id: e.id,
+    with: String(e.payload.with ?? ""),
+    name: String(e.payload.kindName ?? GAME_INFO[e.payload.kind]?.name ?? "小游戏"),
+    result: String(e.payload.result ?? ""),
+    ...e.payload.highlight ? { highlight: String(e.payload.highlight) } : {},
+    createdAt: e.createdAt
+  })).reverse();
+}
+var SAME_GAME_MIN = 180;
+function sameStoryGame(a, chat, withId, name, nowMs) {
+  const n = normText(name);
+  const cands = a.events.filter(
+    (e) => e.type === "game.result" && e.status !== "rejected" && String(e.payload.with ?? "") === withId && normText(String(e.payload.kindName ?? GAME_INFO[e.payload.kind]?.name ?? "")) === n && (e.origin === "extracted" ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat))
+  );
+  if (!cands.length) return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === "real") return cands.some((e) => Math.abs(nowMs - e.createdAt) < SAME_GAME_MIN * 6e4);
+  return cands.some((e) => {
+    const at = tl.at.get(e.id);
+    return at === void 0 || Math.abs(tl.now.minutes - at) < SAME_GAME_MIN;
+  });
+}
+function applyStoryGame(a, p, ctx2, resolvePerson) {
+  const x = p;
+  if (p.origin !== "extracted" || ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "小游戏的结果只记正文里写明的（App 里玩的程序自己会记）" };
+  const ref = x.with ?? (p.actor && p.actor !== "user" ? p.actor : p.to);
+  const pid = resolvePerson(ref === void 0 || ref === null ? void 0 : String(ref));
+  if (pid === "failed") return { outcome: "rejected", reason: "依赖的提议未通过" };
+  if (!pid || !a.people[pid]) return { outcome: "needs_info", reason: "不清楚是和谁玩的" };
+  const name = String(x.game ?? "").trim().slice(0, 20);
+  const result = String(x.result ?? p.content?.text ?? "").trim().slice(0, 80);
+  if (!name) return { outcome: "needs_info", reason: "没写是什么游戏" };
+  if (!result) return { outcome: "needs_info", reason: "没写结果" };
+  const kind = gameKindOf(name);
+  const label = kind ? GAME_INFO[kind].name : name;
+  if (sameStoryGame(a, ctx2.chat, pid, label, ctx2.now)) return { outcome: "noop", reason: "这局已经记过了" };
+  const highlight = String(x.highlight ?? "").trim().slice(0, 200);
+  const e = pushEvent(a, ctx2, {
+    type: "game.result",
+    origin: "extracted",
+    actor: "user",
+    payload: { with: pid, ...kind ? { kind } : { kindName: name }, result, ...highlight ? { highlight } : {} }
+  });
+  return { outcome: "committed", eventId: e.id };
 }
 
 // src/core/dating-story.ts
@@ -3639,6 +3876,7 @@ var UPDATE_RULES = [
   { need: ["reply"], text: `日历：正文里约好的事（见面、考试、约会）或提到的纪念日，用 calendar.add 记下：title 标题，date 换算成具体日期 YYYY-MM-DD，可选 time、place、note，members 填参与的人物 ID。临近的节日、生日、约定，人物可以自然地提起或准备。`, ex: [`{"ref":"a1","type":"calendar.add","origin":"extracted","title":"<约好的事>","date":"<YYYY-MM-DD>","time":"<HH:mm，可省略>","members":["<人物ID>"]}`] },
   { need: ["reply-cal"], text: `日历里带 [ID] 的是正文里约好的事：正文改了它的时间、地点，用 calendar.add 加 item 写那条的 ID，只写变了的字段；取消了用 calendar.remove 加 item。` },
   { need: ["reply-dating"], text: `心动（约会软件）：正文里写到{{user}}和【心动】里的某个配对约好了见面、改了时间地点、取消了约，或者两人已经当面见到了，用 dating.story 记（origin "extracted"，match 写配对 ID）：what 写 meet（when 原话，date、time 换算成具体哪天几点，where 地点）、cancel 或 met。`, ex: [`{"ref":"dt1","type":"dating.story","origin":"extracted","match":"<配对ID>","what":"meet","when":"<原话>","date":"<YYYY-MM-DD>","time":"<HH:mm>","where":"<地点>"}`] },
+  { need: ["reply-media"], text: `正文里写到手机上的歌、书、小游戏，照正文用 origin "extracted" 记：人物给{{user}}发来歌或书（链接、片段）用 dm.send 的 content.share，source 写 music 或 book，title 写歌名或书名，author 写歌手或作者（正文写了才填），desc 写正文里的介绍或片段；{{user}}和人物在手机上玩的游戏分出了结果，用 game.result（with 对方 ID，game 游戏名，result 照正文写谁赢了）。`, ex: [`{"ref":"gr1","type":"game.result","origin":"extracted","with":"<人物ID>","game":"五子棋","result":"{{user}}赢了"}`] },
   { need: ["reply-wallet"], text: `正文里明确写到{{user}}自己花的钱，用 origin "extracted"、actor "user" 记（{{user}}在手机里确认后才扣钱）：网购、下单、买礼物用 shop.order（item.name；price、qty 正文写了才填；送人写 to）；店里、路上付的钱用 wallet.pay（payee 付给谁，amount，cat 选 餐饮/交通/购物/娱乐/学习/日用/人情/其他）。`, ex: [`{"ref":"o1","type":"shop.order","origin":"extracted","actor":"user","item":{"name":"<买的东西>","price":"<正文写了才填>"}}`, `{"ref":"o2","type":"wallet.pay","origin":"extracted","actor":"user","payee":"<付给谁>","amount":"<金额>","cat":"餐饮"}`] },
   { need: "always", text: `给{{user}}买东西：正文里写到人物给{{user}}买了、寄了、网购了东西（origin "extracted"），或者人物按人设、关系和经济条件主动想送（origin "npc_initiative"，要克制，不要频繁送），用 shop.gift：actor 是买的人，item 写 name 名称、desc 一句描述、image 外观、days 几天送到（同城可以 0.1~0.5；买的是好物里的商品时写 item.ref 商品 ID 就行），可选 note 附言、anonymous 匿名。这是对方花自己的钱，不动{{user}}的钱包。礼物在路上时人物可以提一句“快递到了没”，送到后可以问{{user}}喜不喜欢。`, ex: [`{"ref":"b1","type":"shop.gift","origin":"extracted","actor":"<人物ID>","item":{"name":"<商品名>","desc":"<一句描述>","image":"<外观>","days":"<几天送到>"},"note":"<附言，可省略>","basis":"<正文依据>"}`] },
   { need: "always", text: `信件 / 邮件：人物也可以按性格和剧情，偶尔用 mail.send 给{{user}}写一封邮件或信（content.text 写正文，subject 主题，style 为 "email" 或 "letter"，书信写 days 表示路上要几天；回信写 replyTo）。只有真的有话要长篇说、或者世界观里本来就写信时才用，日常短话发消息。没送到的信，收信人不知道内容。`, ex: [`{"ref":"w1","type":"mail.send","origin":"npc_initiative","actor":"<人物ID>","style":"email 或 letter","subject":"<主题>","days":"<书信路上几天>","content":{"text":"<信的正文>"},"basis":"<依据>"}`] },
@@ -3793,6 +4031,8 @@ ${datingLines.join("\n")}`);
   if (input.mode === "reply") need.add("reply");
   if (input.mode === "reply" && wallet.initialized) need.add("reply-wallet");
   if (input.mode === "reply" && soon.some((x) => x.startsWith("[cal"))) need.add("reply-cal");
+  if (input.mode === "reply" && mediaMentioned(`${input.userInput ?? ""}
+${input.replyText ?? ""}`)) need.add("reply-media");
   if (!input.scopePersonId && [...groups.values()].some((g) => g.userIn)) need.add("group");
   if (!narrow || input.scopeMoments) need.add("moments");
   if (!input.scopeGroupId && !input.scopeMoments) need.add("dm");
@@ -4012,7 +4252,7 @@ var CALL_RULES = layered("电话", `你在“小手机”的电话里扮演一�
 - 视频通话时，{{user}} 在屏幕上看到的你那边的画面写在 view（客观的一句，只写看得见的，不写内心），画面没变化就留空。不要描写{{user}}的长相和穿着，除非剧情里写过。
 - 你只知道自己经历过的和{{user}}在电话里说的；不要借电话突然表白、摊牌或说出剧情里还没揭晓的事。
 - 你有自己的生活：在忙、在外面、身边有人、很晚了，都会影响你能聊多久、说话方便不方便。要挂电话时 end 写 true（先自然地说再见或说明要挂了）。`);
-function recentDm(a, chat, pid) {
+function recentDm2(a, chat, pid) {
   return a.events.filter((e) => e.type === "dm.send" && !e.payload.group && (e.actor === pid || e.payload.to === pid) && isEventEffective(a, e, chat)).slice(-8).map((e) => `${e.actor === "user" ? "{{user}}" : "TA"}：${String(e.payload.text ?? e.payload.voice ?? "").slice(0, 60)}`).join("\n") || "（最近没聊什么）";
 }
 function buildCallPrompt(a, chat, input) {
@@ -4036,7 +4276,7 @@ ${describeNow(now2, a, chat)}${busy ? `
     `【最近剧情（你只知道自己在场或听说过的部分）】
 ${input.recentStory.slice(-4).map((m) => `${m.speaker}：${m.text.slice(0, 300)}`).join("\n") || "（无）"}`,
     `【你们最近的聊天】
-${recentDm(a, chat, input.with)}`,
+${recentDm2(a, chat, input.with)}`,
     ...prior.length ? [`【之前的通话】
 ${prior.map((c) => describeCall(c, () => "TA")).join("\n")}`] : [],
     `【这通${kind}】${input.caller === "user" ? "{{user}} 打给你" : "你打给{{user}}"}${input.kind === "video" && input.userCamOff ? "（{{user}} 关了摄像头，你看不到 TA）" : ""}
@@ -4412,6 +4652,10 @@ function applyProposals(a, proposals, ctx2) {
       }
       case "dating.story": {
         const r = applyDatingStory(a, p, ctx2);
+        return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
+      }
+      case "game.result": {
+        const r = applyStoryGame(a, p, ctx2, resolvePerson);
         return done(r.outcome, { ...r.eventId ? { eventId: r.eventId } : {}, ...r.reason ? { reason: r.reason } : {} });
       }
       case "calendar.remove": {
@@ -5373,7 +5617,8 @@ var TYPE_WORD = {
   "call.log": "通话记录",
   "person.create": "新人物",
   "contact.add": "加联系人",
-  "dating.story": "心动上的约"
+  "dating.story": "心动上的约",
+  "game.result": "小游戏结果"
 };
 function addedWords(results) {
   const m = /* @__PURE__ */ new Map();
@@ -14960,173 +15205,6 @@ function editView(id) {
   };
 }
 
-// src/core/games.ts
-var GAME_INFO = {
-  gomoku: { name: "五子棋", desc: "15×15 的棋盘，先连成五子的一方获胜。" },
-  truth: { name: "真心话大冒险", desc: "轮流选真心话或大冒险。" },
-  guess: { name: "你说我猜", desc: "一个人描述，另一个人猜词。" },
-  soup: { name: "海龟汤", desc: "听一个离奇的故事，只能问“是不是”，猜出真相。" },
-  chain: { name: "接龙 / 飞花令", desc: "成语接龙，或者轮流说带同一个字的诗句。" }
-};
-var TIER_LABEL = { daily: "日常", flirty: "暧昧", adult: "成人" };
-var LING_ZI = ["月", "花", "春", "风", "雨", "山", "水", "酒", "雪", "夜", "云", "人"];
-function gameSay(v) {
-  const t = String(v ?? "").replace(/[（(][^）)]{0,20}[）)]/g, "").replace(/\*[^*]{0,30}\*/g, "").trim();
-  return t.length > 60 ? `${t.slice(0, 60)}…` : t;
-}
-function hintLeaks(hint, word) {
-  const w = word.trim();
-  return !!w && hint.includes(w);
-}
-function guessHit(guess, word) {
-  const g = guess.trim();
-  const w = word.trim();
-  if (!g || !w) return false;
-  return g.includes(w) || w.includes(g) && g.length >= Math.max(2, w.length - 1);
-}
-var N = 15;
-function emptyBoard() {
-  return Array(N * N).fill(0);
-}
-var DIRS = [
-  [1, 0],
-  [0, 1],
-  [1, 1],
-  [1, -1]
-];
-function isWin(b, idx) {
-  const who3 = b[idx];
-  if (!who3) return false;
-  const x0 = idx % N;
-  const y0 = Math.floor(idx / N);
-  for (const [dx, dy] of DIRS) {
-    let n = 1;
-    for (const s of [1, -1]) {
-      let x = x0 + dx * s;
-      let y = y0 + dy * s;
-      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who3) {
-        n++;
-        x += dx * s;
-        y += dy * s;
-      }
-    }
-    if (n >= 5) return true;
-  }
-  return false;
-}
-function lineScore(b, idx, who3) {
-  const x0 = idx % N;
-  const y0 = Math.floor(idx / N);
-  let total = 0;
-  for (const [dx, dy] of DIRS) {
-    let n = 1;
-    let open2 = 0;
-    for (const s of [1, -1]) {
-      let x = x0 + dx * s;
-      let y = y0 + dy * s;
-      while (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === who3) {
-        n++;
-        x += dx * s;
-        y += dy * s;
-      }
-      if (x >= 0 && y >= 0 && x < N && y < N && b[y * N + x] === 0) open2++;
-    }
-    if (n >= 5) total += 1e6;
-    else if (n === 4) total += open2 === 2 ? 1e5 : open2 === 1 ? 1e4 : 0;
-    else if (n === 3) total += open2 === 2 ? 5e3 : open2 === 1 ? 500 : 0;
-    else if (n === 2) total += open2 === 2 ? 200 : open2 === 1 ? 50 : 0;
-    else total += open2 * 5;
-  }
-  return total;
-}
-function aiMove(b, level, rnd = Math.random) {
-  if (b.every((v) => v === 0)) return Math.floor(N / 2) * N + Math.floor(N / 2);
-  const cands = [];
-  for (let i = 0; i < N * N; i++) {
-    if (b[i]) continue;
-    const x = i % N;
-    const y = Math.floor(i / N);
-    let near = false;
-    for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2 && !near; dx++) if (b[(y + dy) * N + (x + dx)] && x + dx >= 0 && x + dx < N && y + dy >= 0 && y + dy < N) near = true;
-    if (!near) continue;
-    const atk = lineScore(b, i, 2);
-    const def = lineScore(b, i, 1);
-    const s = level === 3 ? atk * 1.1 + def : level === 2 ? atk + def * 0.8 : atk * 0.6 + def * 0.35;
-    cands.push({ i, s: s * (1 + (rnd() - 0.5) * (level === 1 ? 0.9 : level === 2 ? 0.3 : 0.08)) });
-  }
-  cands.sort((x, y) => y.s - x.s);
-  const pick = level === 1 && cands.length > 2 && rnd() < 0.35 ? cands[1 + Math.floor(rnd() * Math.min(3, cands.length - 1))] : cands[0];
-  return pick.i;
-}
-function userThreat(b) {
-  let best = 0;
-  for (let i = 0; i < N * N; i++) if (!b[i]) best = Math.max(best, lineScore(b, i, 1));
-  return best;
-}
-function levelFor(p) {
-  const t = `${p?.summary ?? ""}${p?.speechStyle ?? ""}`;
-  if (/好胜|要强|学霸|聪明|冷静|理性|天才|竞技|棋/.test(t)) return 3;
-  if (/温柔|随和|宠|让着|笨拙|迷糊|天然/.test(t)) return 1;
-  return 2;
-}
-function chainOk(mode, prev, next, key) {
-  const t = next.trim();
-  if (!t) return "说点什么吧";
-  if (mode === "idiom") {
-    if (!/^[一-龥]{4}$/.test(t)) return "成语要四个字";
-    if (prev && t[0] !== prev[prev.length - 1]) return `要用「${prev[prev.length - 1]}」开头`;
-    return null;
-  }
-  if (key && !t.includes(key)) return `句子里要有「${key}」字`;
-  if (t.length < 4) return "句子太短了";
-  return null;
-}
-function gameOf(a, id) {
-  return a.games?.find((g) => g.id === id);
-}
-function newGame(a, kind, withId, state) {
-  a.games ??= [];
-  const g = { id: newId("gm"), kind, with: withId, state, log: [], created: Date.now() };
-  a.games.unshift(g);
-  a.games = a.games.slice(0, 30);
-  return g;
-}
-function userGameResult(a, ctx2, opId, g, result, highlight = "") {
-  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
-  g.over = result;
-  const e = pushEvent(a, ctx2, { type: "game.result", origin: "user", actor: "user", payload: { game: g.id, kind: g.kind, with: g.with, result: result.slice(0, 80), ...highlight ? { highlight: highlight.slice(0, 200) } : {} }, opId });
-  return { ok: true, eventId: e.id, duplicate: false };
-}
-var GAME_RULES = layered(
-  "游园会",
-  `你在“小手机”的小游戏里扮演一个人物，和{{user}}在手机上一起玩。只输出一个 JSON 对象，不要其他文字。`,
-  `- 现在在玩游戏，注意力在游戏上：认真出招、想赢、会着急、会耍赖、会嘲讽或者夸对方一句，像真的在玩。不要把游戏聊成谈情说爱，也不要每句都在撩。
-- 出招和说话分开：格式里的出招字段（猜的词、提示、判定、题目）必须照游戏规则来；say 只是边玩边说的一小句，可以不说。
-- 性格决定玩法：好胜的较真、怕输的耍赖、闷的话少、爱闹的话多。和{{user}}的关系决定分寸：刚认识的客气，熟了才会损人。
-- 尺度按这局选的来：日常就是普通朋友能问的；暧昧可以试探好感、聊喜欢的类型；成人可以直接问经验、偏好、尺度。这个人物愿不愿意接、怎么接，按人设和你们的关系决定，可以拒答、反问、喝酒（认罚）。
-- 不借游戏说出剧情里还没揭晓的秘密。`
-);
-function recentDm2(a, chat, pid) {
-  const lines = a.events.filter((e) => e.type === "dm.send" && !e.payload.group && (e.actor === pid || e.payload.to === pid) && isEventEffective(a, e, chat)).slice(-3).map((e) => `${e.actor === "user" ? "{{user}}" : "TA"}：${String(e.payload.text ?? "").slice(0, 40)}`);
-  return lines.join("\n") || "（最近没聊什么）";
-}
-function buildGamePrompt(a, chat, g, task, format, names2) {
-  const p = a.people[g.with];
-  const user = [
-    `【你扮演的人物】
-${p ? `${displayName(a, p.id)}：${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personGuard(a, chat, p, { budget: GUARD_BUDGET.focus })}` : "（未知）"}`,
-    `【你们平时怎么说话（只看语气，别接着聊）】
-${recentDm2(a, chat, g.with)}`,
-    ...g.state.tier ? [`【这局的尺度】${TIER_LABEL[g.state.tier] ?? "日常"}`] : [],
-    `【这局${GAME_INFO[g.kind].name}到现在】
-${g.log.slice(-16).map((l) => `${l.who === "user" ? "{{user}}" : "TA"}：${l.text}`).join("\n") || "（刚开始）"}`,
-    `任务：${task}`,
-    `输出格式：${format}`
-  ].join("\n\n");
-  const sub = (s) => s.replaceAll("{{user}}", names2.user).replaceAll("{{char}}", names2.char);
-  return { system: sub(GAME_RULES), user: sub(user) };
-}
-
 // src/core/game-bank.ts
 var WORDS = {
   吃的: ["火锅", "煎饼果子", "小龙虾", "奶茶", "泡面", "烤红薯", "冰糖葫芦", "螺蛳粉", "寿司", "月饼", "辣条", "爆米花", "西瓜", "榴莲", "粽子", "蛋挞", "麻辣烫", "可乐"],
@@ -15500,6 +15578,7 @@ function gamesApp(phone) {
     if (!s) return body.replaceChildren(h("div", { class: "sp-empty" }, "先在酒馆里打开一个聊天"));
     const going = (s.games ?? []).filter((g) => !g.over);
     const done = (s.games ?? []).filter((g) => g.over).slice(0, 8);
+    const told = storyGames(s, app.chat()).slice(0, 8);
     body.replaceChildren(
       ...nn(
         going.length ? h("div", { class: "sp-section-title" }, "进行中") : null,
@@ -15517,7 +15596,16 @@ function gamesApp(phone) {
           { class: "sp-gm-grid" },
           KINDS.map((k) => h("button", { class: `sp-gm-card sp-gm-card-${k}`, onclick: () => void start2(k) }, h("span", { class: "sp-gm-ic" }, icon(GLYPH[k], 22)), h("b", null, GAME_INFO[k].name), h("small", null, GAME_INFO[k].desc)))
         ),
-        done.length ? h("div", { class: "sp-section-title" }, "最近") : null,
+        done.length || told.length ? h("div", { class: "sp-section-title" }, "最近") : null,
+        ...told.map(
+          (g) => h(
+            "div",
+            { class: "sp-gm-row sp-gm-done" },
+            pav(s, g.with, 30),
+            h("span", null, h("b", null, `${g.name} · ${displayName(s, g.with)}`, h("span", { class: "sp-story-tag", title: "正文里写到的对局，手机里也记上了；不对的话点“删除”，选“当没发生过”" }, "正文里")), h("small", null, g.result.replaceAll("{{user}}", "你"))),
+            h("button", { class: "sp-mini-btn", onclick: () => void deleteChooser(phone, { eventId: g.id, what: "这局的结果（正文里写到的）" }) }, "删除")
+          )
+        ),
         ...done.map((g) => h("div", { class: "sp-gm-row sp-gm-done" }, pav(s, g.with, 30), h("span", null, h("b", null, `${GAME_INFO[g.kind].name} · ${displayName(s, g.with)}`), h("small", null, (g.over ?? "").replaceAll("{{user}}", "你"))), h("button", { class: "sp-mini-btn", onclick: () => void app.deleteGame(g.id) }, "删除")))
       )
     );
@@ -23119,7 +23207,7 @@ function scopeKeyOf(scope) {
 }
 var DAY_WORDS = /第二天|次日|翌日|隔天|第二日|一夜过去|一夜无话|几天后|过了几天|一周后|又过了一天/;
 var TIME_WORDS = /第二天|次日|翌日|隔天|几天后|一周后|几个小时|过了很久|过了一会|傍晚|深夜|半夜|天亮|第二天早上|放学后|下班后|周末/;
-var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|来电|未接|挂断|邮件|邮箱|来信|回信|寄信|写信|信封|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|心动|约会软件|配对|@/;
+var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|回复|回了|打字|屏幕|通知|联系方式|加好友|好友|电话|来电|未接|挂断|邮件|邮箱|来信|回信|寄信|写信|信封|号码|未读|拉黑|朋友圈|动态|点赞|评论|转发|微博|推特|广场|帖子|发帖|私信|超话|热搜|小红书|论坛|语音|视频通话|转账|转了|转给|红包|付款|付了|扫码|收款|下单|网购|订单|快递|外卖|钱包|余额|截图|表情包|群里|群聊|心动|约会软件|配对|歌单|五子棋|开黑|@/;
 var PhoneApp = class _PhoneApp {
   constructor(settings) {
     this.settings = settings;

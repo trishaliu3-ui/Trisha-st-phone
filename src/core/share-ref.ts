@@ -76,6 +76,12 @@ export function resolveShare(a: Archive, chat: ChatView, raw: Partial<ShareConte
   const title = String(raw.title ?? '').trim().slice(0, 80);
   const desc = String(raw.desc ?? '').trim().slice(0, 600);
   if (!title && !desc) return null;
+  // 歌、书：找不到实物（不在你的音乐和书架里，比如正文里人物发来的）也保留歌、书的样子，只是点开看介绍
+  if ((src === 'music' || src === 'book') && title) {
+    const author = String(raw.author ?? '').trim().slice(0, 40);
+    const named = /[《「“]/.test(title) ? title : `《${title}》`;
+    return { source: src, title: src === 'music' && author && !named.includes(author) ? `${named} - ${author}` : named, desc, ...(author ? { author } : {}) };
+  }
   return { source: 'link', title: title || desc.slice(0, 20), desc };
 }
 
