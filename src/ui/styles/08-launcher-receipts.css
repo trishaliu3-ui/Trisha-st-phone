@@ -52,3 +52,33 @@
 .stphone-receipt .spr-kind { opacity: 0.7; }
 .stphone-receipt .spr-sys { align-self: center; margin: 4px auto; font-size: 11.5px; color: var(--spr-sub, #8a8a8e); text-align: center; }
 .stphone-inline-src[hidden] { display: none !important; }
+
+/* ---------- 正文里的手机卡片：广场帖子、热搜、私信、评论、通话、信、日历、小游戏、心动（任务 2.7） ---------- */
+.stphone-scard-inline { display: block; margin: 8px 0; }
+.stphone-scard-inline[data-align='center'] { margin-left: auto; margin-right: auto; }
+.stphone-scard-inline[data-align='right'] { margin-left: auto; }
+.stphone-scard-src[hidden] { display: none !important; }
+.stphone-scard .spr-head { min-width: 0; }
+.stphone-scard .spr-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stphone-scard .spr-handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--spr-sub, #8a8a8e); }
+.stphone-scard .spr-app { flex: none; margin-left: auto; font-weight: 400; font-size: 11px; color: var(--spr-sub, #8a8a8e); }
+.stphone-scard .spr-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.stphone-scard .spr-tag { color: var(--spr-accent, #1d9bf0); }
+.stphone-scard .spr-sub { margin-top: 3px; font-size: 12.5px; color: var(--spr-sub, #8a8a8e); white-space: pre-wrap; overflow-wrap: anywhere; }
+.stphone-scard .spr-trans { padding-left: 8px; border-left: 2px solid var(--spr-line, rgba(0, 0, 0, 0.12)); }
+.stphone-scard .spr-foot { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--spr-sub, #8a8a8e); }
+.stphone-scard .spr-story { margin-left: auto; padding: 0 6px; border-radius: 8px; background: var(--spr-line, rgba(0, 0, 0, 0.06)); font-size: 11px; }
+.stphone-scard .spr-trends { display: flex; flex-direction: column; gap: 8px; }
+.stphone-scard .spr-trend { display: flex; align-items: flex-start; gap: 10px; }
+.stphone-scard .spr-rank { flex: none; width: 18px; font-weight: 700; text-align: center; color: var(--spr-sub, #8a8a8e); }
+.stphone-scard .spr-rank.spr-top { color: #ff6b3d; }
+.stphone-scard .spr-trend-main { flex: 1; min-width: 0; }
+.stphone-scard .spr-trend-tag { font-weight: 600; overflow-wrap: anywhere; }
+.stphone-scard .spr-heat { flex: none; font-size: 12px; color: var(--spr-sub, #8a8a8e); }
+.stphone-scard .spr-quote { margin: 4px 0; padding: 6px 10px; border-radius: 8px; background: var(--spr-line, rgba(0, 0, 0, 0.05)); font-size: 13px; color: var(--spr-sub, #6e6e73); white-space: pre-wrap; overflow-wrap: anywhere; }
+.stphone-scard .spr-comments { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; overflow-wrap: anywhere; }
+.stphone-scard .spr-call { font-weight: 500; }
+.stphone-scard .spr-call.spr-missed { color: #ff3b30; }
+.stphone-scard .spr-mail-subject { font-weight: 600; overflow-wrap: anywhere; }
+.stphone-scard .spr-cal b { display: block; color: var(--spr-accent, #ff3b30); font-size: 13px; }
+.stphone-scard .spr-dating { color: #e0457b; font-weight: 500; }

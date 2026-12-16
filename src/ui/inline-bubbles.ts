@@ -23,13 +23,13 @@ export function restoreInline(textEl: Element): void {
 }
 
 /** 一段（被 <br> 隔开的）子节点 */
-interface Run {
+export interface Run {
   nodes: ChildNode[];
   br: ChildNode | null;
   text: string;
 }
 
-function runsOf(el: Element): Run[] {
+export function runsOf(el: Element): Run[] {
   const out: Run[] = [];
   let cur: ChildNode[] = [];
   const push = (br: ChildNode | null) => {
@@ -70,7 +70,7 @@ export function paintInline(textEl: Element, lines: ChatLine[], isUser: (name: s
   if (!lines.length) return 0;
   const byRaw = new Map(lines.map(l => [norm(l.raw), l]));
   let painted = 0;
-  const containers = [textEl, ...Array.from(textEl.querySelectorAll('p, div, li, blockquote'))].filter(el => !el.closest(`.${WRAP}`));
+  const containers = [textEl, ...Array.from(textEl.querySelectorAll('p, div, li, blockquote'))].filter(el => !el.closest(`.${WRAP}, .stphone-scard`));
   for (const el of containers) {
     const runs = runsOf(el);
     let group: { run: Run; line: ChatLine }[] = [];

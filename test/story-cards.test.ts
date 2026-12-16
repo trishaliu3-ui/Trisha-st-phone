@@ -91,3 +91,11 @@ test('通话、信、小游戏也做成卡片；刷新出来的、手机上的�
   assert.equal(game.name, '五子棋');
   assert.equal(game.with, '林澈');
 });
+
+test('正文里一次写了好几条热搜、没写热度：按正文里的先后排（第一条最热）', () => {
+  const { a } = seed();
+  applyProposals(a, [{ type: 'sq.trend', origin: 'extracted', topics: [{ tag: '青川高中停电' }, { tag: '全省降温' }] }] as never, ctx(reply));
+  assert.deepEqual(squareState(a, chat).trends.map(t => t.tag), ['青川高中停电', '全省降温', '月考', '降温']);
+  const t = storyCards(a, chat, m1)[0] as Extract<ReturnType<typeof storyCards>[number], { kind: 'sq.trend' }>;
+  assert.deepEqual(t.items.map(i => [i.rank, i.tag]), [[1, '青川高中停电'], [2, '全省降温']]);
+});

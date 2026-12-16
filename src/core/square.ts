@@ -200,13 +200,15 @@ export function squareState(a: Archive, chat: ChatView, opts: { story?: boolean 
           break;
         }
         // 正文里写到的热搜：并进现在的榜单（同名的更新说明），不把整张榜换掉
-        for (const t of topics) {
+        // 正文没写热度的：排在最上面，按正文里写的先后（第一条最热）
+        const top = Math.max(st.trends[0]?.heat ?? 0, ...st.trends.map(x => x.heat), 0);
+        const base = Math.max(top + 1, 100000);
+        topics.forEach((t, i) => {
           const old = st.trends.findIndex(x => normText(x.tag) === normText(t.tag));
-          const top = st.trends[0]?.heat ?? 0;
-          const item: SqTrend = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old]!.heat : Math.max(top + 1, 100000)) };
+          const item: SqTrend = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old]!.heat : base + (topics.length - i)) };
           if (old >= 0) st.trends.splice(old, 1);
           st.trends.push(item);
-        }
+        });
         st.trends.sort((x, y) => y.heat - x.heat);
         st.trends = st.trends.slice(0, 20);
         break;

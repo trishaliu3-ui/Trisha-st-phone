@@ -8,6 +8,9 @@ import { avatarColor, h } from './dom.ts';
 import { richLabel } from '../core/wechat.ts';
 import { chatLines, stripThinking, type ChatFormat } from '../core/storytext.ts';
 import { paintInline, restoreInline } from './inline-bubbles.ts';
+import { storyCards, type StoryCard } from '../core/story-cards.ts';
+import { squareState, type SquareState } from '../core/square.ts';
+import { paintStoryCards, restoreStoryCards, storyCardEl } from './story-cards.ts';
 
 const HOST_CLASS = 'stphone-receipt-host';
 
@@ -55,6 +58,11 @@ export function renderReceipts(app: PhoneApp, enabled: boolean, align?: 'left' |
   const view = s ? app.chat() : null;
   const groups = s && view ? groupStates(s, view) : new Map<string, { name: string }>();
   const transfers = s && view ? transferStates(s, view) : new Map<string, { status: string }>();
+  // 广场的状态算一次就够（只有这一楼有广场的卡片时才算）
+  let sq: SquareState | undefined;
+  const sqOf = () => (sq ??= squareState(s!, view!));
+  // 广场帖子、热搜这些卡片放回正文里原来那一段（聊天气泡设成“不画”时一律放在末尾）
+  const inPlace = inline.mode !== 'off';
   for (const mes of Array.from(chatEl.querySelectorAll<HTMLElement>('.mes[mesid]'))) {
     mes.querySelector(`:scope .${HOST_CLASS}`)?.remove();
     const msg = host.messageAt(Number(mes.getAttribute('mesid')));
@@ -64,11 +72,24 @@ export function renderReceipts(app: PhoneApp, enabled: boolean, align?: 'left' |
       if (paint && lines.length) paintInline(textEl, lines, isUser, align ?? 'left');
       else restoreInline(textEl);
     }
-    if (!enabled || !s || !view) continue;
-    if (!msg?.stphone_mid || msg.is_user) continue;
+    if (!enabled || !s || !view || !msg?.stphone_mid || msg.is_user) {
+      if (textEl) restoreStoryCards(textEl);
+      continue;
+    }
     // 正文里已经写了的聊天行（不管是原样、别的脚本画的还是我们画的）不再在末尾重复一张卡片
     const inText = new Set(lines.map(l => l.content.trim()));
     const anchor = { mid: String(msg.stphone_mid), swipe: Number(msg.swipe_id ?? 0) };
+    let leftCards: StoryCard[] = [];
+    try {
+      const cards = storyCards(s, view, anchor, sqOf);
+      if (textEl && inPlace) leftCards = paintStoryCards(textEl, cards, align ?? 'left');
+      else {
+        if (textEl) restoreStoryCards(textEl);
+        leftCards = cards;
+      }
+    } catch (err) {
+      console.error('[stphone] 正文里的手机卡片画不出来', err);
+    }
     const events = s.events.filter(
       e =>
         TYPES.includes(e.type) &&
@@ -80,7 +101,7 @@ export function renderReceipts(app: PhoneApp, enabled: boolean, align?: 'left' |
         !idSet(s.revokedEvents).has(e.id) &&
         isAnchorActive(e.source.anchor, view),
     );
-    if (!events.length) continue;
+    if (!events.length && !leftCards.length) continue;
     const byConv = new Map<string, PhoneEvent[]>();
     for (const e of events) {
       const key = e.payload.group ? `g:${String(e.payload.group)}` : e.type === 'moment.post' ? `m:${e.id}` : `d:${e.actor === 'user' ? String(e.payload.to) : e.actor}`;
@@ -120,7 +141,7 @@ export function renderReceipts(app: PhoneApp, enabled: boolean, align?: 'left' |
         h('div', { class: 'spr-body' }, evs.map(line)),
       );
     });
-    const hostEl = h('div', { class: HOST_CLASS, dataset: { align: align ?? 'left' } }, cards);
+    const hostEl = h('div', { class: HOST_CLASS, dataset: { align: align ?? 'left' } }, cards, leftCards.map(storyCardEl));
     const text = mes.querySelector('.mes_text');
     if (text) text.after(hostEl);
     else mes.querySelector('.mes_block')?.append(hostEl);

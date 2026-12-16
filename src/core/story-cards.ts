@@ -50,11 +50,11 @@ export function storyCardEvents(a: Archive, view: ChatView, anchor: { mid: strin
 }
 
 /** 把这一楼的记录做成卡片：同一个人的广场私信、同一条动态下的评论合成一张；热搜合成一张榜 */
-export function storyCards(a: Archive, view: ChatView, anchor: { mid: string; swipe: number }, sq?: SquareState): StoryCard[] {
+export function storyCards(a: Archive, view: ChatView, anchor: { mid: string; swipe: number }, sq?: SquareState | (() => SquareState)): StoryCard[] {
   const events = storyCardEvents(a, view, anchor);
   if (!events.length) return [];
   const needSq = events.some(e => e.type.startsWith('sq.'));
-  const st = needSq ? (sq ?? squareState(a, view)) : undefined;
+  const st = needSq ? (typeof sq === 'function' ? sq() : (sq ?? squareState(a, view))) : undefined;
   const out: StoryCard[] = [];
   const dmCards = new Map<string, Extract<StoryCard, { kind: 'sq.dm' }>>();
   const comCards = new Map<string, Extract<StoryCard, { kind: 'moment.comment' }>>();
