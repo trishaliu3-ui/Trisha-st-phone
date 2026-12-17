@@ -15,6 +15,7 @@ import { genLogView, writingView } from './gen-views.ts';
 import { refreshReceipts } from './receipts.ts';
 import { trashView } from './trash.ts';
 import { stickerStoreView } from './sticker-store.ts';
+import { lastOnly } from '../core/pattern-tile.ts';
 import { applyBudget, applyPlayStyle, PLAY_STYLES, BUDGET_HINT, normalizeApi, type ApiFeatureKey, type ApiProfile, PATTERNS, ACCENTS, BODY_COLORS, CASE_CHARACTERS, CASE_COLORS, CHAT_PRESETS, DEFAULT_THEME, FAMILIES, FONTS, OUTFIT_PRESETS, WALLPAPERS, type BubbleStyle, type Settings, type Theme } from '../settings.ts';
 import { colorWheel } from './colorwheel.ts';
 import { imageUrl } from './assets.ts';
@@ -87,13 +88,22 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     phone.applyTheme();
     saveSettings();
   };
+  /**
+   * 花纹：只换花纹那一层，不重画整个主题、不重建设置页；连续点几下只算最后一次，停下来才保存（任务 3.1：电脑上一换花纹就卡住）
+   */
+  const saveLater = lastOnly(() => saveSettings(), 600);
+  const patternLater = lastOnly(() => phone.applyPattern(), 50);
+  const patternChanged = () => {
+    patternLater();
+    saveLater();
+  };
 
   const section = (title: string, ...rows: HTMLElement[]) => h('section', { class: 'sp-set-section' }, h('div', { class: 'sp-section-title' }, title), h('div', { class: 'sp-set-group' }, rows));
   const row = (label: string, control: HTMLElement, note?: string) =>
     h('div', { class: 'sp-set-row' }, h('span', { class: 'sp-set-label' }, label, note ? h('small', null, note) : null), control);
 
   /** 滑块 + 两边的 − / + 按钮 + 可以直接输入的数字（触屏上好调） */
-  const slider = (min: number, max: number, step: number, get: () => number, set: (v: number) => void, unit = '') => {
+  const slider = (min: number, max: number, step: number, get: () => number, set: (v: number) => void, unit = '', commit: () => void = changed) => {
     const input = h('input', { type: 'range', min, max, step, value: String(get()) }) as HTMLInputElement;
     const num = h('input', { class: 'sp-set-num', type: 'number', inputmode: 'decimal', min, max, step, value: String(get()), 'aria-label': '数值' }) as HTMLInputElement;
     const fill = () => input.style.setProperty('--p', `${((Number(input.value) - min) / (max - min)) * 100}%`);
@@ -103,7 +113,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       num.value = String(x);
       fill();
       set(x);
-      changed();
+      commit();
     };
     fill();
     input.addEventListener('input', () => put(Number(input.value)));
@@ -171,11 +181,11 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       set(v);
       changed();
     });
-  const select = <T extends string>(options: { label: string; value: T }[], get: () => T, set: (v: T) => void) => {
+  const select = <T extends string>(options: { label: string; value: T }[], get: () => T, set: (v: T) => void, commit: () => void = changed) => {
     const el = h('select', { class: 'sp-set-select' }, options.map(o => h('option', { value: o.value, selected: o.value === get() }, o.label))) as HTMLSelectElement;
     el.addEventListener('change', () => {
       set(el.value as T);
-      changed();
+      commit();
     });
     return el;
   };
@@ -446,15 +456,31 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
           PATTERNS.map(pt =>
             h(
               'button',
-              { class: `sp-pattern${(t.pattern ?? 'none') === pt.id ? ' sp-on' : ''}`, dataset: { pattern: pt.id }, title: pt.label, onclick: () => ((t.pattern = pt.id), changed(), refresh()) },
+              {
+                class: `sp-pattern${(t.pattern ?? 'none') === pt.id ? ' sp-on' : ''}`,
+                dataset: { pattern: pt.id },
+                title: pt.label,
+                'aria-pressed': String((t.pattern ?? 'none') === pt.id),
+                onclick: (e: Event) => {
+                  t.pattern = pt.id;
+                  // 只改按钮的选中状态，不重建整页
+                  const grid = (e.currentTarget as HTMLElement).parentElement;
+                  for (const b of grid?.querySelectorAll<HTMLElement>('.sp-pattern') ?? []) {
+                    const on = b.dataset.pattern === pt.id;
+                    b.classList.toggle('sp-on', on);
+                    b.setAttribute('aria-pressed', String(on));
+                  }
+                  patternChanged();
+                },
+              },
               h('span', { class: 'sp-pattern-prev', dataset: { pattern: pt.id } }),
               h('span', null, pt.label),
             ),
           ),
         ),
       ),
-      row('花纹用在', select([{ label: '壁纸和 App 背景', value: 'both' as const }, { label: '只在壁纸', value: 'wall' as const }, { label: '只在 App 背景', value: 'app' as const }], () => t.patternOn ?? 'both', v => (t.patternOn = v))),
-      row('花纹浓淡', slider(5, 60, 1, () => t.patternStrength ?? 18, v => (t.patternStrength = v), '%')),
+      row('花纹用在', select([{ label: '壁纸和 App 背景', value: 'both' as const }, { label: '只在壁纸', value: 'wall' as const }, { label: '只在 App 背景', value: 'app' as const }], () => t.patternOn ?? 'both', v => (t.patternOn = v), patternChanged)),
+      row('花纹浓淡', slider(5, 60, 1, () => t.patternStrength ?? 18, v => (t.patternStrength = v), '%', patternChanged)),
     ),
     section(
       '图标与 App',

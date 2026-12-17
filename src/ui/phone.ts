@@ -1,6 +1,7 @@
 import type { PhoneApp } from '../app.ts';
 import { saveSettings } from '../host/st.ts';
-import { PATTERNS, rgba, type Settings } from '../settings.ts';
+import { rgba, type Settings } from '../settings.ts';
+import { patternTile } from '../core/pattern-tile.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon, longPress } from './dom.ts';
@@ -994,14 +995,17 @@ export class Phone {
     const de = document.documentElement.style;
     const vars = ['--sp-card', '--sp-text', '--sp-sub', '--sp-line', '--sp-accent', '--sp-mine-bg', '--sp-mine-fg', '--sp-other-bg', '--sp-other-fg', '--sp-bubble-r', '--sp-font', '--sp-bg', '--sp-money'];
     if (this.settings.receiptTheme === false) {
-      for (const v of vars) de.removeProperty(v.replace('--sp-', '--spr-'));
+      for (const v of vars) if (de.getPropertyValue(v.replace('--sp-', '--spr-'))) de.removeProperty(v.replace('--sp-', '--spr-'));
       return;
     }
     const cs = getComputedStyle(this.root);
     for (const v of vars) {
+      // 只写变了的：页面根上的变量一改，整页（包括很长的正文）都要重算样式
       const val = cs.getPropertyValue(v).trim();
-      if (val) de.setProperty(v.replace('--sp-', '--spr-'), val);
-      else de.removeProperty(v.replace('--sp-', '--spr-'));
+      const k = v.replace('--sp-', '--spr-');
+      if (val) {
+        if (de.getPropertyValue(k) !== val) de.setProperty(k, val);
+      } else if (de.getPropertyValue(k)) de.removeProperty(k);
     }
   }
 
@@ -1069,19 +1073,31 @@ export class Phone {
     this.root.dataset.icon = t.iconStyle ?? 'line';
     this.root.dataset.corner = t.corner ?? 'normal';
     this.root.dataset.appAccent = t.appAccent ?? 'brand';
-    // 花纹：颜色跟着文字色，浓淡可调
-    const pt = PATTERNS.find(x => x.id === (t.pattern ?? 'none')) ?? PATTERNS[0]!;
-    const c = `color-mix(in srgb, var(--sp-text) ${t.patternStrength ?? 18}%, transparent)`;
-    const img = pt.image === 'none' ? 'none' : pt.image.replaceAll('C', c);
-    const on = t.patternOn ?? 'both';
-    s.setProperty('--sp-pat-w', on !== 'app' ? img : 'none');
-    s.setProperty('--sp-pat-a', on !== 'wall' ? img : 'none');
-    s.setProperty('--sp-pat-size', pt.size);
+    this.applyPattern();
     this.charmEl.replaceChildren();
     if (t.charmImage) this.charmEl.append(h('span', { class: 'sp-charm-img' }));
     else if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));
     this.root.classList.toggle('sp-has-charm', t.charm !== 'none' || !!t.charmImage);
     this.syncFold();
+  }
+
+  /**
+   * 只换花纹这一层（设置里点花纹、拖浓淡时用，不重画整个主题）。
+   * 花纹画成小块图片平铺，颜色跟着文字色、浓淡可调；同样的花纹不重复写，免得整块屏幕白白重绘。
+   */
+  applyPattern(): void {
+    const t = this.settings.theme;
+    const s = this.root.style;
+    const id = t.pattern ?? 'none';
+    const text = id === 'none' ? '' : getComputedStyle(this.root).getPropertyValue('--sp-text').trim() || '#888888';
+    const tile = patternTile(id, text, t.patternStrength ?? 18);
+    const on = t.patternOn ?? 'both';
+    const put = (k: string, v: string) => {
+      if (s.getPropertyValue(k) !== v) s.setProperty(k, v);
+    };
+    put('--sp-pat-w', on !== 'app' ? tile.image : 'none');
+    put('--sp-pat-a', on !== 'wall' ? tile.image : 'none');
+    put('--sp-pat-size', tile.size);
   }
 
   /** 图片素材异步从本机素材库取出；找不到时退回颜色设置 */

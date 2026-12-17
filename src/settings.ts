@@ -386,19 +386,19 @@ export const WALLPAPERS: { label: string; value: string }[] = [
   { label: '星空', value: 'radial-gradient(120% 80% at 30% 0%, #23305c 0%, #121a36 55%, #070a17 100%)' },
 ];
 
-/** 花纹：全部用代码画，不用图片。C 会换成花纹颜色 */
-export const PATTERNS: { id: string; label: string; image: string; size: string }[] = [
-  { id: 'none', label: '无', image: 'none', size: 'auto' },
-  { id: 'dots', label: '波点', image: 'radial-gradient(C 1.6px, transparent 2px)', size: '16px 16px' },
-  { id: 'grid', label: '方格', image: 'linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)', size: '18px 18px' },
-  { id: 'gingham', label: '格纹布', image: 'repeating-linear-gradient(0deg, C 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, C 0 7px, transparent 7px 14px)', size: 'auto' },
-  { id: 'stripe', label: '斜条纹', image: 'repeating-linear-gradient(45deg, C 0 5px, transparent 5px 14px)', size: 'auto' },
-  { id: 'check', label: '棋盘格', image: 'conic-gradient(C 25%, transparent 0 50%, C 0 75%, transparent 0)', size: '22px 22px' },
-  { id: 'floral', label: '碎花', image: 'radial-gradient(circle at 20% 25%, C 2.4px, transparent 3px), radial-gradient(circle at 26% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 14% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 70% 70%, C 2.4px, transparent 3px), radial-gradient(circle at 76% 76%, C 1.6px, transparent 2px), radial-gradient(circle at 64% 76%, C 1.6px, transparent 2px)', size: '42px 42px' },
-  { id: 'wave', label: '波浪', image: 'radial-gradient(circle at 50% 0, transparent 7px, C 7.5px 8.5px, transparent 9px)', size: '20px 12px' },
-  { id: 'stars', label: '星点', image: 'radial-gradient(C 1px, transparent 1.4px), radial-gradient(C 0.7px, transparent 1.1px)', size: '37px 37px, 23px 23px' },
-  { id: 'lattice', label: '回纹', image: 'linear-gradient(C 2px, transparent 2px), linear-gradient(90deg, C 2px, transparent 2px), linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)', size: '32px 32px, 32px 32px, 8px 8px, 8px 8px' },
-  { id: 'paper', label: '纸纹', image: 'repeating-linear-gradient(0deg, C 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, transparent 0 2px, C 2px 3px, transparent 3px 7px)', size: 'auto' },
+/** 花纹：图形在 src/core/pattern-tile.ts，画成小块图片平铺（0.49 起，不再用整屏渐变） */
+export const PATTERNS: { id: string; label: string }[] = [
+  { id: 'none', label: '无' },
+  { id: 'dots', label: '波点' },
+  { id: 'grid', label: '方格' },
+  { id: 'gingham', label: '格纹布' },
+  { id: 'stripe', label: '斜条纹' },
+  { id: 'check', label: '棋盘格' },
+  { id: 'floral', label: '碎花' },
+  { id: 'wave', label: '波浪' },
+  { id: 'stars', label: '星点' },
+  { id: 'lattice', label: '回纹' },
+  { id: 'paper', label: '纸纹' },
 ];
 
 /** 机身颜色：前两个是 iPhone Duo 的官方配色（星光白、夜空） */
