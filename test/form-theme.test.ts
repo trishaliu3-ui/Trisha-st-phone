@@ -104,3 +104,14 @@ test('解析器自检：能认出有问题的写法', () => {
   assert.equal(lum('#fff')! > 0.9, true);
   assert.ok(CONTROL.test(sample[1]?.sel ?? ''));
 });
+
+test('小手机里把酒馆主题变量换成手机配色；看不清时的输入框保护用主题变量并带 !important', () => {
+  const root = all.filter(r => r.sel === '#stphone-root' && r.decl.has('--smartthemebodycolor'));
+  assert.ok(root.length, '换了 --SmartThemeBodyColor');
+  assert.match(root[0]!.decl.get('--smartthemebodycolor')!, /var\(--sp-text\)/);
+  assert.match(root[0]!.decl.get('--smartthemeblurtintcolor')!, /var\(--sp-card\)/);
+  const guard = all.find(r => /\.sp-form-guard\b.*textarea/.test(r.sel));
+  assert.ok(guard, '有输入框保护规则');
+  assert.match(guard!.decl.get('background-color')!, /var\(--sp-card\)\s*!important/);
+  assert.match(guard!.decl.get('color')!, /var\(--sp-text\)\s*!important/);
+});

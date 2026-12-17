@@ -2,6 +2,7 @@ import type { PhoneApp } from '../app.ts';
 import { saveSettings } from '../host/st.ts';
 import { rgba, type Settings } from '../settings.ts';
 import { patternTile } from '../core/pattern-tile.ts';
+import { unreadableCount, type FormSample } from '../core/form-guard.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon, longPress } from './dom.ts';
@@ -475,6 +476,12 @@ export class Phone {
     };
     document.addEventListener('keydown', onKey);
     this.cleanups.push(() => document.removeEventListener('keydown', onKey));
+    // 输入框保护（0.50）：美化主题用 !important 把输入框改成白底浅字之类时，自动换回手机的配色
+    const formObs = new MutationObserver(() => this.checkFormsSoon());
+    formObs.observe(this.screen, { childList: true, subtree: true });
+    const onFocus = (e: FocusEvent) => this.isTextControl(e.target) && this.checkForms();
+    this.root.addEventListener('focusin', onFocus);
+    this.cleanups.push(() => (formObs.disconnect(), this.root.removeEventListener('focusin', onFocus), clearTimeout(this.formTimer)));
   }
 
   // ---------- 显示 ----------
@@ -990,6 +997,54 @@ export class Phone {
   }
 
   // ---------- 外观 ----------
+  private formTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 页面变了以后（新开 App、翻页）稍等一下再看输入框；已经开了保护就不用再看 */
+  private checkFormsSoon(): void {
+    if (this.root.classList.contains('sp-form-guard') || !this.visible) return;
+    clearTimeout(this.formTimer);
+    this.formTimer = setTimeout(() => this.checkForms(), 300);
+  }
+
+  private isTextControl(el: EventTarget | null): el is HTMLElement {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+    return el instanceof HTMLInputElement && !/^(checkbox|radio|range|color|file|hidden|button|submit|reset|image)$/.test(el.type);
+  }
+
+  /**
+   * 看一眼屏幕上的输入框、下拉框、多行框：字色和实际底色的对比度太低（比如美化主题强制白底，手机是深色主题的浅字），
+   * 就给小手机加上 sp-form-guard，所有输入框改用手机卡片的底色和文字色（样式表里用更高的优先级压过美化主题）。
+   * 只在真的看不清时才开，平时小手机自己的输入框样式（透明框、圆角胶囊）不变。换主题时重新判断。
+   */
+  checkForms(): boolean {
+    if (this.root.classList.contains('sp-form-guard')) return true;
+    const samples: FormSample[] = [];
+    for (const el of this.screen.querySelectorAll<HTMLElement>('input, textarea, select')) {
+      if (!this.isTextControl(el) || !el.offsetParent) continue;
+      const layers: FormSample['layers'] = [];
+      for (let n: HTMLElement | null = el; n && n !== document.body; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.backgroundImage && cs.backgroundImage !== 'none') {
+          // 有图片但底色不透明时，底色挡住了后面，按底色算（图片画在底色上面，多半是小图标，比如下拉箭头）
+          const bg = cs.backgroundColor;
+          if (n === el && !/rgba\([^)]*,\s*0\)|transparent/.test(bg)) {
+            layers.push(bg);
+            if (/^rgb\(/.test(bg)) break;
+            continue;
+          }
+          layers.push('image');
+          break;
+        }
+        layers.push(cs.backgroundColor);
+      }
+      samples.push({ color: getComputedStyle(el).color, layers });
+      if (samples.length >= 40) break;
+    }
+    const bad = unreadableCount(samples);
+    if (bad) this.root.classList.add('sp-form-guard');
+    return bad > 0;
+  }
+
   /** 正文里的手机卡片跟着小手机的配色、气泡和字体（变量写在页面根上，卡片不在小手机里面） */
   syncReceiptTheme(): void {
     const de = document.documentElement.style;
@@ -1050,6 +1105,9 @@ export class Phone {
     this.earsEl.dataset.char = t.caseCharacter ?? 'none';
     this.renderBack();
     this.root.classList.toggle('sp-dark', t.dark);
+    // 换了主题：输入框保护重新判断
+    this.root.classList.remove('sp-form-guard');
+    this.checkFormsSoon();
     this.root.classList.toggle('sp-airplane', !!this.settings.airplane);
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';

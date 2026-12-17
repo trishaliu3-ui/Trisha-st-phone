@@ -132,3 +132,31 @@
   color: var(--sp-text) !important;
   -webkit-text-fill-color: var(--sp-text);
 }
+
+/* ---------- 美化主题强改输入框（0.50，任务 3.2） ----------
+   1. 很多美化主题用酒馆的主题变量（--SmartThemeBodyColor 等）加 !important 改输入框。小手机里把这些变量换成手机自己的配色，
+      这样就算被改，也是改成手机的颜色。只影响小手机里面，酒馆页面不受影响。
+   2. 美化主题写死颜色（比如只把底色改成白色）时，小手机打开页面后量一下对比度，看不清才加 sp-form-guard，
+      所有输入框改用手机卡片的底色和文字色（选择器带 #stphone-root，优先级高过美化主题）。平时不加，小手机自己的输入框样式不变。 */
+#stphone-root {
+  --SmartThemeBodyColor: var(--sp-text);
+  --SmartThemeEmColor: var(--sp-sub);
+  --SmartThemeQuoteColor: var(--sp-accent);
+  --SmartThemeUnderlineColor: var(--sp-accent);
+  --SmartThemeBlurTintColor: var(--sp-card);
+  --SmartThemeChatTintColor: var(--sp-card);
+  --SmartThemeUserMesBlurTintColor: var(--sp-card);
+  --SmartThemeBotMesBlurTintColor: var(--sp-card);
+  --SmartThemeBorderColor: var(--sp-line);
+  --SmartThemeShadowColor: transparent;
+}
+#stphone-root.sp-form-guard :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select) {
+  background-color: var(--sp-card) !important;
+  color: var(--sp-text) !important;
+  -webkit-text-fill-color: var(--sp-text) !important;
+  caret-color: var(--sp-text) !important;
+}
+#stphone-root.sp-form-guard :is(input, textarea)::placeholder {
+  color: var(--sp-sub) !important;
+  -webkit-text-fill-color: var(--sp-sub) !important;
+}
