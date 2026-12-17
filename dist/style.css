@@ -932,6 +932,11 @@
   color: var(--sp-sub);
   white-space: pre-wrap;
 }
+#stphone-root .sp-ask-box .sp-ask-input {
+  margin: 12px 0 0;
+  background: var(--sp-bg2);
+  text-align: left;
+}
 #stphone-root .sp-ask-btns {
   display: flex;
   gap: 8px;

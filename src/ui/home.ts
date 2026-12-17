@@ -13,7 +13,9 @@ import { squareState } from '../core/square.ts';
 import { mailState } from '../core/mail.ts';
 import { listBooks } from './books.ts';
 import { onMusic, player } from './music-store.ts';
-import { appEditView, appIconEl, appName, appRoot, homeLayout, isFolder, type AppDef, type FolderDef } from './apps.ts';
+import { APPS, appEditView, appIconEl, appName, appRoot, appSuggestion, homeLayout, isFolder, refreshAppSuggestions, renameApp, type AppDef, type FolderDef } from './apps.ts';
+import { popMenu, type MenuItem } from './menu.ts';
+import { askText } from './confirm.ts';
 
 /** 第一次打开时的默认排法：常用的在 Dock 和第一屏，娱乐和工具收进文件夹 */
 function ensureDefaultHome(phone: Phone): void {
@@ -28,6 +30,7 @@ function ensureDefaultHome(phone: Phone): void {
 
 export function homeView(phone: Phone): View {
   ensureDefaultHome(phone);
+  void refreshAppSuggestions();
   const pane = phone.creating;
   const badges: HTMLElement[] = [];
   const appIcon = (a: AppDef, dock: boolean) => {
@@ -39,7 +42,7 @@ export function homeView(phone: Phone): View {
     if (!a.root) iconEl.append(h('span', { class: 'sp-app-wip', title: '建设中' }));
     return h(
       'button',
-      { class: `sp-app${a.root ? '' : ' sp-app-soon'}`, dataset: { app: a.id }, onclick: () => clickApp(a), oncontextmenu: (e: Event) => (e.preventDefault(), setEditing(true)), 'aria-label': a.root ? appName(a) : `${appName(a)}（建设中）` },
+      { class: `sp-app${a.root ? '' : ' sp-app-soon'}`, dataset: { app: a.id }, onclick: () => clickApp(a), oncontextmenu: (e: Event) => (e.preventDefault(), editing ? undefined : appMenu(a, e.currentTarget as HTMLElement)), 'aria-label': a.root ? appName(a) : `${appName(a)}（建设中）` },
       iconEl,
       dock ? null : h('span', { class: 'sp-app-name' }, appName(a)),
     );
@@ -180,18 +183,32 @@ export function homeView(phone: Phone): View {
     const b = (e.target as HTMLElement).closest<HTMLElement>('.sp-app');
     if (!b || e.button !== 0 || !el.contains(b)) return;
     if (!editing) {
-      // 长按进入编辑，不松手就可以直接拖
+      // 长按 App 图标：弹出快捷菜单（改名、恢复默认、编辑主屏幕……）；菜单出来后不松手接着拖，就进入编辑直接拖（像 iPhone）。
+      // 长按文件夹：直接进入编辑。
+      const a = APPS.find(x => x.id === b.dataset.app);
       let fired = false;
       const t = setTimeout(() => {
         fired = true;
-        setEditing(true);
         justDragged = true;
-        begin(b, e);
-        cleanup();
+        if (a) appMenu(a, b);
+        else {
+          setEditing(true);
+          begin(b, e);
+          cleanup();
+        }
       }, 450);
       const cleanup = () => (window.removeEventListener('pointerup', cancel), window.removeEventListener('pointermove', move));
       const cancel = () => (fired || clearTimeout(t), cleanup());
-      const move = (m: PointerEvent) => Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8 && cancel();
+      const move = (m: PointerEvent) => {
+        if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= 8) return;
+        if (!fired) return cancel();
+        // 菜单已经出来了，手指接着拖：收起菜单，进入编辑开始拖
+        pane.el.querySelector('.sp-pop')?.remove();
+        setEditing(true);
+        begin(b, e);
+        cleanup();
+        onMove(m);
+      };
       window.addEventListener('pointerup', cancel);
       window.addEventListener('pointermove', move);
       return;
@@ -377,6 +394,37 @@ export function homeView(phone: Phone): View {
     phone.overlay(ov);
     requestAnimationFrame(() => ov.classList.add('sp-show'));
     if (rename) setTimeout(() => (name.focus(), name.select()), 50);
+  };
+  /** 长按 / 右键 App 图标的快捷菜单 */
+  const appMenu = (a: AppDef, anchor: HTMLElement) => {
+    const show = () => {
+      const custom = phone.settings.home.custom[a.id]?.name;
+      const sug = appSuggestion(a.id);
+      const done = () => (saveSettings(), phone.app.emit(), renderIcons(true));
+      const items: MenuItem[] = [];
+      if (a.id !== 'settings')
+        items.push({
+          label: '改名',
+          glyph: 'edit',
+          run: async () => {
+            const n = await askText(`给「${appName(a)}」改名`, { value: appName(a), placeholder: a.name, max: 8, note: '最多 8 个字；空着就恢复默认' });
+            if (n === null) return;
+            renameApp(phone.settings, a.id, n);
+            done();
+          },
+        });
+      if (sug && sug.name !== custom) items.push({ label: `叫「${sug.name}」`, glyph: sug.from === 'lore' ? 'book' : 'globe', run: () => (renameApp(phone.settings, a.id, sug.name), done(), phone.toast(sug.from === 'lore' ? '用了世界书里的名字' : '按世界观改了名字')) });
+      if (custom) items.push({ label: `恢复「${a.name}」`, glyph: 'reset', run: () => (renameApp(phone.settings, a.id, ''), done()) });
+      items.push({ label: '图标', glyph: 'palette', run: () => pane.push(appEditView(a.id)) });
+      items.push({ label: '排列', glyph: 'grid', run: () => setEditing(true) });
+      popMenu(phone, pane, anchor, items);
+    };
+    show();
+    // 世界书第一次读（异步）：读完有建议了就重新弹一次菜单，补上“叫「…」”
+    if (!appSuggestion(a.id))
+      void refreshAppSuggestions().then(() => {
+        if (appSuggestion(a.id) && pane.el.querySelector('.sp-pop')) show();
+      });
   };
   const clickApp = (a: AppDef) => {
     if (justDragged) {

@@ -16,7 +16,7 @@ import { convList, displayName } from '../core/views.ts';
 import { saveSettings } from '../host/st.ts';
 import { h, icon } from './dom.ts';
 import type { Phone } from './phone.ts';
-import { openConversation, openMoments } from './apps.ts';
+import { appTitle, openConversation, openMoments } from './apps.ts';
 import { downloadReport } from './report.ts';
 
 type Glyph = Parameters<typeof icon>[0];
@@ -44,7 +44,7 @@ function collect(phone: Phone, s: Archive): Notice[] {
   // 消息
   for (const c of convList(s, chat)) {
     if (!c.unread || (c.person && s.contacts[c.person.id]?.muted)) continue;
-    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: '消息', glyph: 'chat', color: '#22c55e', title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ''}${c.last?.text ?? ''}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
+    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: appTitle('messages'), glyph: 'chat', color: '#22c55e', title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ''}${c.last?.text ?? ''}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
   }
   // 正文里你好像回了谁、但原话对不上的：等你确认（收起来也能在通知里看到）
   for (const c of convList(s, chat)) {
@@ -64,14 +64,14 @@ function collect(phone: Phone, s: Archive): Notice[] {
   const seen = s.callSeen ?? 0;
   for (const c of callState(s, chat).calls) {
     if (c.caller === 'user' || c.result === 'done' || c.seq <= seen) continue;
-    out.push({ key: `call:${c.id}`, app: '电话', glyph: 'phone', color: '#22c55e', title: displayName(s, c.with), text: c.voicemail ? `未接来电 · 留言：${c.voicemail.text}` : `未接${c.kind === 'video' ? '视频' : ''}来电`, order: c.seq, when: chatTimeLabel(c.at, now), open: open('phone') });
+    out.push({ key: `call:${c.id}`, app: appTitle('phone'), glyph: 'phone', color: '#22c55e', title: displayName(s, c.with), text: c.voicemail ? `未接来电 · 留言：${c.voicemail.text}` : `未接${c.kind === 'video' ? '视频' : ''}来电`, order: c.seq, when: chatTimeLabel(c.at, now), open: open('phone') });
   }
   // 信件
   const ms = mailState(s, chat);
   const read = new Set(s.mailRead ?? []);
   for (const m of ms.mails) {
     if (m.to !== 'user' || !m.delivered || read.has(m.id)) continue;
-    out.push({ key: `mail:${m.id}`, app: '信笺', glyph: 'mail', color: '#3b82f6', title: mailPartyName(m, 'from', id => displayName(s, id)), text: m.subject || (m.translation ?? m.body).slice(0, 40), order: m.seq, when: chatTimeLabel(m.arrive, ms.now), open: open('mail') });
+    out.push({ key: `mail:${m.id}`, app: appTitle('mail'), glyph: 'mail', color: '#3b82f6', title: mailPartyName(m, 'from', id => displayName(s, id)), text: m.subject || (m.translation ?? m.body).slice(0, 40), order: m.seq, when: chatTimeLabel(m.arrive, ms.now), open: open('mail') });
   }
   // 快递：两天内送到的、正在派送的
   const sh = shopState(s, chat);
@@ -79,26 +79,26 @@ function collect(phone: Phone, s: Archive): Notice[] {
     if (o.to !== 'user' || o.refunded) continue;
     const last = o.steps.at(-1);
     if ((o.stage === 'delivered' && sh.now - (o.at + o.span) < 2 * 1440) || o.stage === 'delivering')
-      out.push({ key: `ord:${o.id}:${o.stage}`, app: '好物', glyph: 'truck', color: '#ff5e62', title: o.lines.map(l => l.name).join('、').slice(0, 24), text: STAGE_LABEL[o.stage], order: o.seq, ...(last ? { when: chatTimeLabel(last.at, sh.now) } : {}), open: open('shop') });
+      out.push({ key: `ord:${o.id}:${o.stage}`, app: appTitle('shop'), glyph: 'truck', color: '#ff5e62', title: o.lines.map(l => l.name).join('、').slice(0, 24), text: STAGE_LABEL[o.stage], order: o.seq, ...(last ? { when: chatTimeLabel(last.at, sh.now) } : {}), open: open('shop') });
   }
   for (const g of sh.received) {
-    if (g.stage === 'delivered' && sh.now - (g.at + g.span) < 2 * 1440) out.push({ key: `gift:${g.id}`, app: '好物', glyph: 'gift', color: '#ff5e62', title: g.anonymous ? '有人送你的礼物' : `${displayName(s, g.from)}送你的礼物`, text: `「${g.name}」已送到`, order: g.seq, open: open('shop') });
+    if (g.stage === 'delivered' && sh.now - (g.at + g.span) < 2 * 1440) out.push({ key: `gift:${g.id}`, app: appTitle('shop'), glyph: 'gift', color: '#ff5e62', title: g.anonymous ? '有人送你的礼物' : `${displayName(s, g.from)}送你的礼物`, text: `「${g.name}」已送到`, order: g.seq, open: open('shop') });
   }
   // 广场互动
   if (s.sqMe?.name) {
     const sq = squareState(s, chat);
     const fresh = sq.notices.filter(n => n.seq > (s.sqMe?.seenSeq ?? 0) && !s.sqMe?.muted?.includes(n.actor) && !s.sqMe?.blocked?.includes(n.actor));
-    if (fresh.length) out.push({ key: `sq:${fresh.at(-1)!.seq}`, app: '回声广场', glyph: 'square', color: '#5c6bff', title: `${fresh.length} 条新互动`, text: '有人回复、点赞、转发或关注了你', order: fresh.at(-1)!.seq, open: open('square') });
+    if (fresh.length) out.push({ key: `sq:${fresh.at(-1)!.seq}`, app: appTitle('square'), glyph: 'square', color: '#5c6bff', title: `${fresh.length} 条新互动`, text: '有人回复、点赞、转发或关注了你', order: fresh.at(-1)!.seq, open: open('square') });
   }
   // 约会（只有自己看得到）
   const d = s.dating;
   if (d?.me) {
     const newMatch = d.matches.filter(m => !m.msgs.length && !m.ended).length;
     const unread = d.matches.filter(m => m.msgs.length > m.read && !m.ended);
-    if (newMatch || unread.length) out.push({ key: `dt:${newMatch}:${unread.map(m => m.msgs.length).join(',')}`, app: '心动', glyph: 'flame', color: '#ff5a78', title: unread.length ? `${unread.length} 个人给你发了消息` : `${newMatch} 个新配对`, text: '去心动里看看', order: s.seq, open: open('dating') });
+    if (newMatch || unread.length) out.push({ key: `dt:${newMatch}:${unread.map(m => m.msgs.length).join(',')}`, app: appTitle('dating'), glyph: 'flame', color: '#ff5a78', title: unread.length ? `${unread.length} 个人给你发了消息` : `${newMatch} 个新配对`, text: '去心动里看看', order: s.seq, open: open('dating') });
   }
   // 日程：今天和明天
-  for (const u of upcoming(s, chat, now, 1, { real: phone.settings.festivals })) out.push({ key: `cal:${u.item.id}:${u.minutes}`, app: '日程', glyph: 'calendar', color: '#ef4444', title: u.item.title, text: `${u.inDays === 0 ? '今天' : '明天'}${u.item.time ? ` ${u.item.time}` : ''}${u.item.place ? ` · ${u.item.place}` : ''}`, order: -1, open: open('calendar') });
+  for (const u of upcoming(s, chat, now, 1, { real: phone.settings.festivals })) out.push({ key: `cal:${u.item.id}:${u.minutes}`, app: appTitle('calendar'), glyph: 'calendar', color: '#ef4444', title: u.item.title, text: `${u.inDays === 0 ? '今天' : '明天'}${u.item.time ? ` ${u.item.time}` : ''}${u.item.place ? ` · ${u.item.place}` : ''}`, order: -1, open: open('calendar') });
   return out.sort((a, b) => b.order - a.order);
 }
 

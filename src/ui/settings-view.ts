@@ -1,5 +1,5 @@
 import { ask } from './confirm.ts';
-import { guessWorld, WORLD_LABEL, WORLD_NAMES } from '../core/world-style.ts';
+import { WORLD_LABEL } from '../core/world-style.ts';
 import { getPrev } from './prev-store.ts';
 import { downloadReport } from './report.ts';
 import { chatLines, compileFormat, stripThinking } from '../core/storytext.ts';
@@ -30,7 +30,7 @@ import { clockSheet } from './time-views.ts';
 import { helpSections } from './help.ts';
 import { nav, sheet } from './social-views.ts';
 import { pickPerson } from './chat-view.ts';
-import { allApps } from './apps.ts';
+import { allApps, appSuggestion, appSuggestionsReady, appWorld, refreshAppSuggestions, renameApp } from './apps.ts';
 import { dateStr, parts, storyNow, timeStr } from '../core/clock.ts';
 import type { Archive } from '../core/types.ts';
 
@@ -1139,17 +1139,18 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       case 'apps':
         body.replaceChildren(
           (() => {
-            // 按世界观建议 App 的叫法
-            const kind = guessWorld(`${host.loreExcerpt(4000)}\n${host.characterCards(4000).map(c => c.text).join('\n')}`);
-            const names = kind === 'modern' ? null : WORLD_NAMES[kind];
+            // 按世界书和世界观建议 App 的叫法（0.50：所有 App；世界书里写了名字的优先）
+            const sugs = allApps().map(a => ({ a, sug: appSuggestion(a.id) })).filter(x => x.sug && x.sug.name !== x.a.name);
+            const kind = appWorld();
             const renamed = Object.values(s.home.custom ?? {}).some(c => c?.name);
+            if (!appSuggestionsReady()) void refreshAppSuggestions().then(() => appSuggestionsReady() && refresh());
             return section(
               '按世界观改叫法',
-              h('p', { class: 'sp-set-note' }, names ? `这个世界看起来像「${WORLD_LABEL[kind]}」，App 可以改叫：${Object.entries(names).map(([id, n]) => `${allApps().find(x => x.id === id)?.defaultName ?? id} → ${n}`).join('，')}。` : '这个世界看起来是现代中文，用默认的叫法就好。'),
-              ...(names
-                ? [h('button', { class: 'sp-set-row sp-set-link', onclick: () => { for (const [id, n] of Object.entries(names)) s.home.custom[id] = { ...(s.home.custom[id] ?? {}), name: n }; changed(); phone.app.emit(); phone.toast('改好了'); refresh(); } }, h('span', { class: 'sp-set-label' }, '改成这样'), icon('chevron', 14))]
+              h('p', { class: 'sp-set-note' }, sugs.length ? `${sugs.some(x => x.sug!.from === 'lore') ? '世界书里写了一些 App 的名字' : `这个世界看起来像「${WORLD_LABEL[kind]}」`}，App 可以改叫：${sugs.map(x => `${x.a.defaultName} → ${x.sug!.name}`).join('，')}。也可以在主屏幕长按图标一个个改。` : '这个世界看起来是现代中文，用默认的叫法就好。想改的话，在主屏幕长按图标 → 改名。'),
+              ...(sugs.length
+                ? [h('button', { class: 'sp-set-row sp-set-link', onclick: () => { for (const x of sugs) renameApp(s, x.a.id, x.sug!.name); changed(); phone.app.emit(); phone.toast('改好了'); refresh(); } }, h('span', { class: 'sp-set-label' }, '全部改成这样'), icon('chevron', 14))]
                 : []),
-              ...(renamed ? [h('button', { class: 'sp-set-row sp-set-link', onclick: () => { for (const id of Object.keys(s.home.custom ?? {})) if (s.home.custom[id]?.name) { const { name: _n, ...rest } = s.home.custom[id]!; s.home.custom[id] = rest; } changed(); phone.app.emit(); refresh(); } }, h('span', { class: 'sp-set-label' }, '名字都恢复默认'), icon('chevron', 14))] : []),
+              ...(renamed ? [h('button', { class: 'sp-set-row sp-set-link', onclick: () => { for (const a of allApps()) renameApp(s, a.id, ''); changed(); phone.app.emit(); refresh(); } }, h('span', { class: 'sp-set-label' }, '名字都恢复默认'), icon('chevron', 14))] : []),
             );
           })(),
           section(

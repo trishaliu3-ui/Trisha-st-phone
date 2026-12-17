@@ -157,7 +157,7 @@ export function installCallWatcher(phone: Phone): () => void {
     shown.add(ringing.ringId);
     if (!app.claimRing(ringing.ringId)) return;
     const name = displayName(app.state, ringing.from);
-    if (!phone.visible) phone.notify(name, ringing.kind === 'video' ? '邀请你视频通话…' : '来电…', () => {}, '电话');
+    if (!phone.visible) phone.notify(name, ringing.kind === 'video' ? '邀请你视频通话…' : '来电…', () => {}, appTitle('phone'));
     callScreen(phone, { with: ringing.from, kind: ringing.kind, caller: ringing.from, ring: ringing });
   };
   const off = app.onChange(check);
@@ -387,7 +387,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
       status.textContent = '未接来电';
       void finish('missed', o.ring!.voicemail ? { voicemail: { who: 'them', text: o.ring!.voicemail } } : {});
       const root = phone.appRoot?.('phone');
-      phone.notify(name, o.ring!.voicemail ? `未接来电 · 留言：${o.ring!.voicemail}` : '未接来电', () => void (root && phone.openApp('phone', root)), '电话');
+      phone.notify(name, o.ring!.voicemail ? `未接来电 · 留言：${o.ring!.voicemail}` : '未接来电', () => void (root && phone.openApp('phone', root)), appTitle('phone'));
     });
     return;
   }

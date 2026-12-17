@@ -5,6 +5,8 @@ import { MEMO_EVERY, memoBacklog, memoFor } from '../core/memo.ts';
 import { formatMoney, friendRequests, pendingMoments, walletState } from '../core/social.ts';
 import { convList, displayName } from '../core/views.ts';
 import * as host from '../host/st.ts';
+import { DEFAULT_APP_NAMES, loreAppNames, suggestedName } from '../core/app-names.ts';
+import { guessWorld, type WorldKind } from '../core/world-style.ts';
 import type { PersonDraft } from '../app.ts';
 import { imageUrl } from './assets.ts';
 import { chooseImage } from './library.ts';
@@ -54,23 +56,23 @@ export interface AppDef {
 }
 
 export const APPS: AppDef[] = [
-  { id: 'phone', name: '电话', glyph: 'phone', colors: ['#6cf08a', '#22b84f'], root: () => callsApp, dock: true },
-  { id: 'messages', name: '消息', glyph: 'chat', colors: ['#5ee07a', '#1fb34f'], root: () => messagesApp('chats'), dock: true },
-  { id: 'square', name: '回声广场', glyph: 'square', colors: ['#5c6bff', '#2f2fb3'], root: () => squareApp, dock: true },
-  { id: 'shop', name: '好物', glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], root: () => shopApp, dock: true },
-  { id: 'settings', name: '设置', glyph: 'gear', colors: ['#c4c9d0', '#7d858f'], root: () => settingsView, dock: true },
-  { id: 'wallet', name: '钱包', glyph: 'wallet', colors: ['#3a3a3c', '#111'], root: () => walletView },
-  { id: 'calendar', name: '日程', glyph: 'calendar', colors: ['#ffffff', '#ececec'], root: () => calendarView },
-  { id: 'weather', name: '晴雨', glyph: 'weather', colors: ['#7ec8ff', '#3d8bfd'], root: () => weatherView },
-  { id: 'reader', name: '书房', glyph: 'book', colors: ['#f6d7a7', '#c98b4b'], root: () => readerApp },
-  { id: 'photos', name: '相册', glyph: 'photo', colors: ['#ffd36e', '#ff9f43'], root: () => photosApp },
-  { id: 'favorites', name: '拾光', glyph: 'star', colors: ['#ffb86c', '#f7743b'], root: () => favsApp },
-  { id: 'notes', name: '便签', glyph: 'note', colors: ['#fff3a0', '#ffd43b'], root: () => notesApp },
-  { id: 'search', name: '搜索', glyph: 'search', colors: ['#9aa5b1', '#5f6b78'], root: () => searchApp },
-  { id: 'mail', name: '信笺', glyph: 'mail', colors: ['#8ec5ff', '#4a8fe7'], root: () => mailApp },
-  { id: 'games', name: '游园会', glyph: 'smile', colors: ['#b18cff', '#7a5cff'], root: () => gamesApp },
-  { id: 'music', name: '声波', glyph: 'music', colors: ['#ff6b81', '#e8364f'], root: () => musicApp },
-  { id: 'dating', name: '心动', glyph: 'flame', colors: ['#ff8a5c', '#ff3d6e'], root: () => datingApp, optional: 'dating' },
+  { id: 'phone', name: DEFAULT_APP_NAMES.phone!, glyph: 'phone', colors: ['#6cf08a', '#22b84f'], root: () => callsApp, dock: true },
+  { id: 'messages', name: DEFAULT_APP_NAMES.messages!, glyph: 'chat', colors: ['#5ee07a', '#1fb34f'], root: () => messagesApp('chats'), dock: true },
+  { id: 'square', name: DEFAULT_APP_NAMES.square!, glyph: 'square', colors: ['#5c6bff', '#2f2fb3'], root: () => squareApp, dock: true },
+  { id: 'shop', name: DEFAULT_APP_NAMES.shop!, glyph: 'bag', colors: ['#ff9a8b', '#ff5e62'], root: () => shopApp, dock: true },
+  { id: 'settings', name: DEFAULT_APP_NAMES.settings!, glyph: 'gear', colors: ['#c4c9d0', '#7d858f'], root: () => settingsView, dock: true },
+  { id: 'wallet', name: DEFAULT_APP_NAMES.wallet!, glyph: 'wallet', colors: ['#3a3a3c', '#111'], root: () => walletView },
+  { id: 'calendar', name: DEFAULT_APP_NAMES.calendar!, glyph: 'calendar', colors: ['#ffffff', '#ececec'], root: () => calendarView },
+  { id: 'weather', name: DEFAULT_APP_NAMES.weather!, glyph: 'weather', colors: ['#7ec8ff', '#3d8bfd'], root: () => weatherView },
+  { id: 'reader', name: DEFAULT_APP_NAMES.reader!, glyph: 'book', colors: ['#f6d7a7', '#c98b4b'], root: () => readerApp },
+  { id: 'photos', name: DEFAULT_APP_NAMES.photos!, glyph: 'photo', colors: ['#ffd36e', '#ff9f43'], root: () => photosApp },
+  { id: 'favorites', name: DEFAULT_APP_NAMES.favorites!, glyph: 'star', colors: ['#ffb86c', '#f7743b'], root: () => favsApp },
+  { id: 'notes', name: DEFAULT_APP_NAMES.notes!, glyph: 'note', colors: ['#fff3a0', '#ffd43b'], root: () => notesApp },
+  { id: 'search', name: DEFAULT_APP_NAMES.search!, glyph: 'search', colors: ['#9aa5b1', '#5f6b78'], root: () => searchApp },
+  { id: 'mail', name: DEFAULT_APP_NAMES.mail!, glyph: 'mail', colors: ['#8ec5ff', '#4a8fe7'], root: () => mailApp },
+  { id: 'games', name: DEFAULT_APP_NAMES.games!, glyph: 'smile', colors: ['#b18cff', '#7a5cff'], root: () => gamesApp },
+  { id: 'music', name: DEFAULT_APP_NAMES.music!, glyph: 'music', colors: ['#ff6b81', '#e8364f'], root: () => musicApp },
+  { id: 'dating', name: DEFAULT_APP_NAMES.dating!, glyph: 'flame', colors: ['#ff8a5c', '#ff3d6e'], root: () => datingApp, optional: 'dating' },
 ];
 
 /** 主屏幕布局和自定义（名字、图标、颜色）；启动时由 index 传入设置 */
@@ -138,6 +140,48 @@ export function homeLayout(dating: boolean): { grid: (AppDef | FolderDef)[]; doc
 }
 
 export const isFolder = (x: AppDef | FolderDef): x is FolderDef => 'folder' in x;
+
+// ---------- App 叫法（0.50，任务 3.3） ----------
+/** 这个聊天的世界书里写到的 App 名字、世界观；换聊天后重新读 */
+let named: { key: string; lore: Record<string, string>; world: WorldKind } | null = null;
+let naming: Promise<void> | null = null;
+/** 读世界书（异步），算出每个 App 的建议名字；同一个聊天只读一次 */
+export function refreshAppSuggestions(force = false): Promise<void> {
+  const key = host.chatKey();
+  if (!force && named?.key === key) return Promise.resolve();
+  naming ??= (async () => {
+    let lore = '';
+    try {
+      lore = (await host.loreEntries()).filter(e => !host.isFormatEntry(e) && !host.isMemoryEntry(e)).map(e => e.content).join('\n').slice(0, 60_000);
+    } catch {
+      lore = '';
+    }
+    const cards = `${host.loreExcerpt(4000)}\n${host.characterCards(4000).map(c => c.text).join('\n')}`;
+    named = { key, lore: loreAppNames(`${lore}\n${cards}`), world: guessWorld(`${cards}\n${lore.slice(0, 8000)}`) };
+  })().finally(() => (naming = null));
+  return naming;
+}
+/** 这个聊天的世界书读过了没有 */
+export const appSuggestionsReady = (): boolean => named?.key === host.chatKey();
+/** 读过的世界观（还没读过当作现代中文） */
+export const appWorld = (): WorldKind => named?.world ?? 'modern';
+/** 某个 App 的建议名字（世界书里写的优先，其次按世界观）；没有就是 null */
+export function appSuggestion(id: string): { name: string; from: 'lore' | 'world' } | null {
+  const a = APPS.find(x => x.id === id);
+  if (!a || !named || id === 'settings') return null;
+  return suggestedName(id, a.name, named.lore, named.world);
+}
+/** 改名：空串 = 恢复默认名字。图标、标题、通知、设置、交给正文的内容都跟着换（都是现读 appName） */
+export function renameApp(settings: { home: HomeLayout }, id: string, name: string): void {
+  const a = APPS.find(x => x.id === id);
+  if (!a) return;
+  const c = { ...(settings.home.custom[id] ?? {}) };
+  const n = name.trim().slice(0, 8);
+  if (n && n !== a.name) c.name = n;
+  else delete c.name;
+  if (Object.keys(c).length) settings.home.custom[id] = c;
+  else delete settings.home.custom[id];
+}
 
 export function allApps(): { id: string; name: string; defaultName: string; glyph: string }[] {
   return APPS.map(a => ({ id: a.id, name: appName(a), defaultName: a.name, glyph: a.glyph }));

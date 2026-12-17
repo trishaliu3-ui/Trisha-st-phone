@@ -83,6 +83,7 @@
 #stphone-root .sp-ask.sp-show .sp-ask-box { transform: none; opacity: 1; }
 #stphone-root .sp-ask-box b { display: block; font-size: 15.5px; line-height: 1.45; }
 #stphone-root .sp-ask-box p { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--sp-sub); white-space: pre-wrap; }
+#stphone-root .sp-ask-box .sp-ask-input { margin: 12px 0 0; background: var(--sp-bg2); text-align: left; }
 #stphone-root .sp-ask-btns { display: flex; gap: 8px; margin-top: 14px; }
 #stphone-root .sp-ask-btns button { flex: 1; padding: 9px 0; border-radius: 10px; font-size: 14.5px; font-weight: 600; }
 #stphone-root .sp-ask-no { background: color-mix(in srgb, var(--sp-sub) 14%, transparent); color: var(--sp-text); }

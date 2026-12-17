@@ -83,3 +83,39 @@ export function choose<T>(title: string, options: { label: string; sub?: string;
     requestAnimationFrame(() => el.classList.add('sp-show'));
   });
 }
+
+/**
+ * 填一行字（0.50：给 App 改名用）。点“好”返回填的字（去掉首尾空白），取消返回 null。
+ * 输入框用 sp-field，跟着手机的配色。
+ */
+export function askText(title: string, opts: { value?: string; placeholder?: string; max?: number; note?: string } = {}): Promise<string | null> {
+  if (!host) return Promise.resolve(window.prompt(title, opts.value ?? ''));
+  return new Promise(resolve => {
+    const input = h('input', { class: 'sp-field sp-ask-input', value: opts.value ?? '', placeholder: opts.placeholder ?? '', maxlength: opts.max ?? 40 }) as HTMLInputElement;
+    const done = (v: string | null) => {
+      el.classList.remove('sp-show');
+      setTimeout(() => el.remove(), 160);
+      document.removeEventListener('keydown', key, true);
+      resolve(v);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') (e.stopPropagation(), done(null));
+      else if (e.key === 'Enter' && !e.isComposing) (e.stopPropagation(), e.preventDefault(), done(input.value.trim()));
+    };
+    const el = h(
+      'div',
+      { class: 'sp-ask', role: 'dialog', 'aria-label': title, onclick: (e: Event) => e.target === el && done(null) },
+      h(
+        'div',
+        { class: 'sp-ask-box' },
+        h('b', null, title),
+        opts.note ? h('p', null, opts.note) : null,
+        input,
+        h('div', { class: 'sp-ask-btns' }, h('button', { class: 'sp-ask-no', onclick: () => done(null) }, '取消'), h('button', { class: 'sp-ask-ok', onclick: () => done(input.value.trim()) }, '好')),
+      ),
+    );
+    host!.overlay(el);
+    document.addEventListener('keydown', key, true);
+    requestAnimationFrame(() => (el.classList.add('sp-show'), input.focus(), input.select()));
+  });
+}

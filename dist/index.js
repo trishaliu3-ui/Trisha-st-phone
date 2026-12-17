@@ -1966,8 +1966,8 @@ ${it.desc}`, ref: it.id };
   if (!title && !desc) return null;
   if ((src === "music" || src === "book") && title) {
     const author = String(raw.author ?? "").trim().slice(0, 40);
-    const named = /[《「“]/.test(title) ? title : `《${title}》`;
-    return { source: src, title: src === "music" && author && !named.includes(author) ? `${named} - ${author}` : named, desc, ...author ? { author } : {} };
+    const named2 = /[《「“]/.test(title) ? title : `《${title}》`;
+    return { source: src, title: src === "music" && author && !named2.includes(author) ? `${named2} - ${author}` : named2, desc, ...author ? { author } : {} };
   }
   return { source: "link", title: title || desc.slice(0, 20), desc };
 }
@@ -3825,6 +3825,7 @@ function buildInjection(a, chat, opts = {}) {
     const wl = weatherLine(a, chat);
     if (wl) out.push("【手机天气预报】", `- ${wl}`, "- 正文没写天气时可以照这个写；剧情需要别的天气也可以，以正文为准。");
   }
+  if (opts.appNames) out.push("【手机 App 的叫法】", `- ${opts.appNames}`);
   return { text: out.join("\n"), newEventIds: fresh.map((e) => e.id) };
 }
 function markCounted(a, eventIds, anchor) {
@@ -3970,6 +3971,8 @@ ${describeNow(tl.now, a, chat)}${soon.length ? `
 ${soon.map((x) => `- ${x}`).join("\n")}` : ""}`,
     `【角色与世界设定摘录】
 ${input.lore || "（无）"}`,
+    ...input.appNames ? [`【手机 App 的叫法】
+${input.appNames}正文里用这些名字说的，就是对应的 App。`] : [],
     ...input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】
 ${input.memory}`] : [],
     `【人物列表】
@@ -6333,6 +6336,37 @@ ${options[0].label}`) ? options[0].value : null);
     requestAnimationFrame(() => el2.classList.add("sp-show"));
   });
 }
+function askText(title, opts = {}) {
+  if (!host) return Promise.resolve(window.prompt(title, opts.value ?? ""));
+  return new Promise((resolve) => {
+    const input = h("input", { class: "sp-field sp-ask-input", value: opts.value ?? "", placeholder: opts.placeholder ?? "", maxlength: opts.max ?? 40 });
+    const done = (v) => {
+      el2.classList.remove("sp-show");
+      setTimeout(() => el2.remove(), 160);
+      document.removeEventListener("keydown", key, true);
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === "Escape") e.stopPropagation(), done(null);
+      else if (e.key === "Enter" && !e.isComposing) e.stopPropagation(), e.preventDefault(), done(input.value.trim());
+    };
+    const el2 = h(
+      "div",
+      { class: "sp-ask", role: "dialog", "aria-label": title, onclick: (e) => e.target === el2 && done(null) },
+      h(
+        "div",
+        { class: "sp-ask-box" },
+        h("b", null, title),
+        opts.note ? h("p", null, opts.note) : null,
+        input,
+        h("div", { class: "sp-ask-btns" }, h("button", { class: "sp-ask-no", onclick: () => done(null) }, "取消"), h("button", { class: "sp-ask-ok", onclick: () => done(input.value.trim()) }, "好"))
+      )
+    );
+    host.overlay(el2);
+    document.addEventListener("keydown", key, true);
+    requestAnimationFrame(() => (el2.classList.add("sp-show"), input.focus(), input.select()));
+  });
+}
 
 // src/ui/assets.ts
 var DB3 = "stphone-assets";
@@ -7848,6 +7882,133 @@ function mvuClock(index, paths) {
   return { text, ...place ? { place } : {}, ...city ? { city } : {}, ...weather ? { weather } : {} };
 }
 
+// src/core/world-style.ts
+var WORLD_NAMES = {
+  // 0.50：扩到所有 App（设置除外：设置就叫设置）
+  western: { phone: "Phone", messages: "Messages", square: "Feed", shop: "Shop", wallet: "Wallet", calendar: "Calendar", weather: "Weather", reader: "Books", photos: "Photos", favorites: "Saved", notes: "Notes", search: "Search", mail: "Mail", games: "Games", music: "Music", dating: "Match" },
+  ancient: { phone: "传音", messages: "传书", square: "告示墙", shop: "集市", wallet: "钱袋", calendar: "黄历", weather: "观天", reader: "书斋", photos: "画卷", favorites: "珍藏", notes: "手札", search: "寻踪", mail: "驿信", games: "雅戏", music: "琴音", dating: "红线" }
+};
+var WORLD_LABEL = { modern: "现代中文", western: "欧美", ancient: "古代 / 架空" };
+function guessWorld(text) {
+  const count = (re) => (text.match(re) ?? []).length;
+  const western = count(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count(/[A-Za-z]{4,}/g) / 40;
+  const ancient = count(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
+  if (ancient >= 3 && ancient >= western) return "ancient";
+  if (western >= 3) return "western";
+  return "modern";
+}
+
+// src/core/app-names.ts
+var DEFAULT_APP_NAMES = {
+  phone: "电话",
+  messages: "消息",
+  square: "回声广场",
+  shop: "好物",
+  settings: "设置",
+  wallet: "钱包",
+  calendar: "日程",
+  weather: "晴雨",
+  reader: "书房",
+  photos: "相册",
+  favorites: "拾光",
+  notes: "便签",
+  search: "搜索",
+  mail: "信笺",
+  games: "游园会",
+  music: "声波",
+  dating: "心动"
+};
+function namedApps(custom) {
+  return Object.entries(DEFAULT_APP_NAMES).map(([id, d]) => ({ id, defaultName: d, name: custom?.[id]?.name || d }));
+}
+var APP_KIND_WORDS = {
+  messages: /聊天软件|聊天工具|通讯软件|通讯工具|即时通讯|聊天App|聊天APP|社交软件|messaging/i,
+  square: /社交平台|社交媒体|论坛|广场|微博类|公开平台|social media|forum/i,
+  shop: /购物软件|购物平台|购物App|网购平台|电商平台|电商|商城|shopping/i,
+  mail: /邮箱|邮件|信件|书信|e-?mail/i,
+  dating: /约会软件|交友软件|约会App|交友App|相亲软件|dating/i,
+  music: /音乐软件|音乐App|音乐平台|听歌软件|music/i,
+  reader: /阅读软件|小说软件|阅读App|看书软件|小说平台/,
+  phone: /通话软件|电话App/,
+  wallet: /支付软件|支付App|钱包|支付平台|payment/i,
+  calendar: /日历|日程/,
+  weather: /天气软件|天气App/,
+  photos: /相册/,
+  notes: /便签|备忘录/,
+  favorites: /收藏夹/,
+  games: /游戏平台|小游戏/,
+  search: /搜索引擎|搜索软件/
+};
+var NAME = "([A-Za-z0-9\\u4e00-\\u9fa5·&' ]{1,12}?)";
+var OPEN = '[「“"『《]';
+var CLOSE = '[」”"』》]';
+function clean(n) {
+  const t = n.trim();
+  if (t.length < 2 || t.length > 8) return null;
+  if (/^(一个|一款|这个|那个|我们|他们|她们|大家|手机|软件|平台|App|APP)$/i.test(t)) return null;
+  return t;
+}
+function loreAppNames(text) {
+  const out = {};
+  if (!text) return out;
+  for (const [id, words] of Object.entries(APP_KIND_WORDS)) {
+    const w = words.source;
+    const flags = words.flags.includes("i") ? "i" : "";
+    const link = "(?:名为|名叫|名字叫|名字是|叫做|叫作|称为|叫|是|为|：|:)";
+    const before = new RegExp(`(?:${w})(?:App|APP|app|软件|平台)?\\s*(?:${link}\\s*)?${OPEN}${NAME}${CLOSE}|(?:${w})(?:App|APP|app|软件|平台)?\\s*${link}\\s*([A-Za-z][A-Za-z0-9]{1,11}|[\\u4e00-\\u9fa5]{2,4})(?=[，。,.;；、\\s）)]|$)`, flags);
+    const after = new RegExp(`${OPEN}${NAME}${CLOSE}\\s*(?:[（(]|是|为|，|,)[^。，,.\\n]{0,8}?(?:${w})`, flags);
+    const m1 = text.match(before);
+    const n1 = m1 ? clean(m1[1] ?? m1[2] ?? "") : null;
+    if (n1) {
+      out[id] = n1;
+      continue;
+    }
+    const m2 = text.match(after);
+    const n2 = m2 ? clean(m2[1] ?? "") : null;
+    if (n2) out[id] = n2;
+  }
+  const seen = /* @__PURE__ */ new Set();
+  for (const id of Object.keys(out)) {
+    if (seen.has(out[id])) delete out[id];
+    else seen.add(out[id]);
+  }
+  return out;
+}
+function suggestedName(id, defaultName, lore, world) {
+  const fromLore = lore[id];
+  if (fromLore && fromLore !== defaultName) return { name: fromLore, from: "lore" };
+  const fromWorld = world === "modern" ? void 0 : WORLD_NAMES[world][id];
+  if (fromWorld && fromWorld !== defaultName) return { name: fromWorld, from: "world" };
+  return null;
+}
+var APP_ROLE = {
+  phone: "打电话",
+  messages: "聊天（私聊、群聊、朋友圈）",
+  square: "公开社交平台（广场）",
+  shop: "网购（好物）",
+  wallet: "钱包",
+  calendar: "日历",
+  weather: "天气",
+  reader: "看小说",
+  photos: "相册",
+  favorites: "收藏",
+  notes: "便签",
+  search: "搜索",
+  mail: "信件和邮件（信笺）",
+  games: "小游戏（游园会）",
+  music: "听歌（声波）",
+  dating: "匿名约会软件（心动）"
+};
+function appNamesLine(apps) {
+  const changed = apps.filter((a) => a.name && a.name !== a.defaultName && APP_ROLE[a.id]);
+  if (!changed.length) return "";
+  return `这部手机上的 App 叫法：${changed.map((a) => `「${a.name}」是${APP_ROLE[a.id]}`).join("，")}。写到时用这些名字。`;
+}
+function appNamesPattern(apps) {
+  const names2 = apps.filter((a) => a.name && a.name !== a.defaultName && a.name.length >= 2).map((a) => a.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return names2.length ? new RegExp(names2.join("|"), "i") : null;
+}
+
 // src/ui/menu.ts
 function popMenu(phone, pane, anchor, items) {
   pane.el.querySelector(".sp-pop")?.remove();
@@ -8537,21 +8698,6 @@ function allStickers(settings) {
 }
 function builtinGlyph(id) {
   return BUILTIN_STICKERS.find((s) => s.id === id)?.glyph;
-}
-
-// src/core/world-style.ts
-var WORLD_NAMES = {
-  western: { messages: "Messages", square: "Feed", shop: "Shop", mail: "Mail", dating: "Match" },
-  ancient: { messages: "传书", square: "告示墙", shop: "集市", mail: "信笺", dating: "红线" }
-};
-var WORLD_LABEL = { modern: "现代中文", western: "欧美", ancient: "古代 / 架空" };
-function guessWorld(text) {
-  const count = (re) => (text.match(re) ?? []).length;
-  const western = count(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count(/[A-Za-z]{4,}/g) / 40;
-  const ancient = count(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
-  if (ancient >= 3 && ancient >= western) return "ancient";
-  if (western >= 3) return "western";
-  return "modern";
 }
 
 // src/core/compact.ts
@@ -13194,25 +13340,22 @@ function buildSettings(phone, scope, page) {
       case "apps":
         body.replaceChildren(
           (() => {
-            const kind = guessWorld(`${loreExcerpt(4e3)}
-${characterCards(4e3).map((c) => c.text).join("\n")}`);
-            const names2 = kind === "modern" ? null : WORLD_NAMES[kind];
+            const sugs = allApps().map((a) => ({ a, sug: appSuggestion(a.id) })).filter((x) => x.sug && x.sug.name !== x.a.name);
+            const kind = appWorld();
             const renamed = Object.values(s.home.custom ?? {}).some((c) => c?.name);
+            if (!appSuggestionsReady()) void refreshAppSuggestions().then(() => appSuggestionsReady() && refresh());
             return section(
               "按世界观改叫法",
-              h("p", { class: "sp-set-note" }, names2 ? `这个世界看起来像「${WORLD_LABEL[kind]}」，App 可以改叫：${Object.entries(names2).map(([id, n]) => `${allApps().find((x) => x.id === id)?.defaultName ?? id} → ${n}`).join("，")}。` : "这个世界看起来是现代中文，用默认的叫法就好。"),
-              ...names2 ? [h("button", { class: "sp-set-row sp-set-link", onclick: () => {
-                for (const [id, n] of Object.entries(names2)) s.home.custom[id] = { ...s.home.custom[id] ?? {}, name: n };
+              h("p", { class: "sp-set-note" }, sugs.length ? `${sugs.some((x) => x.sug.from === "lore") ? "世界书里写了一些 App 的名字" : `这个世界看起来像「${WORLD_LABEL[kind]}」`}，App 可以改叫：${sugs.map((x) => `${x.a.defaultName} → ${x.sug.name}`).join("，")}。也可以在主屏幕长按图标一个个改。` : "这个世界看起来是现代中文，用默认的叫法就好。想改的话，在主屏幕长按图标 → 改名。"),
+              ...sugs.length ? [h("button", { class: "sp-set-row sp-set-link", onclick: () => {
+                for (const x of sugs) renameApp(s, x.a.id, x.sug.name);
                 changed();
                 phone.app.emit();
                 phone.toast("改好了");
                 refresh();
-              } }, h("span", { class: "sp-set-label" }, "改成这样"), icon("chevron", 14))] : [],
+              } }, h("span", { class: "sp-set-label" }, "全部改成这样"), icon("chevron", 14))] : [],
               ...renamed ? [h("button", { class: "sp-set-row sp-set-link", onclick: () => {
-                for (const id of Object.keys(s.home.custom ?? {})) if (s.home.custom[id]?.name) {
-                  const { name: _n, ...rest } = s.home.custom[id];
-                  s.home.custom[id] = rest;
-                }
+                for (const a of allApps()) renameApp(s, a.id, "");
                 changed();
                 phone.app.emit();
                 refresh();
@@ -19358,7 +19501,7 @@ function installCallWatcher(phone) {
     if (!app.claimRing(ringing.ringId)) return;
     const name = displayName(app.state, ringing.from);
     if (!phone.visible) phone.notify(name, ringing.kind === "video" ? "邀请你视频通话…" : "来电…", () => {
-    }, "电话");
+    }, appTitle("phone"));
     callScreen(phone, { with: ringing.from, kind: ringing.kind, caller: ringing.from, ring: ringing });
   };
   const off = app.onChange(check);
@@ -19563,7 +19706,7 @@ function callScreen(phone, o) {
       status.textContent = "未接来电";
       void finish("missed", o.ring.voicemail ? { voicemail: { who: "them", text: o.ring.voicemail } } : {});
       const root = phone.appRoot?.("phone");
-      phone.notify(name, o.ring.voicemail ? `未接来电 · 留言：${o.ring.voicemail}` : "未接来电", () => void (root && phone.openApp("phone", root)), "电话");
+      phone.notify(name, o.ring.voicemail ? `未接来电 · 留言：${o.ring.voicemail}` : "未接来电", () => void (root && phone.openApp("phone", root)), appTitle("phone"));
     });
     return;
   }
@@ -20325,6 +20468,7 @@ function ensureDefaultHome(phone) {
 }
 function homeView(phone) {
   ensureDefaultHome(phone);
+  void refreshAppSuggestions();
   const pane = phone.creating;
   const badges = [];
   const appIcon = (a, dock2) => {
@@ -20336,7 +20480,7 @@ function homeView(phone) {
     if (!a.root) iconEl.append(h("span", { class: "sp-app-wip", title: "建设中" }));
     return h(
       "button",
-      { class: `sp-app${a.root ? "" : " sp-app-soon"}`, dataset: { app: a.id }, onclick: () => clickApp(a), oncontextmenu: (e) => (e.preventDefault(), setEditing(true)), "aria-label": a.root ? appName(a) : `${appName(a)}（建设中）` },
+      { class: `sp-app${a.root ? "" : " sp-app-soon"}`, dataset: { app: a.id }, onclick: () => clickApp(a), oncontextmenu: (e) => (e.preventDefault(), editing ? void 0 : appMenu(a, e.currentTarget)), "aria-label": a.root ? appName(a) : `${appName(a)}（建设中）` },
       iconEl,
       dock2 ? null : h("span", { class: "sp-app-name" }, appName(a))
     );
@@ -20477,17 +20621,29 @@ function homeView(phone) {
     const b = e.target.closest(".sp-app");
     if (!b || e.button !== 0 || !el2.contains(b)) return;
     if (!editing) {
+      const a = APPS.find((x) => x.id === b.dataset.app);
       let fired = false;
       const t = setTimeout(() => {
         fired = true;
-        setEditing(true);
         justDragged = true;
-        begin(b, e);
-        cleanup();
+        if (a) appMenu(a, b);
+        else {
+          setEditing(true);
+          begin(b, e);
+          cleanup();
+        }
       }, 450);
       const cleanup = () => (window.removeEventListener("pointerup", cancel), window.removeEventListener("pointermove", move));
       const cancel = () => (fired || clearTimeout(t), cleanup());
-      const move = (m) => Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 8 && cancel();
+      const move = (m) => {
+        if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= 8) return;
+        if (!fired) return cancel();
+        pane.el.querySelector(".sp-pop")?.remove();
+        setEditing(true);
+        begin(b, e);
+        cleanup();
+        onMove(m);
+      };
       window.addEventListener("pointerup", cancel);
       window.addEventListener("pointermove", move);
       return;
@@ -20663,6 +20819,35 @@ function homeView(phone) {
     requestAnimationFrame(() => ov.classList.add("sp-show"));
     if (rename) setTimeout(() => (name.focus(), name.select()), 50);
   };
+  const appMenu = (a, anchor) => {
+    const show = () => {
+      const custom = phone.settings.home.custom[a.id]?.name;
+      const sug = appSuggestion(a.id);
+      const done = () => (saveSettings(), phone.app.emit(), renderIcons(true));
+      const items = [];
+      if (a.id !== "settings")
+        items.push({
+          label: "改名",
+          glyph: "edit",
+          run: async () => {
+            const n = await askText(`给「${appName(a)}」改名`, { value: appName(a), placeholder: a.name, max: 8, note: "最多 8 个字；空着就恢复默认" });
+            if (n === null) return;
+            renameApp(phone.settings, a.id, n);
+            done();
+          }
+        });
+      if (sug && sug.name !== custom) items.push({ label: `叫「${sug.name}」`, glyph: sug.from === "lore" ? "book" : "globe", run: () => (renameApp(phone.settings, a.id, sug.name), done(), phone.toast(sug.from === "lore" ? "用了世界书里的名字" : "按世界观改了名字")) });
+      if (custom) items.push({ label: `恢复「${a.name}」`, glyph: "reset", run: () => (renameApp(phone.settings, a.id, ""), done()) });
+      items.push({ label: "图标", glyph: "palette", run: () => pane.push(appEditView(a.id)) });
+      items.push({ label: "排列", glyph: "grid", run: () => setEditing(true) });
+      popMenu(phone, pane, anchor, items);
+    };
+    show();
+    if (!appSuggestion(a.id))
+      void refreshAppSuggestions().then(() => {
+        if (appSuggestion(a.id) && pane.el.querySelector(".sp-pop")) show();
+      });
+  };
   const clickApp = (a) => {
     if (justDragged) {
       justDragged = false;
@@ -20793,23 +20978,23 @@ function homeView(phone) {
 
 // src/ui/apps.ts
 var APPS = [
-  { id: "phone", name: "电话", glyph: "phone", colors: ["#6cf08a", "#22b84f"], root: () => callsApp, dock: true },
-  { id: "messages", name: "消息", glyph: "chat", colors: ["#5ee07a", "#1fb34f"], root: () => messagesApp("chats"), dock: true },
-  { id: "square", name: "回声广场", glyph: "square", colors: ["#5c6bff", "#2f2fb3"], root: () => squareApp, dock: true },
-  { id: "shop", name: "好物", glyph: "bag", colors: ["#ff9a8b", "#ff5e62"], root: () => shopApp, dock: true },
-  { id: "settings", name: "设置", glyph: "gear", colors: ["#c4c9d0", "#7d858f"], root: () => settingsView, dock: true },
-  { id: "wallet", name: "钱包", glyph: "wallet", colors: ["#3a3a3c", "#111"], root: () => walletView },
-  { id: "calendar", name: "日程", glyph: "calendar", colors: ["#ffffff", "#ececec"], root: () => calendarView },
-  { id: "weather", name: "晴雨", glyph: "weather", colors: ["#7ec8ff", "#3d8bfd"], root: () => weatherView },
-  { id: "reader", name: "书房", glyph: "book", colors: ["#f6d7a7", "#c98b4b"], root: () => readerApp },
-  { id: "photos", name: "相册", glyph: "photo", colors: ["#ffd36e", "#ff9f43"], root: () => photosApp },
-  { id: "favorites", name: "拾光", glyph: "star", colors: ["#ffb86c", "#f7743b"], root: () => favsApp },
-  { id: "notes", name: "便签", glyph: "note", colors: ["#fff3a0", "#ffd43b"], root: () => notesApp },
-  { id: "search", name: "搜索", glyph: "search", colors: ["#9aa5b1", "#5f6b78"], root: () => searchApp },
-  { id: "mail", name: "信笺", glyph: "mail", colors: ["#8ec5ff", "#4a8fe7"], root: () => mailApp },
-  { id: "games", name: "游园会", glyph: "smile", colors: ["#b18cff", "#7a5cff"], root: () => gamesApp },
-  { id: "music", name: "声波", glyph: "music", colors: ["#ff6b81", "#e8364f"], root: () => musicApp },
-  { id: "dating", name: "心动", glyph: "flame", colors: ["#ff8a5c", "#ff3d6e"], root: () => datingApp, optional: "dating" }
+  { id: "phone", name: DEFAULT_APP_NAMES.phone, glyph: "phone", colors: ["#6cf08a", "#22b84f"], root: () => callsApp, dock: true },
+  { id: "messages", name: DEFAULT_APP_NAMES.messages, glyph: "chat", colors: ["#5ee07a", "#1fb34f"], root: () => messagesApp("chats"), dock: true },
+  { id: "square", name: DEFAULT_APP_NAMES.square, glyph: "square", colors: ["#5c6bff", "#2f2fb3"], root: () => squareApp, dock: true },
+  { id: "shop", name: DEFAULT_APP_NAMES.shop, glyph: "bag", colors: ["#ff9a8b", "#ff5e62"], root: () => shopApp, dock: true },
+  { id: "settings", name: DEFAULT_APP_NAMES.settings, glyph: "gear", colors: ["#c4c9d0", "#7d858f"], root: () => settingsView, dock: true },
+  { id: "wallet", name: DEFAULT_APP_NAMES.wallet, glyph: "wallet", colors: ["#3a3a3c", "#111"], root: () => walletView },
+  { id: "calendar", name: DEFAULT_APP_NAMES.calendar, glyph: "calendar", colors: ["#ffffff", "#ececec"], root: () => calendarView },
+  { id: "weather", name: DEFAULT_APP_NAMES.weather, glyph: "weather", colors: ["#7ec8ff", "#3d8bfd"], root: () => weatherView },
+  { id: "reader", name: DEFAULT_APP_NAMES.reader, glyph: "book", colors: ["#f6d7a7", "#c98b4b"], root: () => readerApp },
+  { id: "photos", name: DEFAULT_APP_NAMES.photos, glyph: "photo", colors: ["#ffd36e", "#ff9f43"], root: () => photosApp },
+  { id: "favorites", name: DEFAULT_APP_NAMES.favorites, glyph: "star", colors: ["#ffb86c", "#f7743b"], root: () => favsApp },
+  { id: "notes", name: DEFAULT_APP_NAMES.notes, glyph: "note", colors: ["#fff3a0", "#ffd43b"], root: () => notesApp },
+  { id: "search", name: DEFAULT_APP_NAMES.search, glyph: "search", colors: ["#9aa5b1", "#5f6b78"], root: () => searchApp },
+  { id: "mail", name: DEFAULT_APP_NAMES.mail, glyph: "mail", colors: ["#8ec5ff", "#4a8fe7"], root: () => mailApp },
+  { id: "games", name: DEFAULT_APP_NAMES.games, glyph: "smile", colors: ["#b18cff", "#7a5cff"], root: () => gamesApp },
+  { id: "music", name: DEFAULT_APP_NAMES.music, glyph: "music", colors: ["#ff6b81", "#e8364f"], root: () => musicApp },
+  { id: "dating", name: DEFAULT_APP_NAMES.dating, glyph: "flame", colors: ["#ff8a5c", "#ff3d6e"], root: () => datingApp, optional: "dating" }
 ];
 var homeCfg = () => void 0;
 function useHomeSettings(get) {
@@ -20859,6 +21044,43 @@ function homeLayout(dating) {
   return { dock: dockIds.map((id) => byId.get(id)), grid: rest };
 }
 var isFolder = (x) => "folder" in x;
+var named = null;
+var naming = null;
+function refreshAppSuggestions(force = false) {
+  const key = chatKey();
+  if (!force && named?.key === key) return Promise.resolve();
+  naming ??= (async () => {
+    let lore = "";
+    try {
+      lore = (await loreEntries()).filter((e) => !isFormatEntry(e) && !isMemoryEntry(e)).map((e) => e.content).join("\n").slice(0, 6e4);
+    } catch {
+      lore = "";
+    }
+    const cards = `${loreExcerpt(4e3)}
+${characterCards(4e3).map((c) => c.text).join("\n")}`;
+    named = { key, lore: loreAppNames(`${lore}
+${cards}`), world: guessWorld(`${cards}
+${lore.slice(0, 8e3)}`) };
+  })().finally(() => naming = null);
+  return naming;
+}
+var appSuggestionsReady = () => named?.key === chatKey();
+var appWorld = () => named?.world ?? "modern";
+function appSuggestion(id) {
+  const a = APPS.find((x) => x.id === id);
+  if (!a || !named || id === "settings") return null;
+  return suggestedName(id, a.name, named.lore, named.world);
+}
+function renameApp(settings, id, name) {
+  const a = APPS.find((x) => x.id === id);
+  if (!a) return;
+  const c = { ...settings.home.custom[id] ?? {} };
+  const n = name.trim().slice(0, 8);
+  if (n && n !== a.name) c.name = n;
+  else delete c.name;
+  if (Object.keys(c).length) settings.home.custom[id] = c;
+  else delete settings.home.custom[id];
+}
 function allApps() {
   return APPS.map((a) => ({ id: a.id, name: appName(a), defaultName: a.name, glyph: a.glyph }));
 }
@@ -23937,6 +24159,10 @@ var PhoneApp = class _PhoneApp {
     this.unsub = store.subscribe(() => this.emit());
     this.emit();
   }
+  /** 改过名字的 App 交给正文和更新器的一行（没改过是空串，提示词不变） */
+  appNamesLine() {
+    return appNamesLine(namedApps(this.settings.home?.custom));
+  }
   // ---------- 正文前注入 ----------
   onGenerationStarted(type, opts, dryRun) {
     if (dryRun || type === "quiet" || opts?.quiet_prompt || !this.store) return;
@@ -23944,7 +24170,7 @@ var PhoneApp = class _PhoneApp {
       setInjection("", this.settings.injectDepth);
       return;
     }
-    const inj = buildInjection(this.state, chatView(), { festivals: this.settings.festivals, weather: this.settings.weatherToStory === true });
+    const inj = buildInjection(this.state, chatView(), { festivals: this.settings.festivals, weather: this.settings.weatherToStory === true, appNames: this.appNamesLine() });
     setInjection(inj.text, this.settings.injectDepth);
     this.pendingInjection = { key: this.store.chatKey, ids: inj.newEventIds };
   }
@@ -24030,8 +24256,9 @@ var PhoneApp = class _PhoneApp {
     const mode = this.settings.airplane ? "off" : this.settings.autoUpdate;
     const extractOnly = mode === "extract";
     if (mode === "off" || !this.coord) return;
-    const mentioned = PHONE_WORDS.test(`${userInput ?? ""}
-${reply}`);
+    const said = `${userInput ?? ""}
+${reply}`;
+    const mentioned = PHONE_WORDS.test(said) || !!appNamesPattern(namedApps(this.settings.home?.custom))?.test(said);
     const timePassed = TIME_WORDS.test(reply);
     this.sinceUpdate += 1;
     const datingDue = !!this.state && (() => {
@@ -24054,6 +24281,7 @@ ${reply}`);
         lore: loreExcerpt(),
         memory: this.memory(),
         festivals: this.settings.festivals,
+        appNames: this.appNamesLine(),
         recentStory: recentStory(index),
         replyText: isStoryBrief() ? "（正文原文没有交给手机）" : reply,
         ...parsedChat ? { parsedChat } : {},
@@ -24088,6 +24316,7 @@ ${reply}`);
         lore: loreExcerpt(),
         memory: this.memory(),
         festivals: this.settings.festivals,
+        appNames: this.appNamesLine(),
         recentStory: recentStory(index),
         replyText: isStoryBrief() ? "（正文原文没有交给手机，没法从正文提取）" : cleanStory(raw),
         extractOnly: true,
@@ -24231,6 +24460,7 @@ ${reply}`);
         lore: loreExcerpt(),
         memory: this.memory(),
         festivals: this.settings.festivals,
+        appNames: this.appNamesLine(),
         recentStory: recentStory(chat.length),
         ...this.scopeInput(scope),
         ...extra
@@ -24258,6 +24488,7 @@ ${reply}`);
         lore: loreExcerpt(),
         memory: this.memory(),
         festivals: this.settings.festivals,
+        appNames: this.appNamesLine(),
         recentStory: recentStory(chat.length),
         ...this.scopeInput(scope)
       },
@@ -24910,7 +25141,7 @@ function collect(phone, s) {
   const now2 = storyNow(s, chat).minutes;
   for (const c of convList(s, chat)) {
     if (!c.unread || c.person && s.contacts[c.person.id]?.muted) continue;
-    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: "消息", glyph: "chat", color: "#22c55e", title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ""}${c.last?.text ?? ""}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
+    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: appTitle("messages"), glyph: "chat", color: "#22c55e", title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ""}${c.last?.text ?? ""}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
   }
   for (const c of convList(s, chat)) {
     if (!c.pending) continue;
@@ -24925,36 +25156,36 @@ function collect(phone, s) {
   const seen = s.callSeen ?? 0;
   for (const c of callState(s, chat).calls) {
     if (c.caller === "user" || c.result === "done" || c.seq <= seen) continue;
-    out.push({ key: `call:${c.id}`, app: "电话", glyph: "phone", color: "#22c55e", title: displayName(s, c.with), text: c.voicemail ? `未接来电 · 留言：${c.voicemail.text}` : `未接${c.kind === "video" ? "视频" : ""}来电`, order: c.seq, when: chatTimeLabel(c.at, now2), open: open2("phone") });
+    out.push({ key: `call:${c.id}`, app: appTitle("phone"), glyph: "phone", color: "#22c55e", title: displayName(s, c.with), text: c.voicemail ? `未接来电 · 留言：${c.voicemail.text}` : `未接${c.kind === "video" ? "视频" : ""}来电`, order: c.seq, when: chatTimeLabel(c.at, now2), open: open2("phone") });
   }
   const ms = mailState(s, chat);
   const read = new Set(s.mailRead ?? []);
   for (const m of ms.mails) {
     if (m.to !== "user" || !m.delivered || read.has(m.id)) continue;
-    out.push({ key: `mail:${m.id}`, app: "信笺", glyph: "mail", color: "#3b82f6", title: mailPartyName(m, "from", (id) => displayName(s, id)), text: m.subject || (m.translation ?? m.body).slice(0, 40), order: m.seq, when: chatTimeLabel(m.arrive, ms.now), open: open2("mail") });
+    out.push({ key: `mail:${m.id}`, app: appTitle("mail"), glyph: "mail", color: "#3b82f6", title: mailPartyName(m, "from", (id) => displayName(s, id)), text: m.subject || (m.translation ?? m.body).slice(0, 40), order: m.seq, when: chatTimeLabel(m.arrive, ms.now), open: open2("mail") });
   }
   const sh = shopState(s, chat);
   for (const o of sh.orders) {
     if (o.to !== "user" || o.refunded) continue;
     const last = o.steps.at(-1);
     if (o.stage === "delivered" && sh.now - (o.at + o.span) < 2 * 1440 || o.stage === "delivering")
-      out.push({ key: `ord:${o.id}:${o.stage}`, app: "好物", glyph: "truck", color: "#ff5e62", title: o.lines.map((l) => l.name).join("、").slice(0, 24), text: STAGE_LABEL[o.stage], order: o.seq, ...last ? { when: chatTimeLabel(last.at, sh.now) } : {}, open: open2("shop") });
+      out.push({ key: `ord:${o.id}:${o.stage}`, app: appTitle("shop"), glyph: "truck", color: "#ff5e62", title: o.lines.map((l) => l.name).join("、").slice(0, 24), text: STAGE_LABEL[o.stage], order: o.seq, ...last ? { when: chatTimeLabel(last.at, sh.now) } : {}, open: open2("shop") });
   }
   for (const g of sh.received) {
-    if (g.stage === "delivered" && sh.now - (g.at + g.span) < 2 * 1440) out.push({ key: `gift:${g.id}`, app: "好物", glyph: "gift", color: "#ff5e62", title: g.anonymous ? "有人送你的礼物" : `${displayName(s, g.from)}送你的礼物`, text: `「${g.name}」已送到`, order: g.seq, open: open2("shop") });
+    if (g.stage === "delivered" && sh.now - (g.at + g.span) < 2 * 1440) out.push({ key: `gift:${g.id}`, app: appTitle("shop"), glyph: "gift", color: "#ff5e62", title: g.anonymous ? "有人送你的礼物" : `${displayName(s, g.from)}送你的礼物`, text: `「${g.name}」已送到`, order: g.seq, open: open2("shop") });
   }
   if (s.sqMe?.name) {
     const sq = squareState(s, chat);
     const fresh = sq.notices.filter((n) => n.seq > (s.sqMe?.seenSeq ?? 0) && !s.sqMe?.muted?.includes(n.actor) && !s.sqMe?.blocked?.includes(n.actor));
-    if (fresh.length) out.push({ key: `sq:${fresh.at(-1).seq}`, app: "回声广场", glyph: "square", color: "#5c6bff", title: `${fresh.length} 条新互动`, text: "有人回复、点赞、转发或关注了你", order: fresh.at(-1).seq, open: open2("square") });
+    if (fresh.length) out.push({ key: `sq:${fresh.at(-1).seq}`, app: appTitle("square"), glyph: "square", color: "#5c6bff", title: `${fresh.length} 条新互动`, text: "有人回复、点赞、转发或关注了你", order: fresh.at(-1).seq, open: open2("square") });
   }
   const d = s.dating;
   if (d?.me) {
     const newMatch = d.matches.filter((m) => !m.msgs.length && !m.ended).length;
     const unread = d.matches.filter((m) => m.msgs.length > m.read && !m.ended);
-    if (newMatch || unread.length) out.push({ key: `dt:${newMatch}:${unread.map((m) => m.msgs.length).join(",")}`, app: "心动", glyph: "flame", color: "#ff5a78", title: unread.length ? `${unread.length} 个人给你发了消息` : `${newMatch} 个新配对`, text: "去心动里看看", order: s.seq, open: open2("dating") });
+    if (newMatch || unread.length) out.push({ key: `dt:${newMatch}:${unread.map((m) => m.msgs.length).join(",")}`, app: appTitle("dating"), glyph: "flame", color: "#ff5a78", title: unread.length ? `${unread.length} 个人给你发了消息` : `${newMatch} 个新配对`, text: "去心动里看看", order: s.seq, open: open2("dating") });
   }
-  for (const u of upcoming(s, chat, now2, 1, { real: phone.settings.festivals })) out.push({ key: `cal:${u.item.id}:${u.minutes}`, app: "日程", glyph: "calendar", color: "#ef4444", title: u.item.title, text: `${u.inDays === 0 ? "今天" : "明天"}${u.item.time ? ` ${u.item.time}` : ""}${u.item.place ? ` · ${u.item.place}` : ""}`, order: -1, open: open2("calendar") });
+  for (const u of upcoming(s, chat, now2, 1, { real: phone.settings.festivals })) out.push({ key: `cal:${u.item.id}:${u.minutes}`, app: appTitle("calendar"), glyph: "calendar", color: "#ef4444", title: u.item.title, text: `${u.inDays === 0 ? "今天" : "明天"}${u.item.time ? ` ${u.item.time}` : ""}${u.item.place ? ` · ${u.item.place}` : ""}`, order: -1, open: open2("calendar") });
   return out.sort((a, b) => b.order - a.order);
 }
 var openEl = null;
@@ -25108,7 +25339,7 @@ function init() {
       const k = `${x.item.id}@${x.at}`;
       if (reminded.has(k)) continue;
       reminded.add(k);
-      if (settings.banners) phone.notify(x.item.title, `${x.item.time}${x.item.place ? ` · ${x.item.place}` : ""} 到时间了`, () => phone.openApp("calendar", appRoot("calendar")), "日程");
+      if (settings.banners) phone.notify(x.item.title, `${x.item.time}${x.item.place ? ` · ${x.item.place}` : ""} 到时间了`, () => phone.openApp("calendar", appRoot("calendar")), appTitle("calendar"));
     }
   };
   let seen = null;
@@ -25155,7 +25386,7 @@ function init() {
     const body = last.type === "transfer.send" ? `[转账] ${formatMoney(Number(last.payload.amount))}` : last.type === "redpacket.send" ? `[红包] ${String(last.payload.note ?? "")}` : last.type === "pat" ? "拍了拍你" : richLabel(last.payload, false);
     const title = isGroup ? groups.get(String(last.payload.group))?.name ?? "群聊" : displayName(s, last.actor);
     const text = isGroup ? `${displayName(s, last.actor)}：${body}` : body;
-    phone.notify(title, text + more, () => openConversation(phone, isGroup ? String(last.payload.group) : last.actor, isGroup));
+    phone.notify(title, text + more, () => openConversation(phone, isGroup ? String(last.payload.group) : last.actor, isGroup), appTitle("messages"));
   };
   const ev = c.eventSource;
   const T = c.eventTypes;
@@ -25209,7 +25440,7 @@ function init() {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;
       const next = s0 ? (Math.floor(storyNow(s0, app.chat()).minutes / 1440) + 1) * 1440 + 8 * 60 : void 0;
-      phone.notify("剧情时间", app.dayHint.text, () => void clockSheet(phone, next), "日历");
+      phone.notify("剧情时间", app.dayHint.text, () => void clockSheet(phone, next), appTitle("calendar"));
     }
     app.maybeAutoMemo();
     const s = app.state;

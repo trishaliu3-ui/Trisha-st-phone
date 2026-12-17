@@ -15,7 +15,7 @@ import { installMusic } from './ui/music-app.ts';
 import { setExtraBans, setPersonLoreSource } from './core/style.ts';
 import { onMemoryChange } from './host/memory.ts';
 import { toggleNotices } from './ui/notice-center.ts';
-import { appMeta, appRoot, homeView, lockView, meViewFactory, openConversation, openMoments, personView, useHomeSettings } from './ui/apps.ts';
+import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
@@ -130,7 +130,7 @@ function init(): void {
       const k = `${x.item.id}@${x.at}`;
       if (reminded.has(k)) continue;
       reminded.add(k);
-      if (settings.banners) phone.notify(x.item.title, `${x.item.time}${x.item.place ? ` · ${x.item.place}` : ''} 到时间了`, () => phone.openApp('calendar', appRoot('calendar')!), '日程');
+      if (settings.banners) phone.notify(x.item.title, `${x.item.time}${x.item.place ? ` · ${x.item.place}` : ''} 到时间了`, () => phone.openApp('calendar', appRoot('calendar')!), appTitle('calendar'));
     }
   };
 
@@ -187,7 +187,7 @@ function init(): void {
             : richLabel(last.payload, false);
     const title = isGroup ? (groups.get(String(last.payload.group))?.name ?? '群聊') : displayName(s, last.actor);
     const text = isGroup ? `${displayName(s, last.actor)}：${body}` : body;
-    phone.notify(title, text + more, () => openConversation(phone, isGroup ? String(last.payload.group) : last.actor, isGroup));
+    phone.notify(title, text + more, () => openConversation(phone, isGroup ? String(last.payload.group) : last.actor, isGroup), appTitle('messages'));
   };
 
   const ev = c.eventSource;
@@ -245,7 +245,7 @@ function init(): void {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;
       const next = s0 ? (Math.floor(storyNow(s0 as Archive, app.chat()).minutes / 1440) + 1) * 1440 + 8 * 60 : undefined;
-      phone.notify('剧情时间', app.dayHint.text, () => void clockSheet(phone, next), '日历');
+      phone.notify('剧情时间', app.dayHint.text, () => void clockSheet(phone, next), appTitle('calendar'));
     }
     app.maybeAutoMemo();
     const s = app.state;

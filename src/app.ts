@@ -1,4 +1,5 @@
 import { addedWords, annotateGen } from './core/genlog.ts';
+import { appNamesLine, appNamesPattern, namedApps } from './core/app-names.ts';
 import { userPeek, userStoryDelete } from './core/knowing.ts';
 import { findAvatarLink, nameForms } from './core/lore-slice.ts';
 import { logError } from './core/genlog.ts';
@@ -226,6 +227,11 @@ export class PhoneApp {
     this.emit();
   }
 
+  /** 改过名字的 App 交给正文和更新器的一行（没改过是空串，提示词不变） */
+  appNamesLine(): string {
+    return appNamesLine(namedApps(this.settings.home?.custom));
+  }
+
   // ---------- 正文前注入 ----------
   onGenerationStarted(type: string, opts: any, dryRun: boolean): void {
     if (dryRun || type === 'quiet' || opts?.quiet_prompt || !this.store) return;
@@ -233,7 +239,7 @@ export class PhoneApp {
       host.setInjection('', this.settings.injectDepth);
       return;
     }
-    const inj = buildInjection(this.state as Archive, host.chatView(), { festivals: this.settings.festivals, weather: this.settings.weatherToStory === true });
+    const inj = buildInjection(this.state as Archive, host.chatView(), { festivals: this.settings.festivals, weather: this.settings.weatherToStory === true, appNames: this.appNamesLine() });
     host.setInjection(inj.text, this.settings.injectDepth);
     this.pendingInjection = { key: this.store.chatKey, ids: inj.newEventIds };
   }
@@ -325,7 +331,9 @@ export class PhoneApp {
     const mode = this.settings.airplane ? 'off' : this.settings.autoUpdate;
     const extractOnly = mode === 'extract';
     if (mode === 'off' || !this.coord) return;
-    const mentioned = PHONE_WORDS.test(`${userInput ?? ''}\n${reply}`);
+    const said = `${userInput ?? ''}\n${reply}`;
+    // 改过名字的 App（比如广场改叫“Feed”），正文用新名字提到也算提到手机
+    const mentioned = PHONE_WORDS.test(said) || !!appNamesPattern(namedApps(this.settings.home?.custom))?.test(said);
     const timePassed = TIME_WORDS.test(reply);
     this.sinceUpdate += 1;
     // 智能：正文提到手机、剧情时间明显推进，或隔了几轮没检查时，才请人物看看要不要主动发消息/发圈
@@ -350,7 +358,7 @@ export class PhoneApp {
         userName: user,
         lore: host.loreExcerpt(),
         memory: this.memory(),
-        festivals: this.settings.festivals,
+        festivals: this.settings.festivals, appNames: this.appNamesLine(),
         recentStory: host.recentStory(index),
         replyText: host.isStoryBrief() ? '（正文原文没有交给手机）' : reply,
         ...(parsedChat ? { parsedChat } : {}),
@@ -385,7 +393,7 @@ export class PhoneApp {
         userName: user,
         lore: host.loreExcerpt(),
         memory: this.memory(),
-        festivals: this.settings.festivals,
+        festivals: this.settings.festivals, appNames: this.appNamesLine(),
         recentStory: host.recentStory(index),
         replyText: host.isStoryBrief() ? '（正文原文没有交给手机，没法从正文提取）' : cleanStory(raw),
         extractOnly: true,
@@ -542,7 +550,7 @@ export class PhoneApp {
     const res = await this.coord.submit({
       input: { mode: 'phone_reply', charName: char, userName: user, lore: host.loreExcerpt(),
         memory: this.memory(),
-        festivals: this.settings.festivals, recentStory: host.recentStory(chat.length), ...this.scopeInput(scope), ...extra },
+        festivals: this.settings.festivals, appNames: this.appNamesLine(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope), ...extra },
       source: { kind: 'phone_reply', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     this.typing.delete(key);
@@ -564,7 +572,7 @@ export class PhoneApp {
     const res = await this.coord.submit({
       input: { mode: 'refresh', charName: char, userName: user, lore: host.loreExcerpt(),
         memory: this.memory(),
-        festivals: this.settings.festivals, recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
+        festivals: this.settings.festivals, appNames: this.appNamesLine(), recentStory: host.recentStory(chat.length), ...this.scopeInput(scope) },
       source: { kind: 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },
     });
     if (key) this.typing.delete(key);

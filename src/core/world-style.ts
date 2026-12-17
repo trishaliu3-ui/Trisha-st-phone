@@ -5,8 +5,9 @@
 export type WorldKind = 'modern' | 'western' | 'ancient';
 
 export const WORLD_NAMES: Record<Exclude<WorldKind, 'modern'>, Record<string, string>> = {
-  western: { messages: 'Messages', square: 'Feed', shop: 'Shop', mail: 'Mail', dating: 'Match' },
-  ancient: { messages: '传书', square: '告示墙', shop: '集市', mail: '信笺', dating: '红线' },
+  // 0.50：扩到所有 App（设置除外：设置就叫设置）
+  western: { phone: 'Phone', messages: 'Messages', square: 'Feed', shop: 'Shop', wallet: 'Wallet', calendar: 'Calendar', weather: 'Weather', reader: 'Books', photos: 'Photos', favorites: 'Saved', notes: 'Notes', search: 'Search', mail: 'Mail', games: 'Games', music: 'Music', dating: 'Match' },
+  ancient: { phone: '传音', messages: '传书', square: '告示墙', shop: '集市', wallet: '钱袋', calendar: '黄历', weather: '观天', reader: '书斋', photos: '画卷', favorites: '珍藏', notes: '手札', search: '寻踪', mail: '驿信', games: '雅戏', music: '琴音', dating: '红线' },
 };
 
 export const WORLD_LABEL: Record<WorldKind, string> = { modern: '现代中文', western: '欧美', ancient: '古代 / 架空' };

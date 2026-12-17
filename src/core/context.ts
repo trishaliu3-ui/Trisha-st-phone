@@ -155,7 +155,7 @@ const HISTORY_PER_CONV = 4;
 /**
  * 给主模型的手机状态。新事件 = 生效且尚未被有效正文计入；之后只作为历史参考，避免重复结算。
  */
-export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: boolean; weather?: boolean } = {}): Injection {
+export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: boolean; weather?: boolean; appNames?: string } = {}): Injection {
   const groups = groupStates(a, chat);
   const groupNames = new Map([...groups].map(([k, g]) => [k, g.name]));
   const sq = squareState(a, chat);
@@ -216,6 +216,8 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
     const wl = weatherLine(a, chat);
     if (wl) out.push('【手机天气预报】', `- ${wl}`, '- 正文没写天气时可以照这个写；剧情需要别的天气也可以，以正文为准。');
   }
+  // 0.50：改过名字的 App（一行；没改过不带）
+  if (opts.appNames) out.push('【手机 App 的叫法】', `- ${opts.appNames}`);
   return { text: out.join('\n'), newEventIds: fresh.map(e => e.id) };
 }
 
@@ -257,6 +259,8 @@ export interface UpdateInput {
   memory?: string;
   /** 日历里是否包含现实节日 */
   festivals?: boolean;
+  /** 改过名字的 App（appNamesLine 给的一行；没改过不传） */
+  appNames?: string;
   /** 你手动叫醒的：在睡觉的人这次也可以回 */
   wake?: boolean;
   /** 只提取正文里明确发生的手机动作，人物不主动（“只看不动”） */
@@ -443,6 +447,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     `【隐私】下面每一段都写了谁知道。人物只能用 TA 自己知道的内容：A 不会知道 {{user}} 和 B 的私聊、通话、信件和礼物；{{user}} 的购物、账单、日历、听歌、约会软件、匿名账号只有 {{user}} 知道，除非 {{user}} 分享过或在剧情里说过。`,
     `【当前剧情时间】\n${describeNow(tl.now, a, chat)}${soon.length ? `\n日历（接下来两周）：\n${soon.map(x => `- ${x}`).join('\n')}` : ''}`,
     `【角色与世界设定摘录】\n${input.lore || '（无）'}`,
+    ...(input.appNames ? [`【手机 App 的叫法】\n${input.appNames}正文里用这些名字说的，就是对应的 App。`] : []),
     ...(input.memory ? [`【长期记忆（来自其他插件，供判断人物现在的状态和关系）】\n${input.memory}`] : []),
     `【人物列表】\n${people.length ? people.join('\n') : '（暂无人物）'}${asleepNow(a, tl.now)}`,
     `【私聊记录（最近）】\n${recentDm.length ? recentDm.join('\n') : '（暂无）'}`,
