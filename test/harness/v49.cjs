@@ -61,6 +61,17 @@ const out = process.argv[2] || './shots/';
   R.onBtn = await p.locator(M + ' .sp-pattern.sp-on').getAttribute('data-pattern');
   R.wallVar = await p.evaluate(() => document.querySelector('#stphone-root').style.getPropertyValue('--sp-pat-w').slice(0, 60));
   await p.locator('#stphone-root').screenshot({ path: out + 'b1-stripe.png' });
+  // 壁纸色块连着点 6 下：只重画一次、只保存一次，设置页不重建
+  const sw = M + ' .sp-section-title:text-is("壁纸") + .sp-set-group .sp-swatch';
+  R.wallSwatches = await p.locator(sw).count();
+  if (R.wallSwatches) {
+    await p.evaluate(() => { window.__cnt.save = 0; window.__cnt.phoneStyle = 0; window.__mark = document.querySelector('#stphone-root .sp-pattern-grid'); });
+    const handles = await p.locator(sw).elementHandles();
+    for (let i = 0; i < 6; i++) await handles[i].evaluate(e => e.click());
+    await p.waitForTimeout(1000);
+    R.wallRapid = await p.evaluate(() => ({ ...window.__cnt, samePage: document.querySelector('#stphone-root .sp-pattern-grid') === window.__mark }));
+    R.wallSaved = await p.evaluate(() => window.SillyTavern.getContext().extensionSettings.stphone.theme.wallpaper.slice(0, 40));
+  }
   // 回主屏幕看斜条纹铺满的样子（看有没有接缝）
   await p.click(M + ' .sp-nav-btn').catch(() => {}); await p.waitForTimeout(200);
   await p.click(M + ' .sp-nav-btn').catch(() => {}); await p.waitForTimeout(300);

@@ -5513,7 +5513,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.48.0" : "dev";
+var VERSION = true ? "0.49.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
@@ -12086,6 +12086,19 @@ function buildSettings(phone, scope, page) {
     patternLater();
     saveLater();
   };
+  const themeLater = lastOnly(() => phone.applyTheme(), 50);
+  const pickWallpaper = (v) => {
+    const hadImage = !!t.wallpaperImage;
+    t.wallpaper = v;
+    t.wallpaperImage = null;
+    if (hadImage) {
+      changed();
+      refresh();
+      return;
+    }
+    themeLater();
+    saveLater();
+  };
   const section = (title2, ...rows) => h("section", { class: "sp-set-section" }, h("div", { class: "sp-section-title" }, title2), h("div", { class: "sp-set-group" }, rows));
   const row = (label, control, note) => h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null), control);
   const slider = (min, max, step, get, set, unit = "", commit = changed) => {
@@ -12170,7 +12183,7 @@ function buildSettings(phone, scope, page) {
     });
     return el3;
   };
-  const swatches = (values, apply, kind) => h(
+  const swatches = (values, apply, kind, pick) => h(
     "div",
     { class: "sp-swatches" },
     values.map(
@@ -12180,6 +12193,7 @@ function buildSettings(phone, scope, page) {
         "aria-label": "选择",
         onclick: (e) => {
           e.preventDefault();
+          if (pick) return pick(v);
           apply(v);
           changed();
           refresh();
@@ -12848,7 +12862,7 @@ function buildSettings(phone, scope, page) {
             colorRow("金额颜色", () => t.money, (v) => t.money = v, ["#ff9500", "#fa9d3b", "#ff3b30", "#34c759"], "转账卡片、收入")
           ),
           ...lookSections(),
-          section("壁纸", h("div", { class: "sp-set-row" }, swatches(WALLPAPERS.map((w) => w.value), (v) => (t.wallpaper = v, t.wallpaperImage = null), "bg")), imageRow("壁纸图片", "wallpaper", () => t.wallpaperImage, (v) => t.wallpaperImage = v, "从素材库选，或上传自己的图片")),
+          section("壁纸", h("div", { class: "sp-set-row" }, swatches(WALLPAPERS.map((w) => w.value), (v) => (t.wallpaper = v, t.wallpaperImage = null), "bg", pickWallpaper)), imageRow("壁纸图片", "wallpaper", () => t.wallpaperImage, (v) => t.wallpaperImage = v, "从素材库选，或上传自己的图片")),
           section("字体", row("手机字体", select(FONTS, () => t.font, (v) => t.font = v), "系统里没有的字体会自动用备用字体"))
         );
         return;

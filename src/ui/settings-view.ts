@@ -97,6 +97,20 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     patternLater();
     saveLater();
   };
+  /** 壁纸色块：同样只算最后一次；原来用着壁纸图片时才重建设置页（要把图片缩略图去掉） */
+  const themeLater = lastOnly(() => phone.applyTheme(), 50);
+  const pickWallpaper = (v: string) => {
+    const hadImage = !!t.wallpaperImage;
+    t.wallpaper = v;
+    t.wallpaperImage = null;
+    if (hadImage) {
+      changed();
+      refresh();
+      return;
+    }
+    themeLater();
+    saveLater();
+  };
 
   const section = (title: string, ...rows: HTMLElement[]) => h('section', { class: 'sp-set-section' }, h('div', { class: 'sp-section-title' }, title), h('div', { class: 'sp-set-group' }, rows));
   const row = (label: string, control: HTMLElement, note?: string) =>
@@ -189,7 +203,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     });
     return el;
   };
-  const swatches = (values: string[], apply: (v: string) => void, kind: 'color' | 'bg') =>
+  const swatches = (values: string[], apply: (v: string) => void, kind: 'color' | 'bg', pick?: (v: string) => void) =>
     h(
       'div',
       { class: 'sp-swatches' },
@@ -200,6 +214,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
           'aria-label': '选择',
           onclick: (e: Event) => {
             e.preventDefault();
+            if (pick) return pick(v);
             apply(v);
             changed();
             refresh();
@@ -904,7 +919,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         colorRow('金额颜色', () => t.money, v => (t.money = v), ['#ff9500', '#fa9d3b', '#ff3b30', '#34c759'], '转账卡片、收入'),
       ),
           ...lookSections(),
-      section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => ((t.wallpaper = v), (t.wallpaperImage = null)), 'bg')), imageRow('壁纸图片', 'wallpaper', () => t.wallpaperImage, v => (t.wallpaperImage = v), '从素材库选，或上传自己的图片')),
+      section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => ((t.wallpaper = v), (t.wallpaperImage = null)), 'bg', pickWallpaper)), imageRow('壁纸图片', 'wallpaper', () => t.wallpaperImage, v => (t.wallpaperImage = v), '从素材库选，或上传自己的图片')),
       section('字体', row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体')),
         );
         return;
