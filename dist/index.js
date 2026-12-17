@@ -3043,8 +3043,8 @@ function personGuard(a, chat, p, opts = {}) {
   add(6, 0, personNotes(p));
   const st = [a.stages?.[p.id], a.stages?.[`${p.id}@mem`]].filter((x) => !!x);
   if (st.length) add(7, 1, `｜现在和{{user}}的关系：${st.map((x) => `${x.text}（${x.src}）`).join("；")}——态度要和这个阶段相符`);
-  const over = overused(recentTexts(a, chat, p.id, 12));
-  if (over.length) add(8, 2, `｜TA 最近用得太多的说法（别再用）：${over.join("、")}`);
+  const over2 = overused(recentTexts(a, chat, p.id, 12));
+  if (over2.length) add(8, 2, `｜TA 最近用得太多的说法（别再用）：${over2.join("、")}`);
   if (!opts.publicOnly) add(3, 1, peekKnownBy(a, chat, p.id), true);
   add(3, 2, deletedSeenBy(a, chat, p.id), true);
   if (!opts.publicOnly) {
@@ -7611,10 +7611,10 @@ function getSettings(defaults) {
 function saveSettings() {
   ctx().saveSettingsDebounced();
 }
-function deepMerge(base2, over) {
-  if (!over || typeof over !== "object" || Array.isArray(over)) return base2;
+function deepMerge(base2, over2) {
+  if (!over2 || typeof over2 !== "object" || Array.isArray(over2)) return base2;
   const out = base2;
-  for (const [k, v] of Object.entries(over)) {
+  for (const [k, v] of Object.entries(over2)) {
     if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object") out[k] = deepMerge(out[k], v);
     else if (v !== void 0) out[k] = v;
   }
@@ -8934,6 +8934,74 @@ function lastOnly(fn, wait, timers = { set: (f, ms) => setTimeout(f, ms), clear:
   return call;
 }
 
+// src/core/form-guard.ts
+function parseColor(v) {
+  const s = v.trim().toLowerCase();
+  if (!s) return null;
+  if (s === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+  if (s.startsWith("#")) {
+    const hex = s.slice(1);
+    if (!/^[0-9a-f]+$/.test(hex) || ![3, 4, 6, 8].includes(hex.length)) return null;
+    const full = hex.length <= 4 ? hex.split("").map((x) => x + x).join("") : hex;
+    const n = (i) => parseInt(full.slice(i, i + 2), 16);
+    return { r: n(0), g: n(2), b: n(4), a: full.length === 8 ? n(6) / 255 : 1 };
+  }
+  const m = s.match(/^rgba?\(([^)]*)\)$/);
+  if (!m) return null;
+  const parts2 = (m[1] ?? "").split(/[\s,/]+/).filter(Boolean);
+  if (parts2.length < 3) return null;
+  const num4 = (x, scale) => x.endsWith("%") ? parseFloat(x) / 100 * scale : parseFloat(x);
+  const [r, g, b] = parts2.slice(0, 3).map((x) => num4(x, 255));
+  const a = parts2[3] === void 0 ? 1 : num4(parts2[3], 1);
+  if ([r, g, b, a].some((x) => x === void 0 || Number.isNaN(x))) return null;
+  return { r, g, b, a: Math.max(0, Math.min(1, a)) };
+}
+function over(top, below) {
+  const a = top.a;
+  return { r: top.r * a + below.r * (1 - a), g: top.g * a + below.g * (1 - a), b: top.b * a + below.b * (1 - a), a: 1 };
+}
+function effectiveBg(layers, fallback = { r: 255, g: 255, b: 255, a: 1 }) {
+  const stack = [];
+  for (const l of layers) {
+    if (l === "image") return null;
+    const c = parseColor(l);
+    if (!c) return null;
+    if (c.a === 0) continue;
+    stack.push(c);
+    if (c.a >= 0.999) break;
+  }
+  let acc = stack.length && stack[stack.length - 1].a >= 0.999 ? stack.pop() : fallback;
+  while (stack.length) acc = over(stack.pop(), acc);
+  return acc;
+}
+function channel(v) {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+function luminance(c) {
+  return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+}
+function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+var MIN_CONTRAST = 2;
+function sampleContrast(s) {
+  const bg = effectiveBg(s.layers);
+  const fgRaw = parseColor(s.color);
+  if (!bg || !fgRaw) return null;
+  const fg = fgRaw.a < 1 ? over(fgRaw, bg) : fgRaw;
+  return contrast(fg, bg);
+}
+function unreadableCount(samples, min = MIN_CONTRAST) {
+  let n = 0;
+  for (const s of samples) {
+    const c = sampleContrast(s);
+    if (c !== null && c < min) n++;
+  }
+  return n;
+}
+
 // src/ui/charms.ts
 var NS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, ...children) {
@@ -9350,6 +9418,11 @@ var Phone = class {
     };
     document.addEventListener("keydown", onKey);
     this.cleanups.push(() => document.removeEventListener("keydown", onKey));
+    const formObs = new MutationObserver(() => this.checkFormsSoon());
+    formObs.observe(this.screen, { childList: true, subtree: true });
+    const onFocus = (e) => this.isTextControl(e.target) && this.checkForms();
+    this.root.addEventListener("focusin", onFocus);
+    this.cleanups.push(() => (formObs.disconnect(), this.root.removeEventListener("focusin", onFocus), clearTimeout(this.formTimer)));
   }
   app;
   settings;
@@ -9859,6 +9932,50 @@ var Phone = class {
     this.statusBar.classList.toggle("sp-light", !!top?.dark);
   }
   // ---------- 外观 ----------
+  formTimer;
+  /** 页面变了以后（新开 App、翻页）稍等一下再看输入框；已经开了保护就不用再看 */
+  checkFormsSoon() {
+    if (this.root.classList.contains("sp-form-guard") || !this.visible) return;
+    clearTimeout(this.formTimer);
+    this.formTimer = setTimeout(() => this.checkForms(), 300);
+  }
+  isTextControl(el2) {
+    if (!(el2 instanceof HTMLElement)) return false;
+    if (el2 instanceof HTMLTextAreaElement || el2 instanceof HTMLSelectElement) return true;
+    return el2 instanceof HTMLInputElement && !/^(checkbox|radio|range|color|file|hidden|button|submit|reset|image)$/.test(el2.type);
+  }
+  /**
+   * 看一眼屏幕上的输入框、下拉框、多行框：字色和实际底色的对比度太低（比如美化主题强制白底，手机是深色主题的浅字），
+   * 就给小手机加上 sp-form-guard，所有输入框改用手机卡片的底色和文字色（样式表里用更高的优先级压过美化主题）。
+   * 只在真的看不清时才开，平时小手机自己的输入框样式（透明框、圆角胶囊）不变。换主题时重新判断。
+   */
+  checkForms() {
+    if (this.root.classList.contains("sp-form-guard")) return true;
+    const samples = [];
+    for (const el2 of this.screen.querySelectorAll("input, textarea, select")) {
+      if (!this.isTextControl(el2) || !el2.offsetParent) continue;
+      const layers = [];
+      for (let n = el2; n && n !== document.body; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.backgroundImage && cs.backgroundImage !== "none") {
+          const bg = cs.backgroundColor;
+          if (n === el2 && !/rgba\([^)]*,\s*0\)|transparent/.test(bg)) {
+            layers.push(bg);
+            if (/^rgb\(/.test(bg)) break;
+            continue;
+          }
+          layers.push("image");
+          break;
+        }
+        layers.push(cs.backgroundColor);
+      }
+      samples.push({ color: getComputedStyle(el2).color, layers });
+      if (samples.length >= 40) break;
+    }
+    const bad = unreadableCount(samples);
+    if (bad) this.root.classList.add("sp-form-guard");
+    return bad > 0;
+  }
   /** 正文里的手机卡片跟着小手机的配色、气泡和字体（变量写在页面根上，卡片不在小手机里面） */
   syncReceiptTheme() {
     const de = document.documentElement.style;
@@ -9916,6 +10033,8 @@ var Phone = class {
     this.earsEl.dataset.char = t.caseCharacter ?? "none";
     this.renderBack();
     this.root.classList.toggle("sp-dark", t.dark);
+    this.root.classList.remove("sp-form-guard");
+    this.checkFormsSoon();
     this.root.classList.toggle("sp-airplane", !!this.settings.airplane);
     this.root.dataset.family = t.family ?? "porcelain";
     this.launcher.dataset.family = t.family ?? "porcelain";
@@ -11774,7 +11893,7 @@ function hsvToHex(hh, s, v) {
   const to = (x) => Math.round(x * 255).toString(16).padStart(2, "0");
   return `#${to(f(5))}${to(f(3))}${to(f(1))}`;
 }
-function parseColor(text) {
+function parseColor2(text) {
   const t = text.trim();
   const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(t);
   if (hex) {
@@ -11860,7 +11979,7 @@ function colorWheel(opts) {
   });
   bright.addEventListener("change", () => opts.onCommit(hsvToHex(hue, sat, val)));
   hexIn.addEventListener("change", () => {
-    const c = parseColor(hexIn.value);
+    const c = parseColor2(hexIn.value);
     if (!c) {
       hexIn.classList.add("sp-bad");
       return;

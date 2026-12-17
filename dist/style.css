@@ -3716,6 +3716,28 @@
   color: var(--sp-text) !important;
   -webkit-text-fill-color: var(--sp-text);
 }
+#stphone-root {
+  --SmartThemeBodyColor: var(--sp-text);
+  --SmartThemeEmColor: var(--sp-sub);
+  --SmartThemeQuoteColor: var(--sp-accent);
+  --SmartThemeUnderlineColor: var(--sp-accent);
+  --SmartThemeBlurTintColor: var(--sp-card);
+  --SmartThemeChatTintColor: var(--sp-card);
+  --SmartThemeUserMesBlurTintColor: var(--sp-card);
+  --SmartThemeBotMesBlurTintColor: var(--sp-card);
+  --SmartThemeBorderColor: var(--sp-line);
+  --SmartThemeShadowColor: transparent;
+}
+#stphone-root.sp-form-guard :is(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden]), textarea, select) {
+  background-color: var(--sp-card) !important;
+  color: var(--sp-text) !important;
+  -webkit-text-fill-color: var(--sp-text) !important;
+  caret-color: var(--sp-text) !important;
+}
+#stphone-root.sp-form-guard :is(input, textarea)::placeholder {
+  color: var(--sp-sub) !important;
+  -webkit-text-fill-color: var(--sp-sub) !important;
+}
 
 /* src/ui/styles/12-themes-lists-messages.css */
 #stphone-root[data-family=porcelain]:not(.sp-dark) {
