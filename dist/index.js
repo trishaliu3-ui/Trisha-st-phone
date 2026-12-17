@@ -6674,17 +6674,17 @@ var WALLPAPERS = [
   { label: "星空", value: "radial-gradient(120% 80% at 30% 0%, #23305c 0%, #121a36 55%, #070a17 100%)" }
 ];
 var PATTERNS = [
-  { id: "none", label: "无", image: "none", size: "auto" },
-  { id: "dots", label: "波点", image: "radial-gradient(C 1.6px, transparent 2px)", size: "16px 16px" },
-  { id: "grid", label: "方格", image: "linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)", size: "18px 18px" },
-  { id: "gingham", label: "格纹布", image: "repeating-linear-gradient(0deg, C 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, C 0 7px, transparent 7px 14px)", size: "auto" },
-  { id: "stripe", label: "斜条纹", image: "repeating-linear-gradient(45deg, C 0 5px, transparent 5px 14px)", size: "auto" },
-  { id: "check", label: "棋盘格", image: "conic-gradient(C 25%, transparent 0 50%, C 0 75%, transparent 0)", size: "22px 22px" },
-  { id: "floral", label: "碎花", image: "radial-gradient(circle at 20% 25%, C 2.4px, transparent 3px), radial-gradient(circle at 26% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 14% 31%, C 1.6px, transparent 2px), radial-gradient(circle at 70% 70%, C 2.4px, transparent 3px), radial-gradient(circle at 76% 76%, C 1.6px, transparent 2px), radial-gradient(circle at 64% 76%, C 1.6px, transparent 2px)", size: "42px 42px" },
-  { id: "wave", label: "波浪", image: "radial-gradient(circle at 50% 0, transparent 7px, C 7.5px 8.5px, transparent 9px)", size: "20px 12px" },
-  { id: "stars", label: "星点", image: "radial-gradient(C 1px, transparent 1.4px), radial-gradient(C 0.7px, transparent 1.1px)", size: "37px 37px, 23px 23px" },
-  { id: "lattice", label: "回纹", image: "linear-gradient(C 2px, transparent 2px), linear-gradient(90deg, C 2px, transparent 2px), linear-gradient(C 1px, transparent 1px), linear-gradient(90deg, C 1px, transparent 1px)", size: "32px 32px, 32px 32px, 8px 8px, 8px 8px" },
-  { id: "paper", label: "纸纹", image: "repeating-linear-gradient(0deg, C 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, transparent 0 2px, C 2px 3px, transparent 3px 7px)", size: "auto" }
+  { id: "none", label: "无" },
+  { id: "dots", label: "波点" },
+  { id: "grid", label: "方格" },
+  { id: "gingham", label: "格纹布" },
+  { id: "stripe", label: "斜条纹" },
+  { id: "check", label: "棋盘格" },
+  { id: "floral", label: "碎花" },
+  { id: "wave", label: "波浪" },
+  { id: "stars", label: "星点" },
+  { id: "lattice", label: "回纹" },
+  { id: "paper", label: "纸纹" }
 ];
 var BODY_COLORS = ["#e8e4dc", "#1f2b45", "#d6d0c6", "#c9c4bd", "#b7aca2", "#8f8a84", "#3a332a", "#2b2b2d"];
 var CASE_COLORS = ["#ece7df", "#d8cfc4", "#c8b9ad", "#b9c1b5", "#aab3bd", "#3a3430", "#1b1b1d"];
@@ -8857,6 +8857,83 @@ function downloadReport(phone, withRaw) {
   setTimeout(() => (a.remove(), URL.revokeObjectURL(a.href)), 4e3);
 }
 
+// src/core/pattern-tile.ts
+var TILES = {
+  // 波点：每 16px 一个小圆点
+  dots: [{ w: 16, h: 16, body: '<circle cx="8" cy="8" r="1.8"/>' }],
+  // 方格：每 18px 一横一竖细线
+  grid: [{ w: 18, h: 18, body: '<rect width="18" height="1"/><rect width="1" height="18"/>' }],
+  // 格纹布：横竖两条宽带，交叉处颜色叠深
+  gingham: [{ w: 14, h: 14, body: '<rect width="14" height="7"/><rect width="7" height="14"/>' }],
+  // 斜条纹：沿对角线的一条带（横着量宽 7px，每 20px 一条），右上、左下两个小角是同一条带从隔壁小块伸过来的部分
+  stripe: [{ w: 20, h: 20, body: '<path d="M0 0H3.5L20 16.5V20H16.5L0 3.5Z"/><path d="M16.5 0H20V3.5Z"/><path d="M0 16.5L3.5 20H0Z"/>' }],
+  // 棋盘格
+  check: [{ w: 22, h: 22, body: '<rect width="11" height="11"/><rect x="11" y="11" width="11" height="11"/>' }],
+  // 碎花：两朵三瓣的小花，错开摆
+  floral: [
+    {
+      w: 42,
+      h: 42,
+      body: '<circle cx="8.4" cy="10.5" r="2.6"/><circle cx="10.9" cy="13" r="1.8"/><circle cx="5.9" cy="13" r="1.8"/><circle cx="29.4" cy="29.4" r="2.6"/><circle cx="31.9" cy="31.9" r="1.8"/><circle cx="26.9" cy="31.9" r="1.8"/>'
+    }
+  ],
+  // 波浪：每块一段弧线
+  wave: [{ w: 20, h: 12, body: '<circle cx="10" cy="0" r="8" fill="none" stroke="F" stroke-width="1"/>' }],
+  // 星点：大小两种点，间距不同，叠起来不显得整齐
+  stars: [
+    { w: 37, h: 37, body: '<circle cx="18.5" cy="18.5" r="1.2"/>' },
+    { w: 23, h: 23, body: '<circle cx="11.5" cy="11.5" r="0.9"/>' }
+  ],
+  // 回纹：粗线大格 + 细线小格
+  lattice: [
+    {
+      w: 32,
+      h: 32,
+      body: '<rect width="32" height="2"/><rect width="2" height="32"/><rect y="8" width="32" height="1"/><rect y="16" width="32" height="1"/><rect y="24" width="32" height="1"/><rect x="8" width="1" height="32"/><rect x="16" width="1" height="32"/><rect x="24" width="1" height="32"/>'
+    }
+  ],
+  // 纸纹：细密的横纹和稀疏的竖纹
+  paper: [{ w: 7, h: 3, body: '<rect width="7" height="1"/><rect x="2" width="1" height="3"/>' }]
+};
+var TILE_IDS = Object.keys(TILES);
+var NONE = { image: "none", size: "auto" };
+function safeColor(color) {
+  const c = color.trim();
+  return /^[#a-zA-Z0-9(),.\s%-]+$/.test(c) && c.length < 64 ? c : "#888888";
+}
+function patternTile(id, color, strength) {
+  const layers = id ? TILES[id] : void 0;
+  if (!layers) return NONE;
+  const c = safeColor(color);
+  const a = Math.round(Math.min(100, Math.max(0, Number.isFinite(strength) ? strength : 18))) / 100;
+  const urls2 = layers.map((l) => {
+    const body = l.body.replaceAll('"F"', `"${c}"`);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${l.w}" height="${l.h}" viewBox="0 0 ${l.w} ${l.h}"><g fill="${c}" fill-opacity="${a}" stroke-opacity="${a}">${body}</g></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  });
+  return { image: urls2.join(", "), size: layers.map((l) => `${l.w}px ${l.h}px`).join(", ") };
+}
+function lastOnly(fn, wait, timers = { set: (f, ms) => setTimeout(f, ms), clear: (h2) => clearTimeout(h2) }) {
+  let handle = null;
+  let pending = null;
+  const run = () => {
+    handle = null;
+    const args = pending;
+    pending = null;
+    if (args) fn(...args);
+  };
+  const call = (...args) => {
+    pending = args;
+    if (handle !== null) timers.clear(handle);
+    handle = timers.set(run, wait);
+  };
+  call.flush = () => {
+    if (handle !== null) timers.clear(handle);
+    run();
+  };
+  return call;
+}
+
 // src/ui/charms.ts
 var NS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, ...children) {
@@ -9787,14 +9864,16 @@ var Phone = class {
     const de = document.documentElement.style;
     const vars = ["--sp-card", "--sp-text", "--sp-sub", "--sp-line", "--sp-accent", "--sp-mine-bg", "--sp-mine-fg", "--sp-other-bg", "--sp-other-fg", "--sp-bubble-r", "--sp-font", "--sp-bg", "--sp-money"];
     if (this.settings.receiptTheme === false) {
-      for (const v of vars) de.removeProperty(v.replace("--sp-", "--spr-"));
+      for (const v of vars) if (de.getPropertyValue(v.replace("--sp-", "--spr-"))) de.removeProperty(v.replace("--sp-", "--spr-"));
       return;
     }
     const cs = getComputedStyle(this.root);
     for (const v of vars) {
       const val = cs.getPropertyValue(v).trim();
-      if (val) de.setProperty(v.replace("--sp-", "--spr-"), val);
-      else de.removeProperty(v.replace("--sp-", "--spr-"));
+      const k = v.replace("--sp-", "--spr-");
+      if (val) {
+        if (de.getPropertyValue(k) !== val) de.setProperty(k, val);
+      } else if (de.getPropertyValue(k)) de.removeProperty(k);
     }
   }
   applyTheme() {
@@ -9859,18 +9938,30 @@ var Phone = class {
     this.root.dataset.icon = t.iconStyle ?? "line";
     this.root.dataset.corner = t.corner ?? "normal";
     this.root.dataset.appAccent = t.appAccent ?? "brand";
-    const pt = PATTERNS.find((x) => x.id === (t.pattern ?? "none")) ?? PATTERNS[0];
-    const c = `color-mix(in srgb, var(--sp-text) ${t.patternStrength ?? 18}%, transparent)`;
-    const img = pt.image === "none" ? "none" : pt.image.replaceAll("C", c);
-    const on = t.patternOn ?? "both";
-    s.setProperty("--sp-pat-w", on !== "app" ? img : "none");
-    s.setProperty("--sp-pat-a", on !== "wall" ? img : "none");
-    s.setProperty("--sp-pat-size", pt.size);
+    this.applyPattern();
     this.charmEl.replaceChildren();
     if (t.charmImage) this.charmEl.append(h("span", { class: "sp-charm-img" }));
     else if (t.charm !== "none") this.charmEl.append(charmSvg(t.charm, t.charmColor));
     this.root.classList.toggle("sp-has-charm", t.charm !== "none" || !!t.charmImage);
     this.syncFold();
+  }
+  /**
+   * 只换花纹这一层（设置里点花纹、拖浓淡时用，不重画整个主题）。
+   * 花纹画成小块图片平铺，颜色跟着文字色、浓淡可调；同样的花纹不重复写，免得整块屏幕白白重绘。
+   */
+  applyPattern() {
+    const t = this.settings.theme;
+    const s = this.root.style;
+    const id = t.pattern ?? "none";
+    const text = id === "none" ? "" : getComputedStyle(this.root).getPropertyValue("--sp-text").trim() || "#888888";
+    const tile = patternTile(id, text, t.patternStrength ?? 18);
+    const on = t.patternOn ?? "both";
+    const put = (k, v) => {
+      if (s.getPropertyValue(k) !== v) s.setProperty(k, v);
+    };
+    put("--sp-pat-w", on !== "app" ? tile.image : "none");
+    put("--sp-pat-a", on !== "wall" ? tile.image : "none");
+    put("--sp-pat-size", tile.size);
   }
   /** 图片素材异步从本机素材库取出；找不到时退回颜色设置 */
   async applyImages() {
@@ -11989,9 +12080,15 @@ function buildSettings(phone, scope, page) {
     phone.applyTheme();
     saveSettings();
   };
+  const saveLater = lastOnly(() => saveSettings(), 600);
+  const patternLater = lastOnly(() => phone.applyPattern(), 50);
+  const patternChanged = () => {
+    patternLater();
+    saveLater();
+  };
   const section = (title2, ...rows) => h("section", { class: "sp-set-section" }, h("div", { class: "sp-section-title" }, title2), h("div", { class: "sp-set-group" }, rows));
   const row = (label, control, note) => h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null), control);
-  const slider = (min, max, step, get, set, unit = "") => {
+  const slider = (min, max, step, get, set, unit = "", commit = changed) => {
     const input = h("input", { type: "range", min, max, step, value: String(get()) });
     const num4 = h("input", { class: "sp-set-num", type: "number", inputmode: "decimal", min, max, step, value: String(get()), "aria-label": "数值" });
     const fill = () => input.style.setProperty("--p", `${(Number(input.value) - min) / (max - min) * 100}%`);
@@ -12001,7 +12098,7 @@ function buildSettings(phone, scope, page) {
       num4.value = String(x);
       fill();
       set(x);
-      changed();
+      commit();
     };
     fill();
     input.addEventListener("input", () => put(Number(input.value)));
@@ -12065,11 +12162,11 @@ function buildSettings(phone, scope, page) {
     set(v);
     changed();
   });
-  const select = (options, get, set) => {
+  const select = (options, get, set, commit = changed) => {
     const el3 = h("select", { class: "sp-set-select" }, options.map((o) => h("option", { value: o.value, selected: o.value === get() }, o.label)));
     el3.addEventListener("change", () => {
       set(el3.value);
-      changed();
+      commit();
     });
     return el3;
   };
@@ -12321,15 +12418,30 @@ function buildSettings(phone, scope, page) {
           PATTERNS.map(
             (pt) => h(
               "button",
-              { class: `sp-pattern${(t.pattern ?? "none") === pt.id ? " sp-on" : ""}`, dataset: { pattern: pt.id }, title: pt.label, onclick: () => (t.pattern = pt.id, changed(), refresh()) },
+              {
+                class: `sp-pattern${(t.pattern ?? "none") === pt.id ? " sp-on" : ""}`,
+                dataset: { pattern: pt.id },
+                title: pt.label,
+                "aria-pressed": String((t.pattern ?? "none") === pt.id),
+                onclick: (e) => {
+                  t.pattern = pt.id;
+                  const grid2 = e.currentTarget.parentElement;
+                  for (const b of grid2?.querySelectorAll(".sp-pattern") ?? []) {
+                    const on = b.dataset.pattern === pt.id;
+                    b.classList.toggle("sp-on", on);
+                    b.setAttribute("aria-pressed", String(on));
+                  }
+                  patternChanged();
+                }
+              },
               h("span", { class: "sp-pattern-prev", dataset: { pattern: pt.id } }),
               h("span", null, pt.label)
             )
           )
         )
       ),
-      row("花纹用在", select([{ label: "壁纸和 App 背景", value: "both" }, { label: "只在壁纸", value: "wall" }, { label: "只在 App 背景", value: "app" }], () => t.patternOn ?? "both", (v) => t.patternOn = v)),
-      row("花纹浓淡", slider(5, 60, 1, () => t.patternStrength ?? 18, (v) => t.patternStrength = v, "%"))
+      row("花纹用在", select([{ label: "壁纸和 App 背景", value: "both" }, { label: "只在壁纸", value: "wall" }, { label: "只在 App 背景", value: "app" }], () => t.patternOn ?? "both", (v) => t.patternOn = v, patternChanged)),
+      row("花纹浓淡", slider(5, 60, 1, () => t.patternStrength ?? 18, (v) => t.patternStrength = v, "%", patternChanged))
     ),
     section(
       "图标与 App",
