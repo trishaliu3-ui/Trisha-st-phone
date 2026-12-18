@@ -688,7 +688,8 @@ export function userCreatePerson(a: Archive, input: { name: string; summary: str
 export function userDeleteMessage(a: Archive, eventId: string): boolean {
   const e = a.events.find(x => x.id === eventId);
   if (!e || idSet(a.deletedEvents).has(eventId)) return false;
-  const own = e.actor === 'user' && (e.type === 'moment.post' || e.type === 'moment.comment' || e.type === 'sq.post');
+  // 你自己的朋友圈、评论、广场帖子；正文里写到的别人的也能“只从手机里删”（界面上一直给了这个选项）
+  const own = (e.actor === 'user' || e.origin === 'extracted') && (e.type === 'moment.post' || e.type === 'moment.comment' || e.type === 'sq.post');
   if (!own && !['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat', 'mail.send', 'call.log', 'sq.dm'].includes(e.type)) return false;
   a.deletedEvents.push(eventId);
   const kind = e.type === 'mail.send' ? '信' : e.type === 'moment.comment' ? '评论' : e.type === 'moment.post' ? '朋友圈' : e.type === 'sq.post' ? '广场帖子' : e.type === 'call.log' ? '通话记录' : e.type === 'sq.dm' ? '广场私信' : '消息';

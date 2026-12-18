@@ -4798,7 +4798,7 @@ function userCreatePerson(a, input) {
 function userDeleteMessage(a, eventId) {
   const e = a.events.find((x) => x.id === eventId);
   if (!e || idSet(a.deletedEvents).has(eventId)) return false;
-  const own = e.actor === "user" && (e.type === "moment.post" || e.type === "moment.comment" || e.type === "sq.post");
+  const own = (e.actor === "user" || e.origin === "extracted") && (e.type === "moment.post" || e.type === "moment.comment" || e.type === "sq.post");
   if (!own && !["dm.send", "group.send", "transfer.send", "redpacket.send", "pat", "mail.send", "call.log", "sq.dm"].includes(e.type)) return false;
   a.deletedEvents.push(eventId);
   const kind = e.type === "mail.send" ? "信" : e.type === "moment.comment" ? "评论" : e.type === "moment.post" ? "朋友圈" : e.type === "sq.post" ? "广场帖子" : e.type === "call.log" ? "通话记录" : e.type === "sq.dm" ? "广场私信" : "消息";
@@ -8189,93 +8189,6 @@ async function deleteManyChooser(phone, specs, after) {
   return done;
 }
 
-// src/core/story-pay.ts
-function pendingPays(a, chat) {
-  const revoked = idSet(a.revokedEvents);
-  const out = [];
-  for (const e of a.events) {
-    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
-    if (e.type === "shop.order") {
-      const l = (e.payload.lines ?? [])[0];
-      const to = String(e.payload.to ?? "user");
-      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
-    } else if (e.type === "wallet.pay") {
-      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
-    }
-  }
-  return out.reverse();
-}
-function userConfirmPay(a, ctx2, eventId, amountText) {
-  const e = a.events.find((x) => x.id === eventId);
-  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
-  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
-  let cents = old;
-  if (amountText !== void 0 && amountText.trim() !== "") {
-    const c = parseAmount(amountText);
-    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
-    cents = c;
-  }
-  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
-  const w = walletState(a, ctx2.chat);
-  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
-  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
-  if (e.type === "shop.order") {
-    const to = String(e.payload.to ?? "user");
-    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
-    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
-    if (cents !== old && lines[0]) {
-      const qty = Math.max(1, lines[0].qty);
-      lines[0].price = Math.floor(cents / qty);
-      lines[0].qty = qty;
-      if (lines[0].price * qty !== cents) {
-        lines[0].price = cents;
-        lines[0].qty = 1;
-      }
-    }
-    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
-  } else {
-    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
-  }
-  e.status = "committed";
-  delete e.reason;
-  return { ok: true, eventId: e.id, duplicate: false };
-}
-
-// src/core/bills.ts
-var BILL_CATS = PAY_CATS;
-function catOf2(label) {
-  if (/红包/.test(label)) return "红包";
-  if (/转账|收到 .* 的转账/.test(label)) return "转账";
-  if (/送给/.test(label)) return "送礼";
-  if (/购物退款/.test(label)) return "退款";
-  if (/购物/.test(label)) return "购物";
-  if (/修正/.test(label)) return "修正";
-  return "其他";
-}
-function billRows(a, chat) {
-  const w = walletState(a, chat);
-  const tl = timeline(a, chat);
-  const bySeq = new Map(a.events.map((e) => [e.seq, e.id]));
-  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: l.cat ?? catOf2(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
-  for (const b of a.bills?.items ?? []) {
-    rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });
-  }
-  const walletNotes = new Set((a.bills?.items ?? []).filter((b) => b.wallet).map((b) => `修正：记账·${b.note || b.cat}`));
-  return rows.filter((r) => r.manual || !walletNotes.has(r.label)).sort((x, y) => y.at - x.at);
-}
-function monthKey(minutes) {
-  const d = new Date(minutes * 6e4);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-function monthSummary(rows, month) {
-  const list2 = rows.filter((r) => monthKey(r.at) === month && !r.frozen);
-  const out = list2.filter((r) => r.amount < 0).reduce((n, r) => n - r.amount, 0);
-  const inc = list2.filter((r) => r.amount > 0).reduce((n, r) => n + r.amount, 0);
-  const m = /* @__PURE__ */ new Map();
-  for (const r of list2) if (r.amount < 0) m.set(r.cat, (m.get(r.cat) ?? 0) - r.amount);
-  return { out, inc, cats: [...m.entries()].sort((x, y) => y[1] - x[1]), rows: list2 };
-}
-
 // src/ui/multi-select.ts
 function createSelector(o) {
   let sel = null;
@@ -8367,6 +8280,93 @@ function createSelector(o) {
     if (sel) render();
   };
   return api;
+}
+
+// src/core/story-pay.ts
+function pendingPays(a, chat) {
+  const revoked = idSet(a.revokedEvents);
+  const out = [];
+  for (const e of a.events) {
+    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
+    if (e.type === "shop.order") {
+      const l = (e.payload.lines ?? [])[0];
+      const to = String(e.payload.to ?? "user");
+      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
+    } else if (e.type === "wallet.pay") {
+      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
+    }
+  }
+  return out.reverse();
+}
+function userConfirmPay(a, ctx2, eventId, amountText) {
+  const e = a.events.find((x) => x.id === eventId);
+  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
+  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
+  let cents = old;
+  if (amountText !== void 0 && amountText.trim() !== "") {
+    const c = parseAmount(amountText);
+    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
+    cents = c;
+  }
+  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
+  const w = walletState(a, ctx2.chat);
+  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
+  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
+  if (e.type === "shop.order") {
+    const to = String(e.payload.to ?? "user");
+    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
+    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
+    if (cents !== old && lines[0]) {
+      const qty = Math.max(1, lines[0].qty);
+      lines[0].price = Math.floor(cents / qty);
+      lines[0].qty = qty;
+      if (lines[0].price * qty !== cents) {
+        lines[0].price = cents;
+        lines[0].qty = 1;
+      }
+    }
+    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
+  } else {
+    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
+  }
+  e.status = "committed";
+  delete e.reason;
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+
+// src/core/bills.ts
+var BILL_CATS = PAY_CATS;
+function catOf2(label) {
+  if (/红包/.test(label)) return "红包";
+  if (/转账|收到 .* 的转账/.test(label)) return "转账";
+  if (/送给/.test(label)) return "送礼";
+  if (/购物退款/.test(label)) return "退款";
+  if (/购物/.test(label)) return "购物";
+  if (/修正/.test(label)) return "修正";
+  return "其他";
+}
+function billRows(a, chat) {
+  const w = walletState(a, chat);
+  const tl = timeline(a, chat);
+  const bySeq = new Map(a.events.map((e) => [e.seq, e.id]));
+  const rows = w.ledger.filter((l) => l.label !== "初始余额").map((l, i) => ({ id: `w${i}_${l.seq}`, label: l.label, amount: l.delta, cat: l.cat ?? catOf2(l.label), at: tl.at.get(bySeq.get(l.seq) ?? "") ?? tl.now.minutes, manual: false, ...l.status === "frozen" ? { frozen: true } : {} }));
+  for (const b of a.bills?.items ?? []) {
+    rows.push({ id: b.id, label: b.note || b.cat, amount: b.amount, cat: b.cat, at: b.at, manual: true });
+  }
+  const walletNotes = new Set((a.bills?.items ?? []).filter((b) => b.wallet).map((b) => `修正：记账·${b.note || b.cat}`));
+  return rows.filter((r) => r.manual || !walletNotes.has(r.label)).sort((x, y) => y.at - x.at);
+}
+function monthKey(minutes) {
+  const d = new Date(minutes * 6e4);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+function monthSummary(rows, month) {
+  const list2 = rows.filter((r) => monthKey(r.at) === month && !r.frozen);
+  const out = list2.filter((r) => r.amount < 0).reduce((n, r) => n - r.amount, 0);
+  const inc = list2.filter((r) => r.amount > 0).reduce((n, r) => n + r.amount, 0);
+  const m = /* @__PURE__ */ new Map();
+  for (const r of list2) if (r.amount < 0) m.set(r.cat, (m.get(r.cat) ?? 0) - r.amount);
+  return { out, inc, cats: [...m.entries()].sort((x, y) => y[1] - x[1]), rows: list2 };
 }
 
 // src/core/sticker-packs.ts
@@ -18696,6 +18696,20 @@ function momentsBody(phone, rootEl) {
     });
   };
   let commentBar = null;
+  const momentSpec = (m) => m.actor === "user" ? { eventId: m.id, what: "这条朋友圈", story: { label: "删帖", run: () => app.storyDelete(m.id) } } : m.fromStory ? { eventId: m.id, what: "这条朋友圈（正文里写到的）" } : null;
+  const deletable = () => app.state ? visibleMoments(app.state, app.chat()).filter((m) => momentSpec(m)) : [];
+  const sel = createSelector({
+    phone,
+    root: rootEl,
+    order: () => deletable().map((m) => m.id),
+    specOf: (id) => {
+      const m = deletable().find((x) => x.id === id);
+      return m ? momentSpec(m) : null;
+    },
+    onChange: () => update(),
+    float: true
+  });
+  rootEl.append(sel.bar);
   const openComment = (m, replyTo) => {
     commentBar?.remove();
     const input = h("input", { class: "sp-input", placeholder: replyTo ? `回复 ${replyTo.name}` : "评论", "aria-label": "评论" });
@@ -18724,6 +18738,7 @@ function momentsBody(phone, rootEl) {
     const delStoryComment = (id) => void deleteChooser(phone, { eventId: id, what: "这条评论（正文里写到的）" });
     const storyTag = (title) => h("span", { class: "sp-story-tag", title }, "正文里");
     const actionMenu = h("div", { class: "sp-moment-pop sp-hidden" });
+    const spec = momentSpec(m);
     const liked = m.likes.includes("user");
     actionMenu.append(
       h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.toggleLike(m.id)) }, icon("heart2", 15), liked ? "取消" : "赞"),
@@ -18740,9 +18755,10 @@ function momentsBody(phone, rootEl) {
         "分享"
       ),
       h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void app.addFav({ kind: "moment", title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ""].filter(Boolean).join("\n"), from: name(m.actor), ref: m.id }).then((r) => phone.toast(r.ok ? "已收藏" : r.reason))) }, icon("star", 15), "收藏"),
-      m.actor === "user" ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void deleteChooser(phone, { eventId: m.id, what: "这条朋友圈", story: { label: "删帖", run: () => app.storyDelete(m.id) } })) }, icon("close", 13), "删除") : m.fromStory ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void deleteChooser(phone, { eventId: m.id, what: "这条朋友圈（正文里写到的）" })) }, icon("close", 13), "删除") : ""
+      spec ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), void deleteChooser(phone, spec)) }, icon("close", 13), "删除") : "",
+      spec ? h("button", { onclick: () => (actionMenu.classList.add("sp-hidden"), sel.start(m.id)) }, icon("check", 13), "多选") : ""
     );
-    return h(
+    const art = h(
       "article",
       { class: "sp-moment" },
       h("button", { class: "sp-moment-av", "aria-label": `${name(m.actor)}的资料`, onclick: () => m.actor === "user" ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(m.actor)) }, pav(s, m.actor, 42)),
@@ -18786,11 +18802,17 @@ function momentsBody(phone, rootEl) {
             } else if (c.fromStory) {
               onLongPress(b, (el3) => menuAt(phone, el3, [{ label: "删除", glyph: "trash", danger: true, run: () => delStoryComment(c.eventId) }]));
             }
+            for (const t of ["pointerdown", "contextmenu"]) b.addEventListener(t, (e) => e.stopPropagation());
             return b;
           })
         ) : null
       )
     );
+    if (spec) {
+      onLongPress(art, (el3) => sel.press(m.id, () => menuAt(phone, el3, [...sel.menuItems(m.id), { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, spec) }])));
+      sel.mark(art, m.id);
+    }
+    return art;
   };
   const update = () => {
     const s = app.state;

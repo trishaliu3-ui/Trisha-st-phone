@@ -149,6 +149,37 @@ const out = process.argv[2] || './shots/';
   await p.click('#stphone-root .sp-choose-opt >> text=只从我手机里删'); await p.waitForTimeout(500);
   R.callToast = await toast();
   R.callLeft = await p.locator(L('.sp-cl-row')).count();
+  // 8. 朋友圈：你发的、正文里写到的能多选；长按评论不触发整条
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [
+    { ref: 'p1', type: 'moment.post', origin: 'extracted', actor: lin, content: { text: '球场的灯又坏了。' } },
+    { ref: 'u1', type: 'moment.post', origin: 'extracted', actor: 'user', content: { text: '今天的晚霞超好看' } },
+  ] }) + '</stphone_update>');
+  await p.evaluate(async () => {
+    const es = window.SillyTavern.getContext().eventSource;
+    await es.emit('generation_started', 'normal', {}, false);
+    window.mock.chat.push({ name: '我', is_user: true, mes: '刷朋友圈' });
+    window.mock.chat.push({ name: '青川高中', is_user: false, swipe_id: 0, mes: '林澈刚发了条朋友圈：“球场的灯又坏了。”你也发了一条：“今天的晚霞超好看”。' });
+    window.renderChat();
+    void es.emit('message_received', window.mock.chat.length - 1, 'normal');
+  });
+  await p.waitForTimeout(2500);
+  await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar').catch(() => {}); await p.waitForTimeout(400);
+  await p.click(L('.sp-dock [data-app="messages"]')); await p.waitForTimeout(300);
+  for (let i = 0; i < 4 && !(await p.locator(L('.sp-tab')).count()); i++) { await p.click(L('button[aria-label="返回"]')).catch(() => {}); await p.waitForTimeout(300); }
+  await p.click(L('.sp-tab:nth-child(3)')); await p.waitForTimeout(200);
+  await p.click(L('.sp-cell >> text=朋友圈')); await p.waitForTimeout(400);
+  R.moments = await p.locator(L('.sp-moment .sp-moment-text')).allInnerTexts();
+  await longPress(L('.sp-moment >> nth=1'));
+  R.momentMenu = await p.locator('#stphone-root .sp-pop button').allInnerTexts();
+  await p.click('#stphone-root .sp-pop button >> text=从这条往上全选'); await p.waitForTimeout(300);
+  R.momentBar = await p.locator(L('.sp-selectbar-n')).innerText().catch(() => '');
+  R.momentBoxes = await p.locator(L('.sp-moment .sp-sel-box')).count();
+  await shot('c1-moments-select');
+  await p.click(L('.sp-sel-del')); await p.waitForTimeout(300);
+  R.momentOptions = await p.locator('#stphone-root .sp-choose-opt span').allInnerTexts();
+  await p.click('#stphone-root .sp-choose-opt >> text=只从我手机里删'); await p.waitForTimeout(500);
+  R.momentToast = await toast();
+  R.momentsLeft = await p.locator(L('.sp-moment')).count();
   // 窄屏
   await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400);
   await shot('a4-narrow');

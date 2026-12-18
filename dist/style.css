@@ -7318,6 +7318,9 @@
 #stphone-root .sp-selecting .sp-ml-allread {
   display: none;
 }
+#stphone-root .sp-selecting .sp-moments {
+  padding-bottom: 84px;
+}
 
 /* src/ui/styles/15-reply.css */
 #stphone-root .sp-askbar {

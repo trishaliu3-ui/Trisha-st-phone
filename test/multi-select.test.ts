@@ -47,3 +47,20 @@ test('做完的提示', () => {
   assert.equal(batchToast('forget', 0, 0, 2), '一条也没删（2 条没删成）');
   assert.equal(batchToast('forget', 2, 0, 0), '已把 2 条当作没发生过');
 });
+
+test('正文里写到的别人的朋友圈、评论能“只从手机里删”（以前会“无法删除”）', async () => {
+  const { createArchive } = await import('../src/core/archive.ts');
+  const { applyProposals, DEFAULT_LIMITS, userAddContact, userCreatePerson, userDeleteMessage } = await import('../src/core/apply.ts');
+  const { momentStates } = await import('../src/core/social.ts');
+  const chat = { messages: [{ mid: 'm0', swipe: 0, isUser: false, isSystem: false, text: '' }] };
+  const ctx = (kind: 'phone_op' | 'reply') => ({ chat, source: { kind, requestId: kind, anchor: { mid: 'm0', ...(kind === 'reply' ? { swipe: 0 } : {}) } }, limits: DEFAULT_LIMITS, now: 1 }) as never;
+  const a = createArchive('i');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '' }) as { id: string };
+  userAddContact(a, ctx('phone_op'), 'c1', lin.id);
+  const [story] = applyProposals(a, [{ type: 'moment.post', origin: 'extracted', actor: lin.id, content: { text: '球场的灯又坏了' } } as never], ctx('reply'));
+  const [own] = applyProposals(a, [{ type: 'moment.post', origin: 'npc_initiative', actor: lin.id, content: { text: '下班了' } } as never], ctx('reply'));
+  assert.equal(userDeleteMessage(a, story!.eventId!), true);
+  // 人物自己在手机上发的，你删不了（只能屏蔽）
+  assert.equal(userDeleteMessage(a, own!.eventId!), false);
+  assert.deepEqual(momentStates(a, chat).map(m => m.text), ['下班了']);
+});

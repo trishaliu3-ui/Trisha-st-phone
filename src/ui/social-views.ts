@@ -1,6 +1,7 @@
 import { menuAt } from './menu.ts';
 import { ask } from './confirm.ts';
-import { deleteChooser } from './delete-menu.ts';
+import { deleteChooser, type DeleteSpec } from './delete-menu.ts';
+import { createSelector } from './multi-select.ts';
 import { appTitle } from './apps.ts';
 import { newId } from '../core/archive.ts';
 import { formatMoney, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
@@ -523,6 +524,22 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
     });
   };
   let commentBar: HTMLElement | null = null;
+  // 多选删除（任务 3.4）：你发的和正文里写到的朋友圈能选
+  const momentSpec = (m: Moment): DeleteSpec | null =>
+    m.actor === 'user' ? { eventId: m.id, what: '这条朋友圈', story: { label: '删帖', run: () => app.storyDelete(m.id) } } : m.fromStory ? { eventId: m.id, what: '这条朋友圈（正文里写到的）' } : null;
+  const deletable = (): Moment[] => (app.state ? visibleMoments(app.state, app.chat()).filter(m => momentSpec(m)) : []);
+  const sel = createSelector({
+    phone,
+    root: rootEl,
+    order: () => deletable().map(m => m.id),
+    specOf: id => {
+      const m = deletable().find(x => x.id === id);
+      return m ? momentSpec(m) : null;
+    },
+    onChange: () => update(),
+    float: true,
+  });
+  rootEl.append(sel.bar);
 
   const openComment = (m: Moment, replyTo?: { id: string; name: string }) => {
     commentBar?.remove();
@@ -554,6 +571,7 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
     const delStoryComment = (id: string) => void deleteChooser(phone, { eventId: id, what: '这条评论（正文里写到的）' });
     const storyTag = (title: string) => h('span', { class: 'sp-story-tag', title }, '正文里');
     const actionMenu = h('div', { class: 'sp-moment-pop sp-hidden' });
+    const spec = momentSpec(m);
     const liked = m.likes.includes('user');
     actionMenu.append(
       h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void app.toggleLike(m.id)) }, icon('heart2', 15), liked ? '取消' : '赞'),
@@ -570,13 +588,10 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
         '分享',
       ),
       h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void app.addFav({ kind: 'moment', title: `${name(m.actor)}的朋友圈`, desc: [m.text, m.image ? `[图片：${m.image}]` : ''].filter(Boolean).join('\n'), from: name(m.actor), ref: m.id }).then(r => phone.toast(r.ok ? '已收藏' : r.reason))) }, icon('star', 15), '收藏'),
-      m.actor === 'user'
-        ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void deleteChooser(phone, { eventId: m.id, what: '这条朋友圈', story: { label: '删帖', run: () => app.storyDelete(m.id) } })) }, icon('close', 13), '删除')
-        : m.fromStory
-          ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void deleteChooser(phone, { eventId: m.id, what: '这条朋友圈（正文里写到的）' })) }, icon('close', 13), '删除')
-          : '',
+      spec ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), void deleteChooser(phone, spec)) }, icon('close', 13), '删除') : '',
+      spec ? h('button', { onclick: () => (actionMenu.classList.add('sp-hidden'), sel.start(m.id)) }, icon('check', 13), '多选') : '',
     );
-    return h(
+    const art = h(
       'article',
       { class: 'sp-moment' },
       h('button', { class: 'sp-moment-av', 'aria-label': `${name(m.actor)}的资料`, onclick: () => (m.actor === 'user' ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(m.actor))) }, pav(s, m.actor, 42)),
@@ -622,12 +637,20 @@ export function momentsBody(phone: Phone, rootEl: HTMLElement): { el: HTMLElemen
                 } else if (c.fromStory) {
                   onLongPress(b, el => menuAt(phone, el, [{ label: '删除', glyph: 'trash', danger: true, run: () => delStoryComment(c.eventId) }]));
                 }
+                // 评论自己的长按不再传到整条朋友圈（那边是多选）
+                for (const t of ['pointerdown', 'contextmenu']) b.addEventListener(t, e => e.stopPropagation());
                 return b;
               }),
             )
           : null,
       ),
     );
+    // 长按（电脑右键）：多选 / 从这条往上全选 / 删除；多选时长按就是从这条往上全选
+    if (spec) {
+      onLongPress(art, el => sel.press(m.id, () => menuAt(phone, el, [...sel.menuItems(m.id), { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, spec) }])));
+      sel.mark(art, m.id);
+    }
+    return art;
   };
 
   const update = () => {
