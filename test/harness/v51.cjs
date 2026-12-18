@@ -180,6 +180,32 @@ const out = process.argv[2] || './shots/';
   await p.click('#stphone-root .sp-choose-opt >> text=只从我手机里删'); await p.waitForTimeout(500);
   R.momentToast = await toast();
   R.momentsLeft = await p.locator(L('.sp-moment')).count();
+  // 9. 广场：我的主页里你发的帖子能多选
+  await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar').catch(() => {}); await p.waitForTimeout(400);
+  await p.click(L('[data-app="square"]')); await p.waitForTimeout(400);
+  await p.click(L('.sp-btn-primary >> text=创建我的网名账号')); await p.waitForTimeout(200);
+  await p.fill(L('input[placeholder="网名"]'), '凌晨三点的猫');
+  await p.fill(L('input[placeholder^="字母"]'), 'cat_3am');
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [] }) + '</stphone_update>');
+  await p.click(L('.sp-btn-primary >> text=保存')); await p.waitForTimeout(900);
+  for (const t of ['第一条', '第二条', '第三条']) {
+    await p.click(L('.sp-sq-fab')); await p.waitForTimeout(250);
+    await p.fill('#stphone-root .sp-sheet textarea', t);
+    await p.click('#stphone-root .sp-sheet .sp-btn-primary'); await p.waitForTimeout(400);
+  }
+  await p.click(L('.sp-tab[data-tab="me"]')); await p.waitForTimeout(300);
+  R.sqPosts = await p.locator(L('.sp-sq-profile .sp-sq-post')).count();
+  await longPress(L('.sp-sq-profile .sp-sq-post >> nth=1'));
+  R.sqMenu = await p.locator('#stphone-root .sp-pop button').allInnerTexts();
+  await p.click('#stphone-root .sp-pop button >> text=从这条往上全选'); await p.waitForTimeout(300);
+  R.sqBar = await p.locator(L('.sp-selectbar-n')).innerText().catch(() => '');
+  R.sqFabHidden = await p.locator(L('.sp-sq-fab.sp-hidden')).count();
+  await shot('d1-square-select');
+  await p.click(L('.sp-sel-del')); await p.waitForTimeout(300);
+  R.sqOptions = await p.locator('#stphone-root .sp-choose-opt span').allInnerTexts();
+  await p.click('#stphone-root .sp-choose-opt >> text=删帖'); await p.waitForTimeout(600);
+  R.sqToast = await toast();
+  R.sqPostsLeft = await p.locator(L('.sp-sq-profile .sp-sq-post')).allInnerTexts().then(x => x.map(t => t.split('\n').find(l => l.startsWith('第'))));
   // 窄屏
   await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400);
   await shot('a4-narrow');

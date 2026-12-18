@@ -7321,6 +7321,16 @@
 #stphone-root .sp-selecting .sp-moments {
   padding-bottom: 84px;
 }
+#stphone-root .sp-sq-post.sp-sel-row {
+  position: relative;
+  padding-left: 46px;
+}
+#stphone-root .sp-sq-post > .sp-sel-box {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  margin: -10px 0 0;
+}
 
 /* src/ui/styles/15-reply.css */
 #stphone-root .sp-askbar {

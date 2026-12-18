@@ -14721,6 +14721,30 @@ async function compose2(c, opts = {}) {
   const r = await c.phone.app.sqPost({ text: v[0] ?? "", image: v[1] ?? "", ...opts.replyTo ? { replyTo: opts.replyTo.id } : {}, ...opts.quote ? { quote: opts.quote.id } : {} });
   if (!r.ok) c.phone.toast(r.reason);
 }
+function myPostSpec(c, p) {
+  return { eventId: p.id, what: p.replyTo ? "这条回复" : "这条帖子", story: { label: "删帖", run: () => c.phone.app.storyDelete(p.id) } };
+}
+function mineSelector(phone, root, rerender2, hide = () => []) {
+  const state = { replies: false };
+  const mine = () => {
+    const c = ctxOf2(phone);
+    if (!c) return [];
+    return [...c.st.posts.values()].filter((p) => p.author === "user" && !!p.replyTo === state.replies).sort((x, y) => y.seq - x.seq);
+  };
+  state.sel = createSelector({
+    phone,
+    root,
+    order: () => mine().map((p) => p.id),
+    specOf: (id) => {
+      const c = ctxOf2(phone);
+      const p = mine().find((x) => x.id === id);
+      return c && p ? myPostSpec(c, p) : null;
+    },
+    onChange: rerender2,
+    hide
+  });
+  return state;
+}
 function postEl(c, p, opts = {}) {
   const app = c.phone.app;
   const acc = c.st.accounts.get(p.author);
@@ -14782,7 +14806,7 @@ function postEl(c, p, opts = {}) {
                 const copy = { label: "复制文字", glyph: "copy", run: () => void navigator.clipboard?.writeText([p.text, p.trans ?? ""].filter(Boolean).join("\n")).then(() => c.phone.toast("已复制"), () => c.phone.toast("复制失败")) };
                 const fav = { label: "收藏", glyph: "star", run: () => void app.addFav({ kind: "square", title: `${sqName(c.s, c.st, p.author)} @${sqHandle(c.s, c.st, p.author)}`, desc: [p.text, p.trans ? `（翻译：${p.trans}）` : "", p.image ? `[图片：${p.image}]` : ""].filter(Boolean).join("\n"), ref: p.id }).then((r) => c.phone.toast(r.ok ? "已收藏" : r.reason)) };
                 if (p.author === "user")
-                  accountMenu(c, e.currentTarget, "user", [copy, fav, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(c.phone, { eventId: p.id, what: p.replyTo ? "这条回复" : "这条帖子", story: { label: "删帖", run: () => app.storyDelete(p.id) } }) }]);
+                  accountMenu(c, e.currentTarget, "user", [copy, fav, ...opts.sel ? opts.sel.menuItems(p.id) : [], { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(c.phone, myPostSpec(c, p)) }]);
                 else accountMenu(c, e.currentTarget, p.author, p.fromStory ? [copy, fav, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(c.phone, { eventId: p.id, what: "这条帖子（正文里写到的）" }) }] : [copy, fav]);
               }
             },
@@ -14816,6 +14840,11 @@ function postEl(c, p, opts = {}) {
       )
     )
   );
+  if (opts.sel && p.author === "user") {
+    const sel = opts.sel;
+    onLongPress(el2, () => sel.press(p.id, () => menuAt(c.phone, el2, [...sel.menuItems(p.id), { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(c.phone, myPostSpec(c, p)) }])));
+    sel.mark(el2, p.id);
+  }
   return el2;
 }
 function busyRow2(text) {
@@ -14892,6 +14921,8 @@ function squareApp(phone) {
   const side = wide ? split(phone, pane, () => sidePanel(phone, () => (tab = "trends", render()))) : null;
   const el2 = h("div", { class: `sp-app-screen sp-sq${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
   const open2 = (f) => side ? side.open(f) : void pane.push(f);
+  const mineSt = mineSelector(phone, el2, () => render(), () => [fab, tabs]);
+  master.append(mineSt.sel.bar);
   const refreshBtn = (label, run) => h("button", { class: "sp-nav-btn", title: `${label}（调用一次模型）`, "aria-label": label, onclick: run }, icon("refresh"));
   const render = () => {
     const c = ctxOf2(phone);
@@ -14911,7 +14942,7 @@ function squareApp(phone) {
     );
     title.textContent = TABS2.find((t) => t.id === tab).name === "首页" ? appTitle("square") : TABS2.find((t) => t.id === tab).name;
     fab.onclick = () => c && void compose2(c);
-    fab.classList.toggle("sp-hidden", tab === "dms" || tab === "notices");
+    fab.classList.toggle("sp-hidden", tab === "dms" || tab === "notices" || mineSt.sel.on);
     if (!c) return body.replaceChildren(h("div", { class: "sp-empty" }, app.loadError ? `存档无法读取：${app.loadError}` : "先在酒馆里打开一个聊天"));
     if (!c.s.sqMe?.name) {
       body.replaceChildren(
@@ -15023,7 +15054,7 @@ function squareApp(phone) {
       );
     } else {
       right.append(h("button", { class: "sp-nav-btn", "aria-label": "设置与隐私", title: "设置与隐私", onclick: () => open2(sqSettingsView) }, icon("gear")));
-      body.replaceChildren(profileEl(c, "user"));
+      body.replaceChildren(profileEl(c, "user", mineSt));
     }
     body.scrollTop = keep;
     pane.el.style.setProperty("--sq-fs", `${phone.settings.square.fontSize}px`);
@@ -15042,7 +15073,7 @@ function squareApp(phone) {
     ...side ? { showDetail: (f) => side.open(f) } : {}
   };
 }
-function profileEl(c, id) {
+function profileEl(c, id, mineSt) {
   const app = c.phone.app;
   const st = c.st;
   const acc = st.accounts.get(id);
@@ -15054,16 +15085,22 @@ function profileEl(c, id) {
   const following = st.following.has(id);
   const followersN = me ? st.followers.size : followerCount(st, id);
   const followingN = me ? st.following.size : (acc?.baseFollowing ?? 0) + (st.followers.has(id) ? 1 : 0);
-  let showReplies = false;
+  let showReplies = mineSt?.replies ?? false;
+  const sel = me ? mineSt?.sel : void 0;
   const list2 = h("div", { class: "sp-sq-list" });
   const fill = () => list2.replaceChildren(
-    ...(showReplies ? replies.map((p) => ({ post: p.id, seq: p.seq })) : items).map((f) => postEl(c, st.posts.get(f.post), f.by && f.by !== st.posts.get(f.post).author ? { by: f.by } : {}))
+    ...(showReplies ? replies.map((p) => ({ post: p.id, seq: p.seq })) : items).map((f) => postEl(c, st.posts.get(f.post), { ...f.by && f.by !== st.posts.get(f.post).author ? { by: f.by } : {}, ...sel ? { sel } : {} }))
   );
+  const setReplies = (v) => {
+    showReplies = v;
+    if (mineSt) mineSt.replies = v;
+    sel?.exit();
+  };
   const tabs = h(
     "div",
     { class: "sp-sq-seg" },
-    h("button", { class: "sp-on", onclick: (e) => (showReplies = false, tabSel(e), fill()) }, "帖子"),
-    h("button", { onclick: (e) => (showReplies = true, tabSel(e), fill()) }, "回复")
+    h("button", { class: showReplies ? "" : "sp-on", onclick: (e) => (setReplies(false), tabSel(e), fill()) }, "帖子"),
+    h("button", { class: showReplies ? "sp-on" : "", onclick: (e) => (setReplies(true), tabSel(e), fill()) }, "回复")
   );
   const tabSel = (e) => {
     for (const b of tabs.children) b.classList.toggle("sp-on", b === e.currentTarget);
@@ -15107,9 +15144,13 @@ function profileEl(c, id) {
 function sqMeView(phone) {
   const body = h("div", { class: "sp-app-body sp-sq-body" });
   const el2 = h("div", { class: "sp-app-screen sp-sq" }, nav(phone, "我的主页"), body);
+  const mineSt = mineSelector(phone, el2, () => render());
+  el2.append(mineSt.sel.bar);
   const render = () => {
     const c = ctxOf2(phone);
-    body.replaceChildren(c ? profileEl(c, "user") : h("div"));
+    const keep = body.scrollTop;
+    body.replaceChildren(c ? profileEl(c, "user", mineSt) : h("div"));
+    body.scrollTop = keep;
   };
   render();
   return { el: el2, update: render };
