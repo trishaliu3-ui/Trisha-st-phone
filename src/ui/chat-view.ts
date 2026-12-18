@@ -3,6 +3,7 @@
  */
 import { ask, choose } from './confirm.ts';
 import { deleteChooser } from './delete-menu.ts';
+import { downloadConvText } from './chat-export.ts';
 import { createSelector, type Selector } from './multi-select.ts';
 import { stickerStoreView } from './sticker-store.ts';
 import { newId } from '../core/archive.ts';
@@ -637,6 +638,7 @@ function convView(ref: ConvRef) {
           ...nn(
             h('button', { role: 'menuitem', onclick: () => (closeMenu(), pane.push(groupInfoView(ref.id))) }, `群聊信息 · 成员（${(g?.members.length ?? 0) + (g?.userIn ? 1 : 0)}）`),
             h('button', { role: 'menuitem', onclick: () => (closeMenu(), searchChat()) }, '查找聊天记录'),
+            h('button', { role: 'menuitem', onclick: () => (closeMenu(), downloadConvText(phone, convId)) }, '导出聊天记录'),
             ...bgItems(),
             g?.userIn
               ? h(
@@ -662,6 +664,7 @@ function convView(ref: ConvRef) {
           ...nn(
             h('button', { role: 'menuitem', onclick: () => (closeMenu(), openInfo()) }, '联系人资料'),
             h('button', { role: 'menuitem', onclick: () => (closeMenu(), searchChat()) }, '查找聊天记录'),
+            h('button', { role: 'menuitem', onclick: () => (closeMenu(), downloadConvText(phone, convId)) }, '导出聊天记录'),
             ...bgItems(),
             h(
               'button',

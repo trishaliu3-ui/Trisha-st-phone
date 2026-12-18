@@ -9,6 +9,7 @@ import { saveSettings } from '../host/st.ts';
 import * as host from '../host/st.ts';
 import { fmtChars, usageOn, usageRecent } from '../core/usage.ts';
 import { exportBackup, importBackup } from './backup.ts';
+import { exportChatsSheet } from './chat-export.ts';
 import { setExtraBans } from '../core/style.ts';
 import { setShopBase } from '../core/shop.ts';
 import { genLogView, writingView } from './gen-views.ts';
@@ -760,6 +761,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       section(
         '备份',
         h('button', { class: 'sp-set-row sp-set-link', onclick: () => void exportBackup(phone) }, h('span', { class: 'sp-set-label' }, '导出完整备份', h('small', null, '这个聊天的手机内容、设置、素材、书架、音乐，打包成一个 .zip')), icon('chevron', 14)),
+        h('button', { class: 'sp-set-row sp-set-link', onclick: () => exportChatsSheet(phone) }, h('span', { class: 'sp-set-label' }, '导出聊天记录', h('small', null, '按联系人、群导出成能读的文字（.txt），可以一次选好几个')), icon('chevron', 14)),
         h('button', { class: 'sp-set-row sp-set-link', onclick: () => void importBackup(phone) }, h('span', { class: 'sp-set-label' }, '从备份恢复', h('small', null, '一项一项选；已有的图片、书、歌会跳过')), icon('chevron', 14)),
         h('p', { class: 'sp-set-note' }, '聊天、朋友圈这些手机内容本来就存在聊天文件里，跟着聊天走；素材、书架、音乐只存在这个浏览器里，换电脑、换浏览器或清除网站数据前一定要先导出。'),
       ),

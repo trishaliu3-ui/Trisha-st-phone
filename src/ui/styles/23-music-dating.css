@@ -136,3 +136,9 @@
 #stphone-root .sp-dt-btn { width: 52px; height: 52px; }
 #stphone-root .sp-bk-sheet .sp-check-row { align-items: flex-start; font-size: 13px; line-height: 1.5; color: var(--sp-text); margin: 4px 0; }
 #stphone-root .sp-bk-sub { padding-left: 24px; opacity: 0.85; }
+/* 0.52：导出聊天记录（会话多时列表单独滚动，按钮一直看得到） */
+#stphone-root .sp-ex-sheet { display: flex; flex-direction: column; max-height: 86%; }
+#stphone-root .sp-ex-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; margin: 4px 0 8px; }
+#stphone-root .sp-ex-sheet .sp-check-row { align-items: center; }
+#stphone-root .sp-ex-count { color: var(--sp-sub); margin-left: auto; font-size: 12px; white-space: nowrap; }
+#stphone-root .sp-ex-sheet .sp-btn-primary:disabled { opacity: 0.5; }
