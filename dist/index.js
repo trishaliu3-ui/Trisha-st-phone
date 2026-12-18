@@ -19325,6 +19325,27 @@ function mailApp(phone) {
     body
   );
   const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
+  const shown2 = () => {
+    const s = app.state;
+    if (!s) return [];
+    const { mails } = app.mails();
+    const inbox = mails.filter((m) => m.to === "user" && m.delivered);
+    const inFilter = (m) => filter === "all" || (filter === "people" ? m.from !== "ext" : m.from === "ext" && m.cat === filter);
+    return box === "in" ? inbox.filter(inFilter) : mails.filter((m) => m.from === "user");
+  };
+  const specOf = (m) => ({ eventId: m.eventId, what: m.fromStory ? "这封信（正文里写到的）" : "这封信" });
+  const sel = createSelector({
+    phone,
+    root: el2,
+    order: () => shown2().map((m) => m.id),
+    specOf: (id) => {
+      const m = shown2().find((x) => x.id === id);
+      return m ? specOf(m) : null;
+    },
+    onChange: () => render(),
+    hide: () => [seg, chips]
+  });
+  master.append(sel.bar);
   const render = () => {
     const s = app.state;
     fetchBtn.classList.toggle("sp-spin", app.mailBusy);
@@ -19353,7 +19374,7 @@ function mailApp(phone) {
           return h(
             "li",
             null,
-            longPress(h(
+            sel.mark(longPress(h(
               "button",
               { class: `sp-ml-item${box === "in" && !read.has(m.id) ? " sp-ml-new" : ""}`, onclick: () => open2(readView(m.id)) },
               partyAv(s, m, sideOf, 40),
@@ -19372,7 +19393,7 @@ function mailApp(phone) {
                 h("div", { class: "sp-ml-subject" }, icon(m.style === "email" ? "mail" : "note", 13), m.subject || (m.style === "email" ? "（无主题）" : "一封信")),
                 h("div", { class: "sp-ml-preview" }, (m.translation ?? m.body).replace(/\s+/g, " ").slice(0, 60))
               )
-            ), (el3) => menuAt(phone, el3, [{ label: "打开", glyph: "mail", run: () => open2(readView(m.id)) }, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, { eventId: m.eventId, what: m.fromStory ? "这封信（正文里写到的）" : "这封信" }) }]))
+            ), (el3) => sel.press(m.id, () => menuAt(phone, el3, [{ label: "打开", glyph: "mail", run: () => open2(readView(m.id)) }, ...sel.menuItems(m.id), { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, specOf(m)) }]))), m.id)
           );
         })
       ) : h(
@@ -19566,6 +19587,26 @@ function callsApp(phone) {
   const open2 = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
   const master = h("div", { class: "sp-master" }, nav(phone, appTitle("phone")), seg, body);
   const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
+  const shown2 = () => {
+    const s = app.state;
+    if (!s || tab === "contacts") return [];
+    const hidden = new Set(s.callHidden ?? []);
+    const calls = app.calls().calls.filter((c) => !hidden.has(c.id));
+    return tab === "voicemail" ? calls.filter((c) => c.voicemail && c.voicemail.who === "them") : calls;
+  };
+  const specOf = (c) => ({ eventId: c.id, what: c.fromStory ? "这条通话记录（正文里写到的）" : "这条通话记录" });
+  const sel = createSelector({
+    phone,
+    root: el2,
+    order: () => shown2().map((c) => c.id),
+    specOf: (id) => {
+      const c = shown2().find((x) => x.id === id);
+      return c ? specOf(c) : null;
+    },
+    onChange: () => render(),
+    hide: () => [seg]
+  });
+  master.append(sel.bar);
   const callBtns = (pid) => h(
     "span",
     { class: "sp-cl-btns" },
@@ -19590,7 +19631,7 @@ function callsApp(phone) {
       return h(
         "li",
         null,
-        longPress(h(
+        sel.mark(longPress(h(
           "button",
           { class: `sp-cl-row${missed ? " sp-cl-missed" : ""}`, onclick: () => open2(callDetailView(c.id)) },
           pav(s, c.with, 40),
@@ -19602,7 +19643,7 @@ function callsApp(phone) {
           ),
           h("time", null, chatTimeLabel(c.at, now2)),
           callBtns(c.with)
-        ), (el3) => menuAt(phone, el3, [{ label: "详情", glyph: "phone", run: () => open2(callDetailView(c.id)) }, { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, { eventId: c.id, what: c.fromStory ? "这条通话记录（正文里写到的）" : "这条通话记录" }) }]))
+        ), (el3) => sel.press(c.id, () => menuAt(phone, el3, [{ label: "详情", glyph: "phone", run: () => open2(callDetailView(c.id)) }, ...sel.menuItems(c.id), { label: "删除", glyph: "trash", danger: true, run: () => void deleteChooser(phone, specOf(c)) }]))), c.id)
       );
     };
     if (tab === "contacts") {

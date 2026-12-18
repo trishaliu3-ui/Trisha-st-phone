@@ -1,6 +1,7 @@
 import { menuAt } from './menu.ts';
 import { ask } from './confirm.ts';
 import { deleteChooser } from './delete-menu.ts';
+import { createSelector } from './multi-select.ts';
 import { appTitle } from './apps.ts';
 /** 信件 App：现代的邮件（联系人、学校、公司、平台、国外的人）和慢慢寄到的书信 */
 import { chatTimeLabel } from '../core/clock.ts';
@@ -51,6 +52,28 @@ export function mailApp(phone: Phone): View {
     body,
   );
   const el = h('div', { class: `sp-app-screen${wide ? ' sp-two-col' : ''}` }, master, side?.el ?? null);
+  /** 现在列表里显示的信（和 render 里一样的筛选） */
+  const shown = (): Mail[] => {
+    const s = app.state;
+    if (!s) return [];
+    const { mails } = app.mails();
+    const inbox = mails.filter(m => m.to === 'user' && m.delivered);
+    const inFilter = (m: Mail) => filter === 'all' || (filter === 'people' ? m.from !== 'ext' : m.from === 'ext' && m.cat === filter);
+    return box === 'in' ? inbox.filter(inFilter) : mails.filter(m => m.from === 'user');
+  };
+  const specOf = (m: Mail) => ({ eventId: m.eventId, what: m.fromStory ? '这封信（正文里写到的）' : '这封信' });
+  const sel = createSelector({
+    phone,
+    root: el,
+    order: () => shown().map(m => m.id),
+    specOf: id => {
+      const m = shown().find(x => x.id === id);
+      return m ? specOf(m) : null;
+    },
+    onChange: () => render(),
+    hide: () => [seg, chips],
+  });
+  master.append(sel.bar);
   const render = () => {
     const s = app.state;
     fetchBtn.classList.toggle('sp-spin', app.mailBusy);
@@ -81,7 +104,7 @@ export function mailApp(phone: Phone): View {
               return h(
                 'li',
                 null,
-                longPress(h(
+                sel.mark(longPress(h(
                   'button',
                   { class: `sp-ml-item${box === 'in' && !read.has(m.id) ? ' sp-ml-new' : ''}`, onclick: () => open(readView(m.id)) },
                   partyAv(s, m, sideOf, 40),
@@ -100,7 +123,7 @@ export function mailApp(phone: Phone): View {
                     h('div', { class: 'sp-ml-subject' }, icon(m.style === 'email' ? 'mail' : 'note', 13), m.subject || (m.style === 'email' ? '（无主题）' : '一封信')),
                     h('div', { class: 'sp-ml-preview' }, (m.translation ?? m.body).replace(/\s+/g, ' ').slice(0, 60)),
                   ),
-                ), el => menuAt(phone, el, [{ label: '打开', glyph: 'mail', run: () => open(readView(m.id)) }, { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, { eventId: m.eventId, what: m.fromStory ? '这封信（正文里写到的）' : '这封信' }) }])),
+                ), el => sel.press(m.id, () => menuAt(phone, el, [{ label: '打开', glyph: 'mail', run: () => open(readView(m.id)) }, ...sel.menuItems(m.id), { label: '删除', glyph: 'trash', danger: true, run: () => void deleteChooser(phone, specOf(m)) }]))), m.id),
               );
             }),
           )

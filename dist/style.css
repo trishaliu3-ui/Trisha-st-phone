@@ -7314,6 +7314,10 @@
   margin-top: 3px;
   font-size: 11.5px;
 }
+#stphone-root .sp-selecting .sp-cl-clear,
+#stphone-root .sp-selecting .sp-ml-allread {
+  display: none;
+}
 
 /* src/ui/styles/15-reply.css */
 #stphone-root .sp-askbar {

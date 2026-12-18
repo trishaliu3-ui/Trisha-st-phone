@@ -102,6 +102,53 @@ const out = process.argv[2] || './shots/';
   await p.evaluate(async () => { const es = window.SillyTavern.getContext().eventSource; window.mock.chat.push({ name: '青川高中', is_user: false, swipe_id: 0, mes: '（没写手机）' }); window.renderChat(); });
   R.bubblesLeft = await p.locator(L('.sp-bubble')).count();
   R.forwardBtn = await p.locator(L('.sp-selectbar button >> text=合并转发')).count();
+  // 7. 信笺、电话：列表里长按 → 从这条往上全选 → 只从手机里删
+  await p.setViewportSize({ width: 1400, height: 900 }); await p.waitForTimeout(300);
+  await queue('<stphone_update>' + JSON.stringify({ v: 1, proposals: [
+    { ref: 'c1', type: 'call.log', origin: 'extracted', actor: lin, call: 'voice', result: 'missed', summary: '打来你没接' },
+    { ref: 'w1', type: 'mail.send', origin: 'extracted', actor: 'ext', from: { name: '教务处', addr: 'office@school.edu' }, cat: 'school', subject: '期末考试安排', content: { text: '期末考试下周一开始。' } },
+    { ref: 'w2', type: 'mail.send', origin: 'extracted', actor: 'ext', from: { name: '图书馆', addr: 'lib@school.edu' }, cat: 'school', subject: '借书到期提醒', content: { text: '你借的书三天后到期。' } },
+    { ref: 'w3', type: 'mail.send', origin: 'extracted', actor: 'ext', from: { name: '社团部', addr: 'club@school.edu' }, cat: 'school', subject: '社团招新', content: { text: '周五下午社团招新。' } },
+  ] }) + '</stphone_update>');
+  await p.evaluate(async () => {
+    const es = window.SillyTavern.getContext().eventSource;
+    await es.emit('generation_started', 'normal', {}, false);
+    window.mock.chat.push({ name: '我', is_user: true, mes: '下课' });
+    window.mock.chat.push({ name: '青川高中', is_user: false, swipe_id: 0, mes: '下课后你看到林澈打来的未接来电。邮箱里有三封新邮件：教务处的《期末考试安排》、图书馆的《借书到期提醒》、社团部的《社团招新》。' });
+    window.renderChat();
+    void es.emit('message_received', window.mock.chat.length - 1, 'normal');
+  });
+  await p.waitForTimeout(2500);
+  await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar').catch(() => {}); await p.waitForTimeout(400);
+  await p.click(L('[data-app="mail"]')).catch(e => errs.push('没找到信笺 ' + e.message.slice(0, 60))); await p.waitForTimeout(400);
+  R.mailRows = await p.locator(L('.sp-ml-item .sp-ml-subject')).allInnerTexts();
+  await longPress(L('.sp-ml-item >> nth=1'));
+  R.mailMenu = await p.locator('#stphone-root .sp-pop button').allInnerTexts();
+  await p.click('#stphone-root .sp-pop button >> text=从这条往上全选'); await p.waitForTimeout(300);
+  R.mailBar = await p.locator(L('.sp-selectbar-n')).innerText().catch(() => '');
+  R.mailBoxesOn = await p.locator(L('.sp-ml-item .sp-sel-box.sp-on')).count();
+  await shot('b1-mail-select');
+  // 多选时点一行：勾上，不打开信
+  await p.click(L('.sp-ml-item >> nth=2')); await p.waitForTimeout(200);
+  R.mailBar2 = await p.locator(L('.sp-selectbar-n')).innerText().catch(() => '');
+  R.mailOpened = await p.locator(L('.sp-ml-read')).count();
+  await p.click(L('.sp-sel-del')); await p.waitForTimeout(300);
+  R.mailOptions = await p.locator('#stphone-root .sp-choose-opt span').allInnerTexts();
+  await p.click('#stphone-root .sp-choose-opt >> text=只从我手机里删'); await p.waitForTimeout(500);
+  R.mailToast = await toast();
+  R.mailLeft = await p.locator(L('.sp-ml-item')).count();
+  await p.click('#stphone-root .sp-pane[data-slot="main"] .sp-homebar').catch(() => {}); await p.waitForTimeout(400);
+  await p.click(L('[data-app="phone"]')); await p.waitForTimeout(400);
+  R.callRows = await p.locator(L('.sp-cl-row')).count();
+  await longPress(L('.sp-cl-row >> nth=0'));
+  await p.click('#stphone-root .sp-pop button >> text=多选'); await p.waitForTimeout(200);
+  R.callBar = await p.locator(L('.sp-selectbar-n')).innerText().catch(() => '');
+  await shot('b2-calls-select');
+  await p.click(L('.sp-sel-del')); await p.waitForTimeout(300);
+  R.callChoose = await p.locator('#stphone-root .sp-choose-opt').count();
+  await p.click('#stphone-root .sp-choose-opt >> text=只从我手机里删'); await p.waitForTimeout(500);
+  R.callToast = await toast();
+  R.callLeft = await p.locator(L('.sp-cl-row')).count();
   // 窄屏
   await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400);
   await shot('a4-narrow');
