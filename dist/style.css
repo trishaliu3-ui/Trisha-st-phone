@@ -12232,6 +12232,29 @@
   padding-left: 24px;
   opacity: 0.85;
 }
+#stphone-root .sp-ex-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 86%;
+}
+#stphone-root .sp-ex-list {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  margin: 4px 0 8px;
+}
+#stphone-root .sp-ex-sheet .sp-check-row {
+  align-items: center;
+}
+#stphone-root .sp-ex-count {
+  color: var(--sp-sub);
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#stphone-root .sp-ex-sheet .sp-btn-primary:disabled {
+  opacity: 0.5;
+}
 
 /* src/ui/styles/24-notices-mobile.css */
 #stphone-root .sp-nc {
