@@ -891,6 +891,32 @@ ${ONLINE_RULE_TEXT}
     return this.op(d => (userDeleteMessage(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: '无法删除' }));
   }
 
+  /** 多选删除：一次只从手机里删好几条（一次保存）；返回删成的条数 */
+  async deleteMessages(eventIds: string[]): Promise<{ ok: boolean; done: number; reason?: string }> {
+    if (!this.store) return { ok: false, done: 0, reason: '没有打开的聊天' };
+    try {
+      return await this.store.commit(d => {
+        const done = eventIds.filter(id => userDeleteMessage(d, id)).length;
+        return { changed: done > 0, value: { ok: done > 0, done } };
+      });
+    } catch (e) {
+      return { ok: false, done: 0, reason: (e as Error).message };
+    }
+  }
+
+  /** 多选“当没发生过”：一次撤掉好几条；已被正文计入的不动，放进 needsRollback 让界面问（force 时一起撤） */
+  async revokeMany(eventIds: string[], force = false): Promise<{ revoked: string[]; needsRollback: string[]; reason?: string }> {
+    if (!this.store) return { revoked: [], needsRollback: [], reason: '没有打开的聊天' };
+    try {
+      return await this.store.commit(d => {
+        const r = userRevokeEvents(d, host.chatView(), eventIds, { force });
+        return { changed: r.revoked.length > 0, value: r };
+      });
+    } catch (e) {
+      return { revoked: [], needsRollback: [], reason: (e as Error).message };
+    }
+  }
+
   deleteConversation(convId: string) {
     return this.op(d => (userDeleteConversation(d, convId) ? { ok: true, eventId: convId, duplicate: false } : { ok: false, reason: '会话不存在' }));
   }

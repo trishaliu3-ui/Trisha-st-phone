@@ -17,6 +17,15 @@
 #stphone-root .sp-selectbar-n { flex: 1; font-size: 13px; color: var(--sp-sub); }
 #stphone-root .sp-selectbar .sp-btn-plain { padding: 6px 4px; color: var(--sp-text); background: none; }
 #stphone-root .sp-selectbar .sp-mini-btn { padding: 7px 14px; font-size: 14px; }
+#stphone-root .sp-selectbar .sp-mini-btn:disabled { opacity: 0.45; }
+#stphone-root .sp-selectbar .sp-sel-all { color: var(--sp-accent); }
+#stphone-root .sp-selectbar-float { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }
+/* 多选（任务 3.4）：每行前面的小圆圈 */
+#stphone-root .sp-sel-row { cursor: pointer; }
+#stphone-root .sp-sel-box { flex: none; align-self: center; box-sizing: border-box; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--sp-sub) 70%, transparent); background: var(--sp-card); }
+#stphone-root .sp-sel-box.sp-on { border-color: var(--sp-accent); background: var(--sp-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; }
+#stphone-root .sp-sel-row.sp-sel-on { background-color: color-mix(in srgb, var(--sp-accent) 7%, transparent); }
+#stphone-root .sp-msg.sp-sel-on { background-color: transparent; }
 
 #stphone-root .sp-hist { margin: 0 16px; }
 #stphone-root .sp-hist-item { padding: 12px 14px; }

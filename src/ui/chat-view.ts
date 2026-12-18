@@ -3,6 +3,7 @@
  */
 import { ask, choose } from './confirm.ts';
 import { deleteChooser } from './delete-menu.ts';
+import { createSelector, type Selector } from './multi-select.ts';
 import { stickerStoreView } from './sticker-store.ts';
 import { newId } from '../core/archive.ts';
 import { dmConvId, strangerThread } from '../core/apply.ts';
@@ -131,26 +132,8 @@ function convView(ref: ConvRef) {
     const composer = h('div', { class: 'sp-composer' }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
     /** 手动 / 跟正文一起 模式：发完消息后在这里请对方回复 */
     const askBar = h('div', { class: 'sp-askbar sp-hidden' });
-    /** 多选（合并转发）状态 */
-    let selecting: Set<string> | null = null;
-    const selectBar = h('div', { class: 'sp-selectbar sp-hidden' });
-    const renderSelectBar = () => {
-      selectBar.classList.toggle('sp-hidden', !selecting);
-      composer.classList.toggle('sp-hidden', !!selecting);
-      if (!selecting) return;
-      selectBar.replaceChildren(
-        h('button', { class: 'sp-btn-plain', onclick: () => exitSelect() }, '取消'),
-        h('span', { class: 'sp-selectbar-n' }, `已选 ${selecting.size} 条`),
-        h('button', { class: 'sp-mini-btn sp-solid', disabled: !selecting.size, onclick: () => forwardSelected() }, '合并转发'),
-      );
-    };
-    const exitSelect = () => {
-      selecting = null;
-      el.classList.remove('sp-selecting');
-      rendered.clear();
-      renderSelectBar();
-      update();
-    };
+    /** 多选（合并转发、删除）：createSelector 在 el 建好后创建 */
+    const selectBarSlot = h('div', { class: 'sp-selectbar-slot' });
     const el = h(
       'div',
       { class: 'sp-app-screen sp-chat' },
@@ -164,10 +147,32 @@ function convView(ref: ConvRef) {
       replyBar,
       askBar,
       composer,
-      selectBar,
+      selectBarSlot,
       tools,
       stickerPanel,
     );
+    const sel: Selector = createSelector({
+      phone,
+      root: el,
+      order: () => (app.state ? convMessages(app.state, app.chat(), convId).filter(m => m.status === 'committed').map(m => m.eventId) : []),
+      specOf: id => {
+        const m = app.state ? convMessages(app.state, app.chat(), convId).find(x => x.eventId === id) : undefined;
+        if (!m) return null;
+        const canRecall = isPlainMessage(m) && m.mine && m.status === 'committed';
+        return { eventId: m.eventId, what: '这条消息', ...(canRecall ? { story: { label: '撤回', run: () => app.recall(m.eventId) } } : {}) };
+      },
+      onChange: () => {
+        togglePanel(null);
+        rendered.clear();
+        update();
+      },
+      hide: () => [composer],
+      extra: picked => {
+        const plain = app.state ? convMessages(app.state, app.chat(), convId).filter(m => picked.has(m.eventId) && isPlainMessage(m)).length : 0;
+        return [h('button', { class: 'sp-mini-btn sp-solid', disabled: !plain, onclick: () => forwardSelected() }, '合并转发')];
+      },
+    });
+    selectBarSlot.replaceWith(sel.bar);
 
     /** 查找这段聊天里的消息：点结果跳过去并闪一下 */
     const searchChat = () => {
@@ -405,22 +410,15 @@ function convView(ref: ConvRef) {
           m.text,
         );
       }
-      onLongPress(body, () => msgMenu(m, body));
-      const selectable = !!selecting && isPlainMessage(m) && m.status === 'committed';
-      const check = selectable ? (h('input', { type: 'checkbox', class: 'sp-msg-check', checked: selecting!.has(m.eventId), 'aria-label': '选择这条消息' }) as HTMLInputElement) : null;
-      check?.addEventListener('change', () => {
-        if (check.checked) selecting!.add(m.eventId);
-        else selecting!.delete(m.eventId);
-        renderSelectBar();
-      });
+      onLongPress(body, () => sel.press(m.eventId, () => msgMenu(m, body)));
       const node = h(
         'div',
         { class: `sp-msg ${m.mine ? 'sp-mine' : 'sp-other'}${pending ? ' sp-pending' : ''}${isGroup ? ' sp-ingroup' : ''}${flat ? ' sp-flat' : ''}${runCls}`, dataset: { id: m.eventId } },
-        check,
         avatars && !m.mine ? h('div', { class: 'sp-msg-av' }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
         h('div', { class: 'sp-msg-col' }, firstOfRun && isGroup && !m.mine ? h('div', { class: 'sp-msg-name' }, displayName(s, m.actor)) : null, body, extra),
         avatars && m.mine ? h('div', { class: 'sp-msg-av' }, firstOfRun ? avatarBtn(s, 'user') : null) : null,
       );
+      if (m.status === 'committed') sel.mark(node, m.eventId);
       if (pending && m.kind !== 'transfer') {
         node.querySelector('.sp-msg-col')?.append(
           h(
@@ -485,19 +483,7 @@ function convView(ref: ConvRef) {
             void app.addFav(f).then(r => phone.toast(r.ok ? '已收藏' : r.reason));
           },
         });
-      if (plain)
-        items.push({
-          label: '多选',
-          glyph: 'check',
-          run: () => {
-            selecting = new Set([m.eventId]);
-            el.classList.add('sp-selecting');
-            togglePanel(null);
-            rendered.clear();
-            renderSelectBar();
-            update();
-          },
-        });
+      if (m.status === 'committed') items.push(...sel.menuItems(m.eventId));
       if (plain && m.mine)
         items.push({
           label: '撤回',
@@ -807,10 +793,11 @@ function convView(ref: ConvRef) {
 
     const forwardSelected = () => {
       const s = app.state;
-      if (!s || !selecting?.size) return;
-      const msgs = convMessages(s, app.chat(), convId).filter(m => selecting!.has(m.eventId));
+      if (!s || !sel.selected.size) return;
+      const msgs = convMessages(s, app.chat(), convId).filter(m => sel.has(m.eventId) && isPlainMessage(m));
+      if (!msgs.length) return phone.toast('选中的里面没有能转发的消息');
       const share = { source: 'chat', title: chatTitle(), desc: '', items: msgs.map(itemOf) };
-      exitSelect();
+      sel.exit();
       openShare(phone, share);
     };
 
@@ -972,7 +959,7 @@ function convView(ref: ConvRef) {
       } else replyInfo.className = 'sp-replyinfo sp-hidden';
       const packed = s.compacted?.[convId];
       const readNow = (isGroup ? '' : JSON.stringify(dmReadState(s as Archive, app.chat(), ref.id))) + (fail ? '!' : '') + (packed?.count ?? '');
-      const sig = (m: DisplayMessage) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : '-'}`;
+      const sig = (m: DisplayMessage) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : '-'}`;
       const next = new Map(msgs.map(m => [m.eventId, sig(m)]));
       const same = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same) {

@@ -8056,6 +8056,38 @@ function menuAt(phone, anchor, items) {
   popMenu(phone, phone.activePane, anchor, items);
 }
 
+// src/core/multi-select.ts
+function selectUpTo(order, id, current = /* @__PURE__ */ new Set()) {
+  const out = new Set(current);
+  const i = order.indexOf(id);
+  if (i < 0) return out;
+  for (let k = 0; k <= i; k++) out.add(order[k]);
+  return out;
+}
+function toggleAll(order, current) {
+  const all = order.length > 0 && order.every((id) => current.has(id));
+  return all ? /* @__PURE__ */ new Set() : new Set(order);
+}
+function keepVisible(order, current) {
+  const vis = new Set(order);
+  return new Set([...current].filter((id) => vis.has(id)));
+}
+function batchHows(items) {
+  const total = items.length;
+  if (!total) return [];
+  const count = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
+  return ["local", "story", "forget"].map((how) => ({ how, count: count(how), total })).filter((o) => o.count > 0);
+}
+function partNote(o) {
+  return o.count < o.total ? `选中的 ${o.total} 条里有 ${o.count} 条能这样删，其余 ${o.total - o.count} 条不动。` : "";
+}
+function batchToast(how, done, skipped, failed, storyLabel = "删除") {
+  const head2 = !done ? "一条也没删" : how === "local" ? `已从你的手机里删了 ${done} 条` : how === "story" ? `已${storyLabel} ${done} 条` : `已把 ${done} 条当作没发生过`;
+  const tail = [skipped ? `${skipped} 条没动` : "", failed ? `${failed} 条没删成` : ""].filter(Boolean).join("，");
+  const trash = how === "local" && done ? "，7 天内可以在回收站恢复" : "";
+  return `${head2}${trash}${tail ? `（${tail}）` : ""}`;
+}
+
 // src/ui/delete-menu.ts
 async function forgetEvent(phone, eventId, what = "这条") {
   const r = await phone.app.revoke(eventId);
@@ -8091,6 +8123,70 @@ async function deleteChooser(phone, spec) {
     phone.toast("已当作没发生过");
     spec.after?.("forget");
   }
+}
+async function deleteManyChooser(phone, specs, after) {
+  if (!specs.length) return 0;
+  if (specs.length === 1) {
+    let n = 0;
+    await deleteChooser(phone, { ...specs[0], after: (how2) => {
+      n = 1;
+      specs[0].after?.(how2);
+      after?.(how2);
+    } });
+    return n;
+  }
+  const flags = specs.map((s) => ({ local: s.local, story: !!s.story, forget: s.forget }));
+  const hows = batchHows(flags);
+  if (!hows.length) return phone.toast("选中的这些不能删除"), 0;
+  const storyLabel = specs.find((s) => s.story)?.story.label ?? "删除";
+  const subOf = {
+    local: "剧情里还在，别人照样记得。7 天内可以在回收站恢复。",
+    story: "剧情里的动作：从现在起别人看不到了，之前看过的人还记得，可能会问。下一段正文会知道。",
+    forget: "从剧情里抹掉，所有人都不知道。"
+  };
+  const labelOf = { local: "只从我手机里删", story: storyLabel, forget: "当没发生过" };
+  const how = await choose(
+    `删除选中的 ${specs.length} 条`,
+    hows.map((o) => ({ label: o.count < o.total ? `${labelOf[o.how]}（${o.count} 条）` : labelOf[o.how], sub: [partNote(o), subOf[o.how]].filter(Boolean).join(""), danger: o.how === "forget", value: o.how }))
+  );
+  if (!how) return 0;
+  const use = specs.filter((s, i) => how === "story" ? flags[i].story : s[how] !== false);
+  const skipped = specs.length - use.length;
+  let done = 0;
+  let failed = 0;
+  if (how === "local") {
+    const own = use.filter((s) => s.localRun);
+    for (const s of own) (await s.localRun()).ok ? done++ : failed++;
+    const rest = use.filter((s) => !s.localRun).map((s) => s.eventId);
+    if (rest.length) {
+      const r = await phone.app.deleteMessages(rest);
+      done += r.done;
+      failed += rest.length - r.done;
+    }
+  } else if (how === "story") {
+    for (const s of use) (await s.story.run()).ok ? done++ : failed++;
+  } else {
+    const ids = use.map((s) => s.eventId);
+    const r = await phone.app.revokeMany(ids);
+    done = r.revoked.length;
+    let kept = 0;
+    const n = r.needsRollback.length;
+    if (n) {
+      if (await ask(`其中 ${n} 条已经写进之后的正文了
+可能已经影响了好感等变量。想精确地当没发生过，要把剧情回退到它们之前。
+
+这 ${n} 条也只抹掉手机里的记录吗？`, { ok: "只抹掉手机里的" })) {
+        done += (await phone.app.revokeMany(r.needsRollback, true)).revoked.length;
+      } else kept = n;
+    }
+    failed = Math.max(0, ids.length - done - kept);
+    phone.toast(batchToast(how, done, skipped + kept, failed, storyLabel));
+    if (done) after?.(how);
+    return done;
+  }
+  phone.toast(batchToast(how, done, skipped, failed, storyLabel));
+  if (done) after?.(how);
+  return done;
 }
 
 // src/core/story-pay.ts
@@ -8178,6 +8274,99 @@ function monthSummary(rows, month) {
   const m = /* @__PURE__ */ new Map();
   for (const r of list2) if (r.amount < 0) m.set(r.cat, (m.get(r.cat) ?? 0) - r.amount);
   return { out, inc, cats: [...m.entries()].sort((x, y) => y[1] - x[1]), rows: list2 };
+}
+
+// src/ui/multi-select.ts
+function createSelector(o) {
+  let sel = null;
+  const bar = h("div", { class: `sp-selectbar sp-hidden${o.float ? " sp-selectbar-float" : ""}`, role: "toolbar", "aria-label": "多选" });
+  const render = () => {
+    bar.classList.toggle("sp-hidden", !sel);
+    o.root.classList.toggle("sp-selecting", !!sel);
+    for (const x of o.hide?.() ?? []) x.classList.toggle("sp-hidden", !!sel);
+    if (!sel) return bar.replaceChildren();
+    const order = o.order();
+    const all = order.length > 0 && order.every((id) => sel.has(id));
+    bar.replaceChildren(
+      h("button", { class: "sp-btn-plain", onclick: () => api.exit() }, "取消"),
+      h("span", { class: "sp-selectbar-n", title: "长按一条：从它往上全选" }, `已选 ${sel.size} 条`),
+      h("button", { class: "sp-btn-plain sp-sel-all", onclick: () => set(toggleAll(order, sel)) }, all ? "全不选" : "全选"),
+      ...o.extra?.(sel) ?? [],
+      h("button", { class: "sp-mini-btn sp-danger sp-sel-del", disabled: !sel.size, onclick: () => void del() }, "删除")
+    );
+  };
+  const set = (next) => {
+    sel = next;
+    render();
+    o.onChange();
+  };
+  const del = async () => {
+    if (!sel?.size) return;
+    const ids = o.order().filter((id) => sel.has(id));
+    const specs = ids.map(o.specOf).filter((x) => !!x);
+    if (!specs.length) return o.phone.toast("选中的这些不能删除");
+    const n = await deleteManyChooser(o.phone, specs.map((s) => ({ ...s, after: void 0 })));
+    if (n) api.exit();
+  };
+  const api = {
+    get on() {
+      return !!sel;
+    },
+    get selected() {
+      return sel ?? /* @__PURE__ */ new Set();
+    },
+    has: (id) => !!sel?.has(id),
+    start: (id) => set(new Set(id ? [id] : [])),
+    upTo: (id) => {
+      const next = selectUpTo(o.order(), id, sel ?? /* @__PURE__ */ new Set());
+      set(next);
+    },
+    toggle: (id) => {
+      if (!sel) return;
+      const next = new Set(sel);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      set(next);
+    },
+    exit: () => {
+      if (!sel) return;
+      sel = null;
+      render();
+      o.onChange();
+    },
+    bar,
+    mark: (row, id) => {
+      if (!sel) return row;
+      row.classList.add("sp-sel-row");
+      row.classList.toggle("sp-sel-on", sel.has(id));
+      row.setAttribute("aria-selected", String(sel.has(id)));
+      const box = h("span", { class: `sp-sel-box${sel.has(id) ? " sp-on" : ""}`, "aria-hidden": "true" });
+      row.prepend(box);
+      row.addEventListener(
+        "click",
+        (e) => {
+          if (!sel) return;
+          e.stopPropagation();
+          e.preventDefault();
+          api.toggle(id);
+        },
+        true
+      );
+      return row;
+    },
+    press: (id, fallback) => sel ? api.upTo(id) : fallback(),
+    menuItems: (id) => [
+      { label: "多选", glyph: "check", run: () => api.start(id) },
+      { label: "从这条往上全选", glyph: "check", run: () => api.upTo(id) }
+    ]
+  };
+  const origOnChange = o.onChange;
+  o.onChange = () => {
+    if (sel) sel = keepVisible(o.order(), sel);
+    origOnChange();
+    if (sel) render();
+  };
+  return api;
 }
 
 // src/core/sticker-packs.ts
@@ -17004,25 +17193,7 @@ function convView(ref) {
     const wrap = h("div", { class: "sp-msgs-wrap sp-chat-bg" }, list2, newPill);
     const composer = h("div", { class: "sp-composer" }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
     const askBar = h("div", { class: "sp-askbar sp-hidden" });
-    let selecting = null;
-    const selectBar = h("div", { class: "sp-selectbar sp-hidden" });
-    const renderSelectBar = () => {
-      selectBar.classList.toggle("sp-hidden", !selecting);
-      composer.classList.toggle("sp-hidden", !!selecting);
-      if (!selecting) return;
-      selectBar.replaceChildren(
-        h("button", { class: "sp-btn-plain", onclick: () => exitSelect() }, "取消"),
-        h("span", { class: "sp-selectbar-n" }, `已选 ${selecting.size} 条`),
-        h("button", { class: "sp-mini-btn sp-solid", disabled: !selecting.size, onclick: () => forwardSelected() }, "合并转发")
-      );
-    };
-    const exitSelect = () => {
-      selecting = null;
-      el2.classList.remove("sp-selecting");
-      rendered.clear();
-      renderSelectBar();
-      update();
-    };
+    const selectBarSlot = h("div", { class: "sp-selectbar-slot" });
     const el2 = h(
       "div",
       { class: "sp-app-screen sp-chat" },
@@ -17036,10 +17207,32 @@ function convView(ref) {
       replyBar,
       askBar,
       composer,
-      selectBar,
+      selectBarSlot,
       tools,
       stickerPanel
     );
+    const sel = createSelector({
+      phone,
+      root: el2,
+      order: () => app.state ? convMessages(app.state, app.chat(), convId).filter((m) => m.status === "committed").map((m) => m.eventId) : [],
+      specOf: (id) => {
+        const m = app.state ? convMessages(app.state, app.chat(), convId).find((x) => x.eventId === id) : void 0;
+        if (!m) return null;
+        const canRecall = isPlainMessage(m) && m.mine && m.status === "committed";
+        return { eventId: m.eventId, what: "这条消息", ...canRecall ? { story: { label: "撤回", run: () => app.recall(m.eventId) } } : {} };
+      },
+      onChange: () => {
+        togglePanel(null);
+        rendered.clear();
+        update();
+      },
+      hide: () => [composer],
+      extra: (picked) => {
+        const plain2 = app.state ? convMessages(app.state, app.chat(), convId).filter((m) => picked.has(m.eventId) && isPlainMessage(m)).length : 0;
+        return [h("button", { class: "sp-mini-btn sp-solid", disabled: !plain2, onclick: () => forwardSelected() }, "合并转发")];
+      }
+    });
+    selectBarSlot.replaceWith(sel.bar);
     const searchChat = () => {
       const s0 = app.state;
       if (!s0) return;
@@ -17245,22 +17438,15 @@ function convView(ref) {
           m.text
         );
       }
-      onLongPress(body, () => msgMenu(m, body));
-      const selectable = !!selecting && isPlainMessage(m) && m.status === "committed";
-      const check = selectable ? h("input", { type: "checkbox", class: "sp-msg-check", checked: selecting.has(m.eventId), "aria-label": "选择这条消息" }) : null;
-      check?.addEventListener("change", () => {
-        if (check.checked) selecting.add(m.eventId);
-        else selecting.delete(m.eventId);
-        renderSelectBar();
-      });
+      onLongPress(body, () => sel.press(m.eventId, () => msgMenu(m, body)));
       const node = h(
         "div",
         { class: `sp-msg ${m.mine ? "sp-mine" : "sp-other"}${pending ? " sp-pending" : ""}${isGroup ? " sp-ingroup" : ""}${flat ? " sp-flat" : ""}${runCls}`, dataset: { id: m.eventId } },
-        check,
         avatars && !m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
         h("div", { class: "sp-msg-col" }, firstOfRun && isGroup && !m.mine ? h("div", { class: "sp-msg-name" }, displayName(s, m.actor)) : null, body, extra),
         avatars && m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, "user") : null) : null
       );
+      if (m.status === "committed") sel.mark(node, m.eventId);
       if (pending && m.kind !== "transfer") {
         node.querySelector(".sp-msg-col")?.append(
           h(
@@ -17320,19 +17506,7 @@ function convView(ref) {
             void app.addFav(f).then((r) => phone.toast(r.ok ? "已收藏" : r.reason));
           }
         });
-      if (plain2)
-        items.push({
-          label: "多选",
-          glyph: "check",
-          run: () => {
-            selecting = /* @__PURE__ */ new Set([m.eventId]);
-            el2.classList.add("sp-selecting");
-            togglePanel(null);
-            rendered.clear();
-            renderSelectBar();
-            update();
-          }
-        });
+      if (m.status === "committed") items.push(...sel.menuItems(m.eventId));
       if (plain2 && m.mine)
         items.push({
           label: "撤回",
@@ -17618,10 +17792,11 @@ function convView(ref) {
     };
     const forwardSelected = () => {
       const s = app.state;
-      if (!s || !selecting?.size) return;
-      const msgs = convMessages(s, app.chat(), convId).filter((m) => selecting.has(m.eventId));
+      if (!s || !sel.selected.size) return;
+      const msgs = convMessages(s, app.chat(), convId).filter((m) => sel.has(m.eventId) && isPlainMessage(m));
+      if (!msgs.length) return phone.toast("选中的里面没有能转发的消息");
       const share = { source: "chat", title: chatTitle(), desc: "", items: msgs.map(itemOf) };
-      exitSelect();
+      sel.exit();
       openShare(phone, share);
     };
     const togglePanel = (which) => {
@@ -17780,7 +17955,7 @@ function convView(ref) {
       } else replyInfo.className = "sp-replyinfo sp-hidden";
       const packed = s.compacted?.[convId];
       const readNow = (isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id))) + (fail ? "!" : "") + (packed?.count ?? "");
-      const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${selecting ? selecting.has(m.eventId) : "-"}`;
+      const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : "-"}`;
       const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
       const same2 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same2) {
@@ -24770,6 +24945,30 @@ ${lore}`);
   }
   deleteMessage(eventId) {
     return this.op((d) => userDeleteMessage(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: "无法删除" });
+  }
+  /** 多选删除：一次只从手机里删好几条（一次保存）；返回删成的条数 */
+  async deleteMessages(eventIds) {
+    if (!this.store) return { ok: false, done: 0, reason: "没有打开的聊天" };
+    try {
+      return await this.store.commit((d) => {
+        const done = eventIds.filter((id) => userDeleteMessage(d, id)).length;
+        return { changed: done > 0, value: { ok: done > 0, done } };
+      });
+    } catch (e) {
+      return { ok: false, done: 0, reason: e.message };
+    }
+  }
+  /** 多选“当没发生过”：一次撤掉好几条；已被正文计入的不动，放进 needsRollback 让界面问（force 时一起撤） */
+  async revokeMany(eventIds, force = false) {
+    if (!this.store) return { revoked: [], needsRollback: [], reason: "没有打开的聊天" };
+    try {
+      return await this.store.commit((d) => {
+        const r = userRevokeEvents(d, chatView(), eventIds, { force });
+        return { changed: r.revoked.length > 0, value: r };
+      });
+    } catch (e) {
+      return { revoked: [], needsRollback: [], reason: e.message };
+    }
   }
   deleteConversation(convId) {
     return this.op((d) => userDeleteConversation(d, convId) ? { ok: true, eventId: convId, duplicate: false } : { ok: false, reason: "会话不存在" });
