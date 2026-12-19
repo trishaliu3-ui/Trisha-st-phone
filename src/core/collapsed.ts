@@ -102,3 +102,27 @@ export function updateDoneNote(status: string): { app: string; title: string; te
   if (/^新增 /.test(t)) return { app: '小手机', title: '手机更新好了', text: t };
   return null;
 }
+
+/** 快速回复（3.7c，长按合上的小折叠屏）：回谁 */
+export interface QuickReply {
+  key: string;
+  /** 会话 ID（回完标已读） */
+  convId: string;
+  group: boolean;
+  title: string;
+  /** 对方最后一句（预览） */
+  last: string;
+  unread: number;
+}
+
+/**
+ * 长按合上的小折叠屏时“快速回复”回谁：最后一句是对方说的那些会话里，最新的那个（有未读的先）。
+ * 屏蔽、免打扰的人不算（免打扰的本来就不弹）；最后一句是你说的就不用回。
+ */
+export function quickReplyTarget(a: Archive, chat: ChatView): QuickReply | null {
+  const rows = convList(a, chat).filter(c => c.last && !c.last.mine && c.last.kind !== 'system' && !c.last.recalled && !(c.person && (a.contacts[c.person.id]?.muted || a.contacts[c.person.id]?.blocked)));
+  if (!rows.length) return null;
+  rows.sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || (y.last!.seq ?? 0) - (x.last!.seq ?? 0));
+  const c = rows[0]!;
+  return { key: c.key, convId: c.conv.id, group: !!c.group, title: c.title, last: c.last!.text, unread: c.unread };
+}

@@ -302,6 +302,14 @@ export interface AppMeta {
   iconEl: () => HTMLElement;
 }
 
+/** 长按合上的小折叠屏弹出的一项快捷操作（3.7c）。reply：直接在菜单里打字回复 */
+export interface QuickItem {
+  label: string;
+  glyph: Parameters<typeof icon>[0];
+  run?: () => void;
+  reply?: { title: string; last: string; send: (text: string) => Promise<string | null> };
+}
+
 export class Phone {
   readonly root: HTMLElement;
   private readonly caseEl: HTMLElement;
@@ -342,6 +350,9 @@ export class Phone {
   private coverFlash: (NonNullable<CoverInput['flash']> & { until: number }) | null = null;
   private coverFlashTimer: ReturnType<typeof setTimeout> | undefined;
   private coverMusic: CoverInput['music'] = null;
+  /** 长按合上的小折叠屏弹出的快捷操作（3.7c，index.ts 提供） */
+  quickItems: (() => QuickItem[]) | null = null;
+  private quickEl: HTMLElement | null = null;
   private readonly cover: { screen: HTMLElement; glyph: HTMLElement; big: HTMLElement; small: HTMLElement };
   /** 正在运行的 App（含主屏幕），按打开顺序 */
   readonly tasks = new Map<string, Pane>();
@@ -616,6 +627,7 @@ export class Phone {
     this.root.classList.remove('sp-decor', 'sp-show-back');
     this.root.classList.add('sp-open');
     this.launcher.classList.remove('sp-fold-wait', 'sp-fold-pop');
+    this.closeQuick();
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
     this.layout();
@@ -1264,6 +1276,14 @@ export class Phone {
     this.charmEl.replaceChildren();
     if (t.charmImage) this.charmEl.append(h('span', { class: 'sp-charm-img' }));
     else if (t.charm !== 'none') this.charmEl.append(charmSvg(t.charm, t.charmColor));
+    // 合上的小折叠屏（3.7c）：壳色、挂饰跟着手机走（挂饰缩小挂在左下角）
+    if (t.caseColor) this.launcher.style.setProperty('--sp-fold-shell', t.caseColor);
+    else this.launcher.style.removeProperty('--sp-fold-shell');
+    this.launcher.querySelector('.sp-fold-charm')?.remove();
+    if (t.charmImage || t.charm !== 'none') {
+      const mini = h('span', { class: 'sp-fold-charm', 'aria-hidden': 'true' }, t.charmImage ? h('span', { class: 'sp-fold-charm-img' }) : charmSvg(t.charm, t.charmColor));
+      this.launcher.prepend(mini);
+    }
     this.root.classList.toggle('sp-has-charm', t.charm !== 'none' || !!t.charmImage);
     this.syncFold();
   }
@@ -1302,6 +1322,7 @@ export class Phone {
       const url = id ? await imageUrl(id) : null;
       if (url) this.root.style.setProperty(prop, `url("${url}")`);
       else this.root.style.removeProperty(prop);
+      if (prop === '--sp-charm-img') (url ? this.launcher.style.setProperty(prop, `url("${url}")`) : this.launcher.style.removeProperty(prop));
       if (cls) this.root.classList.toggle(cls, !!url);
     }
     // 壁纸图片代替渐变壁纸
@@ -1559,33 +1580,153 @@ export class Phone {
       if (!this.launcher.classList.contains('sp-hidden')) this.refreshLauncher();
     }, 20_000);
     this.cleanups.push(() => clearInterval(tick));
-    let start: { px: number; py: number; x: number; y: number; moved: boolean; pend: boolean } | null = null;
+    let start: { px: number; py: number; x: number; y: number; moved: boolean; pend: boolean; long: boolean } | null = null;
+    let pressTimer: ReturnType<typeof setTimeout> | undefined;
     this.launcher.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       const r = this.launcher.getBoundingClientRect();
       const pend = !!(e.target as HTMLElement).closest?.('.sp-pend') && !this.pendEl.classList.contains('sp-hidden');
-      start = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false, pend };
+      start = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false, pend, long: false };
       this.launcher.setPointerCapture(e.pointerId);
+      // 长按（3.7c）：弹快捷操作，松手时不再打开手机
+      clearTimeout(pressTimer);
+      const s0 = start;
+      pressTimer = setTimeout(() => {
+        if (start !== s0 || s0.moved) return;
+        s0.long = true;
+        this.openQuick();
+      }, 480);
+    });
+    // 电脑上右键同样弹快捷操作
+    this.launcher.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      clearTimeout(pressTimer);
+      if (start) start.long = true;
+      this.openQuick();
     });
     this.launcher.addEventListener('pointermove', e => {
       if (!start) return;
       const dx = e.clientX - start.px;
       const dy = e.clientY - start.py;
       if (!start.moved && Math.hypot(dx, dy) < 5) return;
+      if (start.long) return;
+      clearTimeout(pressTimer);
       start.moved = true;
       this.dragLauncher = true;
       this.settings.launcherPos = this.clampLauncher(start.x + dx, start.y + dy);
       this.placeLauncher();
     });
+    this.launcher.addEventListener('pointercancel', () => (clearTimeout(pressTimer), (start = null), (this.dragLauncher = false)));
     this.launcher.addEventListener('pointerup', () => {
+      clearTimeout(pressTimer);
       if (!start) return;
-      const { moved, pend } = start;
+      const { moved, pend, long } = start;
       start = null;
       this.dragLauncher = false;
+      if (long) return;
       if (moved) (saveSettings(), this.placeLauncher());
       else if (pend && this.onPendingOpen) this.onPendingOpen();
       else this.toggle();
     });
+  }
+
+  /**
+   * 长按合上的小折叠屏（3.7c）：在它旁边弹出快捷操作。
+   * 点别处、按 Esc、打开手机时关掉。“回复某人”点了以后在菜单里直接打字发出去，不用打开手机。
+   */
+  openQuick(): void {
+    this.closeQuick();
+    const items = this.quickItems?.() ?? [];
+    if (!items.length) return;
+    const menu = h('div', { id: 'stphone-quick', class: 'stphone', role: 'menu', 'aria-label': '小手机快捷操作' });
+    menu.dataset.family = this.launcher.dataset.family ?? 'porcelain';
+    for (const v of ['--sp-card', '--sp-text', '--sp-accent']) {
+      const x = this.launcher.style.getPropertyValue(v);
+      if (x) menu.style.setProperty(v, x);
+    }
+    const replyBox = (r: NonNullable<QuickItem['reply']>) => {
+      const input = h('input', { class: 'sp-qk-input', type: 'text', placeholder: `回复 ${r.title}…`, 'aria-label': `回复 ${r.title}`, enterkeyhint: 'send' }) as HTMLInputElement;
+      const note = h('div', { class: 'sp-qk-note' });
+      const go = async () => {
+        const text = input.value.trim();
+        if (!text) return input.focus();
+        input.disabled = true;
+        const err = await r.send(text);
+        if (err) {
+          input.disabled = false;
+          note.textContent = err;
+          return;
+        }
+        this.closeQuick();
+        this.toast(`已发给 ${r.title}`);
+      };
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.isComposing) (e.preventDefault(), void go());
+      });
+      return h('div', { class: 'sp-qk-reply' }, h('div', { class: 'sp-qk-last' }, h('b', null, r.title), h('span', null, r.last)), h('div', { class: 'sp-qk-row' }, input, h('button', { class: 'sp-qk-send', 'aria-label': '发送', title: '发送', onclick: () => void go() }, icon('send', 16))), note);
+    };
+    for (const it of items) {
+      const btn = h('button', { class: 'sp-qk-item', role: 'menuitem' }, icon(it.glyph, 17), h('span', null, it.label));
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (it.reply) {
+          const box = replyBox(it.reply);
+          btn.replaceWith(box);
+          box.querySelector('input')?.focus();
+          this.positionQuick();
+          return;
+        }
+        this.closeQuick();
+        it.run?.();
+      });
+      menu.append(btn);
+    }
+    this.quickEl = menu;
+    document.body.append(menu);
+    this.positionQuick();
+    menu.querySelector<HTMLElement>('.sp-qk-item')?.focus({ preventScroll: true });
+    const away = (e: Event) => {
+      if (menu.contains(e.target as Node) || this.launcher.contains(e.target as Node)) return;
+      this.closeQuick();
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (this.closeQuick(), this.launcher.focus());
+    setTimeout(() => document.addEventListener('pointerdown', away, true));
+    document.addEventListener('keydown', esc);
+    this.quickOff = () => (document.removeEventListener('pointerdown', away, true), document.removeEventListener('keydown', esc));
+  }
+
+  private quickOff: (() => void) | null = null;
+
+  closeQuick(): void {
+    this.quickOff?.();
+    this.quickOff = null;
+    this.quickEl?.remove();
+    this.quickEl = null;
+  }
+
+  get quickOpen(): boolean {
+    return !!this.quickEl;
+  }
+
+  /** 菜单放在小折叠屏旁边：左边放得下放左边，否则右边；上下对齐，不出屏幕 */
+  private positionQuick(): void {
+    const m = this.quickEl;
+    if (!m) return;
+    const r = this.launcher.getBoundingClientRect();
+    const v = viewport();
+    const mw = m.offsetWidth;
+    const mh = m.offsetHeight;
+    const left = r.left - mw - 10 >= v.x + MARGIN ? r.left - mw - 10 : Math.min(r.right + 10, v.x + v.w - mw - MARGIN);
+    const top = clamp(r.bottom - mh, v.y + MARGIN, Math.max(v.y + MARGIN, v.y + v.h - mh - MARGIN));
+    m.style.left = `${Math.max(v.x + MARGIN, left)}px`;
+    m.style.top = `${top}px`;
+  }
+
+  /** 换合上的小折叠屏的大小（大 / 小） */
+  setCoverSize(size: 'small' | 'large'): void {
+    this.settings.coverSize = size;
+    saveSettings();
+    this.placeLauncher();
   }
 
   /** 合上的小折叠屏多大（手机上小一点） */
@@ -1870,6 +2011,7 @@ export class Phone {
   destroy(): void {
     for (const c of this.cleanups) c();
     this.root.remove();
+    this.closeQuick();
     this.launcher.remove();
     this.outerBanner.remove();
   }

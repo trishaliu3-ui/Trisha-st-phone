@@ -140,6 +140,51 @@ function wav(sec, rate = 8000) {
     R.rapidEnd = await st();
   }
 
+  // ---------- 4c. 长按（3.7c）：快捷操作；快速回复直接发出去；暂停音乐；换大小；右键同样弹；Esc 关掉 ----------
+  {
+    const lb = await p.locator('#stphone-launcher').boundingBox();
+    const cx = lb.x + lb.width / 2, cy = lb.y + lb.height / 2;
+    const longPress = async () => { await p.mouse.move(cx, cy); await p.mouse.down(); await p.waitForTimeout(650); await p.mouse.up(); await p.waitForTimeout(200); };
+    const labels = () => p.$$eval('#stphone-quick .sp-qk-item span', xs => xs.map(x => x.textContent));
+    await longPress();
+    R.qkLabels = await labels();
+    R.qkPhoneStaysClosed = !(await p.locator('#stphone-root.sp-open:not(.sp-decor)').count());
+    const qb = await p.locator('#stphone-quick').boundingBox();
+    R.qkInside = !!qb && qb.x >= 0 && qb.y >= 0 && qb.x + qb.width <= 1400 && qb.y + qb.height <= 900 && qb.x + qb.width <= lb.x;
+    await p.screenshot({ path: out + 'd1-quick.png', clip: { x: Math.max(0, qb.x - 20), y: Math.max(0, Math.min(qb.y, lb.y) - 20), width: lb.x + lb.width - qb.x + 40, height: Math.max(qb.y + qb.height, lb.y + lb.height + 60) - Math.min(qb.y, lb.y) + 40 } });
+    // 快速回复
+    await queue(upd([]));
+    await p.click('#stphone-quick .sp-qk-item:has-text("回复")'); await p.waitForTimeout(150);
+    R.qkInputFocused = await p.evaluate(() => document.activeElement?.classList.contains('sp-qk-input'));
+    await p.screenshot({ path: out + 'd2-quick-reply.png', clip: { x: Math.max(0, qb.x - 20), y: Math.max(0, Math.min(qb.y, lb.y) - 60), width: lb.x + lb.width - qb.x + 40, height: 300 } });
+    await p.keyboard.type('好，马上到');
+    await p.keyboard.press('Enter'); await p.waitForTimeout(500);
+    R.qkClosedAfterSend = !(await p.locator('#stphone-quick').count());
+    const st = await p.evaluate(() => window.mock.chatMetadata.stphone);
+    R.qkSent = st.events.some(e => e.type === 'dm.send' && e.actor === 'user' && JSON.stringify(e.payload).includes('好，马上到'));
+    // 暂停音乐
+    if (R.musicIcon) {
+      await longPress();
+      await p.click('#stphone-quick .sp-qk-item:has-text("暂停音乐")'); await p.waitForTimeout(300);
+      R.qkPaused = await p.locator('#stphone-launcher').getAttribute('data-playing');
+    }
+    // 右键弹出 → 换成大号
+    await p.mouse.click(cx, cy, { button: 'right' }); await p.waitForTimeout(200);
+    R.qkRight = (await labels()).length > 0;
+    await p.click('#stphone-quick .sp-qk-item:has-text("换成大号")'); await p.waitForTimeout(300);
+    const big = await p.locator('#stphone-launcher').boundingBox();
+    R.qkBig = [Math.round(big.width), Math.round(big.height)];
+    R.qkSaved = await p.evaluate(() => window.SillyTavern.getContext().extensionSettings.stphone.coverSize);
+    await p.screenshot({ path: out + 'd3-large.png', clip: { x: big.x - 30, y: big.y - 30, width: big.width + 60, height: big.height + 90 } });
+    // Esc 关掉
+    await p.mouse.click(big.x + big.width / 2, big.y + big.height / 2, { button: 'right' }); await p.waitForTimeout(200);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+    R.qkEsc = !(await p.locator('#stphone-quick').count());
+    // 普通点一下仍然打开手机
+    await p.mouse.click(big.x + big.width / 2, big.y + big.height / 2); await p.waitForTimeout(700);
+    R.qkTapOpens = !!(await p.locator('#stphone-root.sp-open').count());
+  }
+
   // ---------- 5. 手机上：小一点（48×70），不出屏幕 ----------
   const mctx = await b.newContext({ ...devices['iPhone 13'] });
   const mp = await mctx.newPage();
@@ -169,6 +214,8 @@ function wav(sec, rate = 8000) {
     && R.closeMid.open && R.closeMid.anims === 1 && R.closeMid.wait && !R.closeEnd.open && R.closeEnd.anims === 0 && !R.closeEnd.wait && !R.closeEnd.lhidden
     && R.openMid.open && R.openMid.anims === 1 && R.openMid.lhidden && R.openEnd.anims === 0
     && !R.rapidEnd.open && R.rapidEnd.anims === 0 && !R.rapidEnd.wait && !R.rapidEnd.lhidden
+    && R.qkLabels.includes('回复 林澈') && R.qkLabels.includes('打开手机') && R.qkLabels.includes('换成大号') && (!R.musicIcon || R.qkLabels.includes('暂停音乐')) && R.qkPhoneStaysClosed && R.qkInside
+    && R.qkInputFocused && R.qkClosedAfterSend && R.qkSent && (!R.musicIcon || R.qkPaused === '0') && R.qkRight && R.qkBig[0] === 74 && R.qkBig[1] === 108 && R.qkSaved === 'large' && R.qkEsc && R.qkTapOpens
     && (!mr.visible || (mr.w === 48 && mr.h === 70 && mr.inside))
     && !errs.length;
   console.log(ok ? 'V54 OK' : 'V54 FAIL');

@@ -1043,6 +1043,9 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
           ),
           '摆件：收起后手机缩小显示锁屏，带壳和挂饰。合上的小折叠屏：外屏显示时间、未读、来电和正在放的歌。都可以拖动，点一下打开',
         ),
+        ...(s.idle === 'icon' || phone.mobile
+          ? [row('小折叠屏大小', select([{ label: '小', value: 'small' as const }, { label: '大', value: 'large' as const }], () => s.coverSize ?? 'small', v => phone.setCoverSize(v)), '长按（电脑上右键）合上的小折叠屏也能换，还能快速回复、暂停音乐')]
+          : []),
         ...(s.idle === 'decor' ? [row('摆件显示背面', toggle(() => s.decorBack, v => (s.decorBack = v)), '收起时露出手机背面和公仔壳，点一下翻过来打开')] : []),
         ...(s.idle === 'decor' ? [row('摆件大小', slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), v => (s.decorScale = v / 100), '%'), '收起时也可以拖摆件右下角的小角')] : []),
         row('缩放', slider(35, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%'), '也可以拖手机右下角的小角来调'),

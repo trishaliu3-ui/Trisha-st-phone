@@ -69,3 +69,26 @@ test('收起时更新好了：有新东西才弹，说新增了什么', () => {
   assert.equal(updateDoneNote('正文后更新结果已过期，已丢弃'), null);
   assert.equal(updateDoneNote('收到 1 封信，在“信笺”里看看'), null);
 });
+
+test('快速回复回谁（3.7c）：最后一句是对方说的、最新的那个；你回过了就不算；免打扰的不算', async () => {
+  const { quickReplyTarget } = await import('../src/core/collapsed.ts');
+  const { userSendDm } = await import('../src/core/apply.ts');
+  const a = createArchive('c1');
+  const lin = userCreatePerson(a, { name: '林澈', summary: '同学' }) as Person;
+  const xu = userCreatePerson(a, { name: '许宁安', summary: '学姐' }) as Person;
+  userAddContact(a, ctx(), 'add-lin', lin.id);
+  userAddContact(a, ctx(), 'add-xu', xu.id);
+  assert.equal(quickReplyTarget(a, chat), null);
+  applyProposals(a, [{ type: 'dm.send', origin: 'npc_initiative', actor: lin.id, to: 'user', content: { text: '在吗' } }] as never, ctx(reply));
+  applyProposals(a, [{ type: 'dm.send', origin: 'npc_initiative', actor: xu.id, to: 'user', content: { text: '明天社团活动别忘了' } }] as never, ctx(reply));
+  const t = quickReplyTarget(a, chat);
+  assert.equal(t?.title, '许宁安');
+  assert.equal(t?.last, '明天社团活动别忘了');
+  assert.equal(t?.group, false);
+  // 回了许宁安：轮到林澈
+  userSendDm(a, ctx(), 'op-r1', xu.id, '记得', 'text');
+  assert.equal(quickReplyTarget(a, chat)?.title, '林澈');
+  // 林澈免打扰：没人要回
+  a.contacts[lin.id]!.muted = true;
+  assert.equal(quickReplyTarget(a, chat), null);
+});

@@ -6655,6 +6655,13 @@ function updateDoneNote(status) {
   if (/^新增 /.test(t)) return { app: "小手机", title: "手机更新好了", text: t };
   return null;
 }
+function quickReplyTarget(a, chat) {
+  const rows = convList(a, chat).filter((c2) => c2.last && !c2.last.mine && c2.last.kind !== "system" && !c2.last.recalled && !(c2.person && (a.contacts[c2.person.id]?.muted || a.contacts[c2.person.id]?.blocked)));
+  if (!rows.length) return null;
+  rows.sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || (y.last.seq ?? 0) - (x.last.seq ?? 0));
+  const c = rows[0];
+  return { key: c.key, convId: c.conv.id, group: !!c.group, title: c.title, last: c.last.text, unread: c.unread };
+}
 
 // src/core/prompt-extra.ts
 var STYLE_GUIDE = `写法要求（按重要程度排，前面的优先）：
@@ -9640,6 +9647,16 @@ function coverSize(size, mobile) {
   if (mobile) return size === "large" ? { w: 56, h: 82 } : { w: 48, h: 70 };
   return size === "large" ? { w: 74, h: 108 } : { w: 58, h: 86 };
 }
+function quickActions(i) {
+  const out = [];
+  if (i.pending) out.push({ id: "pending", label: `去确认（${count(i.pending)} 条）` });
+  if (i.reply) out.push({ id: "reply", label: `回复 ${clip(i.reply.title, 8)}` });
+  if (i.music?.canToggle) out.push({ id: "music", label: i.music.playing ? "暂停音乐" : "继续播放" });
+  if (i.music?.canNext) out.push({ id: "next", label: "下一首" });
+  out.push({ id: "open", label: "打开手机" });
+  out.push({ id: "size", label: i.size === "large" ? "换成小号" : "换成大号" });
+  return out;
+}
 
 // src/core/launcher-spot.ts
 var GAP = 6;
@@ -10189,6 +10206,9 @@ var Phone = class {
   coverFlash = null;
   coverFlashTimer;
   coverMusic = null;
+  /** 长按合上的小折叠屏弹出的快捷操作（3.7c，index.ts 提供） */
+  quickItems = null;
+  quickEl = null;
   cover;
   /** 正在运行的 App（含主屏幕），按打开顺序 */
   tasks = /* @__PURE__ */ new Map();
@@ -10265,6 +10285,7 @@ var Phone = class {
     this.root.classList.remove("sp-decor", "sp-show-back");
     this.root.classList.add("sp-open");
     this.launcher.classList.remove("sp-fold-wait", "sp-fold-pop");
+    this.closeQuick();
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
     this.layout();
@@ -10850,6 +10871,13 @@ var Phone = class {
     this.charmEl.replaceChildren();
     if (t.charmImage) this.charmEl.append(h("span", { class: "sp-charm-img" }));
     else if (t.charm !== "none") this.charmEl.append(charmSvg(t.charm, t.charmColor));
+    if (t.caseColor) this.launcher.style.setProperty("--sp-fold-shell", t.caseColor);
+    else this.launcher.style.removeProperty("--sp-fold-shell");
+    this.launcher.querySelector(".sp-fold-charm")?.remove();
+    if (t.charmImage || t.charm !== "none") {
+      const mini = h("span", { class: "sp-fold-charm", "aria-hidden": "true" }, t.charmImage ? h("span", { class: "sp-fold-charm-img" }) : charmSvg(t.charm, t.charmColor));
+      this.launcher.prepend(mini);
+    }
     this.root.classList.toggle("sp-has-charm", t.charm !== "none" || !!t.charmImage);
     this.syncFold();
   }
@@ -10886,6 +10914,7 @@ var Phone = class {
       const url = id ? await imageUrl(id) : null;
       if (url) this.root.style.setProperty(prop, `url("${url}")`);
       else this.root.style.removeProperty(prop);
+      if (prop === "--sp-charm-img") url ? this.launcher.style.setProperty(prop, `url("${url}")`) : this.launcher.style.removeProperty(prop);
       if (cls) this.root.classList.toggle(cls, !!url);
     }
     const wall = t.wallpaperImage ? await imageUrl(t.wallpaperImage) : null;
@@ -11122,32 +11151,144 @@ var Phone = class {
     }, 2e4);
     this.cleanups.push(() => clearInterval(tick));
     let start2 = null;
+    let pressTimer;
     this.launcher.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       const r = this.launcher.getBoundingClientRect();
       const pend = !!e.target.closest?.(".sp-pend") && !this.pendEl.classList.contains("sp-hidden");
-      start2 = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false, pend };
+      start2 = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false, pend, long: false };
       this.launcher.setPointerCapture(e.pointerId);
+      clearTimeout(pressTimer);
+      const s0 = start2;
+      pressTimer = setTimeout(() => {
+        if (start2 !== s0 || s0.moved) return;
+        s0.long = true;
+        this.openQuick();
+      }, 480);
+    });
+    this.launcher.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      clearTimeout(pressTimer);
+      if (start2) start2.long = true;
+      this.openQuick();
     });
     this.launcher.addEventListener("pointermove", (e) => {
       if (!start2) return;
       const dx = e.clientX - start2.px;
       const dy = e.clientY - start2.py;
       if (!start2.moved && Math.hypot(dx, dy) < 5) return;
+      if (start2.long) return;
+      clearTimeout(pressTimer);
       start2.moved = true;
       this.dragLauncher = true;
       this.settings.launcherPos = this.clampLauncher(start2.x + dx, start2.y + dy);
       this.placeLauncher();
     });
+    this.launcher.addEventListener("pointercancel", () => (clearTimeout(pressTimer), start2 = null, this.dragLauncher = false));
     this.launcher.addEventListener("pointerup", () => {
+      clearTimeout(pressTimer);
       if (!start2) return;
-      const { moved, pend } = start2;
+      const { moved, pend, long } = start2;
       start2 = null;
       this.dragLauncher = false;
+      if (long) return;
       if (moved) saveSettings(), this.placeLauncher();
       else if (pend && this.onPendingOpen) this.onPendingOpen();
       else this.toggle();
     });
+  }
+  /**
+   * 长按合上的小折叠屏（3.7c）：在它旁边弹出快捷操作。
+   * 点别处、按 Esc、打开手机时关掉。“回复某人”点了以后在菜单里直接打字发出去，不用打开手机。
+   */
+  openQuick() {
+    this.closeQuick();
+    const items = this.quickItems?.() ?? [];
+    if (!items.length) return;
+    const menu = h("div", { id: "stphone-quick", class: "stphone", role: "menu", "aria-label": "小手机快捷操作" });
+    menu.dataset.family = this.launcher.dataset.family ?? "porcelain";
+    for (const v of ["--sp-card", "--sp-text", "--sp-accent"]) {
+      const x = this.launcher.style.getPropertyValue(v);
+      if (x) menu.style.setProperty(v, x);
+    }
+    const replyBox = (r) => {
+      const input = h("input", { class: "sp-qk-input", type: "text", placeholder: `回复 ${r.title}…`, "aria-label": `回复 ${r.title}`, enterkeyhint: "send" });
+      const note = h("div", { class: "sp-qk-note" });
+      const go2 = async () => {
+        const text = input.value.trim();
+        if (!text) return input.focus();
+        input.disabled = true;
+        const err = await r.send(text);
+        if (err) {
+          input.disabled = false;
+          note.textContent = err;
+          return;
+        }
+        this.closeQuick();
+        this.toast(`已发给 ${r.title}`);
+      };
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.isComposing) e.preventDefault(), void go2();
+      });
+      return h("div", { class: "sp-qk-reply" }, h("div", { class: "sp-qk-last" }, h("b", null, r.title), h("span", null, r.last)), h("div", { class: "sp-qk-row" }, input, h("button", { class: "sp-qk-send", "aria-label": "发送", title: "发送", onclick: () => void go2() }, icon("send", 16))), note);
+    };
+    for (const it of items) {
+      const btn = h("button", { class: "sp-qk-item", role: "menuitem" }, icon(it.glyph, 17), h("span", null, it.label));
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (it.reply) {
+          const box = replyBox(it.reply);
+          btn.replaceWith(box);
+          box.querySelector("input")?.focus();
+          this.positionQuick();
+          return;
+        }
+        this.closeQuick();
+        it.run?.();
+      });
+      menu.append(btn);
+    }
+    this.quickEl = menu;
+    document.body.append(menu);
+    this.positionQuick();
+    menu.querySelector(".sp-qk-item")?.focus({ preventScroll: true });
+    const away = (e) => {
+      if (menu.contains(e.target) || this.launcher.contains(e.target)) return;
+      this.closeQuick();
+    };
+    const esc = (e) => e.key === "Escape" && (this.closeQuick(), this.launcher.focus());
+    setTimeout(() => document.addEventListener("pointerdown", away, true));
+    document.addEventListener("keydown", esc);
+    this.quickOff = () => (document.removeEventListener("pointerdown", away, true), document.removeEventListener("keydown", esc));
+  }
+  quickOff = null;
+  closeQuick() {
+    this.quickOff?.();
+    this.quickOff = null;
+    this.quickEl?.remove();
+    this.quickEl = null;
+  }
+  get quickOpen() {
+    return !!this.quickEl;
+  }
+  /** 菜单放在小折叠屏旁边：左边放得下放左边，否则右边；上下对齐，不出屏幕 */
+  positionQuick() {
+    const m = this.quickEl;
+    if (!m) return;
+    const r = this.launcher.getBoundingClientRect();
+    const v = viewport();
+    const mw = m.offsetWidth;
+    const mh = m.offsetHeight;
+    const left2 = r.left - mw - 10 >= v.x + MARGIN ? r.left - mw - 10 : Math.min(r.right + 10, v.x + v.w - mw - MARGIN);
+    const top = clamp(r.bottom - mh, v.y + MARGIN, Math.max(v.y + MARGIN, v.y + v.h - mh - MARGIN));
+    m.style.left = `${Math.max(v.x + MARGIN, left2)}px`;
+    m.style.top = `${top}px`;
+  }
+  /** 换合上的小折叠屏的大小（大 / 小） */
+  setCoverSize(size) {
+    this.settings.coverSize = size;
+    saveSettings();
+    this.placeLauncher();
   }
   /** 合上的小折叠屏多大（手机上小一点） */
   get coverDims() {
@@ -11401,6 +11542,7 @@ var Phone = class {
   destroy() {
     for (const c of this.cleanups) c();
     this.root.remove();
+    this.closeQuick();
     this.launcher.remove();
     this.outerBanner.remove();
   }
@@ -13990,6 +14132,7 @@ function buildSettings(phone, scope, page) {
               ),
               "摆件：收起后手机缩小显示锁屏，带壳和挂饰。合上的小折叠屏：外屏显示时间、未读、来电和正在放的歌。都可以拖动，点一下打开"
             ),
+            ...s.idle === "icon" || phone.mobile ? [row("小折叠屏大小", select([{ label: "小", value: "small" }, { label: "大", value: "large" }], () => s.coverSize ?? "small", (v) => phone.setCoverSize(v)), "长按（电脑上右键）合上的小折叠屏也能换，还能快速回复、暂停音乐")] : [],
             ...s.idle === "decor" ? [row("摆件显示背面", toggle(() => s.decorBack, (v) => s.decorBack = v), "收起时露出手机背面和公仔壳，点一下翻过来打开")] : [],
             ...s.idle === "decor" ? [row("摆件大小", slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), (v) => s.decorScale = v / 100, "%"), "收起时也可以拖摆件右下角的小角")] : [],
             row("缩放", slider(35, 120, 1, () => Math.round(phone.scale() * 100), (v) => s.scale = v / 100, "%"), "也可以拖手机右下角的小角来调"),
@@ -26309,6 +26452,44 @@ function init() {
     if (nudge && !phone.visible) phone.notify(nudge.title, nudge.text, () => openFirstPending(phone), "待确认");
   };
   phone.onPendingOpen = () => openFirstPending(phone);
+  phone.quickItems = () => {
+    const s = app.state;
+    const pending = pendingTotal(phone.collapsed.pending);
+    const reply = s ? quickReplyTarget(s, app.chat()) : null;
+    const cur2 = player.current;
+    const music = cur2 ? { playing: player.playing, canToggle: cur2.kind === "file", canNext: player.queue.length > 1 } : null;
+    const size = settings.coverSize ?? "small";
+    const glyphs = { pending: "check", reply: "chat", music: player.playing ? "pause" : "play", next: "next", open: "unfold", size: "resize" };
+    return quickActions({ pending, reply, music, size }).map((q) => {
+      const base2 = { label: q.label, glyph: glyphs[q.id] };
+      switch (q.id) {
+        case "pending":
+          return { ...base2, run: () => openFirstPending(phone) };
+        case "reply":
+          return {
+            ...base2,
+            reply: {
+              title: reply.title,
+              last: reply.last,
+              send: async (text) => {
+                const r = reply.group ? await app.groupSend(reply.key, text, newId("op")) : await app.send(reply.key, text, newId("op"));
+                if (!r.ok) return r.reason;
+                void app.markRead(reply.convId);
+                return null;
+              }
+            }
+          };
+        case "music":
+          return { ...base2, run: () => player.toggle() };
+        case "next":
+          return { ...base2, run: () => void player.next() };
+        case "open":
+          return { ...base2, run: () => phone.show() };
+        case "size":
+          return { ...base2, run: () => phone.setCoverSize(size === "large" ? "small" : "large") };
+      }
+    });
+  };
   let seen = null;
   let seenKey2 = "";
   const checkNew = () => {

@@ -16,7 +16,8 @@ import { setExtraBans, setPersonLoreSource } from './core/style.ts';
 import { onMemoryChange } from './host/memory.ts';
 import { toggleNotices } from './ui/notice-center.ts';
 import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
-import { pendingNudge, pendingSpots, pendingTotal, updateDoneNote } from './core/collapsed.ts';
+import { pendingNudge, pendingSpots, pendingTotal, quickReplyTarget, updateDoneNote } from './core/collapsed.ts';
+import { quickActions } from './core/cover.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
@@ -26,9 +27,9 @@ import { upcoming } from './core/calendar.ts';
 import type { Archive } from './core/types.ts';
 import { formatMoney, groupStates } from './core/social.ts';
 import { settingsPage, settingsView } from './ui/settings-view.ts';
-import { isEventEffective } from './core/archive.ts';
+import { isEventEffective, newId } from './core/archive.ts';
 import { displayName } from './core/views.ts';
-import { Phone } from './ui/phone.ts';
+import { Phone, type QuickItem } from './ui/phone.ts';
 import { renderReceipts, setReceiptRenderer } from './ui/receipts.ts';
 import { restoreInline } from './ui/inline-bubbles.ts';
 
@@ -155,6 +156,45 @@ function init(): void {
     if (nudge && !phone.visible) phone.notify(nudge.title, nudge.text, () => openFirstPending(phone), '待确认');
   };
   phone.onPendingOpen = () => openFirstPending(phone);
+  // 长按合上的小折叠屏（3.7c）：快捷操作
+  phone.quickItems = () => {
+    const s = app.state;
+    const pending = pendingTotal(phone.collapsed.pending);
+    const reply = s ? quickReplyTarget(s, app.chat()) : null;
+    const cur = player.current;
+    const music = cur ? { playing: player.playing, canToggle: cur.kind === 'file', canNext: player.queue.length > 1 } : null;
+    const size = settings.coverSize ?? 'small';
+    const glyphs = { pending: 'check', reply: 'chat', music: player.playing ? 'pause' : 'play', next: 'next', open: 'unfold', size: 'resize' } as const;
+    return quickActions({ pending, reply, music, size }).map((q): QuickItem => {
+      const base = { label: q.label, glyph: glyphs[q.id] };
+      switch (q.id) {
+        case 'pending':
+          return { ...base, run: () => openFirstPending(phone) };
+        case 'reply':
+          return {
+            ...base,
+            reply: {
+              title: reply!.title,
+              last: reply!.last,
+              send: async text => {
+                const r = reply!.group ? await app.groupSend(reply!.key, text, newId('op')) : await app.send(reply!.key, text, newId('op'));
+                if (!r.ok) return r.reason;
+                void app.markRead(reply!.convId);
+                return null;
+              },
+            },
+          };
+        case 'music':
+          return { ...base, run: () => player.toggle() };
+        case 'next':
+          return { ...base, run: () => void player.next() };
+        case 'open':
+          return { ...base, run: () => phone.show() };
+        case 'size':
+          return { ...base, run: () => phone.setCoverSize(size === 'large' ? 'small' : 'large') };
+      }
+    });
+  };
 
   // 新消息横幅：记录已见过的对方消息，只对新出现的弹出
   let seen: Set<string> | null = null;

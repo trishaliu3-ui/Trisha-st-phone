@@ -38,7 +38,7 @@
 #stphone-root .sp-rp-head { margin-top: -1px; }
 #stphone-root :where(input:not([type='checkbox']):not([type='range']), textarea) { border: 0; background-color: transparent; border-radius: 0; }
 /* 酒馆给所有元素加的主题文字阴影、占位符颜色 */
-#stphone-root *, #stphone-launcher *, #stphone-banner *, .stphone-receipt * { text-shadow: none; }
+#stphone-root *, #stphone-launcher *, #stphone-banner *, #stphone-quick *, #stphone-call *, .stphone-receipt * { text-shadow: none; }
 #stphone-root .sp-statusbar.sp-light { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 #stphone-root input::placeholder, #stphone-root textarea::placeholder { color: color-mix(in srgb, var(--sp-sub) 80%, transparent) !important; opacity: 1; }
 #stphone-root textarea { max-height: none; }

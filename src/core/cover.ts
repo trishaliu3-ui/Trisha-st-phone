@@ -95,3 +95,22 @@ export function coverSize(size: 'small' | 'large', mobile: boolean): { w: number
   if (mobile) return size === 'large' ? { w: 56, h: 82 } : { w: 48, h: 70 };
   return size === 'large' ? { w: 74, h: 108 } : { w: 58, h: 86 };
 }
+
+/** 长按合上的小折叠屏弹出的快捷操作（3.7c）。控制中心做好（3.8）以后加在最上面。 */
+export type QuickId = 'pending' | 'reply' | 'music' | 'next' | 'open' | 'size';
+
+export interface QuickAction {
+  id: QuickId;
+  label: string;
+}
+
+export function quickActions(i: { pending: number; reply?: { title: string } | null; music?: { playing: boolean; canToggle: boolean; canNext: boolean } | null; size: 'small' | 'large' }): QuickAction[] {
+  const out: QuickAction[] = [];
+  if (i.pending) out.push({ id: 'pending', label: `去确认（${count(i.pending)} 条）` });
+  if (i.reply) out.push({ id: 'reply', label: `回复 ${clip(i.reply.title, 8)}` });
+  if (i.music?.canToggle) out.push({ id: 'music', label: i.music.playing ? '暂停音乐' : '继续播放' });
+  if (i.music?.canNext) out.push({ id: 'next', label: '下一首' });
+  out.push({ id: 'open', label: '打开手机' });
+  out.push({ id: 'size', label: i.size === 'large' ? '换成小号' : '换成大号' });
+  return out;
+}
