@@ -4,6 +4,7 @@ import { rgba, type Settings } from '../settings.ts';
 import { patternTile } from '../core/pattern-tile.ts';
 import { unreadableCount, type FormSample } from '../core/form-guard.ts';
 import { launcherFace, type PendingSpot, type Ringing } from '../core/collapsed.ts';
+import { launcherSpot, looksLikeFloatingButton, type Box as SpotBox } from '../core/launcher-spot.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon, longPress } from './dom.ts';
@@ -24,6 +25,39 @@ function viewport(): { w: number; h: number; x: number; y: number } {
   // 刘海、圆角、底部横条：网页设置了 viewport-fit=cover 时浏览器会告诉我们要让开多少
   const s = safeArea();
   return { w: r.w - s.l - s.r, h: r.h - s.t - s.b, x: r.x + s.l, y: r.y + s.t };
+}
+
+/**
+ * 收起时小图标要躲开的东西（3.6c）：酒馆底部的输入栏（输入框、发送按钮），和别的插件固定在屏幕上的小按钮。
+ * 只看 body 下面两层，不翻整个页面。
+ */
+function launcherAvoid(): SpotBox[] {
+  const out: SpotBox[] = [];
+  const box = (el: Element): SpotBox => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const form = document.getElementById('send_form') ?? document.getElementById('form_sheld');
+  if (form) {
+    const b = box(form);
+    if (b.w > 0 && b.h > 0) out.push(b);
+  }
+  for (const el of document.querySelectorAll('body > *, body > * > *')) {
+    if (el.id.startsWith('stphone') || el.classList.contains('stphone') || el.closest('#stphone-root, #form_sheld, #send_form')) continue;
+    const b = box(el);
+    if (b.w > 120 || b.h > 120 || b.w < 16 || b.h < 16) continue;
+    const st = getComputedStyle(el);
+    if (looksLikeFloatingButton(b, st)) out.push(b);
+  }
+  return out;
+}
+
+/** 收起时的横幅、来电卡片放在酒馆顶栏下面，不盖住顶栏的按钮 */
+function outerTop(): number {
+  const bar = document.getElementById('top-bar') ?? document.getElementById('top-settings-holder');
+  const b = bar?.getBoundingClientRect();
+  const vv = window.visualViewport;
+  return Math.round(Math.max(16, b && b.height > 0 && b.height < 120 ? b.bottom + 8 : 0) + (vv?.offsetTop ?? 0));
 }
 
 let probe: HTMLElement | null = null;
@@ -291,6 +325,8 @@ export class Phone {
   /** 小图标上的黄色标记：有待确认的事，点它直达 */
   private readonly pendEl: HTMLElement;
   private readonly outerBanner: HTMLElement;
+  /** 正在拖小图标 */
+  private dragLauncher = false;
   /** 收起时的来电卡片 */
   private callCard: HTMLElement | null = null;
   /** 收起时要显示的事（index.ts 每次存档变化时更新） */
@@ -474,7 +510,8 @@ export class Phone {
     this.cleanups.push(() => window.removeEventListener('resize', onResize));
     // 手机上：键盘弹出、缩放时跟着看得见的区域走
     const vv = window.visualViewport;
-    const onVV = () => this.mobile && onResize();
+    // 收起时的小图标也跟着走（键盘弹起时挪到键盘上面）
+    const onVV = () => (this.mobile ? onResize() : this.placeLauncher());
     vv?.addEventListener('resize', onVV);
     vv?.addEventListener('scroll', onVV);
     this.cleanups.push(() => (vv?.removeEventListener('resize', onVV), vv?.removeEventListener('scroll', onVV)));
@@ -1451,6 +1488,7 @@ export class Phone {
       const dy = e.clientY - start.py;
       if (!start.moved && Math.hypot(dx, dy) < 5) return;
       start.moved = true;
+      this.dragLauncher = true;
       this.settings.launcherPos = this.clampLauncher(start.x + dx, start.y + dy);
       this.placeLauncher();
     });
@@ -1458,7 +1496,8 @@ export class Phone {
       if (!start) return;
       const { moved, pend } = start;
       start = null;
-      if (moved) saveSettings();
+      this.dragLauncher = false;
+      if (moved) (saveSettings(), this.placeLauncher());
       else if (pend && this.onPendingOpen) this.onPendingOpen();
       else this.toggle();
     });
@@ -1471,13 +1510,17 @@ export class Phone {
   private placeLauncher(): void {
     const p = this.settings.launcherPos ?? { x: window.innerWidth - 46 - 20, y: window.innerHeight - 46 - 120 };
     const c = this.clampLauncher(p.x, p.y);
-    this.launcher.style.left = `${c.x}px`;
-    this.launcher.style.top = `${c.y}px`;
+    // 拖动时跟着手走；放下后、窗口变化时躲开输入框和别的浮动按钮（只改画的位置，不改你放的位置）
+    const spot = this.dragLauncher || this.launcher.classList.contains('sp-hidden') ? c : launcherSpot(c, 46, (({ w, h, x, y }) => ({ w, h, left: x, top: y }))(viewport()), launcherAvoid(), MARGIN);
+    this.launcher.style.left = `${spot.x}px`;
+    this.launcher.style.top = `${spot.y}px`;
   }
 
   refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)): void {
     this.badge.dataset.n = String(unread);
+    const wasHidden = this.launcher.classList.contains('sp-hidden');
     this.launcher.classList.toggle('sp-hidden', this.visible || this.decor);
+    if (wasHidden && !this.launcher.classList.contains('sp-hidden')) this.placeLauncher();
     const pending = this.collapsed.pending.reduce((n, x) => n + x.n, 0);
     const st = this.app.status;
     const face = launcherFace({ unread, pending, ringing: this.collapsed.ringing, ...(st.kind === 'busy' ? { busy: st.text } : {}) });
@@ -1522,6 +1565,8 @@ export class Phone {
       } }, icon(o.video ? 'video' : 'phone', 18)),
     );
     this.callCard = card;
+    this.outerBanner.classList.add('sp-hidden');
+    card.style.top = `${outerTop()}px`;
     document.body.append(card);
     return () => {
       if (this.callCard === card) this.closeCallCard();
@@ -1547,7 +1592,8 @@ export class Phone {
       this.bannerEl.classList.add('sp-show');
       clearTimeout(this.bannerTimer);
       this.bannerTimer = setTimeout(() => this.bannerEl.classList.remove('sp-show'), 4000);
-    } else if (!this.visible) {
+    } else if (!this.visible && !this.callCard) {
+      // 来电卡片在的时候不弹别的横幅（同一个位置，来电要紧；未读数仍在小图标上）
       fill(this.outerBanner);
       this.outerBanner.onclick = () => {
         this.outerBanner.classList.add('sp-hidden');
@@ -1555,6 +1601,7 @@ export class Phone {
         this.unlock();
         onOpen();
       };
+      this.outerBanner.style.top = `${outerTop()}px`;
       this.outerBanner.classList.remove('sp-hidden');
       clearTimeout(this.outerTimer);
       this.outerTimer = setTimeout(() => this.outerBanner.classList.add('sp-hidden'), 5000);

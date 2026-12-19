@@ -143,7 +143,51 @@ const out = process.argv[2] || './shots/';
     await p.close();
   }
 
+  // ---------- 5. 位置：不挡输入栏、不和别的浮动按钮叠、窗口变小留在屏幕里、横幅在顶栏下面 ----------
+  {
+    const { p, lin, story } = await open('icon');
+    await p.evaluate(() => {
+      const mk = (id, css) => { const d = document.createElement('div'); d.id = id; d.style.cssText = css; document.body.append(d); return d; };
+      mk('top-bar', 'position:fixed;left:0;right:0;top:0;height:40px;background:#555;z-index:1');
+      mk('send_form', 'position:fixed;left:0;right:0;bottom:0;height:70px;background:#444;z-index:1');
+      // 别的插件的浮动按钮，正好放在小图标默认的位置上
+      mk('other-fab', `position:fixed;left:${innerWidth - 66}px;top:${innerHeight - 166}px;width:50px;height:50px;border-radius:25px;background:#a3f;z-index:1`);
+    });
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(300);
+    const rect = sel => p.locator(sel).boundingBox();
+    const ov = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const l1 = await rect('#stphone-launcher');
+    R.avoidFab = !ov(l1, await rect('#other-fab'));
+    R.avoidForm = !ov(l1, await rect('#send_form'));
+    // 拖到输入栏上：放下后自己让开，记下的位置还是你放的地方
+    await p.mouse.move(l1.x + 20, l1.y + 20); await p.mouse.down(); await p.mouse.move(700, 860, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(200);
+    const l2 = await rect('#stphone-launcher');
+    R.dropOnForm = !ov(l2, await rect('#send_form'));
+    R.savedPosY = await p.evaluate(() => window.SillyTavern.getContext().extensionSettings.stphone.launcherPos?.y);
+    // 窗口变小（像手机横屏）：留在屏幕里，仍不挡输入栏
+    await p.setViewportSize({ width: 740, height: 360 }); await p.waitForTimeout(300);
+    const l3 = await rect('#stphone-launcher');
+    R.smallInside = l3.x >= 0 && l3.y >= 0 && l3.x + l3.width <= 740 && l3.y + l3.height <= 360;
+    R.smallAvoidForm = !ov(l3, await rect('#send_form'));
+    await p.screenshot({ path: out + 'd1-launcher-small.png' });
+    // 横幅在顶栏下面
+    await p.setViewportSize({ width: 1400, height: 900 }); await p.waitForTimeout(200);
+    await story([{ ref: 'u1', type: 'dm.send', kind: 'new', origin: 'extracted', actor: 'user', to: lin, content: { text: '明天见', quote: true } }], '你拿起手机回了林澈一句。');
+    const bn = await rect('#stphone-banner');
+    R.bannerBelowTopBar = !!bn && bn.y >= 40;
+    await p.close();
+  }
+
   R.errs = errs;
   console.log(JSON.stringify(R, null, 1));
+  const want = {
+    pend: R.pend === '1', banner: /待确认/.test(R.banner), openedChat: R.openedVisible && !R.locked && R.chatTitle === '林澈', lockPend: /待确认/.test(R.lockPend),
+    card: /林澈/.test(R.card) && R.tone === 'ring' && R.plainBanner === 0, accept: R.cardGone && R.phase === 'connected' && R.first === '你到哪了？' && R.toneAfter === 'idle' && R.log1.join() === 'done',
+    decline: /视频/.test(R.card2) && R.cardFits && R.card2Gone && R.log2.join() === 'declined' && R.stillCollapsed === 1,
+    busy: R.busyTone === 'busy' && R.doneTone === 'idle' && /手机更新好了/.test(R.doneBanner) && R.emptyBanner === 0, decorBusy: /正在从正文更新/.test(R.decorBusy) && R.decorBusyAfter === 0,
+    place: R.avoidFab && R.avoidForm && R.dropOnForm && R.smallInside && R.smallAvoidForm && R.bannerBelowTopBar, errs: !R.errs.length,
+  };
+  const bad = Object.entries(want).filter(([, v]) => !v).map(([k]) => k);
+  console.log(bad.length ? `V53 FAIL: ${bad.join(', ')}` : 'V53 OK');
   await b.close();
 })();

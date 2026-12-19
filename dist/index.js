@@ -375,8 +375,8 @@ function chatSig(chat) {
 }
 function timeline(a, chat, real = realMinutes()) {
   const key = `${a.rev}|${a.seq}|${a.events.length}|${a.revokedEvents.length}|${a.deletedEvents.length}|${real}|${chatSig(chat)}`;
-  const hit = tlCache.get(a);
-  if (hit && hit.key === key) return hit.tl;
+  const hit2 = tlCache.get(a);
+  if (hit2 && hit2.key === key) return hit2.tl;
   const tl = timelineRaw(a, chat, real);
   tlCache.set(a, { key, tl });
   return tl;
@@ -633,8 +633,8 @@ function richFromProposal(c, stickers = [], resolve) {
   if (sh) return { kind: "share", text: sh.title, share: sh };
   const st = pick(c.sticker);
   if (st) {
-    const hit = matchSticker(st, stickers);
-    return { kind: "sticker", text: (hit?.meaning ?? st).slice(0, 40), ...hit ? { sticker: hit.id } : {} };
+    const hit2 = matchSticker(st, stickers);
+    return { kind: "sticker", text: (hit2?.meaning ?? st).slice(0, 40), ...hit2 ? { sticker: hit2.id } : {} };
   }
   const text = pick(c.text);
   return text ? { kind: "text", text } : null;
@@ -2157,12 +2157,12 @@ function sameTitle(x, y) {
   return a === b || Math.min(a.length, b.length) >= 2 && (a.includes(b) || b.includes(a));
 }
 function sameCalendarItem(a, chat, item) {
-  const hit = (i) => i.date === item.date && (sameTitle(i.title, item.title) || !!item.time && i.time === item.time && !!item.people?.length && !!i.people?.some((x) => item.people.includes(x)));
-  const found = calendarItems(a, chat).find(hit);
+  const hit2 = (i) => i.date === item.date && (sameTitle(i.title, item.title) || !!item.time && i.time === item.time && !!item.people?.length && !!i.people?.some((x) => item.people.includes(x)));
+  const found = calendarItems(a, chat).find(hit2);
   if (found) return found;
   const removed = new Set(a.events.filter((e) => e.type === "calendar.remove" && e.origin === "user" && isEventEffective(a, e, chat)).map((e) => String(e.payload.item)));
   if (!removed.size) return null;
-  const gone = a.events.some((e) => e.type === "calendar.add" && removed.has(String(e.payload.item)) && isEventEffective(a, e, chat) && hit({ title: String(e.payload.title ?? ""), date: String(e.payload.date ?? ""), ...e.payload.time ? { time: String(e.payload.time) } : {}, ...Array.isArray(e.payload.people) ? { people: e.payload.people } : {} }));
+  const gone = a.events.some((e) => e.type === "calendar.add" && removed.has(String(e.payload.item)) && isEventEffective(a, e, chat) && hit2({ title: String(e.payload.title ?? ""), date: String(e.payload.date ?? ""), ...e.payload.time ? { time: String(e.payload.time) } : {}, ...Array.isArray(e.payload.people) ? { people: e.payload.people } : {} }));
   return gone ? "removed" : null;
 }
 function applyCalendar(a, p, ctx2, resolvePerson) {
@@ -6443,8 +6443,8 @@ async function saveImage(file, kind = "other", name) {
 var urls = /* @__PURE__ */ new Map();
 async function imageUrl(id) {
   if (!id) return null;
-  const hit = urls.get(id);
-  if (hit) return hit;
+  const hit2 = urls.get(id);
+  if (hit2) return hit2;
   try {
     const rec = await tx2("readonly", (s) => s.get(id)) ?? null;
     if (!rec) return null;
@@ -7859,15 +7859,15 @@ function bubbleRenderer() {
       const rec = o;
       if (typeof rec.name === "string" && BUBBLE_RE.test(rec.name) && rec.enabled !== false && ("content" in rec || "type" in rec)) return rec.name;
       for (const v of Array.isArray(o) ? o : Object.values(rec)) {
-        const hit = walk(v, depth + 1);
-        if (hit) return hit;
+        const hit2 = walk(v, depth + 1);
+        if (hit2) return hit2;
       }
       return null;
     };
     for (const k of Object.keys(es)) {
       if (!/tavern|helper|script|th_/i.test(k)) continue;
-      const hit = walk(es[k], 0);
-      if (hit) return `脚本「${hit}」`;
+      const hit2 = walk(es[k], 0);
+      if (hit2) return `脚本「${hit2}」`;
     }
   } catch {
   }
@@ -9612,6 +9612,46 @@ function unreadableCount(samples, min = MIN_CONTRAST) {
   return n;
 }
 
+// src/core/launcher-spot.ts
+var GAP = 6;
+function hit(a, b, gap = GAP) {
+  return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+}
+function clampTo(v, size, margin, p) {
+  const left2 = v.left ?? 0;
+  const top = v.top ?? 0;
+  const maxX = Math.max(left2 + margin, left2 + v.w - size - margin);
+  const maxY = Math.max(top + margin, top + v.h - size - margin);
+  return { x: Math.min(maxX, Math.max(left2 + margin, p.x)), y: Math.min(maxY, Math.max(top + margin, p.y)) };
+}
+function launcherSpot(want, size, view, avoid, margin = 8) {
+  const base2 = clampTo(view, size, margin, want);
+  const free = (p) => !avoid.some((b) => hit({ x: p.x, y: p.y, w: size, h: size }, b));
+  if (free(base2)) return { ...base2, moved: base2.x !== want.x || base2.y !== want.y };
+  const tries = [];
+  for (const b of avoid) {
+    tries.push({ x: base2.x, y: b.y - size - GAP - 1 }, { x: base2.x, y: b.y + b.h + GAP + 1 }, { x: b.x - size - GAP - 1, y: base2.y }, { x: b.x + b.w + GAP + 1, y: base2.y });
+  }
+  const cands = tries.map((p) => clampTo(view, size, margin, p)).filter(free).map((p) => ({ p, d: Math.hypot(p.x - base2.x, p.y - base2.y) })).sort((a, b) => a.d - b.d);
+  if (!cands.length) {
+    for (const t of tries.map((p) => clampTo(view, size, margin, p))) {
+      for (const b of avoid) {
+        for (const p of [{ x: t.x, y: b.y - size - GAP - 1 }, { x: b.x - size - GAP - 1, y: t.y }]) {
+          const c = clampTo(view, size, margin, p);
+          if (free(c)) cands.push({ p: c, d: Math.hypot(c.x - base2.x, c.y - base2.y) });
+        }
+      }
+    }
+    cands.sort((a, b) => a.d - b.d);
+  }
+  const best = cands[0]?.p ?? base2;
+  return { ...best, moved: true };
+}
+function looksLikeFloatingButton(r, style) {
+  if (style.position !== "fixed" || style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+  return r.w >= 16 && r.h >= 16 && r.w <= 120 && r.h <= 120;
+}
+
 // src/ui/charms.ts
 var NS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, ...children) {
@@ -9694,6 +9734,32 @@ function viewport() {
   const r = v ? { w: v.width, h: v.height, x: v.offsetLeft, y: v.offsetTop } : { w: window.innerWidth, h: window.innerHeight, x: 0, y: 0 };
   const s = safeArea();
   return { w: r.w - s.l - s.r, h: r.h - s.t - s.b, x: r.x + s.l, y: r.y + s.t };
+}
+function launcherAvoid() {
+  const out = [];
+  const box = (el2) => {
+    const r = el2.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const form = document.getElementById("send_form") ?? document.getElementById("form_sheld");
+  if (form) {
+    const b = box(form);
+    if (b.w > 0 && b.h > 0) out.push(b);
+  }
+  for (const el2 of document.querySelectorAll("body > *, body > * > *")) {
+    if (el2.id.startsWith("stphone") || el2.classList.contains("stphone") || el2.closest("#stphone-root, #form_sheld, #send_form")) continue;
+    const b = box(el2);
+    if (b.w > 120 || b.h > 120 || b.w < 16 || b.h < 16) continue;
+    const st = getComputedStyle(el2);
+    if (looksLikeFloatingButton(b, st)) out.push(b);
+  }
+  return out;
+}
+function outerTop() {
+  const bar = document.getElementById("top-bar") ?? document.getElementById("top-settings-holder");
+  const b = bar?.getBoundingClientRect();
+  const vv = window.visualViewport;
+  return Math.round(Math.max(16, b && b.height > 0 && b.height < 120 ? b.bottom + 8 : 0) + (vv?.offsetTop ?? 0));
 }
 var probe = null;
 function safeArea() {
@@ -10017,7 +10083,7 @@ var Phone = class {
     window.addEventListener("resize", onResize);
     this.cleanups.push(() => window.removeEventListener("resize", onResize));
     const vv = window.visualViewport;
-    const onVV = () => this.mobile && onResize();
+    const onVV = () => this.mobile ? onResize() : this.placeLauncher();
     vv?.addEventListener("resize", onVV);
     vv?.addEventListener("scroll", onVV);
     this.cleanups.push(() => (vv?.removeEventListener("resize", onVV), vv?.removeEventListener("scroll", onVV)));
@@ -10060,6 +10126,8 @@ var Phone = class {
   /** 小图标上的黄色标记：有待确认的事，点它直达 */
   pendEl;
   outerBanner;
+  /** 正在拖小图标 */
+  dragLauncher = false;
   /** 收起时的来电卡片 */
   callCard = null;
   /** 收起时要显示的事（index.ts 每次存档变化时更新） */
@@ -10962,6 +11030,7 @@ var Phone = class {
       const dy = e.clientY - start2.py;
       if (!start2.moved && Math.hypot(dx, dy) < 5) return;
       start2.moved = true;
+      this.dragLauncher = true;
       this.settings.launcherPos = this.clampLauncher(start2.x + dx, start2.y + dy);
       this.placeLauncher();
     });
@@ -10969,7 +11038,8 @@ var Phone = class {
       if (!start2) return;
       const { moved, pend } = start2;
       start2 = null;
-      if (moved) saveSettings();
+      this.dragLauncher = false;
+      if (moved) saveSettings(), this.placeLauncher();
       else if (pend && this.onPendingOpen) this.onPendingOpen();
       else this.toggle();
     });
@@ -10980,12 +11050,15 @@ var Phone = class {
   placeLauncher() {
     const p = this.settings.launcherPos ?? { x: window.innerWidth - 46 - 20, y: window.innerHeight - 46 - 120 };
     const c = this.clampLauncher(p.x, p.y);
-    this.launcher.style.left = `${c.x}px`;
-    this.launcher.style.top = `${c.y}px`;
+    const spot = this.dragLauncher || this.launcher.classList.contains("sp-hidden") ? c : launcherSpot(c, 46, (({ w, h: h2, x, y }) => ({ w, h: h2, left: x, top: y }))(viewport()), launcherAvoid(), MARGIN);
+    this.launcher.style.left = `${spot.x}px`;
+    this.launcher.style.top = `${spot.y}px`;
   }
   refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)) {
     this.badge.dataset.n = String(unread);
+    const wasHidden = this.launcher.classList.contains("sp-hidden");
     this.launcher.classList.toggle("sp-hidden", this.visible || this.decor);
+    if (wasHidden && !this.launcher.classList.contains("sp-hidden")) this.placeLauncher();
     const pending = this.collapsed.pending.reduce((n, x) => n + x.n, 0);
     const st = this.app.status;
     const face2 = launcherFace({ unread, pending, ringing: this.collapsed.ringing, ...st.kind === "busy" ? { busy: st.text } : {} });
@@ -11028,6 +11101,8 @@ var Phone = class {
       } }, icon(o.video ? "video" : "phone", 18))
     );
     this.callCard = card3;
+    this.outerBanner.classList.add("sp-hidden");
+    card3.style.top = `${outerTop()}px`;
     document.body.append(card3);
     return () => {
       if (this.callCard === card3) this.closeCallCard();
@@ -11050,7 +11125,7 @@ var Phone = class {
       this.bannerEl.classList.add("sp-show");
       clearTimeout(this.bannerTimer);
       this.bannerTimer = setTimeout(() => this.bannerEl.classList.remove("sp-show"), 4e3);
-    } else if (!this.visible) {
+    } else if (!this.visible && !this.callCard) {
       fill(this.outerBanner);
       this.outerBanner.onclick = () => {
         this.outerBanner.classList.add("sp-hidden");
@@ -11058,6 +11133,7 @@ var Phone = class {
         this.unlock();
         onOpen();
       };
+      this.outerBanner.style.top = `${outerTop()}px`;
       this.outerBanner.classList.remove("sp-hidden");
       clearTimeout(this.outerTimer);
       this.outerTimer = setTimeout(() => this.outerBanner.classList.add("sp-hidden"), 5e3);
@@ -11968,9 +12044,9 @@ function paintInline(textEl, lines, isUser, align) {
         for (let k = 1; k <= 8 && i + k < runs.length; k++) {
           const parts2 = runs.slice(i, i + k + 1);
           const joined = norm(parts2.map((r) => r.text).join(" "));
-          const hit = byRaw.get(joined);
-          if (hit) {
-            line = hit;
+          const hit2 = byRaw.get(joined);
+          if (hit2) {
+            line = hit2;
             merged = { nodes: parts2.flatMap((r, j) => j < parts2.length - 1 && r.br ? [...r.nodes, r.br] : r.nodes), br: parts2.at(-1).br, text: joined };
             i += k;
             break;
@@ -17851,8 +17927,8 @@ function convView(ref) {
       ], "记下");
       if (!v) return;
       const name = (v[0] ?? "").trim();
-      const hit = findOne(s0, name);
-      const who3 = others.find((p) => p.id === hit || p.name === name || p.aliases.includes(name) || displayName(s0, p.id) === name);
+      const hit2 = findOne(s0, name);
+      const who3 = others.find((p) => p.id === hit2 || p.name === name || p.aliases.includes(name) || displayName(s0, p.id) === name);
       if (!who3) return phone.toast(name ? `没找到「${name}」` : "写一下是谁看到的");
       const r = await app.markPeek(who3.id, v[1] ?? "", m.actor, v[2] ?? "");
       phone.toast(r.ok ? `记下了：${who3.name}只知道这几个字` : r.reason);
