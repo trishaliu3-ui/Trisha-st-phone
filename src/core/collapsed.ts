@@ -89,3 +89,16 @@ export function pendingNudge(prev: number, spots: PendingSpot[]): { title: strin
   if (total <= prev || !total) return null;
   return { title: total > 1 ? `${total} 条待确认` : '1 条待确认', text: pendingLine(spots) };
 }
+
+/**
+ * 收起时，更新有了结果：要不要弹一次横幅（3.6b）。
+ * 没新东西、结果过期时不弹；有新东西时说新增了什么。
+ */
+export function updateDoneNote(status: string): { app: string; title: string; text: string } | null {
+  const t = status.trim();
+  if (!t || t === '暂无新内容' || /已过期|已丢弃/.test(t)) return null;
+  const m = /^从正文更新：(.+)$/.exec(t);
+  if (m) return { app: '从正文更新', title: '手机更新好了', text: m[1]! };
+  if (/^新增 /.test(t)) return { app: '小手机', title: '手机更新好了', text: t };
+  return null;
+}

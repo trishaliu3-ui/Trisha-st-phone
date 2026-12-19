@@ -32,7 +32,7 @@ const out = process.argv[2] || './shots/';
     const st = await p.evaluate(() => window.mock.chatMetadata.stphone);
     const lin = Object.values(st.people).find(x => x.name === '林澈').id;
     await p.click(L('.sp-tab:nth-child(1)')); await p.waitForTimeout(200);
-    const story = async (props, text) => {
+    const story = async (props, text, mid) => {
       await queue(upd(props));
       await p.evaluate(async t => {
         const es = window.SillyTavern.getContext().eventSource;
@@ -42,6 +42,7 @@ const out = process.argv[2] || './shots/';
         window.renderChat();
         void es.emit('message_received', window.mock.chat.length - 1, 'normal');
       }, text);
+      if (mid) { await p.waitForTimeout(40); await mid(); }
       await p.waitForTimeout(1500);
     };
     return { p, M, L, lin, story };
@@ -113,6 +114,32 @@ const out = process.argv[2] || './shots/';
     const st = await p.evaluate(() => window.mock.chatMetadata.stphone);
     R.log2 = st.events.filter(e => e.type === 'call.log').map(e => e.payload.result);
     R.stillCollapsed = await p.locator('#stphone-root.sp-decor').count();
+    await p.close();
+  }
+
+  // ---------- 4. 收起时正文后更新：小图标转圈；更新好了弹“手机更新好了”；摆件锁屏上显示正在更新 ----------
+  {
+    const { p, lin, story } = await open('icon');
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(300);
+    await story([{ ref: 'p1', type: 'moment.post', origin: 'extracted', actor: lin, content: { text: '球场的灯又坏了。' } }], '林澈在手机上发了条朋友圈：“球场的灯又坏了。”', async () => {
+      R.busyTone = await p.locator('#stphone-launcher').getAttribute('data-tone');
+      R.busyTitle = (await p.locator('#stphone-launcher').getAttribute('title')).split('\n')[0];
+    });
+    R.doneTone = await p.locator('#stphone-launcher').getAttribute('data-tone');
+    R.doneBanner = await p.locator('#stphone-banner:not(.sp-hidden)').innerText().catch(() => '');
+    // 没新东西时不弹
+    await p.evaluate(() => document.getElementById('stphone-banner').classList.add('sp-hidden'));
+    await story([], '你看了一眼手机，什么也没有。');
+    R.emptyBanner = await p.locator('#stphone-banner:not(.sp-hidden)').count();
+    await p.close();
+  }
+  {
+    const { p, lin, story } = await open('decor');
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(300);
+    await story([{ ref: 'p1', type: 'moment.post', origin: 'extracted', actor: lin, content: { text: '下雨了。' } }], '林澈在手机上发了条朋友圈：“下雨了。”', async () => {
+      R.decorBusy = await p.locator('#stphone-root .sp-lock-busy').textContent().catch(() => '');
+    });
+    R.decorBusyAfter = await p.locator('#stphone-root .sp-lock-busy').count();
     await p.close();
   }
 

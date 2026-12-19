@@ -1490,6 +1490,11 @@ export class Phone {
     this.launcher.setAttribute('aria-label', face.title.includes('\n') ? `打开 SillyPhone Duo：${face.title.split('\n')[0]}` : '打开 SillyPhone Duo');
   }
 
+  /** 收起时的横幅正在显示（别的横幅别盖掉它） */
+  get outerBannerOn(): boolean {
+    return !this.outerBanner.classList.contains('sp-hidden');
+  }
+
   /** 来电在响 / 不响了（小图标跟着响） */
   setRinging(r: Ringing | null): void {
     this.collapsed.ringing = r;

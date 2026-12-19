@@ -16,7 +16,7 @@ import { setExtraBans, setPersonLoreSource } from './core/style.ts';
 import { onMemoryChange } from './host/memory.ts';
 import { toggleNotices } from './ui/notice-center.ts';
 import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
-import { pendingNudge, pendingSpots, pendingTotal } from './core/collapsed.ts';
+import { pendingNudge, pendingSpots, pendingTotal, updateDoneNote } from './core/collapsed.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
@@ -281,6 +281,10 @@ function init(): void {
       if (app.status.kind === 'busy' && phone.visible) phone.toast(app.status.text, 120_000);
       if (app.status.kind === 'idle' && wasBusy) phone.hideToast();
       if (app.status.kind === 'info' && phone.visible) phone.toast(app.status.text, 3200);
+      // 收起着（3.6b）：更新好了、有新东西时弹一次横幅（没新东西不打扰）；摆件的锁屏上跟着显示“正在更新”
+      const done = app.status.kind === 'info' ? updateDoneNote(app.status.text) : null;
+      if (done && !phone.visible && settings.banners && !phone.outerBannerOn) phone.notify(done.title, done.text, () => {}, done.app);
+      if (phone.decor) phone.lock();
       if (app.status.kind === 'error') {
         if (phone.visible) phone.toast(app.status.text, 4000);
         else (globalThis as any).toastr?.warning?.(app.status.text, 'SillyPhone Duo');

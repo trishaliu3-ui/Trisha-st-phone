@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArchive, type ChatView } from '../src/core/archive.ts';
 import { applyProposals, DEFAULT_LIMITS, userAddContact, userCreatePerson, type ApplyContext } from '../src/core/apply.ts';
-import { launcherFace, pendingLine, pendingNudge, pendingSpots, pendingTotal, type PendingSpot } from '../src/core/collapsed.ts';
+import { launcherFace, pendingLine, pendingNudge, pendingSpots, pendingTotal, updateDoneNote, type PendingSpot } from '../src/core/collapsed.ts';
 import type { EventSource, Person } from '../src/core/types.ts';
 
 const chat: ChatView = { messages: [{ mid: 'm0', swipe: 0, isUser: false, isSystem: false, text: '' }, { mid: 'm1', swipe: 0, isUser: true, isSystem: false, text: '' }, { mid: 'm2', swipe: 0, isUser: false, isSystem: false, text: '' }] };
@@ -60,4 +60,12 @@ test('待确认变多才弹横幅，同一批只弹一次', () => {
   assert.equal(pendingNudge(3, spots), null);
   assert.equal(pendingNudge(0, []), null);
   assert.equal(pendingNudge(1, [...spots, { kind: 'moments', title: '朋友圈', n: 1 }])?.title, '2 条待确认');
+});
+
+test('收起时更新好了：有新东西才弹，说新增了什么', () => {
+  assert.deepEqual(updateDoneNote('从正文更新：新增 2 条（私聊消息、朋友圈）'), { app: '从正文更新', title: '手机更新好了', text: '新增 2 条（私聊消息、朋友圈）' });
+  assert.equal(updateDoneNote('新增 1 条消息')?.text, '新增 1 条消息');
+  assert.equal(updateDoneNote('暂无新内容'), null);
+  assert.equal(updateDoneNote('正文后更新结果已过期，已丢弃'), null);
+  assert.equal(updateDoneNote('收到 1 封信，在“信笺”里看看'), null);
 });

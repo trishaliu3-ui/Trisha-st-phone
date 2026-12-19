@@ -1240,6 +1240,7 @@ export function lockView(phone: Phone, unlock: () => void): HTMLElement {
     h(
       'div',
       { class: 'sp-lock-notes' },
+      app.status.kind === 'busy' ? h('div', { class: 'sp-lock-note sp-lock-busy', role: 'status' }, h('span', { class: 'sp-banner-app' }, '小手机'), h('span', { class: 'sp-banner-text' }, app.status.text)) : null,
       ...pendingNote(phone, unlock),
       ...todayNotes(phone, unlock),
       items.map(c =>

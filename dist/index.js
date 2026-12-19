@@ -6663,6 +6663,14 @@ function pendingNudge(prev, spots) {
   if (total <= prev || !total) return null;
   return { title: total > 1 ? `${total} 条待确认` : "1 条待确认", text: pendingLine(spots) };
 }
+function updateDoneNote(status) {
+  const t = status.trim();
+  if (!t || t === "暂无新内容" || /已过期|已丢弃/.test(t)) return null;
+  const m = /^从正文更新：(.+)$/.exec(t);
+  if (m) return { app: "从正文更新", title: "手机更新好了", text: m[1] };
+  if (/^新增 /.test(t)) return { app: "小手机", title: "手机更新好了", text: t };
+  return null;
+}
 
 // src/core/prompt-extra.ts
 var STYLE_GUIDE = `写法要求（按重要程度排，前面的优先）：
@@ -10988,6 +10996,10 @@ var Phone = class {
     this.launcher.dataset.tone = face2.tone;
     this.launcher.title = face2.title;
     this.launcher.setAttribute("aria-label", face2.title.includes("\n") ? `打开 SillyPhone Duo：${face2.title.split("\n")[0]}` : "打开 SillyPhone Duo");
+  }
+  /** 收起时的横幅正在显示（别的横幅别盖掉它） */
+  get outerBannerOn() {
+    return !this.outerBanner.classList.contains("sp-hidden");
   }
   /** 来电在响 / 不响了（小图标跟着响） */
   setRinging(r) {
@@ -22732,6 +22744,7 @@ function lockView(phone, unlock) {
     h(
       "div",
       { class: "sp-lock-notes" },
+      app.status.kind === "busy" ? h("div", { class: "sp-lock-note sp-lock-busy", role: "status" }, h("span", { class: "sp-banner-app" }, "小手机"), h("span", { class: "sp-banner-text" }, app.status.text)) : null,
       ...pendingNote(phone, unlock),
       ...todayNotes(phone, unlock),
       items.map(
@@ -26186,6 +26199,10 @@ function init() {
       if (app.status.kind === "busy" && phone.visible) phone.toast(app.status.text, 12e4);
       if (app.status.kind === "idle" && wasBusy) phone.hideToast();
       if (app.status.kind === "info" && phone.visible) phone.toast(app.status.text, 3200);
+      const done = app.status.kind === "info" ? updateDoneNote(app.status.text) : null;
+      if (done && !phone.visible && settings.banners && !phone.outerBannerOn) phone.notify(done.title, done.text, () => {
+      }, done.app);
+      if (phone.decor) phone.lock();
       if (app.status.kind === "error") {
         if (phone.visible) phone.toast(app.status.text, 4e3);
         else globalThis.toastr?.warning?.(app.status.text, "SillyPhone Duo");
