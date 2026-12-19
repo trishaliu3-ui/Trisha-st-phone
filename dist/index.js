@@ -10257,15 +10257,20 @@ var Phone = class {
     return !this.settings.visible && this.settings.idle === "decor" && !this.mobile;
   }
   show() {
-    const wasHidden = !this.root.classList.contains("sp-open") || this.root.classList.contains("sp-decor");
+    const closing = !!this.foldAnim;
+    const wasHidden = !this.root.classList.contains("sp-open") || this.root.classList.contains("sp-decor") || closing;
+    const from = !this.root.classList.contains("sp-decor") && !this.launcher.classList.contains("sp-hidden") ? this.launcher.getBoundingClientRect() : null;
     this.settings.visible = true;
     saveSettings();
     this.root.classList.remove("sp-decor", "sp-show-back");
     this.root.classList.add("sp-open");
+    this.launcher.classList.remove("sp-fold-wait", "sp-fold-pop");
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
     this.layout();
     this.refreshLauncher();
+    if (from && from.width > 0) this.foldMotion("open", from);
+    else if (closing) this.foldMotion("open", null);
     this.outerBanner.classList.add("sp-hidden");
     this.closeCallCard();
     if (wasHidden && this.app.status.kind === "busy") this.toast(this.app.status.text, 12e4);
@@ -10279,10 +10284,50 @@ var Phone = class {
       this.root.classList.toggle("sp-show-back", this.settings.decorBack);
       this.lock();
       this.layout();
+    } else if (this.root.classList.contains("sp-open") && !this.root.classList.contains("sp-decor")) {
+      this.launcher.classList.add("sp-fold-wait");
+      this.refreshLauncher();
+      this.foldMotion("close", this.launcher.getBoundingClientRect(), () => {
+        this.root.classList.remove("sp-open", "sp-decor");
+        this.launcher.classList.remove("sp-fold-wait");
+        this.launcher.classList.remove("sp-fold-pop");
+        void this.launcher.offsetWidth;
+        this.launcher.classList.add("sp-fold-pop");
+      });
+      return;
     } else {
       this.root.classList.remove("sp-open", "sp-decor");
     }
     this.refreshLauncher();
+  }
+  /** 正在合上 / 展开的动画（3.7b） */
+  foldAnim = null;
+  /**
+   * 合上：手机先对折（右半边折到左半边上），再缩到小折叠屏的位置；展开反过来。
+   * 系统开了“减少动态效果”、浏览器不支持、手机铺满屏幕时不放动画，直接到位。
+   * 放到一半又点了打开 / 收起：前一个动画停下，不做它的收尾。
+   */
+  foldMotion(dir, at, done) {
+    const prev = this.foldAnim;
+    this.foldAnim = null;
+    prev?.cancel();
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(this.root.style.transform);
+    const w = parseFloat(this.root.style.width);
+    const ht = parseFloat(this.root.style.height);
+    const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!m || !at || !(at.width > 0) || !(w > 0) || !(ht > 0) || still || typeof this.root.animate !== "function") return done?.();
+    const [x, y, sc] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const full = { transform: `translate(${x}px, ${y}px) scale(${sc})`, opacity: 1 };
+    const half = { transform: `translate(${x}px, ${y}px) scale(${sc * 0.5}, ${sc})`, opacity: 1, offset: 0.42 };
+    const tiny = { transform: `translate(${at.left}px, ${at.top}px) scale(${at.width / w}, ${at.height / ht})`, opacity: 0.25 };
+    const frames = dir === "close" ? [{ ...full, easing: "ease-in-out" }, { ...half, easing: "cubic-bezier(0.5, 0, 0.75, 0.4)" }, tiny] : [{ ...tiny, easing: "cubic-bezier(0.2, 0.6, 0.4, 1)" }, { ...half, offset: 0.55, easing: "ease-in-out" }, full];
+    const a = this.root.animate(frames, { duration: dir === "close" ? 440 : 400, easing: "linear" });
+    this.foldAnim = a;
+    a.onfinish = () => {
+      if (this.foldAnim !== a) return;
+      this.foldAnim = null;
+      done?.();
+    };
   }
   toggle() {
     if (this.visible) this.hide();

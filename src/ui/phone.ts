@@ -607,15 +607,21 @@ export class Phone {
   }
 
   show(): void {
-    const wasHidden = !this.root.classList.contains('sp-open') || this.root.classList.contains('sp-decor');
+    const closing = !!this.foldAnim;
+    const wasHidden = !this.root.classList.contains('sp-open') || this.root.classList.contains('sp-decor') || closing;
+    // 从合上的小折叠屏打开（3.7b）：记下它在哪，手机从那里展开
+    const from = !this.root.classList.contains('sp-decor') && !this.launcher.classList.contains('sp-hidden') ? this.launcher.getBoundingClientRect() : null;
     this.settings.visible = true;
     saveSettings();
     this.root.classList.remove('sp-decor', 'sp-show-back');
     this.root.classList.add('sp-open');
+    this.launcher.classList.remove('sp-fold-wait', 'sp-fold-pop');
     this.ensureHome();
     if (wasHidden && this.settings.lockScreen) this.lock();
     this.layout();
     this.refreshLauncher();
+    if (from && from.width > 0) this.foldMotion('open', from);
+    else if (closing) this.foldMotion('open', null);
     this.outerBanner.classList.add('sp-hidden');
     // 来电时打开了手机：手机里的来电界面接手，收起时的卡片不要了
     this.closeCallCard();
@@ -632,10 +638,57 @@ export class Phone {
       this.root.classList.toggle('sp-show-back', this.settings.decorBack);
       this.lock();
       this.layout();
+    } else if (this.root.classList.contains('sp-open') && !this.root.classList.contains('sp-decor')) {
+      // 合上（3.7b）：手机对折、缩到小折叠屏的位置，再让小折叠屏“落”下来
+      this.launcher.classList.add('sp-fold-wait');
+      this.refreshLauncher();
+      this.foldMotion('close', this.launcher.getBoundingClientRect(), () => {
+        this.root.classList.remove('sp-open', 'sp-decor');
+        this.launcher.classList.remove('sp-fold-wait');
+        this.launcher.classList.remove('sp-fold-pop');
+        void this.launcher.offsetWidth;
+        this.launcher.classList.add('sp-fold-pop');
+      });
+      return;
     } else {
       this.root.classList.remove('sp-open', 'sp-decor');
     }
     this.refreshLauncher();
+  }
+
+  /** 正在合上 / 展开的动画（3.7b） */
+  private foldAnim: Animation | null = null;
+
+  /**
+   * 合上：手机先对折（右半边折到左半边上），再缩到小折叠屏的位置；展开反过来。
+   * 系统开了“减少动态效果”、浏览器不支持、手机铺满屏幕时不放动画，直接到位。
+   * 放到一半又点了打开 / 收起：前一个动画停下，不做它的收尾。
+   */
+  private foldMotion(dir: 'close' | 'open', at: DOMRect | null, done?: () => void): void {
+    const prev = this.foldAnim;
+    this.foldAnim = null;
+    prev?.cancel();
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(this.root.style.transform);
+    const w = parseFloat(this.root.style.width);
+    const ht = parseFloat(this.root.style.height);
+    const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!m || !at || !(at.width > 0) || !(w > 0) || !(ht > 0) || still || typeof this.root.animate !== 'function') return done?.();
+    const [x, y, sc] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const full = { transform: `translate(${x}px, ${y}px) scale(${sc})`, opacity: 1 };
+    const half = { transform: `translate(${x}px, ${y}px) scale(${sc * 0.5}, ${sc})`, opacity: 1, offset: 0.42 };
+    const tiny = { transform: `translate(${at.left}px, ${at.top}px) scale(${at.width / w}, ${at.height / ht})`, opacity: 0.25 };
+    // 每一段各自缓动：先折（慢慢合上），再飞（越飞越快 / 展开时先快后慢）
+    const frames =
+      dir === 'close'
+        ? [{ ...full, easing: 'ease-in-out' }, { ...half, easing: 'cubic-bezier(0.5, 0, 0.75, 0.4)' }, tiny]
+        : [{ ...tiny, easing: 'cubic-bezier(0.2, 0.6, 0.4, 1)' }, { ...half, offset: 0.55, easing: 'ease-in-out' }, full];
+    const a = this.root.animate(frames, { duration: dir === 'close' ? 440 : 400, easing: 'linear' });
+    this.foldAnim = a;
+    a.onfinish = () => {
+      if (this.foldAnim !== a) return;
+      this.foldAnim = null;
+      done?.();
+    };
   }
 
   toggle(): void {

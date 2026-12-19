@@ -184,8 +184,12 @@
 #stphone-launcher[data-family='morandi'] { --sp-fold-shell: #eef0ea; color: #7f8c7a; --sp-fold-hinge: linear-gradient(90deg, #c4cabf, #eef1ea 45%, #b3baae); }
 #stphone-launcher[data-family='noir'] { --sp-fold-shell: #18181b; --sp-fold-edge: rgba(200, 168, 107, 0.55); --sp-fold-hinge: linear-gradient(90deg, #8c7444, #e0c690 45%, #7a6439); color: #c8a86b; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5)); }
 #stphone-launcher .sp-badge { top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5484d; font: 600 11px/18px -apple-system, 'PingFang SC', sans-serif; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9); }
+/* 合上的动画（3.7b）：手机缩过来时小折叠屏先藏着，到了再“落”下来 */
+#stphone-launcher.sp-fold-wait { visibility: hidden; }
+#stphone-launcher.sp-fold-pop { animation: sp-fold-pop 0.28s cubic-bezier(0.3, 1.4, 0.5, 1); }
+@keyframes sp-fold-pop { from { transform: scale(0.82); opacity: 0.5; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  #stphone-launcher .sp-fold-wave i, #stphone-launcher .sp-fold-screen::after { animation: none !important; }
+  #stphone-launcher.sp-fold-pop, #stphone-launcher .sp-fold-wave i, #stphone-launcher .sp-fold-screen::after { animation: none !important; }
   #stphone-launcher[data-mode='music'][data-playing='1'] .sp-fold-wave i { height: 70%; }
 }
 

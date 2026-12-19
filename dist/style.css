@@ -4412,7 +4412,24 @@
     sans-serif;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
 }
+#stphone-launcher.sp-fold-wait {
+  visibility: hidden;
+}
+#stphone-launcher.sp-fold-pop {
+  animation: sp-fold-pop 0.28s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@keyframes sp-fold-pop {
+  from {
+    transform: scale(0.82);
+    opacity: 0.5;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  #stphone-launcher.sp-fold-pop,
   #stphone-launcher .sp-fold-wave i,
   #stphone-launcher .sp-fold-screen::after {
     animation: none !important;

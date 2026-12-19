@@ -113,6 +113,33 @@ function wav(sec, rate = 8000) {
     await shot('a6-music');
   }
 
+  // ---------- 4b. 合上 / 展开的动画（3.7b）：放的时候手机在动、小折叠屏先藏着，放完到位；连点两下不会卡住 ----------
+  {
+    const st = () => p.evaluate(() => {
+      const root = document.getElementById('stphone-root');
+      const l = document.getElementById('stphone-launcher');
+      return { open: root.classList.contains('sp-open'), anims: root.getAnimations().length, wait: l.classList.contains('sp-fold-wait'), lhidden: l.classList.contains('sp-hidden'), pop: l.classList.contains('sp-fold-pop'), vis: p => 0 };
+    });
+    await p.click('#stphone-launcher .sp-fold-screen'); await p.waitForTimeout(900);
+    if (await p.locator('#stphone-root .sp-lock-hint').isVisible().catch(() => false)) { await p.click('#stphone-root .sp-lock-hint'); await p.waitForTimeout(300); }
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(160);
+    R.closeMid = await st();
+    await p.screenshot({ path: out + 'c1-closing.png' });
+    await p.waitForTimeout(700);
+    R.closeEnd = await st();
+    await p.click('#stphone-launcher .sp-fold-screen'); await p.waitForTimeout(140);
+    R.openMid = await st();
+    await p.screenshot({ path: out + 'c2-opening.png' });
+    await p.waitForTimeout(700);
+    R.openEnd = await st();
+    if (await p.locator('#stphone-root .sp-lock-hint').isVisible().catch(() => false)) { await p.click('#stphone-root .sp-lock-hint'); await p.waitForTimeout(300); }
+    // 连点：收起后马上又打开，再马上收起
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(80);
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(80);
+    await p.keyboard.press('Alt+P'); await p.waitForTimeout(900);
+    R.rapidEnd = await st();
+  }
+
   // ---------- 5. 手机上：小一点（48×70），不出屏幕 ----------
   const mctx = await b.newContext({ ...devices['iPhone 13'] });
   const mp = await mctx.newPage();
@@ -139,6 +166,9 @@ function wav(sec, rate = 8000) {
     && R.afterFlash.mode === 'idle' && R.afterFlash.small === '1 条未读'
     && R.ring.mode === 'ring' && R.ring.glyph === '林' && R.ring.small === '来电' && R.afterRing !== 'ring'
     && (!R.musicIcon || (R.music.mode === 'music' && R.music.playing === '1' && R.music.big.includes('Evening') && R.music.small === 'Band'))
+    && R.closeMid.open && R.closeMid.anims === 1 && R.closeMid.wait && !R.closeEnd.open && R.closeEnd.anims === 0 && !R.closeEnd.wait && !R.closeEnd.lhidden
+    && R.openMid.open && R.openMid.anims === 1 && R.openMid.lhidden && R.openEnd.anims === 0
+    && !R.rapidEnd.open && R.rapidEnd.anims === 0 && !R.rapidEnd.wait && !R.rapidEnd.lhidden
     && (!mr.visible || (mr.w === 48 && mr.h === 70 && mr.inside))
     && !errs.length;
   console.log(ok ? 'V54 OK' : 'V54 FAIL');
