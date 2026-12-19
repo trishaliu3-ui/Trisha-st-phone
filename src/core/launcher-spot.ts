@@ -26,11 +26,16 @@ function hit(a: Box, b: Box, gap = GAP): boolean {
   return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 }
 
-function clampTo(v: View, size: number, margin: number, p: { x: number; y: number }) {
+/** 小图标的大小：正方形写一个数，合上的小折叠屏（3.7）是竖长条，写宽高 */
+export type Size = number | { w: number; h: number };
+const dims = (s: Size) => (typeof s === 'number' ? { w: s, h: s } : s);
+
+function clampTo(v: View, size: Size, margin: number, p: { x: number; y: number }) {
   const left = v.left ?? 0;
   const top = v.top ?? 0;
-  const maxX = Math.max(left + margin, left + v.w - size - margin);
-  const maxY = Math.max(top + margin, top + v.h - size - margin);
+  const { w, h } = dims(size);
+  const maxX = Math.max(left + margin, left + v.w - w - margin);
+  const maxY = Math.max(top + margin, top + v.h - h - margin);
   return { x: Math.min(maxX, Math.max(left + margin, p.x)), y: Math.min(maxY, Math.max(top + margin, p.y)) };
 }
 
@@ -38,13 +43,14 @@ function clampTo(v: View, size: number, margin: number, p: { x: number; y: numbe
  * 小图标画在哪：先放回看得见的区域；碰到要躲的东西就挪开，挪得越少越好（先试往上、往下，再试往左、往右）。
  * 实在没地方（屏幕太小、到处是按钮）就留在放回后的位置。
  */
-export function launcherSpot(want: { x: number; y: number }, size: number, view: View, avoid: Box[], margin = 8): { x: number; y: number; moved: boolean } {
+export function launcherSpot(want: { x: number; y: number }, size: Size, view: View, avoid: Box[], margin = 8): { x: number; y: number; moved: boolean } {
   const base = clampTo(view, size, margin, want);
-  const free = (p: { x: number; y: number }) => !avoid.some(b => hit({ x: p.x, y: p.y, w: size, h: size }, b));
+  const { w: sw, h: sh } = dims(size);
+  const free = (p: { x: number; y: number }) => !avoid.some(b => hit({ x: p.x, y: p.y, w: sw, h: sh }, b));
   if (free(base)) return { ...base, moved: base.x !== want.x || base.y !== want.y };
   const tries: { x: number; y: number }[] = [];
   for (const b of avoid) {
-    tries.push({ x: base.x, y: b.y - size - GAP - 1 }, { x: base.x, y: b.y + b.h + GAP + 1 }, { x: b.x - size - GAP - 1, y: base.y }, { x: b.x + b.w + GAP + 1, y: base.y });
+    tries.push({ x: base.x, y: b.y - sh - GAP - 1 }, { x: base.x, y: b.y + b.h + GAP + 1 }, { x: b.x - sw - GAP - 1, y: base.y }, { x: b.x + b.w + GAP + 1, y: base.y });
   }
   const cands = tries
     .map(p => clampTo(view, size, margin, p))
@@ -55,7 +61,7 @@ export function launcherSpot(want: { x: number; y: number }, size: number, view:
   if (!cands.length) {
     for (const t of tries.map(p => clampTo(view, size, margin, p))) {
       for (const b of avoid) {
-        for (const p of [{ x: t.x, y: b.y - size - GAP - 1 }, { x: b.x - size - GAP - 1, y: t.y }]) {
+        for (const p of [{ x: t.x, y: b.y - sh - GAP - 1 }, { x: b.x - sw - GAP - 1, y: t.y }]) {
           const c = clampTo(view, size, margin, p);
           if (free(c)) cands.push({ p: c, d: Math.hypot(c.x - base.x, c.y - base.y) });
         }

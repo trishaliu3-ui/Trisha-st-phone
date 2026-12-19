@@ -1,18 +1,16 @@
-/* ---------- 收起后的小按钮 ---------- */
+/* ---------- 收起后：合上的小折叠屏（3.7，外观在 12-themes-lists-messages.css） ---------- */
 #stphone-launcher {
   position: fixed;
   z-index: 3499;
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 86px;
+  padding: 0;
   border: 0;
-  border-radius: 26px;
-  background: linear-gradient(160deg, #6fd3ff, #3a7bff);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  background: transparent;
   cursor: pointer;
   touch-action: none;
 }
 #stphone-launcher.sp-hidden { display: none; }
-#stphone-launcher .sp-launcher-icon { position: absolute; left: 18px; top: 13px; width: 16px; height: 26px; border: 2.5px solid #fff; border-radius: 5px; }
 #stphone-launcher .sp-badge { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #ff3b30; color: #fff; font: 600 12px/20px -apple-system, sans-serif; text-align: center; }
 #stphone-launcher .sp-badge.sp-hidden { display: none; }
 

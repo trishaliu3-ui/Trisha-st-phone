@@ -4,7 +4,7 @@ import { VERSION } from './version.ts';
 import { savePrev } from './ui/prev-store.ts';
 import { logError } from './core/genlog.ts';
 import { setClimateText } from './core/climate.ts';
-import { listTracks, onMusic } from './ui/music-store.ts';
+import { listTracks, onMusic, player } from './ui/music-store.ts';
 import { clockSheet } from './ui/time-views.ts';
 import { PhoneApp } from './app.ts';
 import { totalUnread } from './core/views.ts';
@@ -21,7 +21,7 @@ import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
 import { richLabel } from './core/wechat.ts';
-import { parts, realMinutes, storyNow, timeStr } from './core/clock.ts';
+import { parts, realMinutes, storyNow, timeStr, WEEKDAYS } from './core/clock.ts';
 import { upcoming } from './core/calendar.ts';
 import type { Archive } from './core/types.ts';
 import { formatMoney, groupStates } from './core/social.ts';
@@ -250,6 +250,14 @@ function init(): void {
   };
   loadCatalog();
   const offCatalog = onMusic(loadCatalog);
+  // 合上的小折叠屏（3.7）：外屏显示正在放的歌、剧情时间（和锁屏一样）
+  const offCover = onMusic(() => phone.setCoverMusic(player.current ? { title: player.current.title, artist: player.current.artist, playing: player.playing } : null));
+  phone.coverClock = () => {
+    const s = app.state;
+    const t = s ? storyNow(s as Archive, app.chat()) : null;
+    const p = parts(t ? t.minutes : realMinutes());
+    return { time: timeStr(p), date: t?.label || `${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}` };
+  };
   const syncTime = () => {
     const s = app.state;
     const t = s ? storyNow(s as Archive, app.chat()) : null;
@@ -355,6 +363,7 @@ function init(): void {
       offCalls();
       offMusic();
       offCatalog();
+      offCover();
       window.removeEventListener('error', onErr);
       window.removeEventListener('unhandledrejection', onRej);
       offMem();

@@ -3,7 +3,8 @@ import { saveSettings } from '../host/st.ts';
 import { rgba, type Settings } from '../settings.ts';
 import { patternTile } from '../core/pattern-tile.ts';
 import { unreadableCount, type FormSample } from '../core/form-guard.ts';
-import { launcherFace, type PendingSpot, type Ringing } from '../core/collapsed.ts';
+import type { PendingSpot, Ringing } from '../core/collapsed.ts';
+import { coverFace, coverSize, coverTitle, type CoverInput } from '../core/cover.ts';
 import { launcherSpot, looksLikeFloatingButton, type Box as SpotBox } from '../core/launcher-spot.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
@@ -333,6 +334,15 @@ export class Phone {
   collapsed: { pending: PendingSpot[]; ringing: Ringing | null } = { pending: [], ringing: null };
   /** 点小图标上的黄色标记：打开手机，直接去第一处待确认 */
   onPendingOpen: (() => void) | null = null;
+  /** 合上的小折叠屏（3.7）的外屏：时间（剧情时间，index.ts 提供）、刚来的消息、正在放的歌 */
+  coverClock: () => { time: string; date: string } = () => {
+    const d = new Date();
+    return { time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, date: `${d.getMonth() + 1}月${d.getDate()}日` };
+  };
+  private coverFlash: (NonNullable<CoverInput['flash']> & { until: number }) | null = null;
+  private coverFlashTimer: ReturnType<typeof setTimeout> | undefined;
+  private coverMusic: CoverInput['music'] = null;
+  private readonly cover: { screen: HTMLElement; glyph: HTMLElement; big: HTMLElement; small: HTMLElement };
   /** 正在运行的 App（含主屏幕），按打开顺序 */
   readonly tasks = new Map<string, Pane>();
   mainPane!: Pane;
@@ -454,7 +464,24 @@ export class Phone {
 
     this.badge = h('span', { class: 'sp-badge' });
     this.pendEl = h('span', { class: 'sp-pend sp-hidden', title: '有待确认的事，点这里直接去确认' });
-    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: 'SillyPhone Duo · 特蕾莎小手机（Alt+P）', 'aria-label': '打开 SillyPhone Duo' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge, this.pendEl);
+    // 合上的小折叠屏（3.7）：机身 + 左边的转轴 + 外屏（外屏上一次显示一件事，见 core/cover.ts）
+    const cv = {
+      screen: h('span', { class: 'sp-fold-screen' }),
+      glyph: h('span', { class: 'sp-fold-glyph' }),
+      big: h('span', { class: 'sp-fold-big' }),
+      small: h('span', { class: 'sp-fold-small' }),
+    };
+    cv.screen.append(h('span', { class: 'sp-fold-cam' }), cv.glyph, cv.big, cv.small, h('span', { class: 'sp-fold-wave', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i')));
+    this.cover = cv;
+    // 外屏亮一下只亮一次：收起 / 打开时元素重新显示，动画会从头再放，所以放完就把记号拿掉
+    for (const ev of ['animationend', 'animationcancel'] as const) cv.screen.addEventListener(ev, e => e.animationName === 'sp-fold-lit' && cv.screen.classList.remove('sp-fold-lit'));
+    this.launcher = h(
+      'button',
+      { id: 'stphone-launcher', class: 'stphone sp-fold', title: 'SillyPhone Duo · 特蕾莎小手机（Alt+P）', 'aria-label': '打开 SillyPhone Duo' },
+      h('span', { class: 'sp-fold-body' }, h('span', { class: 'sp-fold-hinge' }), cv.screen),
+      this.badge,
+      this.pendEl,
+    );
     this.outerBanner = h('button', { id: 'stphone-banner', class: 'stphone sp-hidden' });
 
     // 毛绒壳边缘的“毛茸茸”扰动滤镜
@@ -1474,6 +1501,11 @@ export class Phone {
 
   // ---------- 收起时的小按钮 ----------
   private setupLauncher(): void {
+    // 外屏的时间：收起着（看得见合上的小折叠屏）时每 20 秒看一下
+    const tick = setInterval(() => {
+      if (!this.launcher.classList.contains('sp-hidden')) this.refreshLauncher();
+    }, 20_000);
+    this.cleanups.push(() => clearInterval(tick));
     let start: { px: number; py: number; x: number; y: number; moved: boolean; pend: boolean } | null = null;
     this.launcher.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
@@ -1503,15 +1535,25 @@ export class Phone {
     });
   }
 
+  /** 合上的小折叠屏多大（手机上小一点） */
+  private get coverDims(): { w: number; h: number } {
+    return coverSize(this.settings.coverSize ?? 'small', this.mobile);
+  }
+
   private clampLauncher(x: number, y: number) {
-    return { x: clamp(x, MARGIN, window.innerWidth - 46 - MARGIN), y: clamp(y, MARGIN, window.innerHeight - 46 - MARGIN) };
+    const { w, h: ht } = this.coverDims;
+    return { x: clamp(x, MARGIN, window.innerWidth - w - MARGIN), y: clamp(y, MARGIN, window.innerHeight - ht - MARGIN) };
   }
 
   private placeLauncher(): void {
-    const p = this.settings.launcherPos ?? { x: window.innerWidth - 46 - 20, y: window.innerHeight - 46 - 120 };
+    const d = this.coverDims;
+    this.launcher.style.width = `${d.w}px`;
+    this.launcher.style.height = `${d.h}px`;
+    this.launcher.style.setProperty('--sp-cs', String(Math.round((d.w / 58) * 100) / 100));
+    const p = this.settings.launcherPos ?? { x: window.innerWidth - d.w - 20, y: window.innerHeight - d.h - 120 };
     const c = this.clampLauncher(p.x, p.y);
     // 拖动时跟着手走；放下后、窗口变化时躲开输入框和别的浮动按钮（只改画的位置，不改你放的位置）
-    const spot = this.dragLauncher || this.launcher.classList.contains('sp-hidden') ? c : launcherSpot(c, 46, (({ w, h, x, y }) => ({ w, h, left: x, top: y }))(viewport()), launcherAvoid(), MARGIN);
+    const spot = this.dragLauncher || this.launcher.classList.contains('sp-hidden') ? c : launcherSpot(c, d, (({ w, h, x, y }) => ({ w, h, left: x, top: y }))(viewport()), launcherAvoid(), MARGIN);
     this.launcher.style.left = `${spot.x}px`;
     this.launcher.style.top = `${spot.y}px`;
   }
@@ -1521,16 +1563,52 @@ export class Phone {
     const wasHidden = this.launcher.classList.contains('sp-hidden');
     this.launcher.classList.toggle('sp-hidden', this.visible || this.decor);
     if (wasHidden && !this.launcher.classList.contains('sp-hidden')) this.placeLauncher();
+    // 藏起来时把“亮一下”拿掉，下次收起时别再亮一遍
+    if (this.launcher.classList.contains('sp-hidden')) this.cover.screen.classList.remove('sp-fold-lit');
     const pending = this.collapsed.pending.reduce((n, x) => n + x.n, 0);
     const st = this.app.status;
-    const face = launcherFace({ unread, pending, ringing: this.collapsed.ringing, ...(st.kind === 'busy' ? { busy: st.text } : {}) });
+    if (this.coverFlash && this.coverFlash.until <= Date.now()) this.coverFlash = null;
+    let clock = { time: '', date: '' };
+    try {
+      clock = this.coverClock();
+    } catch {
+      /* 存档还没读好：外屏先不显示时间 */
+    }
+    const face = coverFace({ ...clock, unread, pending, ringing: this.collapsed.ringing, flash: this.coverFlash, music: this.coverMusic, ...(st.kind === 'busy' ? { busy: st.text } : {}) });
     this.badge.textContent = face.badge;
     this.badge.classList.toggle('sp-hidden', !face.badge);
     this.pendEl.textContent = face.pend;
     this.pendEl.classList.toggle('sp-hidden', !face.pend);
-    this.launcher.dataset.tone = face.tone;
-    this.launcher.title = face.title;
-    this.launcher.setAttribute('aria-label', face.title.includes('\n') ? `打开 SillyPhone Duo：${face.title.split('\n')[0]}` : '打开 SillyPhone Duo');
+    // 外屏：只在内容变了时才改字（每 20 秒刷新时间，别的时候不动）
+    const cv = this.cover;
+    if (cv.big.textContent !== face.big) cv.big.textContent = face.big;
+    if (cv.small.textContent !== face.small) cv.small.textContent = face.small;
+    if (cv.glyph.textContent !== face.glyph) cv.glyph.textContent = face.glyph;
+    if (this.launcher.dataset.mode !== face.mode) {
+      this.launcher.dataset.mode = face.mode;
+      // 换成“刚来的消息”时外屏亮一下
+      if (face.mode === 'flash') (cv.screen.classList.remove('sp-fold-lit'), void cv.screen.offsetWidth, cv.screen.classList.add('sp-fold-lit'));
+    }
+    this.launcher.dataset.playing = face.playing ? '1' : '0';
+    this.launcher.dataset.tone = face.mode === 'ring' ? 'ring' : face.mode === 'busy' ? 'busy' : 'idle';
+    const title = coverTitle(face);
+    this.launcher.title = title;
+    this.launcher.setAttribute('aria-label', title.includes('\n') ? `打开 SillyPhone Duo：${title.split('\n')[0]}` : '打开 SillyPhone Duo');
+  }
+
+  /** 收起时来了消息：外屏亮一下，显示是谁、一行预览（6 秒后回到平常） */
+  flashCover(who: string, text: string, app?: string): void {
+    this.coverFlash = { who, text, ...(app ? { app } : {}), until: Date.now() + 6000 };
+    clearTimeout(this.coverFlashTimer);
+    this.coverFlashTimer = setTimeout(() => this.refreshLauncher(), 6050);
+    this.refreshLauncher();
+  }
+
+  /** 正在放的歌变了（index.ts 听播放器）：外屏显示歌名、音浪 */
+  setCoverMusic(m: CoverInput['music']): void {
+    const same = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
+    this.coverMusic = m ?? null;
+    if (!same) this.refreshLauncher();
   }
 
   /** 收起时的横幅正在显示（别的横幅别盖掉它） */
@@ -1608,6 +1686,8 @@ export class Phone {
     } else if (this.locked) {
       this.lock(); // 刷新锁屏上的通知
     }
+    // 合上的小折叠屏（3.7）：外屏亮一下。待确认不用亮（黄色数字一直挂着，外屏小字也写着）
+    if (!this.visible && appName !== '待确认') this.flashCover(title, text, appName);
     if (this.decor) this.lock();
   }
 
@@ -1673,7 +1753,7 @@ export class Phone {
     if (kind === 'lock') return this.lock();
     if (kind === 'decor') {
       this.hide();
-      if (!this.decor) this.toast('收起后只显示小图标（可以在“收起后”里改成摆件）');
+      if (!this.decor) this.toast('收起后是一部合上的小折叠屏（可以在“收起后”里改成摆件）');
       setTimeout(() => {
         if (!this.visible) {
           this.show();

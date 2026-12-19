@@ -55,3 +55,12 @@ test('别的浮动按钮：固定在屏幕上、小小一块、看得见', () =>
   assert.equal(looksLikeFloatingButton({ x: 0, y: 0, w: 48, h: 48 }, { ...st, display: 'none' }), false);
   assert.equal(looksLikeFloatingButton({ x: 0, y: 0, w: 48, h: 48 }, { ...st, opacity: '0' }), false);
 });
+
+test('合上的小折叠屏是竖长条（3.7）：按宽高算，躲开输入栏时整条都在输入栏上面、不出屏幕', () => {
+  const size = { w: 56, h: 88 };
+  const bar: Box = { x: 0, y: 820, w: 1400, h: 80 };
+  const r = launcherSpot({ x: 1300, y: 800 }, size, { w: 1400, h: 900 }, [bar]);
+  assert.ok(r.y + size.h <= bar.y, JSON.stringify(r));
+  const edge = launcherSpot({ x: 1390, y: 890 }, size, { w: 1400, h: 900 }, []);
+  assert.ok(edge.x + size.w <= 1400 - 8 && edge.y + size.h <= 900 - 8, JSON.stringify(edge));
+});

@@ -6642,22 +6642,6 @@ function pendingLine(spots) {
   const what = first.kind === "conv" ? `正文里你好像回了${first.title} ${first.n} 句` : first.kind === "moments" ? `正文里你好像发了 ${first.n} 条朋友圈或评论` : `正文里写到你花了 ${first.n} 笔钱`;
   return spots.length > 1 ? `${what}，还有 ${spots.length - 1} 处，点开确认要不要记进手机` : `${what}，点开确认要不要记进手机`;
 }
-var BASE_TITLE = "SillyPhone Duo · 特蕾莎小手机（Alt+P）";
-var count = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
-function launcherFace(i) {
-  const bits = [];
-  if (i.ringing) bits.push(`${i.ringing.name}${i.ringing.video ? "邀请你视频通话" : "来电"}`);
-  if (i.pending) bits.push(`${i.pending} 条待确认（点黄色标记直接去确认）`);
-  if (i.unread) bits.push(`${i.unread} 条未读`);
-  if (i.busy) bits.push(i.busy);
-  return {
-    badge: count(i.unread),
-    pend: count(i.pending),
-    tone: i.ringing ? "ring" : i.busy ? "busy" : "idle",
-    title: bits.length ? `${bits.join(" · ")}
-${BASE_TITLE}` : BASE_TITLE
-  };
-}
 function pendingNudge(prev, spots) {
   const total = pendingTotal(spots);
   if (total <= prev || !total) return null;
@@ -6997,6 +6981,7 @@ var DEFAULT_SETTINGS = {
   decorPos: null,
   decorScale: 0.32,
   launcherPos: null,
+  coverSize: "small",
   recentColors: [],
   convBgs: {},
   scale: 0,
@@ -9612,31 +9597,78 @@ function unreadableCount(samples, min = MIN_CONTRAST) {
   return n;
 }
 
+// src/core/cover.ts
+var count = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
+function clip(text, n) {
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  return chars.length > n ? `${chars.slice(0, Math.max(1, n - 1)).join("")}…` : chars.join("");
+}
+function initial(name) {
+  const first = Array.from(name.trim().replace(/^[\s「『“"'(（\[【@#]+/, ""))[0] ?? "";
+  return /[a-z]/.test(first) ? first.toUpperCase() : first;
+}
+function coverFace(i) {
+  const corner = { badge: count(i.unread), pend: count(i.pending) };
+  if (i.ringing) {
+    return { mode: "ring", big: clip(i.ringing.name, 6), small: i.ringing.video ? "视频通话" : "来电", glyph: initial(i.ringing.name), playing: false, ...corner };
+  }
+  if (i.flash && (i.flash.who || i.flash.text)) {
+    return { mode: "flash", big: clip(i.flash.who || i.flash.app || "新消息", 6), small: clip(i.flash.text, 14), glyph: initial(i.flash.who || i.flash.app || "消"), playing: false, ...corner };
+  }
+  if (i.busy) {
+    return { mode: "busy", big: i.time, small: clip(i.busy.replace(/^正在/, "").replace(/[…\.]+$/, ""), 10) || "更新中", glyph: "", playing: false, ...corner };
+  }
+  if (i.music && i.music.title) {
+    return { mode: "music", big: clip(i.music.title, /^[\x00-\x7f]*$/.test(i.music.title) ? 14 : 8), small: clip(i.music.artist || (i.music.playing ? "正在播放" : "已暂停"), 10), glyph: "", playing: i.music.playing, ...corner };
+  }
+  const extra = i.pending ? `${count(i.pending)} 条待确认` : i.unread ? `${count(i.unread)} 条未读` : "";
+  return { mode: "idle", big: i.time, small: extra || clip(i.date ?? "", 10), glyph: "", playing: false, ...corner };
+}
+function coverTitle(f) {
+  const base2 = "SillyPhone Duo · 特蕾莎小手机（Alt+P）";
+  const bits = [];
+  if (f.mode === "ring") bits.push(`${f.big}${f.small === "视频通话" ? "邀请你视频通话" : "来电"}`);
+  else if (f.mode === "flash") bits.push(`${f.big}：${f.small}`);
+  else if (f.mode === "busy") bits.push(`正在${f.small}`);
+  else if (f.mode === "music") bits.push(`${f.playing ? "正在播放" : "已暂停"}：${f.big}`);
+  if (f.pend) bits.push(`${f.pend} 条待确认（点黄色标记直接去确认）`);
+  if (f.badge) bits.push(`${f.badge} 条未读`);
+  return bits.length ? `${bits.join(" · ")}
+${base2}` : base2;
+}
+function coverSize(size, mobile) {
+  if (mobile) return size === "large" ? { w: 56, h: 82 } : { w: 48, h: 70 };
+  return size === "large" ? { w: 74, h: 108 } : { w: 58, h: 86 };
+}
+
 // src/core/launcher-spot.ts
 var GAP = 6;
 function hit(a, b, gap = GAP) {
   return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 }
+var dims = (s) => typeof s === "number" ? { w: s, h: s } : s;
 function clampTo(v, size, margin, p) {
   const left2 = v.left ?? 0;
   const top = v.top ?? 0;
-  const maxX = Math.max(left2 + margin, left2 + v.w - size - margin);
-  const maxY = Math.max(top + margin, top + v.h - size - margin);
+  const { w, h: h2 } = dims(size);
+  const maxX = Math.max(left2 + margin, left2 + v.w - w - margin);
+  const maxY = Math.max(top + margin, top + v.h - h2 - margin);
   return { x: Math.min(maxX, Math.max(left2 + margin, p.x)), y: Math.min(maxY, Math.max(top + margin, p.y)) };
 }
 function launcherSpot(want, size, view, avoid, margin = 8) {
   const base2 = clampTo(view, size, margin, want);
-  const free = (p) => !avoid.some((b) => hit({ x: p.x, y: p.y, w: size, h: size }, b));
+  const { w: sw, h: sh } = dims(size);
+  const free = (p) => !avoid.some((b) => hit({ x: p.x, y: p.y, w: sw, h: sh }, b));
   if (free(base2)) return { ...base2, moved: base2.x !== want.x || base2.y !== want.y };
   const tries = [];
   for (const b of avoid) {
-    tries.push({ x: base2.x, y: b.y - size - GAP - 1 }, { x: base2.x, y: b.y + b.h + GAP + 1 }, { x: b.x - size - GAP - 1, y: base2.y }, { x: b.x + b.w + GAP + 1, y: base2.y });
+    tries.push({ x: base2.x, y: b.y - sh - GAP - 1 }, { x: base2.x, y: b.y + b.h + GAP + 1 }, { x: b.x - sw - GAP - 1, y: base2.y }, { x: b.x + b.w + GAP + 1, y: base2.y });
   }
   const cands = tries.map((p) => clampTo(view, size, margin, p)).filter(free).map((p) => ({ p, d: Math.hypot(p.x - base2.x, p.y - base2.y) })).sort((a, b) => a.d - b.d);
   if (!cands.length) {
     for (const t of tries.map((p) => clampTo(view, size, margin, p))) {
       for (const b of avoid) {
-        for (const p of [{ x: t.x, y: b.y - size - GAP - 1 }, { x: b.x - size - GAP - 1, y: t.y }]) {
+        for (const p of [{ x: t.x, y: b.y - sh - GAP - 1 }, { x: b.x - sw - GAP - 1, y: t.y }]) {
           const c = clampTo(view, size, margin, p);
           if (free(c)) cands.push({ p: c, d: Math.hypot(c.x - base2.x, c.y - base2.y) });
         }
@@ -10033,7 +10065,22 @@ var Phone = class {
     }
     this.badge = h("span", { class: "sp-badge" });
     this.pendEl = h("span", { class: "sp-pend sp-hidden", title: "有待确认的事，点这里直接去确认" });
-    this.launcher = h("button", { id: "stphone-launcher", class: "stphone", title: "SillyPhone Duo · 特蕾莎小手机（Alt+P）", "aria-label": "打开 SillyPhone Duo" }, h("span", { class: "sp-launcher-icon" }, h("i")), this.badge, this.pendEl);
+    const cv = {
+      screen: h("span", { class: "sp-fold-screen" }),
+      glyph: h("span", { class: "sp-fold-glyph" }),
+      big: h("span", { class: "sp-fold-big" }),
+      small: h("span", { class: "sp-fold-small" })
+    };
+    cv.screen.append(h("span", { class: "sp-fold-cam" }), cv.glyph, cv.big, cv.small, h("span", { class: "sp-fold-wave", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i"), h("i")));
+    this.cover = cv;
+    for (const ev of ["animationend", "animationcancel"]) cv.screen.addEventListener(ev, (e) => e.animationName === "sp-fold-lit" && cv.screen.classList.remove("sp-fold-lit"));
+    this.launcher = h(
+      "button",
+      { id: "stphone-launcher", class: "stphone sp-fold", title: "SillyPhone Duo · 特蕾莎小手机（Alt+P）", "aria-label": "打开 SillyPhone Duo" },
+      h("span", { class: "sp-fold-body" }, h("span", { class: "sp-fold-hinge" }), cv.screen),
+      this.badge,
+      this.pendEl
+    );
     this.outerBanner = h("button", { id: "stphone-banner", class: "stphone sp-hidden" });
     const NS2 = "http://www.w3.org/2000/svg";
     const defs = document.createElementNS(NS2, "svg");
@@ -10134,6 +10181,15 @@ var Phone = class {
   collapsed = { pending: [], ringing: null };
   /** 点小图标上的黄色标记：打开手机，直接去第一处待确认 */
   onPendingOpen = null;
+  /** 合上的小折叠屏（3.7）的外屏：时间（剧情时间，index.ts 提供）、刚来的消息、正在放的歌 */
+  coverClock = () => {
+    const d = /* @__PURE__ */ new Date();
+    return { time: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, date: `${d.getMonth() + 1}月${d.getDate()}日` };
+  };
+  coverFlash = null;
+  coverFlashTimer;
+  coverMusic = null;
+  cover;
   /** 正在运行的 App（含主屏幕），按打开顺序 */
   tasks = /* @__PURE__ */ new Map();
   mainPane;
@@ -11016,6 +11072,10 @@ var Phone = class {
   }
   // ---------- 收起时的小按钮 ----------
   setupLauncher() {
+    const tick = setInterval(() => {
+      if (!this.launcher.classList.contains("sp-hidden")) this.refreshLauncher();
+    }, 2e4);
+    this.cleanups.push(() => clearInterval(tick));
     let start2 = null;
     this.launcher.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -11044,13 +11104,22 @@ var Phone = class {
       else this.toggle();
     });
   }
+  /** 合上的小折叠屏多大（手机上小一点） */
+  get coverDims() {
+    return coverSize(this.settings.coverSize ?? "small", this.mobile);
+  }
   clampLauncher(x, y) {
-    return { x: clamp(x, MARGIN, window.innerWidth - 46 - MARGIN), y: clamp(y, MARGIN, window.innerHeight - 46 - MARGIN) };
+    const { w, h: ht } = this.coverDims;
+    return { x: clamp(x, MARGIN, window.innerWidth - w - MARGIN), y: clamp(y, MARGIN, window.innerHeight - ht - MARGIN) };
   }
   placeLauncher() {
-    const p = this.settings.launcherPos ?? { x: window.innerWidth - 46 - 20, y: window.innerHeight - 46 - 120 };
+    const d = this.coverDims;
+    this.launcher.style.width = `${d.w}px`;
+    this.launcher.style.height = `${d.h}px`;
+    this.launcher.style.setProperty("--sp-cs", String(Math.round(d.w / 58 * 100) / 100));
+    const p = this.settings.launcherPos ?? { x: window.innerWidth - d.w - 20, y: window.innerHeight - d.h - 120 };
     const c = this.clampLauncher(p.x, p.y);
-    const spot = this.dragLauncher || this.launcher.classList.contains("sp-hidden") ? c : launcherSpot(c, 46, (({ w, h: h2, x, y }) => ({ w, h: h2, left: x, top: y }))(viewport()), launcherAvoid(), MARGIN);
+    const spot = this.dragLauncher || this.launcher.classList.contains("sp-hidden") ? c : launcherSpot(c, d, (({ w, h: h2, x, y }) => ({ w, h: h2, left: x, top: y }))(viewport()), launcherAvoid(), MARGIN);
     this.launcher.style.left = `${spot.x}px`;
     this.launcher.style.top = `${spot.y}px`;
   }
@@ -11059,16 +11128,46 @@ var Phone = class {
     const wasHidden = this.launcher.classList.contains("sp-hidden");
     this.launcher.classList.toggle("sp-hidden", this.visible || this.decor);
     if (wasHidden && !this.launcher.classList.contains("sp-hidden")) this.placeLauncher();
+    if (this.launcher.classList.contains("sp-hidden")) this.cover.screen.classList.remove("sp-fold-lit");
     const pending = this.collapsed.pending.reduce((n, x) => n + x.n, 0);
     const st = this.app.status;
-    const face2 = launcherFace({ unread, pending, ringing: this.collapsed.ringing, ...st.kind === "busy" ? { busy: st.text } : {} });
+    if (this.coverFlash && this.coverFlash.until <= Date.now()) this.coverFlash = null;
+    let clock = { time: "", date: "" };
+    try {
+      clock = this.coverClock();
+    } catch {
+    }
+    const face2 = coverFace({ ...clock, unread, pending, ringing: this.collapsed.ringing, flash: this.coverFlash, music: this.coverMusic, ...st.kind === "busy" ? { busy: st.text } : {} });
     this.badge.textContent = face2.badge;
     this.badge.classList.toggle("sp-hidden", !face2.badge);
     this.pendEl.textContent = face2.pend;
     this.pendEl.classList.toggle("sp-hidden", !face2.pend);
-    this.launcher.dataset.tone = face2.tone;
-    this.launcher.title = face2.title;
-    this.launcher.setAttribute("aria-label", face2.title.includes("\n") ? `打开 SillyPhone Duo：${face2.title.split("\n")[0]}` : "打开 SillyPhone Duo");
+    const cv = this.cover;
+    if (cv.big.textContent !== face2.big) cv.big.textContent = face2.big;
+    if (cv.small.textContent !== face2.small) cv.small.textContent = face2.small;
+    if (cv.glyph.textContent !== face2.glyph) cv.glyph.textContent = face2.glyph;
+    if (this.launcher.dataset.mode !== face2.mode) {
+      this.launcher.dataset.mode = face2.mode;
+      if (face2.mode === "flash") cv.screen.classList.remove("sp-fold-lit"), void cv.screen.offsetWidth, cv.screen.classList.add("sp-fold-lit");
+    }
+    this.launcher.dataset.playing = face2.playing ? "1" : "0";
+    this.launcher.dataset.tone = face2.mode === "ring" ? "ring" : face2.mode === "busy" ? "busy" : "idle";
+    const title = coverTitle(face2);
+    this.launcher.title = title;
+    this.launcher.setAttribute("aria-label", title.includes("\n") ? `打开 SillyPhone Duo：${title.split("\n")[0]}` : "打开 SillyPhone Duo");
+  }
+  /** 收起时来了消息：外屏亮一下，显示是谁、一行预览（6 秒后回到平常） */
+  flashCover(who3, text, app) {
+    this.coverFlash = { who: who3, text, ...app ? { app } : {}, until: Date.now() + 6e3 };
+    clearTimeout(this.coverFlashTimer);
+    this.coverFlashTimer = setTimeout(() => this.refreshLauncher(), 6050);
+    this.refreshLauncher();
+  }
+  /** 正在放的歌变了（index.ts 听播放器）：外屏显示歌名、音浪 */
+  setCoverMusic(m) {
+    const same2 = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
+    this.coverMusic = m ?? null;
+    if (!same2) this.refreshLauncher();
   }
   /** 收起时的横幅正在显示（别的横幅别盖掉它） */
   get outerBannerOn() {
@@ -11140,6 +11239,7 @@ var Phone = class {
     } else if (this.locked) {
       this.lock();
     }
+    if (!this.visible && appName2 !== "待确认") this.flashCover(title, text, appName2);
     if (this.decor) this.lock();
   }
   // ---------- 视图 ----------
@@ -11199,7 +11299,7 @@ var Phone = class {
     if (kind === "lock") return this.lock();
     if (kind === "decor") {
       this.hide();
-      if (!this.decor) this.toast("收起后只显示小图标（可以在“收起后”里改成摆件）");
+      if (!this.decor) this.toast("收起后是一部合上的小折叠屏（可以在“收起后”里改成摆件）");
       setTimeout(() => {
         if (!this.visible) {
           this.show();
@@ -12064,7 +12164,7 @@ function paintInline(textEl, lines, isUser, align) {
 
 // src/core/story-cards.ts
 var STORY_CARD_TYPES = ["sq.post", "sq.trend", "sq.dm", "moment.comment", "call.log", "mail.send", "calendar.add", "game.result", "dating.story"];
-var clip = (s, n) => Array.from(s).length > n ? `${Array.from(s).slice(0, n).join("")}…` : s;
+var clip2 = (s, n) => Array.from(s).length > n ? `${Array.from(s).slice(0, n).join("")}…` : s;
 var CALL_RESULT = { done: "已接通", missed: "未接", declined: "被挂断", cancelled: "已取消", unreachable: "打不通" };
 function storyCardEvents(a, view, anchor) {
   const revoked = idSet(a.revokedEvents);
@@ -12144,7 +12244,7 @@ function storyCards(a, view, anchor, sq) {
         if (!m || !text) break;
         let c = comCards.get(m.id);
         if (!c) {
-          c = { kind: "moment.comment", ids: [], owner: displayName(a, m.actor), post: clip(m.text, 40), lines: [], match: [] };
+          c = { kind: "moment.comment", ids: [], owner: displayName(a, m.actor), post: clip2(m.text, 40), lines: [], match: [] };
           comCards.set(m.id, c);
           out.push(c);
         }
@@ -12176,7 +12276,7 @@ function storyCards(a, view, anchor, sq) {
         const from = e.actor === "user" ? displayName(a, "user") : ext?.name ? String(ext.name) : displayName(a, e.actor);
         const to = String(p.to ?? "") === "user" ? displayName(a, "user") : ext?.name && e.actor === "user" ? String(ext.name) : displayName(a, String(p.to ?? ""));
         const body = String(p.text ?? "");
-        out.push({ kind: "mail", ids: [e.id], from, to, subject: String(p.subject ?? ""), excerpt: clip(body.replace(/\s+/g, " ").trim(), 60), match: [body, String(p.subject ?? "")].filter(Boolean) });
+        out.push({ kind: "mail", ids: [e.id], from, to, subject: String(p.subject ?? ""), excerpt: clip2(body.replace(/\s+/g, " ").trim(), 60), match: [body, String(p.subject ?? "")].filter(Boolean) });
         break;
       }
       case "calendar.add": {
@@ -13838,12 +13938,12 @@ function buildSettings(phone, scope, page) {
               select(
                 [
                   { label: "缩小成摆件", value: "decor" },
-                  { label: "只留小图标", value: "icon" }
+                  { label: "合上的小折叠屏", value: "icon" }
                 ],
                 () => s.idle,
                 (v) => (s.idle = v, refresh())
               ),
-              "摆件：收起后手机缩小显示锁屏，带壳和挂饰，可以拖动，点一下打开"
+              "摆件：收起后手机缩小显示锁屏，带壳和挂饰。合上的小折叠屏：外屏显示时间、未读、来电和正在放的歌。都可以拖动，点一下打开"
             ),
             ...s.idle === "decor" ? [row("摆件显示背面", toggle(() => s.decorBack, (v) => s.decorBack = v), "收起时露出手机背面和公仔壳，点一下翻过来打开")] : [],
             ...s.idle === "decor" ? [row("摆件大小", slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), (v) => s.decorScale = v / 100, "%"), "收起时也可以拖摆件右下角的小角")] : [],
@@ -21867,11 +21967,11 @@ var TABS3 = [
   { id: "discover", name: "发现", glyph: "moments" },
   { id: "me", name: "我", glyph: "me" }
 ];
-function messagesApp(initial) {
+function messagesApp(initial2) {
   return (phone) => {
     const pane = phone.creating;
     const wide = pane.width >= WIDE;
-    let tab = initial;
+    let tab = initial2;
     let detail = null;
     const body = h("div", { class: "sp-master-body" });
     const title = h("div", { class: "sp-nav-title" });
@@ -23673,11 +23773,11 @@ function chatLineProposals(a, chat, lines, names2) {
 var CommitError = class extends Error {
 };
 var Store = class {
-  constructor(chatKey2, initial, persister, chat) {
+  constructor(chatKey2, initial2, persister, chat) {
     this.chatKey = chatKey2;
     this.persister = persister;
     this.chat = chat;
-    this.current = initial;
+    this.current = initial2;
   }
   chatKey;
   persister;
@@ -26245,6 +26345,13 @@ function init() {
   };
   loadCatalog();
   const offCatalog = onMusic(loadCatalog);
+  const offCover = onMusic(() => phone.setCoverMusic(player.current ? { title: player.current.title, artist: player.current.artist, playing: player.playing } : null));
+  phone.coverClock = () => {
+    const s = app.state;
+    const t = s ? storyNow(s, app.chat()) : null;
+    const p = parts(t ? t.minutes : realMinutes());
+    return { time: timeStr(p), date: t?.label || `${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}` };
+  };
   const syncTime = () => {
     const s = app.state;
     const t = s ? storyNow(s, app.chat()) : null;
@@ -26343,6 +26450,7 @@ function init() {
       offCalls();
       offMusic();
       offCatalog();
+      offCover();
       window.removeEventListener("error", onErr);
       window.removeEventListener("unhandledrejection", onRej);
       offMem();

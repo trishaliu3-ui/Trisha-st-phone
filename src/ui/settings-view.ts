@@ -1036,12 +1036,12 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
           select(
             [
               { label: '缩小成摆件', value: 'decor' as const },
-              { label: '只留小图标', value: 'icon' as const },
+              { label: '合上的小折叠屏', value: 'icon' as const },
             ],
             () => s.idle,
             v => ((s.idle = v), refresh()),
           ),
-          '摆件：收起后手机缩小显示锁屏，带壳和挂饰，可以拖动，点一下打开',
+          '摆件：收起后手机缩小显示锁屏，带壳和挂饰。合上的小折叠屏：外屏显示时间、未读、来电和正在放的歌。都可以拖动，点一下打开',
         ),
         ...(s.idle === 'decor' ? [row('摆件显示背面', toggle(() => s.decorBack, v => (s.decorBack = v)), '收起时露出手机背面和公仔壳，点一下翻过来打开')] : []),
         ...(s.idle === 'decor' ? [row('摆件大小', slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), v => (s.decorScale = v / 100), '%'), '收起时也可以拖摆件右下角的小角')] : []),

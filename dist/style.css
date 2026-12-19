@@ -1423,30 +1423,16 @@
 #stphone-launcher {
   position: fixed;
   z-index: 3499;
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 86px;
+  padding: 0;
   border: 0;
-  border-radius: 26px;
-  background:
-    linear-gradient(
-      160deg,
-      #6fd3ff,
-      #3a7bff);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  background: transparent;
   cursor: pointer;
   touch-action: none;
 }
 #stphone-launcher.sp-hidden {
   display: none;
-}
-#stphone-launcher .sp-launcher-icon {
-  position: absolute;
-  left: 18px;
-  top: 13px;
-  width: 16px;
-  height: 26px;
-  border: 2.5px solid #fff;
-  border-radius: 5px;
 }
 #stphone-launcher .sp-badge {
   position: absolute;
@@ -4126,57 +4112,295 @@
   background: rgba(28, 28, 30, 0.6);
 }
 #stphone-launcher {
-  width: 46px;
-  height: 46px;
-  border-radius: 15px;
-  background: rgba(255, 253, 250, 0.86);
-  backdrop-filter: blur(14px) saturate(1.3);
-  box-shadow:
-    0 10px 24px -6px rgba(40, 30, 20, 0.28),
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    inset 0 0 0 0.5px rgba(60, 50, 40, 0.14);
+  --sp-cs: 1;
+  --sp-fold-shell: #f6f2ec;
+  --sp-fold-edge: rgba(60, 50, 40, 0.18);
+  --sp-fold-hinge:
+    linear-gradient(
+      90deg,
+      #cfc8bd,
+      #f3efe8 45%,
+      #bdb5a8);
+  --sp-fold-glass:
+    linear-gradient(
+      165deg,
+      #1b1e26,
+      #0b0c10 70%);
   color: #3d4b5c;
-  transition: transform 0.15s, box-shadow 0.15s;
+  border-radius: calc(13px * var(--sp-cs));
+  filter: drop-shadow(0 8px 14px rgba(40, 30, 20, 0.28)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.12));
+  transition: transform 0.15s;
 }
 #stphone-launcher:hover {
   transform: translateY(-1px);
-  box-shadow:
-    0 14px 28px -8px rgba(40, 30, 20, 0.32),
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    inset 0 0 0 0.5px rgba(60, 50, 40, 0.18);
 }
-#stphone-launcher .sp-launcher-icon {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 15px;
-  height: 24px;
-  margin: -12px 0 0 -7.5px;
-  border: 1.6px solid currentColor;
-  border-radius: 4.5px;
+#stphone-launcher:focus-visible {
+  outline: 2px solid var(--sp-accent, #3a7bff);
+  outline-offset: 3px;
 }
-#stphone-launcher .sp-launcher-icon i {
+#stphone-launcher .sp-fold-body {
   position: absolute;
-  left: 50%;
-  top: 2.5px;
-  width: 5px;
-  height: 1.6px;
-  margin-left: -2.5px;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      150deg,
+      rgba(255, 255, 255, 0.55),
+      rgba(255, 255, 255, 0) 40%),
+    var(--sp-fold-shell);
+  box-shadow: inset 0 0 0 0.6px var(--sp-fold-edge), inset -1px -1.5px 0 rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+#stphone-launcher .sp-fold-hinge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(6px * var(--sp-cs));
+  background: var(--sp-fold-hinge);
+  box-shadow: inset -0.6px 0 0 rgba(0, 0, 0, 0.15);
+}
+#stphone-launcher .sp-fold-hinge::before,
+#stphone-launcher .sp-fold-hinge::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0.6px;
+  background: rgba(0, 0, 0, 0.12);
+  top: 22%;
+}
+#stphone-launcher .sp-fold-hinge::after {
+  top: auto;
+  bottom: 22%;
+}
+#stphone-launcher .sp-fold-screen {
+  position: absolute;
+  left: calc(9px * var(--sp-cs));
+  right: calc(3.5px * var(--sp-cs));
+  top: calc(3.5px * var(--sp-cs));
+  bottom: calc(3.5px * var(--sp-cs));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(2px * var(--sp-cs));
+  padding: 0 calc(3px * var(--sp-cs));
+  border-radius: calc(10px * var(--sp-cs));
+  background: var(--sp-fold-glass);
+  color: #f4f5f7;
+  font-family:
+    -apple-system,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.6px rgba(255, 255, 255, 0.08);
+}
+#stphone-launcher .sp-fold-screen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.1),
+      rgba(255, 255, 255, 0) 38%);
+  pointer-events: none;
+}
+#stphone-launcher .sp-fold-cam {
+  position: absolute;
+  top: calc(4px * var(--sp-cs));
+  right: calc(5px * var(--sp-cs));
+  width: calc(4.5px * var(--sp-cs));
+  height: calc(4.5px * var(--sp-cs));
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle at 35% 35%,
+      #3a4152,
+      #050608 70%);
+  box-shadow: 0 0 0 0.6px rgba(255, 255, 255, 0.12);
+}
+#stphone-launcher .sp-fold-big {
+  max-width: 100%;
+  font-weight: 600;
+  font-size: calc(13px * var(--sp-cs));
+  line-height: 1.1;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stphone-launcher .sp-fold-small {
+  max-width: 100%;
+  font-size: calc(8px * var(--sp-cs));
+  line-height: 1.25;
+  opacity: 0.7;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+#stphone-launcher .sp-fold-small:empty {
+  display: none;
+}
+#stphone-launcher .sp-fold-glyph {
+  display: none;
+  place-items: center;
+  width: calc(22px * var(--sp-cs));
+  height: calc(22px * var(--sp-cs));
+  border-radius: 50%;
+  background: var(--sp-accent, #3a7bff);
+  color: #fff;
+  font-weight: 600;
+  font-size: calc(11px * var(--sp-cs));
+}
+#stphone-launcher .sp-fold-wave {
+  display: none;
+  align-items: flex-end;
+  gap: calc(1.6px * var(--sp-cs));
+  height: calc(11px * var(--sp-cs));
+  margin-bottom: calc(1px * var(--sp-cs));
+}
+#stphone-launcher .sp-fold-wave i {
+  width: calc(2px * var(--sp-cs));
+  height: 35%;
   border-radius: 1px;
-  background: currentColor;
+  background: var(--sp-accent, #6fd3ff);
+}
+#stphone-launcher[data-mode=ring] .sp-fold-glyph,
+#stphone-launcher[data-mode=flash] .sp-fold-glyph {
+  display: grid;
+}
+#stphone-launcher[data-mode=ring] .sp-fold-glyph {
+  background: #34c759;
+}
+#stphone-launcher[data-mode=ring] .sp-fold-big,
+#stphone-launcher[data-mode=flash] .sp-fold-big,
+#stphone-launcher[data-mode=music] .sp-fold-big {
+  font-size: calc(10.5px * var(--sp-cs));
+  line-height: 1.2;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+#stphone-launcher[data-mode=ring] .sp-fold-small,
+#stphone-launcher[data-mode=flash] .sp-fold-small,
+#stphone-launcher[data-mode=music] .sp-fold-small {
+  -webkit-line-clamp: 1;
+}
+#stphone-launcher[data-mode=ring] .sp-fold-screen {
+  background:
+    linear-gradient(
+      165deg,
+      #12351f,
+      #0a140e 75%);
+}
+#stphone-launcher[data-mode=ring] .sp-fold-small {
+  color: #6ee59a;
+  opacity: 1;
+}
+#stphone-launcher .sp-fold-screen.sp-fold-lit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1.5px var(--sp-accent, #6fd3ff), inset 0 0 14px rgba(111, 211, 255, 0.35);
+  animation: sp-fold-lit 1.6s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes sp-fold-lit {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+#stphone-launcher[data-mode=music] .sp-fold-wave {
+  display: flex;
+}
+#stphone-launcher[data-mode=music][data-playing="1"] .sp-fold-wave i {
+  animation: sp-fold-wave 0.9s ease-in-out infinite alternate;
+}
+#stphone-launcher[data-mode=music][data-playing="1"] .sp-fold-wave i:nth-child(2) {
+  animation-delay: -0.3s;
+  animation-duration: 0.7s;
+}
+#stphone-launcher[data-mode=music][data-playing="1"] .sp-fold-wave i:nth-child(3) {
+  animation-delay: -0.55s;
+  animation-duration: 1.05s;
+}
+#stphone-launcher[data-mode=music][data-playing="1"] .sp-fold-wave i:nth-child(4) {
+  animation-delay: -0.15s;
+  animation-duration: 0.8s;
+}
+#stphone-launcher[data-mode=music][data-playing="1"] .sp-fold-wave i:nth-child(5) {
+  animation-delay: -0.4s;
+  animation-duration: 0.95s;
+}
+@keyframes sp-fold-wave {
+  from {
+    height: 20%;
+  }
+  to {
+    height: 100%;
+  }
+}
+#stphone-launcher[data-mode=busy] .sp-fold-screen::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: calc(5px * var(--sp-cs));
+  width: 40%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sp-accent, #6fd3ff);
+  animation: sp-fold-busy 1.3s ease-in-out infinite alternate;
+}
+@keyframes sp-fold-busy {
+  from {
+    transform: translateX(10%);
+  }
+  to {
+    transform: translateX(140%);
+  }
 }
 #stphone-launcher[data-family=morandi] {
-  background: rgba(247, 244, 239, 0.88);
+  --sp-fold-shell: #eef0ea;
   color: #7f8c7a;
+  --sp-fold-hinge:
+    linear-gradient(
+      90deg,
+      #c4cabf,
+      #eef1ea 45%,
+      #b3baae);
 }
 #stphone-launcher[data-family=noir] {
-  background: rgba(20, 20, 22, 0.9);
+  --sp-fold-shell: #18181b;
+  --sp-fold-edge: rgba(200, 168, 107, 0.55);
+  --sp-fold-hinge:
+    linear-gradient(
+      90deg,
+      #8c7444,
+      #e0c690 45%,
+      #7a6439);
   color: #c8a86b;
-  box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.5), inset 0 0 0 0.6px rgba(200, 168, 107, 0.55);
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5));
 }
 #stphone-launcher .sp-badge {
-  top: -5px;
-  right: -5px;
+  top: -6px;
+  right: -6px;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -4187,6 +4411,15 @@
     "PingFang SC",
     sans-serif;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  #stphone-launcher .sp-fold-wave i,
+  #stphone-launcher .sp-fold-screen::after {
+    animation: none !important;
+  }
+  #stphone-launcher[data-mode=music][data-playing="1"] .sp-fold-wave i {
+    height: 70%;
+  }
 }
 #stphone-root .sp-cell-ic {
   display: grid;
@@ -5218,8 +5451,8 @@
 }
 #stphone-launcher .sp-pend {
   position: absolute;
-  top: -5px;
-  left: -5px;
+  top: -6px;
+  left: -6px;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -5243,27 +5476,15 @@
   display: none;
 }
 #stphone-launcher[data-tone=ring] {
-  background: #34c759;
-  color: #fff;
   animation: sp-launch-ring 1s ease-in-out infinite;
 }
 #stphone-launcher[data-tone=ring]::before {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: 19px;
+  border-radius: calc(16px * var(--sp-cs, 1));
   border: 2px solid #34c759;
   animation: sp-launch-wave 1.2s ease-out infinite;
-  pointer-events: none;
-}
-#stphone-launcher[data-tone=busy]::before {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border-radius: 18px;
-  border: 2px solid transparent;
-  border-top-color: var(--sp-accent, #3a7bff);
-  animation: sp-launch-spin 1s linear infinite;
   pointer-events: none;
 }
 @keyframes sp-launch-ring {
@@ -5297,8 +5518,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #stphone-launcher[data-tone=ring],
-  #stphone-launcher[data-tone=ring]::before,
-  #stphone-launcher[data-tone=busy]::before {
+  #stphone-launcher[data-tone=ring]::before {
     animation: none;
   }
 }

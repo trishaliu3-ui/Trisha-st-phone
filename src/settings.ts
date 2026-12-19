@@ -146,11 +146,13 @@ export interface Settings {
   /** 来电时响铃（3.6） */
   ringtone: boolean;
   pos: { x: number; y: number } | null;
-  /** 收起后：decor = 缩小成锁屏摆件；icon = 小图标 */
+  /** 收起后：decor = 缩小成锁屏摆件；icon = 合上的小折叠屏（3.7，原来是小图标） */
   idle: 'decor' | 'icon';
   decorPos: { x: number; y: number } | null;
   decorScale: number;
   launcherPos: { x: number; y: number } | null;
+  /** 合上的小折叠屏（收起后，3.7）的大小 */
+  coverSize: 'small' | 'large';
   recentColors: string[];
   /** 单个会话的背景图：键为 聊天|会话 */
   convBgs: Record<string, string>;
@@ -596,6 +598,7 @@ export const DEFAULT_SETTINGS: Settings = {
   decorPos: null,
   decorScale: 0.32,
   launcherPos: null,
+  coverSize: 'small',
   recentColors: [],
   convBgs: {},
   scale: 0,
