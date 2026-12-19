@@ -143,6 +143,8 @@ export interface Settings {
   guideReply: boolean;
   lockScreen: boolean;
   banners: boolean;
+  /** 来电时响铃（3.6） */
+  ringtone: boolean;
   pos: { x: number; y: number } | null;
   /** 收起后：decor = 缩小成锁屏摆件；icon = 小图标 */
   idle: 'decor' | 'icon';
@@ -588,6 +590,7 @@ export const DEFAULT_SETTINGS: Settings = {
   guideReply: false,
   lockScreen: true,
   banners: true,
+  ringtone: true,
   pos: null,
   idle: 'decor',
   decorPos: null,

@@ -352,3 +352,51 @@
 #stphone-root .sp-help summary { padding: 11px 0; font-weight: 600; font-size: 14.5px; cursor: pointer; }
 #stphone-root .sp-help ul { margin: 0 0 10px; padding-left: 18px; }
 #stphone-root .sp-help li { margin: 5px 0; font-size: 13px; line-height: 1.55; color: var(--sp-text); }
+
+/* ---------- 收起后（3.6）：待确认黄标、来电在响、正在更新、来电卡片 ---------- */
+#stphone-launcher .sp-pend { position: absolute; top: -5px; left: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #f59e0b; color: #fff; font: 600 11px/18px -apple-system, 'PingFang SC', sans-serif; text-align: center; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9); cursor: pointer; }
+#stphone-launcher .sp-pend::after { content: ''; position: absolute; inset: -8px; }
+#stphone-launcher .sp-pend.sp-hidden { display: none; }
+#stphone-launcher[data-tone='ring'] { background: #34c759; color: #fff; animation: sp-launch-ring 1s ease-in-out infinite; }
+#stphone-launcher[data-tone='ring']::before { content: ''; position: absolute; inset: -4px; border-radius: 19px; border: 2px solid #34c759; animation: sp-launch-wave 1.2s ease-out infinite; pointer-events: none; }
+#stphone-launcher[data-tone='busy']::before { content: ''; position: absolute; inset: -3px; border-radius: 18px; border: 2px solid transparent; border-top-color: var(--sp-accent, #3a7bff); animation: sp-launch-spin 1s linear infinite; pointer-events: none; }
+@keyframes sp-launch-ring { 0%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-9deg); } 20%, 40% { transform: rotate(9deg); } 50% { transform: rotate(0); } }
+@keyframes sp-launch-wave { from { opacity: 0.8; transform: scale(1); } to { opacity: 0; transform: scale(1.35); } }
+@keyframes sp-launch-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #stphone-launcher[data-tone='ring'], #stphone-launcher[data-tone='ring']::before, #stphone-launcher[data-tone='busy']::before { animation: none; }
+}
+#stphone-call {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 3502;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(340px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 22px;
+  background: rgba(28, 28, 30, 0.94);
+  backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  animation: sp-drop 0.3s ease;
+}
+#stphone-call .sp-oc-av { flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; }
+#stphone-call .sp-oc-av > * { display: grid; place-items: center; }
+#stphone-call .sp-oc-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
+#stphone-call .sp-oc-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stphone-call .sp-banner-app { color: rgba(255, 255, 255, 0.6); }
+#stphone-call .sp-banner-text { color: rgba(255, 255, 255, 0.8); }
+#stphone-call .sp-oc-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; color: #fff; cursor: pointer; }
+#stphone-call .sp-oc-no { background: #ff3b30; }
+#stphone-call .sp-oc-no svg { transform: rotate(135deg); }
+#stphone-call .sp-oc-yes { background: #34c759; animation: sp-launch-ring 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #stphone-call .sp-oc-yes { animation: none; } }
+#stphone-call * { text-shadow: none; }
+#stphone-root .sp-lock-note.sp-lock-pend { box-shadow: inset 3px 0 0 #f59e0b; }
+#stphone-root .sp-lock-note.sp-lock-pend .sp-banner-app { color: #b45309; }

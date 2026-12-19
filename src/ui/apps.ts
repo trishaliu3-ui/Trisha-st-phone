@@ -4,6 +4,7 @@ import { likedSongs } from '../core/share-ref.ts';
 import { MEMO_EVERY, memoBacklog, memoFor } from '../core/memo.ts';
 import { formatMoney, friendRequests, pendingMoments, walletState } from '../core/social.ts';
 import { convList, displayName } from '../core/views.ts';
+import { pendingLine, pendingSpots, type PendingSpot } from '../core/collapsed.ts';
 import * as host from '../host/st.ts';
 import { DEFAULT_APP_NAMES, loreAppNames, suggestedName } from '../core/app-names.ts';
 import { guessWorld, type WorldKind } from '../core/world-style.ts';
@@ -1239,6 +1240,7 @@ export function lockView(phone: Phone, unlock: () => void): HTMLElement {
     h(
       'div',
       { class: 'sp-lock-notes' },
+      ...pendingNote(phone, unlock),
       ...todayNotes(phone, unlock),
       items.map(c =>
         h(
@@ -1253,6 +1255,24 @@ export function lockView(phone: Phone, unlock: () => void): HTMLElement {
     h('button', { class: 'sp-lock-hint', onclick: () => unlock() }, '点按或上滑解锁'),
   );
   return el;
+}
+
+/** 锁屏最上面：有待确认的事时一条黄色提醒，点开直达（摆件、锁屏都看得到） */
+function pendingNote(phone: Phone, unlock: () => void): HTMLElement[] {
+  const s = phone.app.state;
+  if (!s) return [];
+  const spots = pendingSpots(s, phone.app.chat());
+  if (!spots.length) return [];
+  const total = spots.reduce((n, x) => n + x.n, 0);
+  return [
+    h(
+      'button',
+      { class: 'sp-lock-note sp-lock-pend', onclick: () => (unlock(), openPendingSpot(phone, spots[0]!)) },
+      h('span', { class: 'sp-banner-app' }, '待确认'),
+      h('b', null, `${total} 条等你确认`),
+      h('span', { class: 'sp-banner-text' }, pendingLine(spots)),
+    ),
+  ];
 }
 
 /** 锁屏上的日期、时间、农历、天气 */
@@ -1300,6 +1320,22 @@ export function openMoments(phone: Phone): void {
   const pane = phone.openApp('messages', messagesApp('chats'));
   pane.popToRoot();
   pane.push(momentsView);
+}
+
+/** 打开一处待确认（会话 / 朋友圈 / 钱包）：收起时点黄色标记、横幅、锁屏都走这里 */
+export function openPendingSpot(phone: Phone, spot: PendingSpot): void {
+  if (spot.kind === 'conv' && spot.key) return openConversation(phone, spot.key, !!spot.group);
+  if (spot.kind === 'moments') return openMoments(phone);
+  const root = appRoot('wallet');
+  if (root) phone.openApp('wallet', root);
+}
+
+/** 从收起的状态直接去待确认：先打开手机、解锁，再打开那一处 */
+export function openFirstPending(phone: Phone): void {
+  const spot = phone.collapsed.pending[0];
+  phone.show();
+  if (phone.locked) phone.unlock();
+  if (spot) openPendingSpot(phone, spot);
 }
 
 // ---------- 自定义 App：名字、图标、颜色、隐藏 ----------

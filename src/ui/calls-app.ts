@@ -11,6 +11,7 @@ import { h, icon, longPress } from './dom.ts';
 import { WIDE, type Phone, type View, type ViewFactory } from './phone.ts';
 import { nav, nn, pav } from './social-views.ts';
 import { split } from './split.ts';
+import { startRingtone } from './ringtone.ts';
 
 type Tab = 'recent' | 'contacts' | 'voicemail';
 
@@ -178,8 +179,7 @@ export function installCallWatcher(phone: Phone): () => void {
     if (!ringing || shown.has(ringing.ringId) || active) return;
     shown.add(ringing.ringId);
     if (!app.claimRing(ringing.ringId)) return;
-    const name = displayName(app.state, ringing.from);
-    if (!phone.visible) phone.notify(name, ringing.kind === 'video' ? '邀请你视频通话…' : '来电…', () => {}, appTitle('phone'));
+    // 收起时：callScreen 里弹来电卡片（接听 / 拒绝），不再弹普通横幅
     callScreen(phone, { with: ringing.from, kind: ringing.kind, caller: ringing.from, ring: ringing });
   };
   const off = app.onChange(check);
@@ -246,9 +246,19 @@ function callScreen(phone: Phone, o: CallOpts): void {
   active = { el, ...(o.ring ? { ringId: o.ring.ringId } : {}) };
   phone.overlay(el);
 
+  // 打进来时：响铃、小图标跟着响；收起着就弹来电卡片，能直接接、挂
+  let stopRing: () => void = () => {};
+  let closeCard: () => void = () => {};
+  const quiet = () => {
+    stopRing();
+    closeCard();
+    stopRing = closeCard = () => {};
+    phone.setRinging(null);
+  };
   const setPhase = (p: Phase) => {
     phase = p;
     el.dataset.phase = p;
+    if (p !== 'incoming') quiet();
     draw();
   };
   const tick = setInterval(() => {
@@ -403,6 +413,9 @@ function callScreen(phone: Phone, o: CallOpts): void {
 
   // ---------- 打进来：响一阵，没接就算未接 ----------
   if (o.ring) {
+    phone.setRinging({ name, video: o.kind === 'video' });
+    if (phone.settings.ringtone !== false) stopRing = startRingtone();
+    closeCard = phone.outerCall({ name, video: o.kind === 'video', avatar: pav(s, o.with, 40), onAccept: () => connect([o.ring!.open]), onDecline: () => hangUp() });
     const left = Math.max(3000, RING_MS - (Date.now() - o.ring.createdAt));
     later(left, () => {
       if (phase !== 'incoming') return;

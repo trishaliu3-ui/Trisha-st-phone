@@ -15,7 +15,8 @@ import { installMusic } from './ui/music-app.ts';
 import { setExtraBans, setPersonLoreSource } from './core/style.ts';
 import { onMemoryChange } from './host/memory.ts';
 import { toggleNotices } from './ui/notice-center.ts';
-import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openMoments, personView, useHomeSettings } from './ui/apps.ts';
+import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
+import { pendingNudge, pendingSpots, pendingTotal } from './core/collapsed.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
@@ -134,6 +135,27 @@ function init(): void {
     }
   };
 
+  // 待确认（3.6）：收起时小图标上有黄色标记；变多时（收起着）弹一次横幅，点开直达
+  let pendSeen = -1;
+  let pendKey = '';
+  const checkPending = () => {
+    const s = app.state;
+    const spots = s ? pendingSpots(s, app.chat()) : [];
+    phone.collapsed.pending = spots;
+    const key = app.store?.chatKey ?? '';
+    const total = pendingTotal(spots);
+    // 换聊天、刚打开时不弹（已经在那儿的待确认，标记和锁屏上看得到）
+    if (pendSeen < 0 || key !== pendKey) {
+      pendSeen = total;
+      pendKey = key;
+      return;
+    }
+    const nudge = pendingNudge(pendSeen, spots);
+    pendSeen = total;
+    if (nudge && !phone.visible) phone.notify(nudge.title, nudge.text, () => openFirstPending(phone), '待确认');
+  };
+  phone.onPendingOpen = () => openFirstPending(phone);
+
   // 新消息横幅：记录已见过的对方消息，只对新出现的弹出
   let seen: Set<string> | null = null;
   let seenKey = '';
@@ -249,6 +271,7 @@ function init(): void {
     }
     app.maybeAutoMemo();
     const s = app.state;
+    checkPending();
     phone.refreshLauncher(s ? totalUnread(s, app.chat()) : 0);
     receipts();
     if (app.status !== lastStatus) {
@@ -315,6 +338,7 @@ function init(): void {
   }
 
   app.loadChat();
+  checkPending();
   if (settings.visible) phone.show();
   else if (settings.idle === 'decor') phone.hide();
   else phone.refreshLauncher(app.state ? totalUnread(app.state, app.chat()) : 0);

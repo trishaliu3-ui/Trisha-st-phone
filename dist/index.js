@@ -706,17 +706,17 @@ function userPat(a, ctx2, opId, where, target) {
   return { ok: true, eventId: e.id, duplicate: false };
 }
 var MAX_PACKET_COUNT = 50;
-function splitPacket(total, count, mode, rand = Math.random) {
-  if (count <= 1) return [total];
+function splitPacket(total, count2, mode, rand = Math.random) {
+  if (count2 <= 1) return [total];
   if (mode === "normal") {
-    const base2 = Math.floor(total / count);
-    const out2 = Array.from({ length: count }, () => base2);
-    out2[0] += total - base2 * count;
+    const base2 = Math.floor(total / count2);
+    const out2 = Array.from({ length: count2 }, () => base2);
+    out2[0] += total - base2 * count2;
     return out2;
   }
   const out = [];
   let left2 = total;
-  for (let i = count; i > 1; i--) {
+  for (let i = count2; i > 1; i--) {
     const max = Math.floor(left2 / i * 2) - 1;
     const v = Math.max(1, Math.min(left2 - (i - 1), Math.floor(rand() * max) + 1));
     out.push(v);
@@ -766,11 +766,11 @@ function grabBlocker(a, chat, p, actor) {
   }
   return null;
 }
-function userSendRedPacket(a, ctx2, opId, where, amountText, count, mode, note) {
+function userSendRedPacket(a, ctx2, opId, where, amountText, count2, mode, note) {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
   const cents = parseAmount(amountText);
   if (cents === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
-  const n = where.group ? Math.floor(count) : 1;
+  const n = where.group ? Math.floor(count2) : 1;
   if (!(n >= 1 && n <= MAX_PACKET_COUNT)) return { ok: false, reason: `红包个数要在 1–${MAX_PACKET_COUNT} 之间` };
   if (cents < n) return { ok: false, reason: "每个红包至少 0.01" };
   if (cents > 2e4 * n && !where.group) return { ok: false, reason: "单个红包最多 200.00" };
@@ -855,22 +855,22 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
       if (counters.messages() >= ctx2.limits.maxMessages + (fromStory ? 2 : 0)) return { outcome: "rejected", reason: "超过本轮消息上限" };
       const gid = resolveGroup(p.group);
       if (fromStory && sameStoryMoney(a, ctx2.chat, { type: "redpacket.send", actor: pid, to: gid ?? "user", amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这个红包已经记过了" };
-      let count = 1;
+      let count2 = 1;
       if (gid) {
         const g = groupStates(a, ctx2.chat).get(gid);
         if (!g || !g.userIn || !g.members.includes(pid)) return { outcome: "rejected", reason: "不在这个群里" };
-        count = Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
+        count2 = Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
       } else {
         const c = a.contacts[pid];
         if (!c || c.blocked) return { outcome: "rejected", reason: "不是可聊天的联系人" };
       }
-      if (cents < count) return { outcome: "rejected", reason: "金额太小" };
+      if (cents < count2) return { outcome: "rejected", reason: "金额太小" };
       const mode = gid && p.mode === "lucky" ? "lucky" : "normal";
       const e = pushEvent(a, ctx2, {
         type: "redpacket.send",
         origin,
         actor: pid,
-        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count, mode, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count, mode) }
+        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count2, mode, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count2, mode) }
       });
       (gid ? ensureGroupConv(a, gid) : ensureDmConv(a, pid)).hidden = false;
       counters.addMessage();
@@ -3019,14 +3019,14 @@ function styleProblem(text, recent, kind = "chat", chatMax = 160, persona) {
   return null;
 }
 function overused(recent) {
-  const count = /* @__PURE__ */ new Map();
+  const count2 = /* @__PURE__ */ new Map();
   for (const r of recent.slice(0, 12)) {
     const t = r.replace(/[\s\p{P}\p{S}]/gu, "");
     const seen = /* @__PURE__ */ new Set();
     for (const n of [4, 3]) for (let i = 0; i + n <= t.length; i++) seen.add(t.slice(i, i + n));
-    for (const g of seen) count.set(g, (count.get(g) ?? 0) + 1);
+    for (const g of seen) count2.set(g, (count2.get(g) ?? 0) + 1);
   }
-  const hot = [...count].filter(([, n]) => n >= 3).sort((a, b) => b[0].length - a[0].length || b[1] - a[1]).map(([g]) => g);
+  const hot = [...count2].filter(([, n]) => n >= 3).sort((a, b) => b[0].length - a[0].length || b[1] - a[1]).map(([g]) => g);
   return hot.filter((g, i) => !hot.slice(0, i).some((x) => x.includes(g))).slice(0, 5);
 }
 var loreOf = () => "";
@@ -6570,6 +6570,100 @@ async function storageUsage() {
   }
 }
 
+// src/core/story-pay.ts
+function pendingPays(a, chat) {
+  const revoked = idSet(a.revokedEvents);
+  const out = [];
+  for (const e of a.events) {
+    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
+    if (e.type === "shop.order") {
+      const l = (e.payload.lines ?? [])[0];
+      const to = String(e.payload.to ?? "user");
+      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
+    } else if (e.type === "wallet.pay") {
+      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
+    }
+  }
+  return out.reverse();
+}
+function userConfirmPay(a, ctx2, eventId, amountText) {
+  const e = a.events.find((x) => x.id === eventId);
+  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
+  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
+  let cents = old;
+  if (amountText !== void 0 && amountText.trim() !== "") {
+    const c = parseAmount(amountText);
+    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
+    cents = c;
+  }
+  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
+  const w = walletState(a, ctx2.chat);
+  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
+  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
+  if (e.type === "shop.order") {
+    const to = String(e.payload.to ?? "user");
+    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
+    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
+    if (cents !== old && lines[0]) {
+      const qty = Math.max(1, lines[0].qty);
+      lines[0].price = Math.floor(cents / qty);
+      lines[0].qty = qty;
+      if (lines[0].price * qty !== cents) {
+        lines[0].price = cents;
+        lines[0].qty = 1;
+      }
+    }
+    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
+  } else {
+    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
+  }
+  e.status = "committed";
+  delete e.reason;
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+
+// src/core/collapsed.ts
+function pendingSpots(a, chat) {
+  const out = [];
+  for (const c of convList(a, chat)) if (c.pending) out.push({ kind: "conv", key: c.key, group: !!c.group, title: c.title, n: c.pending });
+  const pm = pendingMoments(a, chat).length;
+  if (pm) out.push({ kind: "moments", title: "朋友圈", n: pm });
+  const pp = pendingPays(a, chat).length;
+  if (pp) out.push({ kind: "pay", title: "钱包", n: pp });
+  return out;
+}
+function pendingTotal(spots) {
+  return spots.reduce((n, x) => n + x.n, 0);
+}
+function pendingLine(spots) {
+  const total = pendingTotal(spots);
+  if (!total) return "";
+  const first = spots[0];
+  const what = first.kind === "conv" ? `正文里你好像回了${first.title} ${first.n} 句` : first.kind === "moments" ? `正文里你好像发了 ${first.n} 条朋友圈或评论` : `正文里写到你花了 ${first.n} 笔钱`;
+  return spots.length > 1 ? `${what}，还有 ${spots.length - 1} 处，点开确认要不要记进手机` : `${what}，点开确认要不要记进手机`;
+}
+var BASE_TITLE = "SillyPhone Duo · 特蕾莎小手机（Alt+P）";
+var count = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
+function launcherFace(i) {
+  const bits = [];
+  if (i.ringing) bits.push(`${i.ringing.name}${i.ringing.video ? "邀请你视频通话" : "来电"}`);
+  if (i.pending) bits.push(`${i.pending} 条待确认（点黄色标记直接去确认）`);
+  if (i.unread) bits.push(`${i.unread} 条未读`);
+  if (i.busy) bits.push(i.busy);
+  return {
+    badge: count(i.unread),
+    pend: count(i.pending),
+    tone: i.ringing ? "ring" : i.busy ? "busy" : "idle",
+    title: bits.length ? `${bits.join(" · ")}
+${BASE_TITLE}` : BASE_TITLE
+  };
+}
+function pendingNudge(prev, spots) {
+  const total = pendingTotal(spots);
+  if (total <= prev || !total) return null;
+  return { title: total > 1 ? `${total} 条待确认` : "1 条待确认", text: pendingLine(spots) };
+}
+
 // src/core/prompt-extra.ts
 var STYLE_GUIDE = `写法要求（按重要程度排，前面的优先）：
 1. 贴人设，不 OOC：每句话先问自己“这个人会这么说吗”。性格、身份、年龄、说话习惯、和{{user}}的关系都要对得上；冷淡的人不会突然热情，话少的人不会突然长篇大论，不熟的人不会突然亲昵。
@@ -6889,6 +6983,7 @@ var DEFAULT_SETTINGS = {
   guideReply: false,
   lockScreen: true,
   banners: true,
+  ringtone: true,
   pos: null,
   idle: "decor",
   decorPos: null,
@@ -7613,11 +7708,11 @@ function setStoryBrief(on) {
 function isStoryBrief() {
   return storyBrief;
 }
-function recentStory(beforeIndex, count = 6, perMessage = 600) {
+function recentStory(beforeIndex, count2 = 6, perMessage = 600) {
   if (storyBrief) return [{ speaker: "（说明）", text: "正文原文没有交给手机。只按剧情时间、地点、人物资料和手机里已有的记录来判断。" }];
   const chat = ctx().chat ?? [];
   const out = [];
-  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count; i--) {
+  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count2; i--) {
     const m = chat[i];
     if (!m || m.is_system) continue;
     const raw = String(m.mes ?? "");
@@ -7890,9 +7985,9 @@ var WORLD_NAMES = {
 };
 var WORLD_LABEL = { modern: "现代中文", western: "欧美", ancient: "古代 / 架空" };
 function guessWorld(text) {
-  const count = (re) => (text.match(re) ?? []).length;
-  const western = count(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count(/[A-Za-z]{4,}/g) / 40;
-  const ancient = count(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
+  const count2 = (re) => (text.match(re) ?? []).length;
+  const western = count2(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count2(/[A-Za-z]{4,}/g) / 40;
+  const ancient = count2(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
   if (ancient >= 3 && ancient >= western) return "ancient";
   if (western >= 3) return "western";
   return "modern";
@@ -8075,8 +8170,8 @@ function keepVisible(order, current) {
 function batchHows(items) {
   const total = items.length;
   if (!total) return [];
-  const count = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
-  return ["local", "story", "forget"].map((how) => ({ how, count: count(how), total })).filter((o) => o.count > 0);
+  const count2 = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
+  return ["local", "story", "forget"].map((how) => ({ how, count: count2(how), total })).filter((o) => o.count > 0);
 }
 function partNote(o) {
   return o.count < o.total ? `选中的 ${o.total} 条里有 ${o.count} 条能这样删，其余 ${o.total - o.count} 条不动。` : "";
@@ -8282,58 +8377,6 @@ function createSelector(o) {
   return api;
 }
 
-// src/core/story-pay.ts
-function pendingPays(a, chat) {
-  const revoked = idSet(a.revokedEvents);
-  const out = [];
-  for (const e of a.events) {
-    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
-    if (e.type === "shop.order") {
-      const l = (e.payload.lines ?? [])[0];
-      const to = String(e.payload.to ?? "user");
-      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
-    } else if (e.type === "wallet.pay") {
-      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
-    }
-  }
-  return out.reverse();
-}
-function userConfirmPay(a, ctx2, eventId, amountText) {
-  const e = a.events.find((x) => x.id === eventId);
-  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
-  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
-  let cents = old;
-  if (amountText !== void 0 && amountText.trim() !== "") {
-    const c = parseAmount(amountText);
-    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
-    cents = c;
-  }
-  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
-  const w = walletState(a, ctx2.chat);
-  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
-  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
-  if (e.type === "shop.order") {
-    const to = String(e.payload.to ?? "user");
-    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
-    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
-    if (cents !== old && lines[0]) {
-      const qty = Math.max(1, lines[0].qty);
-      lines[0].price = Math.floor(cents / qty);
-      lines[0].qty = qty;
-      if (lines[0].price * qty !== cents) {
-        lines[0].price = cents;
-        lines[0].qty = 1;
-      }
-    }
-    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
-  } else {
-    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
-  }
-  e.status = "committed";
-  delete e.reason;
-  return { ok: true, eventId: e.id, duplicate: false };
-}
-
 // src/core/bills.ts
 var BILL_CATS = PAY_CATS;
 function catOf2(label) {
@@ -8436,7 +8479,7 @@ function exportConv(a, chat, convId, opts = {}) {
   let lastDay = null;
   let first = null;
   let last = null;
-  let count = 0;
+  let count2 = 0;
   for (const m of msgs) {
     const t = tl.at.get(m.eventId);
     if (t !== void 0) {
@@ -8454,7 +8497,7 @@ function exportConv(a, chat, convId, opts = {}) {
       lines.push(`${hm2}〔${m.text}〕`);
       continue;
     }
-    count++;
+    count2++;
     const marks = [m.sms ? "短信" : "", m.fromStory ? "正文里" : "", m.status === "needs_info" ? "待确认" : ""].filter(Boolean);
     const quote = m.replyTo ? `
       ↳ 回复 ${nameOf(m.replyTo.actor)}：${m.replyTo.text}` : "";
@@ -8468,14 +8511,14 @@ function exportConv(a, chat, convId, opts = {}) {
     head2.push(`对方：${a.people[conv.personId].name}`);
   }
   const range = first !== null && last !== null ? dateStr(parts(first)) === dateStr(parts(last)) ? dayLabel(first) : `${dayLabel(first)} 至 ${dayLabel(last)}` : "";
-  head2.push(`共 ${count} 条消息${range ? ` · 剧情时间 ${range}` : ""}`);
+  head2.push(`共 ${count2} 条消息${range ? ` · 剧情时间 ${range}` : ""}`);
   const packed = a.compacted?.[convId];
   if (packed?.count) head2.push(`更早的 ${packed.count} 条已经整理进记忆，不在这份记录里`);
   if (conv.clearedSeq > 0) head2.push("你删除过这个会话，删除之前的消息不在这份记录里");
   if (opts.now) head2.push(`导出于 ${realStamp(opts.now)}${opts.version ? `（SillyPhone Duo ${opts.version}）` : ""}`);
   head2.push("────────────────");
   const body = lines.length ? lines : ["（还没有消息）"];
-  return { convId, title, count, text: `${head2.join("\n")}
+  return { convId, title, count: count2, text: `${head2.join("\n")}
 
 ${body.join("\n")}
 ` };
@@ -8581,11 +8624,11 @@ async function readZip(buf) {
     }
   }
   if (eocd < 0) throw new Error("不是有效的 zip 文件");
-  const count = dv.getUint16(eocd + 10, true);
+  const count2 = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const dec2 = new TextDecoder();
   const out = /* @__PURE__ */ new Map();
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < count2; i++) {
     if (dv.getUint32(p, true) !== 33639248) break;
     const method = dv.getUint16(p + 10, true);
     const size = dv.getUint32(p + 20, true);
@@ -9915,7 +9958,8 @@ var Phone = class {
       this.root.append(defs2);
     }
     this.badge = h("span", { class: "sp-badge" });
-    this.launcher = h("button", { id: "stphone-launcher", class: "stphone", title: "SillyPhone Duo · 特蕾莎小手机（Alt+P）", "aria-label": "打开 SillyPhone Duo" }, h("span", { class: "sp-launcher-icon" }, h("i")), this.badge);
+    this.pendEl = h("span", { class: "sp-pend sp-hidden", title: "有待确认的事，点这里直接去确认" });
+    this.launcher = h("button", { id: "stphone-launcher", class: "stphone", title: "SillyPhone Duo · 特蕾莎小手机（Alt+P）", "aria-label": "打开 SillyPhone Duo" }, h("span", { class: "sp-launcher-icon" }, h("i")), this.badge, this.pendEl);
     this.outerBanner = h("button", { id: "stphone-banner", class: "stphone sp-hidden" });
     const NS2 = "http://www.w3.org/2000/svg";
     const defs = document.createElementNS(NS2, "svg");
@@ -10005,7 +10049,15 @@ var Phone = class {
   launcher;
   resizeEl;
   badge;
+  /** 小图标上的黄色标记：有待确认的事，点它直达 */
+  pendEl;
   outerBanner;
+  /** 收起时的来电卡片 */
+  callCard = null;
+  /** 收起时要显示的事（index.ts 每次存档变化时更新） */
+  collapsed = { pending: [], ringing: null };
+  /** 点小图标上的黄色标记：打开手机，直接去第一处待确认 */
+  onPendingOpen = null;
   /** 正在运行的 App（含主屏幕），按打开顺序 */
   tasks = /* @__PURE__ */ new Map();
   mainPane;
@@ -10083,6 +10135,7 @@ var Phone = class {
     this.layout();
     this.refreshLauncher();
     this.outerBanner.classList.add("sp-hidden");
+    this.closeCallCard();
     if (wasHidden && this.app.status.kind === "busy") this.toast(this.app.status.text, 12e4);
   }
   hide() {
@@ -10891,7 +10944,8 @@ var Phone = class {
     this.launcher.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       const r = this.launcher.getBoundingClientRect();
-      start2 = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false };
+      const pend = !!e.target.closest?.(".sp-pend") && !this.pendEl.classList.contains("sp-hidden");
+      start2 = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false, pend };
       this.launcher.setPointerCapture(e.pointerId);
     });
     this.launcher.addEventListener("pointermove", (e) => {
@@ -10905,9 +10959,10 @@ var Phone = class {
     });
     this.launcher.addEventListener("pointerup", () => {
       if (!start2) return;
-      const moved = start2.moved;
+      const { moved, pend } = start2;
       start2 = null;
       if (moved) saveSettings();
+      else if (pend && this.onPendingOpen) this.onPendingOpen();
       else this.toggle();
     });
   }
@@ -10923,8 +10978,52 @@ var Phone = class {
   refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)) {
     this.badge.dataset.n = String(unread);
     this.launcher.classList.toggle("sp-hidden", this.visible || this.decor);
-    this.badge.textContent = unread > 99 ? "99+" : unread ? String(unread) : "";
-    this.badge.classList.toggle("sp-hidden", !unread);
+    const pending = this.collapsed.pending.reduce((n, x) => n + x.n, 0);
+    const st = this.app.status;
+    const face2 = launcherFace({ unread, pending, ringing: this.collapsed.ringing, ...st.kind === "busy" ? { busy: st.text } : {} });
+    this.badge.textContent = face2.badge;
+    this.badge.classList.toggle("sp-hidden", !face2.badge);
+    this.pendEl.textContent = face2.pend;
+    this.pendEl.classList.toggle("sp-hidden", !face2.pend);
+    this.launcher.dataset.tone = face2.tone;
+    this.launcher.title = face2.title;
+    this.launcher.setAttribute("aria-label", face2.title.includes("\n") ? `打开 SillyPhone Duo：${face2.title.split("\n")[0]}` : "打开 SillyPhone Duo");
+  }
+  /** 来电在响 / 不响了（小图标跟着响） */
+  setRinging(r) {
+    this.collapsed.ringing = r;
+    this.refreshLauncher();
+  }
+  /**
+   * 收起时的来电卡片：显示是谁、接听 / 拒绝。手机打开着时不用（手机里有来电界面）。
+   * 返回关掉卡片的函数（接了、挂了、响完了都要关）。
+   */
+  outerCall(o) {
+    this.closeCallCard();
+    if (this.visible) return () => {
+    };
+    const card3 = h(
+      "div",
+      { id: "stphone-call", class: "stphone", role: "alertdialog", "aria-label": `${o.name}${o.video ? "邀请你视频通话" : "来电"}` },
+      h("span", { class: "sp-oc-av" }, o.avatar),
+      h("span", { class: "sp-oc-main" }, h("span", { class: "sp-banner-app" }, o.video ? "视频通话" : "来电"), h("b", null, o.name), h("span", { class: "sp-banner-text" }, o.video ? "邀请你视频通话…" : "来电…")),
+      h("button", { class: "sp-oc-btn sp-oc-no", title: "拒绝", "aria-label": "拒绝", onclick: () => (this.closeCallCard(), o.onDecline()) }, icon("phone", 18)),
+      h("button", { class: "sp-oc-btn sp-oc-yes", title: "接听", "aria-label": "接听", onclick: () => {
+        this.closeCallCard();
+        this.show();
+        if (this.locked) this.unlock();
+        o.onAccept();
+      } }, icon(o.video ? "video" : "phone", 18))
+    );
+    this.callCard = card3;
+    document.body.append(card3);
+    return () => {
+      if (this.callCard === card3) this.closeCallCard();
+    };
+  }
+  closeCallCard() {
+    this.callCard?.remove();
+    this.callCard = null;
   }
   // ---------- 通知横幅 ----------
   /** 新消息横幅：手机打开时显示在屏幕顶部，收起时显示在窗口右上角。点击打开对应会话。 */
@@ -11151,11 +11250,11 @@ function readZip2(buf) {
     }
   }
   if (eocd < 0) throw new Error("不是有效的 epub（zip）文件");
-  const count = dv.getUint16(eocd + 10, true);
+  const count2 = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const out = /* @__PURE__ */ new Map();
   const dec2 = new TextDecoder();
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < count2; i++) {
     if (dv.getUint32(p, true) !== 33639248) break;
     const method = dv.getUint16(p + 10, true);
     const compSize = dv.getUint32(p + 20, true);
@@ -13463,6 +13562,7 @@ function buildSettings(phone, scope, page) {
     const chatSection = section(
       "消息",
       row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
+      row("来电铃声", toggle(() => s.ringtone !== false, (v) => s.ringtone = v), "有人打来时轻轻响两声，隔两秒一次"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
         "对方什么时候回复",
@@ -17333,7 +17433,7 @@ function bankView(phone) {
       );
     };
     const section = (title, ...kids) => h("div", { class: "sp-set-section" }, h("div", { class: "sp-set-title" }, title), ...kids.filter(Boolean));
-    const count = (a, mine) => h("p", { class: "sp-set-note" }, `内置 ${a} 条${mine ? `，你加的 ${mine} 条` : ""}`);
+    const count2 = (a, mine) => h("p", { class: "sp-set-note" }, `内置 ${a} 条${mine ? `，你加的 ${mine} 条` : ""}`);
     const clear = (what, fn) => h("button", { class: "sp-mini-btn sp-danger", onclick: async () => await ask(`清空你加的${what}？内置的不受影响`) && (fn(), save2()) }, "清空我加的");
     const tierBox = (kind) => Object.keys(TIER_LABEL).map(
       (t) => h(
@@ -17355,7 +17455,7 @@ function bankView(phone) {
       section("大冒险", ...tierBox("dare")),
       section(
         "你说我猜的词",
-        count(Object.values(WORDS).flat().length, b.words.length),
+        count2(Object.values(WORDS).flat().length, b.words.length),
         importBox("加进去", "一行一个词", (txt) => {
           const add = parseLines(txt, 12).filter((x) => !b.words.includes(x));
           b.words = [...b.words, ...add].slice(-1e3);
@@ -17365,7 +17465,7 @@ function bankView(phone) {
       ),
       section(
         "海龟汤",
-        count(SOUPS.length, mySoups.length),
+        count2(SOUPS.length, mySoups.length),
         importBox("加进去", "每碗之间空一行：\n标题：可以不写\n汤面：……\n汤底：……\n关键点：……；……（可以不写）\n红汤：是（可以不写）", (txt) => {
           const add = parseSoups(txt);
           b.soups = [...b.soups, ...add].slice(-300);
@@ -18405,7 +18505,7 @@ function redPacketComposeView(where) {
     const g = s && where.group ? groupStates(s, app.chat()).get(where.group) : void 0;
     let mode = "lucky";
     const amount = h("input", { class: "sp-rp-input", inputmode: "decimal", placeholder: "0.00", "aria-label": "金额" });
-    const count = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
+    const count2 = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
     const noteInput = h("input", { class: "sp-rp-note", placeholder: "恭喜发财，大吉大利", maxlength: 30 });
     const total = h("div", { class: "sp-rp-total" });
     const modeLabel = h("span", { class: "sp-rp-label" });
@@ -18414,7 +18514,7 @@ function redPacketComposeView(where) {
     const cur2 = w?.currency ?? "¥";
     const calc = () => {
       const a = Number(amount.value) || 0;
-      const n = isGroup ? Math.max(1, Math.floor(Number(count.value) || 1)) : 1;
+      const n = isGroup ? Math.max(1, Math.floor(Number(count2.value) || 1)) : 1;
       const sum = isGroup && mode === "normal" ? a * n : a;
       total.textContent = `${cur2}${sum.toFixed(2)}`;
       modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : "单个金额" : "金额";
@@ -18426,7 +18526,7 @@ function redPacketComposeView(where) {
       calc();
     });
     amount.addEventListener("input", calc);
-    count.addEventListener("input", calc);
+    count2.addEventListener("input", calc);
     calc();
     const submit = h("button", { class: "sp-btn-primary sp-btn-packet" }, "塞钱进红包");
     submit.addEventListener("click", async () => {
@@ -18447,7 +18547,7 @@ function redPacketComposeView(where) {
         "div",
         { class: "sp-app-body sp-form" },
         !w?.initialized ? h("p", { class: "sp-hint" }, "还没有设置零钱余额，先去“我 → 钱包”设置。") : null,
-        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count, h("span", { class: "sp-rp-unit" }, "个")) : null,
+        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count2, h("span", { class: "sp-rp-unit" }, "个")) : null,
         h("label", { class: "sp-rp-row" }, modeLabel, h("span", { class: "sp-rp-unit" }, cur2), amount),
         isGroup ? modeBtn : null,
         h("label", { class: "sp-rp-row" }, noteInput),
@@ -19859,6 +19959,50 @@ function mailMeView(phone) {
   return { el: el2 };
 }
 
+// src/ui/ringtone.ts
+function startRingtone() {
+  const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (!AC) return () => {
+  };
+  let ctx2;
+  try {
+    ctx2 = new AC();
+  } catch {
+    return () => {
+    };
+  }
+  void ctx2.resume?.().catch?.(() => {
+  });
+  const ding = (at, freq) => {
+    const o = ctx2.createOscillator();
+    const g = ctx2.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(0.07, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(8e-4, at + 0.38);
+    o.connect(g).connect(ctx2.destination);
+    o.start(at);
+    o.stop(at + 0.4);
+  };
+  const ring = () => {
+    if (ctx2.state !== "running") return;
+    const t = ctx2.currentTime + 0.02;
+    ding(t, 880);
+    ding(t + 0.22, 1175);
+  };
+  ring();
+  const timer = setInterval(ring, 2e3);
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    void ctx2.close?.().catch?.(() => {
+    });
+  };
+}
+
 // src/ui/calls-app.ts
 var RESULT_LABEL = { done: "", missed: "未接", declined: "已拒接", cancelled: "已取消", unreachable: "未打通" };
 function resultText(c) {
@@ -20005,9 +20149,6 @@ function installCallWatcher(phone) {
     if (!ringing || shown2.has(ringing.ringId) || active) return;
     shown2.add(ringing.ringId);
     if (!app.claimRing(ringing.ringId)) return;
-    const name = displayName(app.state, ringing.from);
-    if (!phone.visible) phone.notify(name, ringing.kind === "video" ? "邀请你视频通话…" : "来电…", () => {
-    }, appTitle("phone"));
     callScreen(phone, { with: ringing.from, kind: ringing.kind, caller: ringing.from, ring: ringing });
   };
   const off = app.onChange(check);
@@ -20062,9 +20203,21 @@ function callScreen(phone, o) {
   const selfTile = el2.querySelector(".sp-call-self");
   active = { el: el2, ...o.ring ? { ringId: o.ring.ringId } : {} };
   phone.overlay(el2);
+  let stopRing = () => {
+  };
+  let closeCard = () => {
+  };
+  const quiet = () => {
+    stopRing();
+    closeCard();
+    stopRing = closeCard = () => {
+    };
+    phone.setRinging(null);
+  };
   const setPhase = (p) => {
     phase = p;
     el2.dataset.phase = p;
+    if (p !== "incoming") quiet();
     draw();
   };
   const tick = setInterval(() => {
@@ -20206,6 +20359,9 @@ function callScreen(phone, o) {
   }
   draw();
   if (o.ring) {
+    phone.setRinging({ name, video: o.kind === "video" });
+    if (phone.settings.ringtone !== false) stopRing = startRingtone();
+    closeCard = phone.outerCall({ name, video: o.kind === "video", avatar: pav(s, o.with, 40), onAccept: () => connect([o.ring.open]), onDecline: () => hangUp() });
     const left2 = Math.max(3e3, RING_MS - (Date.now() - o.ring.createdAt));
     later(left2, () => {
       if (phase !== "incoming") return;
@@ -21940,9 +22096,9 @@ function generateView(phone) {
   const back = phone.backFn(pane);
   const app = phone.app;
   const hint = h("textarea", { class: "sp-field", rows: 3, placeholder: "想要什么样的人？例如：同社团的学妹，活泼，有点粘人；或者：楼下便利店的夜班店员" });
-  let count = 1;
+  let count2 = 1;
   const seg = h("div", { class: "sp-seg" });
-  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map((n) => h("button", { class: `sp-seg-btn${count === n ? " sp-on" : ""}`, onclick: () => (count = n, renderSeg()) }, `${n} 人`)));
+  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map((n) => h("button", { class: `sp-seg-btn${count2 === n ? " sp-on" : ""}`, onclick: () => (count2 = n, renderSeg()) }, `${n} 人`)));
   renderSeg();
   const results = h("div");
   let drafts = [];
@@ -21951,7 +22107,7 @@ function generateView(phone) {
   gen.addEventListener("click", async () => {
     gen.disabled = true;
     gen.textContent = "生成中…";
-    const r = await app.generatePeople(hint.value, count);
+    const r = await app.generatePeople(hint.value, count2);
     gen.disabled = false;
     gen.textContent = "重新生成";
     if (typeof r === "string") return phone.toast(r);
@@ -22576,6 +22732,7 @@ function lockView(phone, unlock) {
     h(
       "div",
       { class: "sp-lock-notes" },
+      ...pendingNote(phone, unlock),
       ...todayNotes(phone, unlock),
       items.map(
         (c) => h(
@@ -22590,6 +22747,22 @@ function lockView(phone, unlock) {
     h("button", { class: "sp-lock-hint", onclick: () => unlock() }, "点按或上滑解锁")
   );
   return el2;
+}
+function pendingNote(phone, unlock) {
+  const s = phone.app.state;
+  if (!s) return [];
+  const spots = pendingSpots(s, phone.app.chat());
+  if (!spots.length) return [];
+  const total = spots.reduce((n, x) => n + x.n, 0);
+  return [
+    h(
+      "button",
+      { class: "sp-lock-note sp-lock-pend", onclick: () => (unlock(), openPendingSpot(phone, spots[0])) },
+      h("span", { class: "sp-banner-app" }, "待确认"),
+      h("b", null, `${total} 条等你确认`),
+      h("span", { class: "sp-banner-text" }, pendingLine(spots))
+    )
+  ];
 }
 function lockClock(phone) {
   const s = phone.app.state;
@@ -22628,6 +22801,18 @@ function openMoments(phone) {
   const pane = phone.openApp("messages", messagesApp("chats"));
   pane.popToRoot();
   pane.push(momentsView);
+}
+function openPendingSpot(phone, spot) {
+  if (spot.kind === "conv" && spot.key) return openConversation(phone, spot.key, !!spot.group);
+  if (spot.kind === "moments") return openMoments(phone);
+  const root = appRoot("wallet");
+  if (root) phone.openApp("wallet", root);
+}
+function openFirstPending(phone) {
+  const spot = phone.collapsed.pending[0];
+  phone.show();
+  if (phone.locked) phone.unlock();
+  if (spot) openPendingSpot(phone, spot);
 }
 var PICK_GLYPHS = ["chat", "square", "bag", "gear", "wallet", "calendar", "weather", "book", "photo", "star", "note", "search", "heart", "heart2", "moments", "person", "me", "mail", "bell", "home", "globe", "gift", "cart", "box", "camera", "clock", "cake", "sparkle", "sun", "cloud", "rain", "snow", "fire", "smile", "location", "link", "palette", "grid", "hash", "mic"];
 function appEditView(id) {
@@ -25355,8 +25540,8 @@ ${lore}`);
     if (r.ok && !r.duplicate && target !== "user") this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
     return r;
   }
-  async sendRedPacket(where, amount, count, mode, note, opId) {
-    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count, mode, note));
+  async sendRedPacket(where, amount, count2, mode, note, opId) {
+    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count2, mode, note));
     if (r.ok && !r.duplicate) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
     return r;
   }
@@ -25582,9 +25767,9 @@ ${personaText()}`.replaceAll("{{user}}", user) : ""
     return { list: list2, books: new Set(entries.map((e) => e.book)).size };
   }
   /** 按提示生成符合世界观的新人物（不写成与 {{user}} 已有的关系） */
-  async generatePeople(hint, count = 1) {
+  async generatePeople(hint, count2 = 1) {
     const { user } = names();
-    const n = Math.max(1, Math.min(5, count));
+    const n = Math.max(1, Math.min(5, count2));
     const system = `你在为角色扮演生成${n}个新的配角（NPC），会出现在{{user}}的手机通讯录里。
 要求：符合下面的世界观和时代背景；名字自然、不与已有人物重名（已有：${this.knownNames()}）；不要编造与{{user}}的共同经历或确定关系。新人物的性格和说话方式要和已有人物明显不同，也不要套“温柔 / 高冷 / 毒舌 / 霸道”这类模板；写得像真人，不用网文腔，不写占有欲、控制欲强的设定（除非玩家要求）。
 只输出 JSON 数组：[{"name":"姓名","summary":"身份与性格（不超过60字）","speechStyle":"说话习惯（不超过30字）","signature":"个性签名（不超过20字，像真人随手填的，可以空）"}]`.replaceAll("{{user}}", user);
@@ -25872,6 +26057,24 @@ function init() {
       if (settings.banners) phone.notify(x.item.title, `${x.item.time}${x.item.place ? ` · ${x.item.place}` : ""} 到时间了`, () => phone.openApp("calendar", appRoot("calendar")), appTitle("calendar"));
     }
   };
+  let pendSeen = -1;
+  let pendKey = "";
+  const checkPending = () => {
+    const s = app.state;
+    const spots = s ? pendingSpots(s, app.chat()) : [];
+    phone.collapsed.pending = spots;
+    const key = app.store?.chatKey ?? "";
+    const total = pendingTotal(spots);
+    if (pendSeen < 0 || key !== pendKey) {
+      pendSeen = total;
+      pendKey = key;
+      return;
+    }
+    const nudge = pendingNudge(pendSeen, spots);
+    pendSeen = total;
+    if (nudge && !phone.visible) phone.notify(nudge.title, nudge.text, () => openFirstPending(phone), "待确认");
+  };
+  phone.onPendingOpen = () => openFirstPending(phone);
   let seen = null;
   let seenKey2 = "";
   const checkNew = () => {
@@ -25974,6 +26177,7 @@ function init() {
     }
     app.maybeAutoMemo();
     const s = app.state;
+    checkPending();
     phone.refreshLauncher(s ? totalUnread(s, app.chat()) : 0);
     receipts();
     if (app.status !== lastStatus) {
@@ -26034,6 +26238,7 @@ function init() {
     console.warn("[stphone] 斜杠命令注册失败", e);
   }
   app.loadChat();
+  checkPending();
   if (settings.visible) phone.show();
   else if (settings.idle === "decor") phone.hide();
   else phone.refreshLauncher(app.state ? totalUnread(app.state, app.chat()) : 0);

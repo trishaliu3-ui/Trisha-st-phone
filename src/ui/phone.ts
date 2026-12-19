@@ -3,6 +3,7 @@ import { saveSettings } from '../host/st.ts';
 import { rgba, type Settings } from '../settings.ts';
 import { patternTile } from '../core/pattern-tile.ts';
 import { unreadableCount, type FormSample } from '../core/form-guard.ts';
+import { launcherFace, type PendingSpot, type Ringing } from '../core/collapsed.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon, longPress } from './dom.ts';
@@ -287,7 +288,15 @@ export class Phone {
   private readonly launcher: HTMLElement;
   private readonly resizeEl: HTMLElement;
   private readonly badge: HTMLElement;
+  /** 小图标上的黄色标记：有待确认的事，点它直达 */
+  private readonly pendEl: HTMLElement;
   private readonly outerBanner: HTMLElement;
+  /** 收起时的来电卡片 */
+  private callCard: HTMLElement | null = null;
+  /** 收起时要显示的事（index.ts 每次存档变化时更新） */
+  collapsed: { pending: PendingSpot[]; ringing: Ringing | null } = { pending: [], ringing: null };
+  /** 点小图标上的黄色标记：打开手机，直接去第一处待确认 */
+  onPendingOpen: (() => void) | null = null;
   /** 正在运行的 App（含主屏幕），按打开顺序 */
   readonly tasks = new Map<string, Pane>();
   mainPane!: Pane;
@@ -408,7 +417,8 @@ export class Phone {
     }
 
     this.badge = h('span', { class: 'sp-badge' });
-    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: 'SillyPhone Duo · 特蕾莎小手机（Alt+P）', 'aria-label': '打开 SillyPhone Duo' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge);
+    this.pendEl = h('span', { class: 'sp-pend sp-hidden', title: '有待确认的事，点这里直接去确认' });
+    this.launcher = h('button', { id: 'stphone-launcher', class: 'stphone', title: 'SillyPhone Duo · 特蕾莎小手机（Alt+P）', 'aria-label': '打开 SillyPhone Duo' }, h('span', { class: 'sp-launcher-icon' }, h('i')), this.badge, this.pendEl);
     this.outerBanner = h('button', { id: 'stphone-banner', class: 'stphone sp-hidden' });
 
     // 毛绒壳边缘的“毛茸茸”扰动滤镜
@@ -543,6 +553,8 @@ export class Phone {
     this.layout();
     this.refreshLauncher();
     this.outerBanner.classList.add('sp-hidden');
+    // 来电时打开了手机：手机里的来电界面接手，收起时的卡片不要了
+    this.closeCallCard();
     // 打开时正文后的更新还没好：告诉你正在更新，别以为没有
     if (wasHidden && this.app.status.kind === 'busy') this.toast(this.app.status.text, 120_000);
   }
@@ -1425,11 +1437,12 @@ export class Phone {
 
   // ---------- 收起时的小按钮 ----------
   private setupLauncher(): void {
-    let start: { px: number; py: number; x: number; y: number; moved: boolean } | null = null;
+    let start: { px: number; py: number; x: number; y: number; moved: boolean; pend: boolean } | null = null;
     this.launcher.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       const r = this.launcher.getBoundingClientRect();
-      start = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false };
+      const pend = !!(e.target as HTMLElement).closest?.('.sp-pend') && !this.pendEl.classList.contains('sp-hidden');
+      start = { px: e.clientX, py: e.clientY, x: r.left, y: r.top, moved: false, pend };
       this.launcher.setPointerCapture(e.pointerId);
     });
     this.launcher.addEventListener('pointermove', e => {
@@ -1443,9 +1456,10 @@ export class Phone {
     });
     this.launcher.addEventListener('pointerup', () => {
       if (!start) return;
-      const moved = start.moved;
+      const { moved, pend } = start;
       start = null;
       if (moved) saveSettings();
+      else if (pend && this.onPendingOpen) this.onPendingOpen();
       else this.toggle();
     });
   }
@@ -1464,8 +1478,54 @@ export class Phone {
   refreshLauncher(unread = Number(this.badge.dataset.n ?? 0)): void {
     this.badge.dataset.n = String(unread);
     this.launcher.classList.toggle('sp-hidden', this.visible || this.decor);
-    this.badge.textContent = unread > 99 ? '99+' : unread ? String(unread) : '';
-    this.badge.classList.toggle('sp-hidden', !unread);
+    const pending = this.collapsed.pending.reduce((n, x) => n + x.n, 0);
+    const st = this.app.status;
+    const face = launcherFace({ unread, pending, ringing: this.collapsed.ringing, ...(st.kind === 'busy' ? { busy: st.text } : {}) });
+    this.badge.textContent = face.badge;
+    this.badge.classList.toggle('sp-hidden', !face.badge);
+    this.pendEl.textContent = face.pend;
+    this.pendEl.classList.toggle('sp-hidden', !face.pend);
+    this.launcher.dataset.tone = face.tone;
+    this.launcher.title = face.title;
+    this.launcher.setAttribute('aria-label', face.title.includes('\n') ? `打开 SillyPhone Duo：${face.title.split('\n')[0]}` : '打开 SillyPhone Duo');
+  }
+
+  /** 来电在响 / 不响了（小图标跟着响） */
+  setRinging(r: Ringing | null): void {
+    this.collapsed.ringing = r;
+    this.refreshLauncher();
+  }
+
+  /**
+   * 收起时的来电卡片：显示是谁、接听 / 拒绝。手机打开着时不用（手机里有来电界面）。
+   * 返回关掉卡片的函数（接了、挂了、响完了都要关）。
+   */
+  outerCall(o: { name: string; video: boolean; avatar: Node; onAccept: () => void; onDecline: () => void }): () => void {
+    this.closeCallCard();
+    if (this.visible) return () => {};
+    const card = h(
+      'div',
+      { id: 'stphone-call', class: 'stphone', role: 'alertdialog', 'aria-label': `${o.name}${o.video ? '邀请你视频通话' : '来电'}` },
+      h('span', { class: 'sp-oc-av' }, o.avatar),
+      h('span', { class: 'sp-oc-main' }, h('span', { class: 'sp-banner-app' }, o.video ? '视频通话' : '来电'), h('b', null, o.name), h('span', { class: 'sp-banner-text' }, o.video ? '邀请你视频通话…' : '来电…')),
+      h('button', { class: 'sp-oc-btn sp-oc-no', title: '拒绝', 'aria-label': '拒绝', onclick: () => (this.closeCallCard(), o.onDecline()) }, icon('phone', 18)),
+      h('button', { class: 'sp-oc-btn sp-oc-yes', title: '接听', 'aria-label': '接听', onclick: () => {
+        this.closeCallCard();
+        this.show();
+        if (this.locked) this.unlock();
+        o.onAccept();
+      } }, icon(o.video ? 'video' : 'phone', 18)),
+    );
+    this.callCard = card;
+    document.body.append(card);
+    return () => {
+      if (this.callCard === card) this.closeCallCard();
+    };
+  }
+
+  private closeCallCard(): void {
+    this.callCard?.remove();
+    this.callCard = null;
   }
 
   // ---------- 通知横幅 ----------
