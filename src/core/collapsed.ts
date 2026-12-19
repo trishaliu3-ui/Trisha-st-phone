@@ -1,0 +1,91 @@
+/**
+ * 收起后的小手机（3.6）：收起时也要看得到、能处理的事。
+ * - 待确认：正文里你好像回了谁 / 发了朋友圈 / 花了钱，原话对不上，等你点头。收起时小图标上有黄色标记，点标记直达。
+ * - 来电：收起时弹出来电卡片（接听 / 拒绝），小图标在响。
+ * 这里只算“该显示什么”，画在 src/ui/phone.ts。
+ */
+import type { ChatView } from './archive.ts';
+import { pendingMoments } from './social.ts';
+import { pendingPays } from './story-pay.ts';
+import type { Archive } from './types.ts';
+import { convList } from './views.ts';
+
+/** 一处等你确认的地方：点开去哪 */
+export interface PendingSpot {
+  kind: 'conv' | 'moments' | 'pay';
+  /** 会话（kind 为 conv 时） */
+  key?: string;
+  group?: boolean;
+  title: string;
+  /** 这一处有几条 */
+  n: number;
+}
+
+/** 所有等你确认的地方，按“最该先处理”的顺序（聊天 → 朋友圈 → 钱包）。和通知中心里的“待确认”是同一批。 */
+export function pendingSpots(a: Archive, chat: ChatView): PendingSpot[] {
+  const out: PendingSpot[] = [];
+  for (const c of convList(a, chat)) if (c.pending) out.push({ kind: 'conv', key: c.key, group: !!c.group, title: c.title, n: c.pending });
+  const pm = pendingMoments(a, chat).length;
+  if (pm) out.push({ kind: 'moments', title: '朋友圈', n: pm });
+  const pp = pendingPays(a, chat).length;
+  if (pp) out.push({ kind: 'pay', title: '钱包', n: pp });
+  return out;
+}
+
+export function pendingTotal(spots: PendingSpot[]): number {
+  return spots.reduce((n, x) => n + x.n, 0);
+}
+
+/** 一句话说清楚在等什么（横幅、小图标的提示文字用） */
+export function pendingLine(spots: PendingSpot[]): string {
+  const total = pendingTotal(spots);
+  if (!total) return '';
+  const first = spots[0]!;
+  const what = first.kind === 'conv' ? `正文里你好像回了${first.title} ${first.n} 句` : first.kind === 'moments' ? `正文里你好像发了 ${first.n} 条朋友圈或评论` : `正文里写到你花了 ${first.n} 笔钱`;
+  return spots.length > 1 ? `${what}，还有 ${spots.length - 1} 处，点开确认要不要记进手机` : `${what}，点开确认要不要记进手机`;
+}
+
+export interface Ringing {
+  name: string;
+  video: boolean;
+}
+
+export interface LauncherFace {
+  /** 红色角标（未读） */
+  badge: string;
+  /** 黄色角标（待确认） */
+  pend: string;
+  /** 小图标的状态：在响 / 正在从正文更新 / 平常 */
+  tone: 'ring' | 'busy' | 'idle';
+  /** 鼠标悬停、读屏时说的话 */
+  title: string;
+}
+
+const BASE_TITLE = 'SillyPhone Duo · 特蕾莎小手机（Alt+P）';
+
+const count = (n: number) => (n > 99 ? '99+' : n > 0 ? String(n) : '');
+
+/** 收起时小图标长什么样 */
+export function launcherFace(i: { unread: number; pending: number; ringing?: Ringing | null; busy?: string }): LauncherFace {
+  const bits: string[] = [];
+  if (i.ringing) bits.push(`${i.ringing.name}${i.ringing.video ? '邀请你视频通话' : '来电'}`);
+  if (i.pending) bits.push(`${i.pending} 条待确认（点黄色标记直接去确认）`);
+  if (i.unread) bits.push(`${i.unread} 条未读`);
+  if (i.busy) bits.push(i.busy);
+  return {
+    badge: count(i.unread),
+    pend: count(i.pending),
+    tone: i.ringing ? 'ring' : i.busy ? 'busy' : 'idle',
+    title: bits.length ? `${bits.join(' · ')}\n${BASE_TITLE}` : BASE_TITLE,
+  };
+}
+
+/**
+ * 待确认变多时要不要弹一次横幅（收起时才弹；打开着的时候通知中心、消息列表都看得到）。
+ * 记的是“这批待确认”的样子，同一批只弹一次；确认掉一些再变多时再弹。
+ */
+export function pendingNudge(prev: number, spots: PendingSpot[]): { title: string; text: string } | null {
+  const total = pendingTotal(spots);
+  if (total <= prev || !total) return null;
+  return { title: total > 1 ? `${total} 条待确认` : '1 条待确认', text: pendingLine(spots) };
+}
