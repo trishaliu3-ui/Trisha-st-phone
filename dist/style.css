@@ -13159,6 +13159,192 @@
   color: var(--sp-text);
   background: color-mix(in srgb, var(--sp-text) 6%, transparent);
 }
+#stphone-root .sp-cc {
+  position: absolute;
+  inset: 0;
+  z-index: 49;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.2s;
+}
+#stphone-root .sp-cc.sp-show {
+  background: rgba(0, 0, 0, 0.22);
+}
+#stphone-root .sp-cc-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  max-height: 86%;
+  overflow-y: auto;
+  padding: 50px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: color-mix(in srgb, var(--sp-bg, #f2f2f7) 72%, transparent);
+  backdrop-filter: blur(26px) saturate(1.4);
+  border-radius: 0 0 26px 26px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+  transform: translateY(-100%);
+  transition: transform 0.22s ease-out;
+  scrollbar-width: none;
+}
+#stphone-root .sp-cc.sp-show .sp-cc-panel {
+  transform: none;
+}
+#stphone-root.sp-unfolded .sp-cc-panel {
+  left: auto;
+  right: 16px;
+  width: 340px;
+  border-radius: 0 0 22px 22px;
+}
+#stphone-root.sp-short .sp-cc-panel {
+  max-height: 96%;
+}
+#stphone-root .sp-cc-panel > * {
+  flex: none;
+}
+#stphone-root .sp-cc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 4px;
+  color: var(--sp-text);
+}
+#stphone-root .sp-cc-head b {
+  font-size: 20px;
+}
+#stphone-root .sp-cc-time {
+  font-size: 12px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-cc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#stphone-root .sp-cc-tile,
+#stphone-root .sp-cc-song {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: 16px;
+  text-align: left;
+  color: var(--sp-text);
+  background: color-mix(in srgb, var(--sp-card) 85%, transparent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+  cursor: pointer;
+  font: inherit;
+}
+#stphone-root .sp-cc-tile:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#stphone-root .sp-cc-ic {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--sp-text);
+  background: color-mix(in srgb, var(--sp-sub) 18%, transparent);
+}
+#stphone-root .sp-cc-tile.sp-on .sp-cc-ic {
+  color: var(--sp-on-accent, #fff);
+  background: var(--sp-accent);
+}
+#stphone-root .sp-cc-tile[data-cc=airplane].sp-on .sp-cc-ic {
+  background: #f59e0b;
+  color: #fff;
+}
+#stphone-root .sp-cc-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+#stphone-root .sp-cc-txt b {
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stphone-root .sp-cc-txt small {
+  font-size: 11.5px;
+  color: var(--sp-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stphone-root .sp-cc-music {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--sp-card) 85%, transparent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+}
+#stphone-root .sp-cc-music .sp-cc-song {
+  flex: 1;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px;
+}
+#stphone-root .sp-cc-music .sp-cc-song .sp-cc-ic {
+  border-radius: 10px;
+  color: #fff;
+  background:
+    linear-gradient(
+      135deg,
+      #fb7185,
+      #f43f5e);
+}
+#stphone-root .sp-cc-music.sp-empty .sp-cc-song .sp-cc-ic {
+  background: color-mix(in srgb, var(--sp-sub) 30%, transparent);
+}
+#stphone-root .sp-cc-mbtn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: var(--sp-text);
+  background: color-mix(in srgb, var(--sp-sub) 14%, transparent);
+  cursor: pointer;
+}
+#stphone-root .sp-cc-foot {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+#stphone-root .sp-cc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--sp-sub);
+  cursor: pointer;
+}
+#stphone-root .sp-cc-link:hover {
+  color: var(--sp-text);
+  background: color-mix(in srgb, var(--sp-text) 6%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  #stphone-root .sp-cc-panel {
+    transition: none;
+  }
+}
 
 /* src/ui/styles/25-v028-folders-genlog-store.css */
 #stphone-root .sp-folder-icon {

@@ -1,3 +1,4 @@
+import { statusZone, type StatusZone } from '../core/control-center.ts';
 import type { PhoneApp } from '../app.ts';
 import { saveSettings } from '../host/st.ts';
 import { rgba, type Settings } from '../settings.ts';
@@ -375,8 +376,10 @@ export class Phone {
   embedBack = false;
   home!: ViewFactory;
   openAppearance?: () => void;
-  /** 点状态栏：通知中心 */
-  onStatusTap?: () => void;
+  /** 点状态栏：左边通知中心，右边控制中心（3.8） */
+  onStatusTap?: (zone: StatusZone) => void;
+  /** 打开设置首页（控制中心底下的“设置”） */
+  openSettings?: () => void;
   personViewFactory?: (personId: string) => ViewFactory;
   /** 我的资料页 */
   meViewFactory?: ViewFactory;
@@ -389,7 +392,7 @@ export class Phone {
     setConfirmHost(this);
     this.statusBar = h(
       'div',
-      { class: 'sp-statusbar', title: '点一下看通知；按住拖动手机' },
+      { class: 'sp-statusbar', title: '点左边看通知，点右边打开控制中心；按住拖动手机' },
       h('span', { class: 'sp-time' }, '9:41'),
       h('span', { class: 'sp-island' }),
       h('span', { class: 'sp-sys' }, h('i', { class: 'sp-plane', title: '飞行模式：暂停所有自动调用' }, '✈'), h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
@@ -526,12 +529,13 @@ export class Phone {
     this.setupLauncher();
     // 手机上点状态栏（不能拖，所以单独处理点击）
     let swipedAt = 0;
-    this.statusBar.addEventListener('click', () => this.mobile && !this.locked && Date.now() - swipedAt > 400 && this.onStatusTap?.());
+    this.statusBar.addEventListener('click', e => this.mobile && !this.locked && Date.now() - swipedAt > 400 && this.onStatusTap?.(this.statusZoneAt(e.clientX)));
     // 手机上从状态栏往下划：拉出通知中心
-    let sdown: { y: number; id: number } | null = null;
-    this.statusBar.addEventListener('pointerdown', e => (sdown = this.mobile ? { y: e.clientY, id: e.pointerId } : null));
+    let sdown: { x: number; y: number; id: number } | null = null;
+    this.statusBar.addEventListener('pointerdown', e => (sdown = this.mobile ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null));
     this.statusBar.addEventListener('pointerup', e => {
-      if (sdown && e.pointerId === sdown.id && e.clientY - sdown.y > 24 && !this.locked) ((swipedAt = Date.now()), this.onStatusTap?.());
+      // 从哪一边开始往下划，就拉出哪一边（左通知、右控制中心）
+      if (sdown && e.pointerId === sdown.id && e.clientY - sdown.y > 24 && !this.locked) ((swipedAt = Date.now()), this.onStatusTap?.(this.statusZoneAt(sdown.x)));
       sdown = null;
     });
     // 转屏、改窗口大小：手机 / 电脑、横 / 竖、宽度明显变了，就按新宽度把 App 重新排版（键盘弹出只改高度，不重排）
@@ -1515,7 +1519,7 @@ export class Phone {
         // 点一下状态栏（没拖动）：打开通知中心
         if (statusTap && Math.hypot(e.clientX - s0.px, e.clientY - s0.py) <= 4) {
           statusTap = false;
-          this.onStatusTap?.();
+          this.onStatusTap?.(this.statusZoneAt(s0.px));
           return;
         }
         this.settings.pos = { ...this.current };
@@ -1989,6 +1993,12 @@ export class Phone {
     const el = this.statusBar.querySelector('.sp-time');
     if (el && el.textContent !== text) el.textContent = text;
     this.syncBackTime(text);
+  }
+
+  /** 点在状态栏的哪一边（屏幕坐标） */
+  statusZoneAt(clientX: number): StatusZone {
+    const r = this.statusBar.getBoundingClientRect();
+    return statusZone(clientX, r.left, r.width);
   }
 
   /** 盖在整块屏幕上的一层（来电、通话），在锁屏之上 */

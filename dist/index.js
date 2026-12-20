@@ -6132,6 +6132,8 @@ var ICONS = {
   history: ["M3 12a9 9 0 1 0 3-6.7", "M3 4v4h4", "M12 8v4l3 2"],
   repost: ["M7 7h10l-3-3", "M17 7v5", "M17 17H7l3 3", "M7 17v-5"],
   bell: ["M6 16V11a6 6 0 1 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0"],
+  moon: ["M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"],
+  plane: ["M12 2.5a1.5 1.5 0 0 1 1.5 1.5v6l7.5 4.5v2l-7.5-2.5v4.5l2 1.5v1.5L12 20l-3.5 1.5V20l2-1.5V14L3 16.5v-2l7.5-4.5V4A1.5 1.5 0 0 1 12 2.5z"],
   mail: ["M4 6h16v12H4z", "M4 7l8 6 8-6"],
   music: ["M9 18V6l11-2v12", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
   play: ["M7 5l12 7-12 7z"],
@@ -9459,6 +9461,28 @@ function downloadReport(phone, withRaw) {
   setTimeout(() => (a.remove(), URL.revokeObjectURL(a.href)), 4e3);
 }
 
+// src/core/control-center.ts
+var CONTROL_ZONE = 0.4;
+function statusZone(x, left2, width) {
+  if (!(width > 0) || !Number.isFinite(x)) return "notices";
+  return x - left2 >= width * (1 - CONTROL_ZONE) ? "controls" : "notices";
+}
+function ccTiles(i) {
+  const out = [
+    { id: "airplane", label: "飞行模式", on: i.airplane, sub: i.airplane ? "已暂停自动调用" : "关", hint: "暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）；你手动点的照常" },
+    { id: "dark", label: i.dark ? "深色" : "浅色", on: i.dark, sub: i.dark ? "点一下换浅色" : "点一下换深色", hint: "换手机的深色 / 浅色（只改深浅，主题和壁纸不变）" }
+  ];
+  if (i.folded !== null) out.push({ id: "fold", label: i.folded ? "展开" : "合上", sub: i.folded ? "现在是外屏" : "现在是内屏", hint: "展开成两栏的内屏，或合上用外屏" });
+  out.push({ id: "extract", label: "从正文更新", sub: i.busy ? "正在更新…" : i.hasChat ? "读最新一段正文" : "先打开一个聊天", disabled: !i.hasChat || i.busy, hint: "自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动" });
+  out.push({ id: "refresh", label: "全部刷新", sub: !i.hasChat ? "先打开一个聊天" : i.refreshWait > 0 ? `${Math.ceil(i.refreshWait / 1e3)} 秒后能再刷` : "大家看看要不要找你", disabled: !i.hasChat || i.refreshWait > 0, hint: "一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信" });
+  return out;
+}
+function nowPlayingText(m) {
+  if (!m) return { title: "没有在放歌", sub: "去音乐里挑一首" };
+  const sub = [m.artist?.trim(), m.playing ? "正在播放" : "已暂停"].filter(Boolean).join(" · ");
+  return { title: m.title.trim() || "未命名的歌", sub: m.canToggle ? sub : `${sub}（链接里的歌在音乐里控制）` };
+}
+
 // src/core/pattern-tile.ts
 var TILES = {
   // 波点：每 16px 一个小圆点
@@ -9653,6 +9677,7 @@ function quickActions(i) {
   if (i.reply) out.push({ id: "reply", label: `回复 ${clip(i.reply.title, 8)}` });
   if (i.music?.canToggle) out.push({ id: "music", label: i.music.playing ? "暂停音乐" : "继续播放" });
   if (i.music?.canNext) out.push({ id: "next", label: "下一首" });
+  out.push({ id: "controls", label: "控制中心" });
   out.push({ id: "open", label: "打开手机" });
   out.push({ id: "size", label: i.size === "large" ? "换成小号" : "换成大号" });
   return out;
@@ -9999,7 +10024,7 @@ var Phone = class {
     setConfirmHost(this);
     this.statusBar = h(
       "div",
-      { class: "sp-statusbar", title: "点一下看通知；按住拖动手机" },
+      { class: "sp-statusbar", title: "点左边看通知，点右边打开控制中心；按住拖动手机" },
       h("span", { class: "sp-time" }, "9:41"),
       h("span", { class: "sp-island" }),
       h("span", { class: "sp-sys" }, h("i", { class: "sp-plane", title: "飞行模式：暂停所有自动调用" }, "✈"), h("i", { class: "sp-signal" }), h("i", { class: "sp-wifi" }), h("i", { class: "sp-battery" }))
@@ -10128,11 +10153,11 @@ var Phone = class {
     this.setupResize();
     this.setupLauncher();
     let swipedAt = 0;
-    this.statusBar.addEventListener("click", () => this.mobile && !this.locked && Date.now() - swipedAt > 400 && this.onStatusTap?.());
+    this.statusBar.addEventListener("click", (e) => this.mobile && !this.locked && Date.now() - swipedAt > 400 && this.onStatusTap?.(this.statusZoneAt(e.clientX)));
     let sdown = null;
-    this.statusBar.addEventListener("pointerdown", (e) => sdown = this.mobile ? { y: e.clientY, id: e.pointerId } : null);
+    this.statusBar.addEventListener("pointerdown", (e) => sdown = this.mobile ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null);
     this.statusBar.addEventListener("pointerup", (e) => {
-      if (sdown && e.pointerId === sdown.id && e.clientY - sdown.y > 24 && !this.locked) swipedAt = Date.now(), this.onStatusTap?.();
+      if (sdown && e.pointerId === sdown.id && e.clientY - sdown.y > 24 && !this.locked) swipedAt = Date.now(), this.onStatusTap?.(this.statusZoneAt(sdown.x));
       sdown = null;
     });
     let shape = "";
@@ -10231,8 +10256,10 @@ var Phone = class {
   embedBack = false;
   home;
   openAppearance;
-  /** 点状态栏：通知中心 */
+  /** 点状态栏：左边通知中心，右边控制中心（3.8） */
   onStatusTap;
+  /** 打开设置首页（控制中心底下的“设置”） */
+  openSettings;
   personViewFactory;
   /** 我的资料页 */
   meViewFactory;
@@ -11089,7 +11116,7 @@ var Phone = class {
       } else {
         if (statusTap && Math.hypot(e.clientX - s0.px, e.clientY - s0.py) <= 4) {
           statusTap = false;
-          this.onStatusTap?.();
+          this.onStatusTap?.(this.statusZoneAt(s0.px));
           return;
         }
         this.settings.pos = { ...this.current };
@@ -11524,6 +11551,11 @@ var Phone = class {
     const el2 = this.statusBar.querySelector(".sp-time");
     if (el2 && el2.textContent !== text) el2.textContent = text;
     this.syncBackTime(text);
+  }
+  /** 点在状态栏的哪一边（屏幕坐标） */
+  statusZoneAt(clientX) {
+    const r = this.statusBar.getBoundingClientRect();
+    return statusZone(clientX, r.left, r.width);
   }
   /** 盖在整块屏幕上的一层（来电、通话），在锁屏之上 */
   overlay(el2) {
@@ -21668,18 +21700,18 @@ function homeView(phone) {
         else {
           setEditing(true);
           begin(b, e);
-          cleanup();
+          cleanup2();
         }
       }, 450);
-      const cleanup = () => (window.removeEventListener("pointerup", cancel), window.removeEventListener("pointermove", move));
-      const cancel = () => (fired || clearTimeout(t), cleanup());
+      const cleanup2 = () => (window.removeEventListener("pointerup", cancel), window.removeEventListener("pointermove", move));
+      const cancel = () => (fired || clearTimeout(t), cleanup2());
       const move = (m) => {
         if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) <= 8) return;
         if (!fired) return cancel();
         pane.el.querySelector(".sp-pop")?.remove();
         setEditing(true);
         begin(b, e);
-        cleanup();
+        cleanup2();
         onMove(m);
       };
       window.addEventListener("pointerup", cancel);
@@ -26281,7 +26313,7 @@ function collect(phone, s) {
   return out.sort((a, b) => b.order - a.order);
 }
 var openEl = null;
-function toggleNotices(phone) {
+function toggleNotices(phone, opts = {}) {
   if (openEl) return closeNotices();
   const s = phone.app.state;
   const panel = h("div", { class: "sp-nc-panel" });
@@ -26294,14 +26326,7 @@ function toggleNotices(phone) {
     const list2 = all.filter((n) => !hidden.has(n.key));
     const time = h("div", { class: "sp-nc-time" }, now2 && now2.source !== "real" ? chatTimeLabel(now2.minutes, now2.minutes) : "");
     panel.replaceChildren(
-      h("div", { class: "sp-nc-head" }, h("b", null, "通知中心"), time, h("button", { class: `sp-nc-clear sp-nc-plane${phone.settings.airplane ? " sp-on" : ""}`, title: "飞行模式：暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）。手动点的照常。", onclick: () => {
-        phone.settings.airplane = !phone.settings.airplane;
-        saveSettings();
-        phone.applyTheme();
-        phone.app.emit();
-        phone.toast(phone.settings.airplane ? "飞行模式：不会再自动调用模型" : "已关闭飞行模式");
-        render();
-      } }, "✈ 飞行模式"), s ? h("button", { class: "sp-nc-clear sp-nc-all", title: "一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信", onclick: () => {
+      h("div", { class: "sp-nc-head" }, h("b", null, "通知中心"), time, opts.onControls ? h("button", { class: `sp-nc-clear sp-nc-plane${phone.settings.airplane ? " sp-on" : ""}`, title: "控制中心：飞行模式、深色浅色、展开合上、正在播放（也可以点状态栏右边）", onclick: () => (closeNotices(), opts.onControls()) }, phone.settings.airplane ? "✈ 控制中心" : "控制中心") : null, s ? h("button", { class: "sp-nc-clear sp-nc-all", title: "一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信", onclick: () => {
         const w = phone.app.refreshWait();
         if (w > 0) return phone.toast(`刚刷新过，${Math.ceil(w / 1e3)} 秒后再试`);
         void phone.app.refresh();
@@ -26344,6 +26369,131 @@ function toggleNotices(phone) {
 function closeNotices() {
   const el2 = openEl;
   openEl = null;
+  if (!el2) return;
+  el2.classList.remove("sp-show");
+  setTimeout(() => el2.remove(), 220);
+}
+
+// src/ui/control-center.ts
+var GLYPH2 = { airplane: "plane", dark: "moon", fold: "unfold", extract: "import", refresh: "refresh" };
+var openEl2 = null;
+var cleanup = null;
+function nowPlaying() {
+  const cur2 = player.current;
+  if (!cur2) return null;
+  return { title: cur2.title, ...cur2.artist ? { artist: cur2.artist } : {}, playing: player.playing, canToggle: cur2.kind === "file", canNext: player.queue.length > 1 };
+}
+function toggleControls(phone, opts = {}) {
+  if (openEl2) return closeControls();
+  const app = phone.app;
+  const panel = h("div", { class: "sp-cc-panel" });
+  const el2 = h("div", { class: "sp-cc", role: "dialog", "aria-label": "控制中心", onclick: (e) => e.target === el2 && closeControls() }, panel);
+  openEl2 = el2;
+  const run = (id) => {
+    const st = phone.settings;
+    switch (id) {
+      case "airplane":
+        st.airplane = !st.airplane;
+        saveSettings();
+        phone.applyTheme();
+        app.emit();
+        phone.toast(st.airplane ? "飞行模式：不会再自动调用模型" : "已关闭飞行模式");
+        break;
+      case "dark":
+        st.theme.dark = !st.theme.dark;
+        phone.applyTheme();
+        saveSettings();
+        break;
+      case "fold":
+        closeControls();
+        phone.toggleFold();
+        return;
+      case "extract":
+        closeControls();
+        phone.toast("正在从正文提取…");
+        void app.extractLatest().then((err) => phone.toast(err ?? "提取好了"));
+        return;
+      case "refresh": {
+        const w = app.refreshWait();
+        if (w > 0) return phone.toast(`刚刷新过，${Math.ceil(w / 1e3)} 秒后再试`);
+        closeControls();
+        phone.toast("刷新中…");
+        void app.refresh();
+        return;
+      }
+    }
+    render();
+  };
+  const openMusic = () => {
+    const root = phone.appRoot?.("music");
+    if (!root) return;
+    closeControls();
+    if (phone.locked) phone.unlock();
+    phone.openApp("music", root);
+  };
+  const render = () => {
+    const s = app.state;
+    const now2 = s ? storyNow(s, app.chat()) : null;
+    const tiles = ccTiles({
+      airplane: !!phone.settings.airplane,
+      dark: !!phone.settings.theme.dark,
+      folded: phone.mobile ? null : !phone.unfolded,
+      hasChat: !!s,
+      refreshWait: s ? app.refreshWait() : 0,
+      busy: app.status?.kind === "busy"
+    });
+    const m = nowPlaying();
+    const np = nowPlayingText(m);
+    panel.replaceChildren(
+      h("div", { class: "sp-cc-head" }, h("b", null, "控制中心"), h("span", { class: "sp-cc-time" }, now2 && now2.source !== "real" ? chatTimeLabel(now2.minutes, now2.minutes) : "")),
+      h(
+        "div",
+        { class: "sp-cc-grid" },
+        tiles.map(
+          (t) => h(
+            "button",
+            {
+              class: `sp-cc-tile${t.on ? " sp-on" : ""}`,
+              "data-cc": t.id,
+              title: t.hint,
+              disabled: !!t.disabled,
+              ...t.on !== void 0 ? { "aria-pressed": String(t.on) } : {},
+              onclick: () => run(t.id)
+            },
+            h("span", { class: "sp-cc-ic" }, icon(t.id === "fold" && !phone.unfolded ? "unfold" : t.id === "fold" ? "fold" : GLYPH2[t.id], 18)),
+            h("span", { class: "sp-cc-txt" }, h("b", null, t.label), h("small", null, t.sub))
+          )
+        )
+      ),
+      h(
+        "div",
+        { class: `sp-cc-music${m ? "" : " sp-empty"}` },
+        h("button", { class: "sp-cc-song", title: "打开音乐", onclick: openMusic }, h("span", { class: "sp-cc-ic" }, icon("music", 18)), h("span", { class: "sp-cc-txt" }, h("b", null, np.title), h("small", null, np.sub))),
+        m?.canToggle ? h("button", { class: "sp-cc-mbtn", "data-cc": "music", "aria-label": m.playing ? "暂停" : "播放", onclick: () => player.toggle() }, icon(m.playing ? "pause" : "play", 18)) : null,
+        m?.canNext ? h("button", { class: "sp-cc-mbtn", "data-cc": "next", "aria-label": "下一首", onclick: () => void player.next() }, icon("next", 18)) : null
+      ),
+      h(
+        "div",
+        { class: "sp-cc-foot" },
+        opts.onNotices ? h("button", { class: "sp-cc-link", onclick: () => (closeControls(), opts.onNotices()) }, icon("bell", 14), "通知中心") : null,
+        phone.openSettings ? h("button", { class: "sp-cc-link", onclick: () => (closeControls(), phone.openSettings()) }, icon("gear", 14), "设置") : null
+      ),
+      h("div", { class: "sp-nc-grip", onclick: () => closeControls() })
+    );
+  };
+  render();
+  const offMusic = onMusic(() => openEl2 === el2 && render());
+  const esc = (e) => e.key === "Escape" && closeControls();
+  document.addEventListener("keydown", esc);
+  cleanup = () => (offMusic(), document.removeEventListener("keydown", esc));
+  phone.overlay(el2);
+  requestAnimationFrame(() => el2.classList.add("sp-show"));
+}
+function closeControls() {
+  const el2 = openEl2;
+  openEl2 = null;
+  cleanup?.();
+  cleanup = null;
   if (!el2) return;
   el2.classList.remove("sp-show");
   setTimeout(() => el2.remove(), 220);
@@ -26399,12 +26549,18 @@ function init() {
   const offCalls = installCallWatcher(phone);
   const offMusic = installMusic(phone);
   const offMem = onMemoryChange(() => void refreshLoreMemory().then(() => app.syncMemory()));
-  phone.onStatusTap = () => toggleNotices(phone);
+  const openNotices = () => (closeControls(), toggleNotices(phone, { onControls: () => openControls() }));
+  const openControls = () => (closeNotices(), toggleControls(phone, { onNotices: () => openNotices() }));
+  phone.onStatusTap = (zone) => zone === "controls" ? openControls() : openNotices();
   if (!settings.datingAsked) {
     settings.datingApp = true;
     settings.datingAsked = true;
   }
   phone.appRoot = appRoot;
+  phone.openSettings = () => {
+    if (phone.locked) phone.unlock();
+    phone.openApp("settings", settingsView).popToRoot();
+  };
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
     const pane = phone.openApp("settings", settingsView);
@@ -26459,7 +26615,7 @@ function init() {
     const cur2 = player.current;
     const music = cur2 ? { playing: player.playing, canToggle: cur2.kind === "file", canNext: player.queue.length > 1 } : null;
     const size = settings.coverSize ?? "small";
-    const glyphs = { pending: "check", reply: "chat", music: player.playing ? "pause" : "play", next: "next", open: "unfold", size: "resize" };
+    const glyphs = { pending: "check", reply: "chat", music: player.playing ? "pause" : "play", next: "next", controls: "grid", open: "unfold", size: "resize" };
     return quickActions({ pending, reply, music, size }).map((q) => {
       const base2 = { label: q.label, glyph: glyphs[q.id] };
       switch (q.id) {
@@ -26483,6 +26639,15 @@ function init() {
           return { ...base2, run: () => player.toggle() };
         case "next":
           return { ...base2, run: () => void player.next() };
+        case "controls":
+          return {
+            ...base2,
+            run: () => {
+              phone.show();
+              if (phone.locked) phone.unlock();
+              openControls();
+            }
+          };
         case "open":
           return { ...base2, run: () => phone.show() };
         case "size":

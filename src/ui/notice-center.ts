@@ -104,7 +104,7 @@ function collect(phone: Phone, s: Archive): Notice[] {
 
 let openEl: HTMLElement | null = null;
 
-export function toggleNotices(phone: Phone): void {
+export function toggleNotices(phone: Phone, opts: { onControls?: () => void } = {}): void {
   if (openEl) return closeNotices();
   const s = phone.app.state;
   const panel = h('div', { class: 'sp-nc-panel' });
@@ -117,7 +117,7 @@ export function toggleNotices(phone: Phone): void {
     const list = all.filter(n => !hidden.has(n.key));
     const time = h('div', { class: 'sp-nc-time' }, now && now.source !== 'real' ? chatTimeLabel(now.minutes, now.minutes) : '');
     panel.replaceChildren(
-      h('div', { class: 'sp-nc-head' }, h('b', null, '通知中心'), time, h('button', { class: `sp-nc-clear sp-nc-plane${phone.settings.airplane ? ' sp-on' : ''}`, title: '飞行模式：暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）。手动点的照常。', onclick: () => { phone.settings.airplane = !phone.settings.airplane; saveSettings(); phone.applyTheme(); phone.app.emit(); phone.toast(phone.settings.airplane ? '飞行模式：不会再自动调用模型' : '已关闭飞行模式'); render(); } }, '✈ 飞行模式'), s ? h('button', { class: 'sp-nc-clear sp-nc-all', title: '一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信', onclick: () => { const w = phone.app.refreshWait(); if (w > 0) return phone.toast(`刚刷新过，${Math.ceil(w / 1000)} 秒后再试`); void phone.app.refresh(); closeNotices(); phone.toast('刷新中…'); } }, '全部刷新') : null, s ? h('button', { class: 'sp-nc-clear', title: '自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动', onclick: () => { void phone.app.extractLatest().then(err => phone.toast(err ?? '提取好了')); closeNotices(); phone.toast('正在从正文提取…'); } }, '从正文提取') : null, list.length ? h('button', { class: 'sp-nc-clear', onclick: () => { phone.settings.noticeHidden = [...hidden, ...list.map(n => n.key)].slice(-300); saveSettings(); render(); } }, '全部清除') : null),
+      h('div', { class: 'sp-nc-head' }, h('b', null, '通知中心'), time, opts.onControls ? h('button', { class: `sp-nc-clear sp-nc-plane${phone.settings.airplane ? ' sp-on' : ''}`, title: '控制中心：飞行模式、深色浅色、展开合上、正在播放（也可以点状态栏右边）', onclick: () => (closeNotices(), opts.onControls!()) }, phone.settings.airplane ? '✈ 控制中心' : '控制中心') : null, s ? h('button', { class: 'sp-nc-clear sp-nc-all', title: '一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信', onclick: () => { const w = phone.app.refreshWait(); if (w > 0) return phone.toast(`刚刷新过，${Math.ceil(w / 1000)} 秒后再试`); void phone.app.refresh(); closeNotices(); phone.toast('刷新中…'); } }, '全部刷新') : null, s ? h('button', { class: 'sp-nc-clear', title: '自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动', onclick: () => { void phone.app.extractLatest().then(err => phone.toast(err ?? '提取好了')); closeNotices(); phone.toast('正在从正文提取…'); } }, '从正文提取') : null, list.length ? h('button', { class: 'sp-nc-clear', onclick: () => { phone.settings.noticeHidden = [...hidden, ...list.map(n => n.key)].slice(-300); saveSettings(); render(); } }, '全部清除') : null),
       ...(list.length
         ? list.map(n =>
             h(

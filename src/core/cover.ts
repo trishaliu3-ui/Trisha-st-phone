@@ -96,8 +96,8 @@ export function coverSize(size: 'small' | 'large', mobile: boolean): { w: number
   return size === 'large' ? { w: 74, h: 108 } : { w: 58, h: 86 };
 }
 
-/** 长按合上的小折叠屏弹出的快捷操作（3.7c）。控制中心做好（3.8）以后加在最上面。 */
-export type QuickId = 'pending' | 'reply' | 'music' | 'next' | 'open' | 'size';
+/** 长按合上的小折叠屏弹出的快捷操作（3.7c）；控制中心（3.8）放在打开手机前面。 */
+export type QuickId = 'pending' | 'reply' | 'music' | 'next' | 'controls' | 'open' | 'size';
 
 export interface QuickAction {
   id: QuickId;
@@ -110,6 +110,7 @@ export function quickActions(i: { pending: number; reply?: { title: string } | n
   if (i.reply) out.push({ id: 'reply', label: `回复 ${clip(i.reply.title, 8)}` });
   if (i.music?.canToggle) out.push({ id: 'music', label: i.music.playing ? '暂停音乐' : '继续播放' });
   if (i.music?.canNext) out.push({ id: 'next', label: '下一首' });
+  out.push({ id: 'controls', label: '控制中心' });
   out.push({ id: 'open', label: '打开手机' });
   out.push({ id: 'size', label: i.size === 'large' ? '换成小号' : '换成大号' });
   return out;

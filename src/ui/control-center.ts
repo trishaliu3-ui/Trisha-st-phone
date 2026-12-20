@@ -1,0 +1,145 @@
+/**
+ * 控制中心（任务 3.8）：从状态栏右边往下拉（电脑上点状态栏右边）；左边仍是通知中心。
+ * 飞行模式、深色浅色、展开合上、从正文更新、全部刷新、正在播放。
+ * 开关都改的是已有的设置，不另外存东西。
+ */
+import { ccTiles, nowPlayingText, type NowPlaying, type TileId } from '../core/control-center.ts';
+import { chatTimeLabel, storyNow } from '../core/clock.ts';
+import { saveSettings } from '../host/st.ts';
+import { h, icon } from './dom.ts';
+import { onMusic, player } from './music-store.ts';
+import type { Phone } from './phone.ts';
+
+type Glyph = Parameters<typeof icon>[0];
+
+const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dark: 'moon', fold: 'unfold', extract: 'import', refresh: 'refresh' };
+
+let openEl: HTMLElement | null = null;
+let cleanup: (() => void) | null = null;
+
+export function controlsOpen(): boolean {
+  return !!openEl;
+}
+
+function nowPlaying(): NowPlaying | null {
+  const cur = player.current;
+  if (!cur) return null;
+  return { title: cur.title, ...(cur.artist ? { artist: cur.artist } : {}), playing: player.playing, canToggle: cur.kind === 'file', canNext: player.queue.length > 1 };
+}
+
+export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = {}): void {
+  if (openEl) return closeControls();
+  const app = phone.app;
+  const panel = h('div', { class: 'sp-cc-panel' });
+  const el = h('div', { class: 'sp-cc', role: 'dialog', 'aria-label': '控制中心', onclick: (e: Event) => e.target === el && closeControls() }, panel);
+  openEl = el;
+  const run = (id: TileId) => {
+    const st = phone.settings;
+    switch (id) {
+      case 'airplane':
+        st.airplane = !st.airplane;
+        saveSettings();
+        phone.applyTheme();
+        app.emit();
+        phone.toast(st.airplane ? '飞行模式：不会再自动调用模型' : '已关闭飞行模式');
+        break;
+      case 'dark':
+        st.theme.dark = !st.theme.dark;
+        phone.applyTheme();
+        saveSettings();
+        break;
+      case 'fold':
+        closeControls();
+        phone.toggleFold();
+        return;
+      case 'extract':
+        closeControls();
+        phone.toast('正在从正文提取…');
+        void app.extractLatest().then(err => phone.toast(err ?? '提取好了'));
+        return;
+      case 'refresh': {
+        const w = app.refreshWait();
+        if (w > 0) return phone.toast(`刚刷新过，${Math.ceil(w / 1000)} 秒后再试`);
+        closeControls();
+        phone.toast('刷新中…');
+        void app.refresh();
+        return;
+      }
+    }
+    render();
+  };
+  const openMusic = () => {
+    const root = phone.appRoot?.('music');
+    if (!root) return;
+    closeControls();
+    if (phone.locked) phone.unlock();
+    phone.openApp('music', root);
+  };
+  const render = () => {
+    const s = app.state;
+    const now = s ? storyNow(s, app.chat()) : null;
+    const tiles = ccTiles({
+      airplane: !!phone.settings.airplane,
+      dark: !!phone.settings.theme.dark,
+      folded: phone.mobile ? null : !phone.unfolded,
+      hasChat: !!s,
+      refreshWait: s ? app.refreshWait() : 0,
+      busy: app.status?.kind === 'busy',
+    });
+    const m = nowPlaying();
+    const np = nowPlayingText(m);
+    panel.replaceChildren(
+      h('div', { class: 'sp-cc-head' }, h('b', null, '控制中心'), h('span', { class: 'sp-cc-time' }, now && now.source !== 'real' ? chatTimeLabel(now.minutes, now.minutes) : '')),
+      h(
+        'div',
+        { class: 'sp-cc-grid' },
+        tiles.map(t =>
+          h(
+            'button',
+            {
+              class: `sp-cc-tile${t.on ? ' sp-on' : ''}`,
+              'data-cc': t.id,
+              title: t.hint,
+              disabled: !!t.disabled,
+              ...(t.on !== undefined ? { 'aria-pressed': String(t.on) } : {}),
+              onclick: () => run(t.id),
+            },
+            h('span', { class: 'sp-cc-ic' }, icon(t.id === 'fold' && !phone.unfolded ? 'unfold' : t.id === 'fold' ? 'fold' : GLYPH[t.id], 18)),
+            h('span', { class: 'sp-cc-txt' }, h('b', null, t.label), h('small', null, t.sub)),
+          ),
+        ),
+      ),
+      h(
+        'div',
+        { class: `sp-cc-music${m ? '' : ' sp-empty'}` },
+        h('button', { class: 'sp-cc-song', title: '打开音乐', onclick: openMusic }, h('span', { class: 'sp-cc-ic' }, icon('music', 18)), h('span', { class: 'sp-cc-txt' }, h('b', null, np.title), h('small', null, np.sub))),
+        m?.canToggle ? h('button', { class: 'sp-cc-mbtn', 'data-cc': 'music', 'aria-label': m.playing ? '暂停' : '播放', onclick: () => player.toggle() }, icon(m.playing ? 'pause' : 'play', 18)) : null,
+        m?.canNext ? h('button', { class: 'sp-cc-mbtn', 'data-cc': 'next', 'aria-label': '下一首', onclick: () => void player.next() }, icon('next', 18)) : null,
+      ),
+      h(
+        'div',
+        { class: 'sp-cc-foot' },
+        opts.onNotices ? h('button', { class: 'sp-cc-link', onclick: () => (closeControls(), opts.onNotices!()) }, icon('bell', 14), '通知中心') : null,
+        phone.openSettings ? h('button', { class: 'sp-cc-link', onclick: () => (closeControls(), phone.openSettings!()) }, icon('gear', 14), '设置') : null,
+      ),
+      h('div', { class: 'sp-nc-grip', onclick: () => closeControls() }),
+    );
+  };
+  render();
+  const offMusic = onMusic(() => openEl === el && render());
+  const esc = (e: KeyboardEvent) => e.key === 'Escape' && closeControls();
+  document.addEventListener('keydown', esc);
+  cleanup = () => (offMusic(), document.removeEventListener('keydown', esc));
+  phone.overlay(el);
+  requestAnimationFrame(() => el.classList.add('sp-show'));
+}
+
+export function closeControls(): void {
+  const el = openEl;
+  openEl = null;
+  cleanup?.();
+  cleanup = null;
+  if (!el) return;
+  el.classList.remove('sp-show');
+  setTimeout(() => el.remove(), 220);
+}

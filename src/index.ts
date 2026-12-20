@@ -14,7 +14,8 @@ import { installCallWatcher } from './ui/calls-app.ts';
 import { installMusic } from './ui/music-app.ts';
 import { setExtraBans, setPersonLoreSource } from './core/style.ts';
 import { onMemoryChange } from './host/memory.ts';
-import { toggleNotices } from './ui/notice-center.ts';
+import { closeNotices, toggleNotices } from './ui/notice-center.ts';
+import { closeControls, toggleControls } from './ui/control-center.ts';
 import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { pendingNudge, pendingSpots, pendingTotal, quickReplyTarget, updateDoneNote } from './core/collapsed.ts';
 import { quickActions } from './core/cover.ts';
@@ -92,13 +93,20 @@ function init(): void {
   const offMusic = installMusic(phone);
   // 柏宝书等记忆插件更新了：重新读一遍
   const offMem = onMemoryChange(() => void host.refreshLoreMemory().then(() => app.syncMemory()));
-  phone.onStatusTap = () => toggleNotices(phone);
+  // 状态栏：左边通知中心，右边控制中心（3.8）；打开一边时先关另一边
+  const openNotices = () => (closeControls(), toggleNotices(phone, { onControls: () => openControls() }));
+  const openControls = () => (closeNotices(), toggleControls(phone, { onNotices: () => openNotices() }));
+  phone.onStatusTap = zone => (zone === 'controls' ? openControls() : openNotices());
   if (!settings.datingAsked) {
     // 0.25 起约会 App 默认显示（只改一次，之后按你的设置）
     settings.datingApp = true;
     settings.datingAsked = true;
   }
   phone.appRoot = appRoot;
+  phone.openSettings = () => {
+    if (phone.locked) phone.unlock();
+    phone.openApp('settings', settingsView).popToRoot();
+  };
   phone.openAppearance = () => {
     if (phone.locked) phone.unlock();
     const pane = phone.openApp('settings', settingsView);
@@ -164,7 +172,7 @@ function init(): void {
     const cur = player.current;
     const music = cur ? { playing: player.playing, canToggle: cur.kind === 'file', canNext: player.queue.length > 1 } : null;
     const size = settings.coverSize ?? 'small';
-    const glyphs = { pending: 'check', reply: 'chat', music: player.playing ? 'pause' : 'play', next: 'next', open: 'unfold', size: 'resize' } as const;
+    const glyphs = { pending: 'check', reply: 'chat', music: player.playing ? 'pause' : 'play', next: 'next', controls: 'grid', open: 'unfold', size: 'resize' } as const;
     return quickActions({ pending, reply, music, size }).map((q): QuickItem => {
       const base = { label: q.label, glyph: glyphs[q.id] };
       switch (q.id) {
@@ -188,6 +196,15 @@ function init(): void {
           return { ...base, run: () => player.toggle() };
         case 'next':
           return { ...base, run: () => void player.next() };
+        case 'controls':
+          return {
+            ...base,
+            run: () => {
+              phone.show();
+              if (phone.locked) phone.unlock();
+              openControls();
+            },
+          };
         case 'open':
           return { ...base, run: () => phone.show() };
         case 'size':

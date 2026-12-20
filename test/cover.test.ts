@@ -67,17 +67,17 @@ test('小工具：按字截断、取首字；大小两档，手机上小一点',
   for (const x of [s, l, ms, coverSize('large', true)]) assert.ok(x.h > x.w, '竖着的一部手机');
 });
 
-test('长按的快捷操作（3.7c）：有待确认、有人等你回、在放歌时才列；打开手机、换大小总在', () => {
+test('长按的快捷操作（3.7c）：有待确认、有人等你回、在放歌时才列；控制中心、打开手机、换大小总在', () => {
   const none = quickActions({ pending: 0, reply: null, music: null, size: 'small' }).map(x => x.id);
-  assert.deepEqual(none, ['open', 'size']);
+  assert.deepEqual(none, ['controls', 'open', 'size']);
   const all = quickActions({ pending: 2, reply: { title: '托比·莫兰的一个很长的备注名' }, music: { playing: true, canToggle: true, canNext: true }, size: 'large' });
-  assert.deepEqual(all.map(x => x.id), ['pending', 'reply', 'music', 'next', 'open', 'size']);
+  assert.deepEqual(all.map(x => x.id), ['pending', 'reply', 'music', 'next', 'controls', 'open', 'size']);
   assert.equal(all[0]!.label, '去确认（2 条）');
   assert.ok(all[1]!.label.startsWith('回复 托比') && all[1]!.label.endsWith('…'));
   assert.equal(all[2]!.label, '暂停音乐');
   assert.equal(all.at(-1)!.label, '换成小号');
   // 链接加的歌暂停不了：不列“暂停”
   const link = quickActions({ pending: 0, music: { playing: true, canToggle: false, canNext: false }, size: 'small' }).map(x => x.id);
-  assert.deepEqual(link, ['open', 'size']);
+  assert.deepEqual(link, ['controls', 'open', 'size']);
   assert.equal(quickActions({ pending: 0, music: { playing: false, canToggle: true, canNext: false }, size: 'small' })[0]!.label, '继续播放');
 });
