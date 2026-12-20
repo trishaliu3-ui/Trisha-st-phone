@@ -2,7 +2,8 @@ import { menuAt } from './menu.ts';
 import { ask } from './confirm.ts';
 import { deleteChooser, type DeleteSpec } from './delete-menu.ts';
 import { createSelector } from './multi-select.ts';
-import { appTitle } from './apps.ts';
+import { appTitle, groupPlan, refreshAppSuggestions } from './apps.ts';
+import { freshIdeas, SETTING_LABEL, sideGroup, suggestMembers } from '../core/group-plan.ts';
 import { newId } from '../core/archive.ts';
 import { formatMoney, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
 import { pendingPays } from '../core/story-pay.ts';
@@ -106,59 +107,114 @@ export function pav(s: Readonly<Archive>, id: string, size = 40): HTMLElement {
 // ---------- 发起群聊 / 群信息 ----------
 
 export function createGroupView(phone: Phone): View {
-  const pane = phone.creating;
-  const back = phone.backFn(pane);
-  const app = phone.app;
-  const s = app.state;
-  const name = h('input', { class: 'sp-field', placeholder: '群名称（可选）', maxlength: 40 }) as HTMLInputElement;
-  const picks = new Set<string>();
-  const people = s ? Object.values(s.people).filter(p => s.contacts[p.id] && !s.contacts[p.id]!.blocked) : [];
-  const el = h(
-    'div',
-    { class: 'sp-app-screen' },
-    nav(phone, '发起群聊'),
-    h(
-      'div',
-      { class: 'sp-app-body sp-form' },
-      h('div', { class: 'sp-section-title' }, '群名称'),
-      name,
-      h('div', { class: 'sp-section-title' }, '选择联系人（至少两位）'),
-      people.length
-        ? h(
-            'ul',
-            { class: 'sp-list sp-rounded' },
-            people.map(p =>
-              h(
-                'li',
-                null,
-                h(
-                  'label',
-                  { class: 'sp-row' },
-                  h('input', { type: 'checkbox', class: 'sp-check', onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? picks.add(p.id) : picks.delete(p.id)) }),
-                  pav(s!, p.id, 36),
-                  h('div', { class: 'sp-row-main' }, h('span', { class: 'sp-row-name' }, displayName(s!, p.id))),
-                ),
-              ),
-            ),
-          )
-        : h('div', { class: 'sp-empty' }, '先在通讯录添加联系人'),
-      h(
-        'button',
-        {
-          class: 'sp-btn-primary',
-          onclick: async () => {
-            const r = await app.createGroup(name.value, [...picks]);
-            if (!r.ok) return phone.toast(r.reason);
-            back();
-            const gid = [...groupStates(app.state!, app.chat()).values()].sort((x, y) => y.createdSeq - x.createdSeq)[0]?.id;
-            if (gid) phone.openDetail(phone.creating, groupChatView(gid));
+  return createGroupWith()(phone);
+}
+
+/**
+ * 发起群聊。preset：预先填好的群名和勾好的人（“从这个群拉个小群”用）。
+ * 4.1：上面有“按这个世界建议”的群（班级群、宿舍群、球队……），点一个就填好群名、勾上设定里像这个群的人，你再改。
+ */
+export function createGroupWith(preset?: { name: string; members: string[]; from?: string }) {
+  return (phone: Phone): View => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const name = h('input', { class: 'sp-field', placeholder: '群名称（可选）', maxlength: 40 }) as HTMLInputElement;
+    const picks = new Set<string>();
+    const people = s ? Object.values(s.people).filter(p => s.contacts[p.id] && !s.contacts[p.id]!.blocked) : [];
+    const boxes = new Map<string, HTMLInputElement>();
+    const setPicks = (ids: readonly string[]) => {
+      picks.clear();
+      for (const id of ids) if (boxes.has(id)) picks.add(id);
+      for (const [id, b] of boxes) b.checked = picks.has(id);
+    };
+    const note = h('p', { class: 'sp-hint sp-group-idea-note', hidden: true });
+    const ideaBox = h('div', { class: 'sp-group-ideas', hidden: true });
+    let chosen = '';
+    const renderIdeas = () => {
+      const plan = groupPlan();
+      if (!s || !plan || preset) return;
+      const existing = [...groupStates(s, app.chat()).values()].map(g => g.name);
+      const ideas = freshIdeas(plan.ideas, existing);
+      if (!ideas.length) return;
+      ideaBox.hidden = false;
+      const chips = ideas.map(x =>
+        h(
+          'button',
+          {
+            class: `sp-chip${chosen === x.key ? ' sp-on' : ''}`,
+            title: x.note,
+            'data-key': x.key,
+            onclick: () => {
+              chosen = chosen === x.key ? '' : x.key;
+              if (chosen) {
+                name.value = x.name;
+                setPicks(suggestMembers(x, people));
+                note.hidden = false;
+                note.textContent = `${x.big ? '大群' : '小群'}：${x.note}${picks.size ? `。按人物设定先勾了 ${picks.size} 位，可以改` : '。设定里没看出该拉谁，自己勾'}`;
+              } else {
+                name.value = '';
+                setPicks([]);
+                note.hidden = true;
+              }
+              for (const c of chips) c.classList.toggle('sp-on', c.getAttribute('data-key') === chosen);
+            },
           },
-        },
-        '创建群聊',
+          x.name,
+        ),
+      );
+      ideaBox.replaceChildren(h('div', { class: 'sp-section-title' }, `按这个世界建议（${SETTING_LABEL[plan.setting]}）`), h('div', { class: 'sp-chips' }, ...chips), note);
+    };
+    if (preset) {
+      name.value = preset.name;
+      note.hidden = false;
+      note.textContent = preset.from ? `从「${preset.from}」拉的小群：先勾了群里的同辈（老师、上司、长辈没勾），可以改` : '';
+    }
+    const el = h(
+      'div',
+      { class: 'sp-app-screen' },
+      nav(phone, '发起群聊'),
+      h(
+        'div',
+        { class: 'sp-app-body sp-form' },
+        ideaBox,
+        h('div', { class: 'sp-section-title' }, '群名称'),
+        name,
+        preset ? note : null,
+        h('div', { class: 'sp-section-title' }, '选择联系人（至少两位）'),
+        people.length
+          ? h(
+              'ul',
+              { class: 'sp-list sp-rounded' },
+              people.map(p => {
+                const box = h('input', { type: 'checkbox', class: 'sp-check', 'data-pid': p.id, onchange: (e: Event) => ((e.target as HTMLInputElement).checked ? picks.add(p.id) : picks.delete(p.id)) }) as HTMLInputElement;
+                boxes.set(p.id, box);
+                return h('li', null, h('label', { class: 'sp-row' }, box, pav(s!, p.id, 36), h('div', { class: 'sp-row-main' }, h('span', { class: 'sp-row-name' }, displayName(s!, p.id)))));
+              }),
+            )
+          : h('div', { class: 'sp-empty' }, '先在通讯录添加联系人'),
+        h(
+          'button',
+          {
+            class: 'sp-btn-primary',
+            onclick: async () => {
+              const r = await app.createGroup(name.value, [...picks]);
+              if (!r.ok) return phone.toast(r.reason);
+              back();
+              const gid = [...groupStates(app.state!, app.chat()).values()].sort((x, y) => y.createdSeq - x.createdSeq)[0]?.id;
+              if (gid) phone.openDetail(phone.creating, groupChatView(gid));
+            },
+          },
+          '创建群聊',
+        ),
       ),
-    ),
-  );
-  return { el };
+    );
+    if (preset) setPicks(preset.members);
+    else if (groupPlan()) renderIdeas();
+    else void refreshAppSuggestions().then(() => el.isConnected !== false && renderIdeas());
+    return { el };
+  };
 }
 
 export function groupInfoView(groupId: string) {
@@ -246,6 +302,13 @@ export function groupInfoView(groupId: string) {
           ),
         ),
         !isOwner && g.userIn ? h('p', { class: 'sp-hint sp-center' }, '只有群主可以移出成员') : null,
+        // 4.1：大群旁边常有小群——从这个群拉几个人另建一个（老师、上司、长辈默认不勾）
+        (() => {
+          if (!g.userIn) return null;
+          const side = sideGroup(g.name, g.members.filter(m => s.contacts[m] && !s.contacts[m]!.blocked).map(m => ({ id: m, name: s.people[m]?.name ?? '', summary: s.people[m]?.summary })));
+          if (!side) return null;
+          return h('div', { class: 'sp-cells sp-grouped sp-mt' }, h('button', { class: 'sp-cell sp-cell-row sp-side-group', onclick: () => phone.creating.push(createGroupWith({ ...side, from: g.name })) }, h('span', { class: 'sp-cell-text' }, '从这个群拉个小群'), h('span', { class: 'sp-chev' }, '›')));
+        })(),
       );
       body.replaceChildren(...parts.filter((x): x is Node => !!x));
     };

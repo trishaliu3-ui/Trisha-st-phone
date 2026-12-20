@@ -8,6 +8,7 @@ import { pendingLine, pendingSpots, type PendingSpot } from '../core/collapsed.t
 import * as host from '../host/st.ts';
 import { DEFAULT_APP_NAMES, loreAppNames, suggestedName } from '../core/app-names.ts';
 import { guessWorld, type WorldKind } from '../core/world-style.ts';
+import { groupIdeas, guessSetting, type GroupIdea, type GroupSetting } from '../core/group-plan.ts';
 import type { PersonDraft } from '../app.ts';
 import { imageUrl } from './assets.ts';
 import { chooseImage } from './library.ts';
@@ -144,7 +145,7 @@ export const isFolder = (x: AppDef | FolderDef): x is FolderDef => 'folder' in x
 
 // ---------- App 叫法（0.50，任务 3.3） ----------
 /** 这个聊天的世界书里写到的 App 名字、世界观；换聊天后重新读 */
-let named: { key: string; lore: Record<string, string>; world: WorldKind } | null = null;
+let named: { key: string; lore: Record<string, string>; world: WorldKind; setting: GroupSetting; ideas: GroupIdea[] } | null = null;
 let naming: Promise<void> | null = null;
 /** 读世界书（异步），算出每个 App 的建议名字；同一个聊天只读一次 */
 export function refreshAppSuggestions(force = false): Promise<void> {
@@ -158,12 +159,18 @@ export function refreshAppSuggestions(force = false): Promise<void> {
       lore = '';
     }
     const cards = `${host.loreExcerpt(4000)}\n${host.characterCards(4000).map(c => c.text).join('\n')}`;
-    named = { key, lore: loreAppNames(`${lore}\n${cards}`), world: guessWorld(`${cards}\n${lore.slice(0, 8000)}`) };
+    const world = guessWorld(`${cards}\n${lore.slice(0, 8000)}`);
+    // 4.1：按世界观建议的群（设定、世界书里认出的班级宿舍球队……）
+    const setText = `${host.personaText()}\n${cards}\n${lore.slice(0, 30_000)}`;
+    const setting = guessSetting(setText, world);
+    named = { key, lore: loreAppNames(`${lore}\n${cards}`), world, setting, ideas: groupIdeas(setting, setText) };
   })().finally(() => (naming = null));
   return naming;
 }
 /** 这个聊天的世界书读过了没有 */
 export const appSuggestionsReady = (): boolean => named?.key === host.chatKey();
+/** 按世界观建议的群（还没读过世界书就是空的；先 await refreshAppSuggestions()） */
+export const groupPlan = (): { setting: GroupSetting; ideas: GroupIdea[] } | null => (named && named.key === host.chatKey() ? { setting: named.setting, ideas: named.ideas } : null);
 /** 读过的世界观（还没读过当作现代中文） */
 export const appWorld = (): WorldKind => named?.world ?? 'modern';
 /** 某个 App 的建议名字（世界书里写的优先，其次按世界观）；没有就是 null */

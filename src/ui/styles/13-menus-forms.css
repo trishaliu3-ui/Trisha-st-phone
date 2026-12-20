@@ -199,3 +199,9 @@
 /* 挂绳孔：挂饰从壳底部的小孔垂下 */
 #stphone-root.sp-has-charm .sp-lanyard { display: block; left: 66px; bottom: calc(var(--sp-case-t) / 2 - 2.5px); width: 12px; height: 5px; border-radius: 3px; background: rgba(0, 0, 0, 0.38); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45), 0 0.5px 0 rgba(255, 255, 255, 0.35); }
 #stphone-root .sp-charm { z-index: -1; }
+
+/* 4.1 发起群聊：按这个世界建议的群 */
+#stphone-root .sp-group-ideas[hidden], #stphone-root .sp-group-idea-note[hidden] { display: none; }
+#stphone-root .sp-group-ideas .sp-chips { margin: 6px 0 4px; }
+#stphone-root .sp-group-ideas .sp-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stphone-root .sp-group-idea-note { margin: 4px 2px 8px; font-size: 12px; line-height: 1.5; }
