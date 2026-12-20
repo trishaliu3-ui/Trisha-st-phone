@@ -6409,6 +6409,24 @@
 #stphone-root .sp-charm {
   z-index: -1;
 }
+#stphone-root .sp-group-ideas[hidden],
+#stphone-root .sp-group-idea-note[hidden] {
+  display: none;
+}
+#stphone-root .sp-group-ideas .sp-chips {
+  margin: 6px 0 4px;
+}
+#stphone-root .sp-group-ideas .sp-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#stphone-root .sp-group-idea-note {
+  margin: 4px 2px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
 
 /* src/ui/styles/14-share-decor-back.css */
 #stphone-root .sp-share {

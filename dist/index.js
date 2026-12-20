@@ -706,17 +706,17 @@ function userPat(a, ctx2, opId, where, target) {
   return { ok: true, eventId: e.id, duplicate: false };
 }
 var MAX_PACKET_COUNT = 50;
-function splitPacket(total, count2, mode, rand = Math.random) {
-  if (count2 <= 1) return [total];
+function splitPacket(total, count3, mode, rand = Math.random) {
+  if (count3 <= 1) return [total];
   if (mode === "normal") {
-    const base2 = Math.floor(total / count2);
-    const out2 = Array.from({ length: count2 }, () => base2);
-    out2[0] += total - base2 * count2;
+    const base2 = Math.floor(total / count3);
+    const out2 = Array.from({ length: count3 }, () => base2);
+    out2[0] += total - base2 * count3;
     return out2;
   }
   const out = [];
   let left2 = total;
-  for (let i = count2; i > 1; i--) {
+  for (let i = count3; i > 1; i--) {
     const max = Math.floor(left2 / i * 2) - 1;
     const v = Math.max(1, Math.min(left2 - (i - 1), Math.floor(rand() * max) + 1));
     out.push(v);
@@ -766,11 +766,11 @@ function grabBlocker(a, chat, p, actor) {
   }
   return null;
 }
-function userSendRedPacket(a, ctx2, opId, where, amountText, count2, mode, note) {
+function userSendRedPacket(a, ctx2, opId, where, amountText, count3, mode, note) {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
   const cents = parseAmount(amountText);
   if (cents === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
-  const n = where.group ? Math.floor(count2) : 1;
+  const n = where.group ? Math.floor(count3) : 1;
   if (!(n >= 1 && n <= MAX_PACKET_COUNT)) return { ok: false, reason: `红包个数要在 1–${MAX_PACKET_COUNT} 之间` };
   if (cents < n) return { ok: false, reason: "每个红包至少 0.01" };
   if (cents > 2e4 * n && !where.group) return { ok: false, reason: "单个红包最多 200.00" };
@@ -855,22 +855,22 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
       if (counters.messages() >= ctx2.limits.maxMessages + (fromStory ? 2 : 0)) return { outcome: "rejected", reason: "超过本轮消息上限" };
       const gid = resolveGroup(p.group);
       if (fromStory && sameStoryMoney(a, ctx2.chat, { type: "redpacket.send", actor: pid, to: gid ?? "user", amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这个红包已经记过了" };
-      let count2 = 1;
+      let count3 = 1;
       if (gid) {
         const g = groupStates(a, ctx2.chat).get(gid);
         if (!g || !g.userIn || !g.members.includes(pid)) return { outcome: "rejected", reason: "不在这个群里" };
-        count2 = Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
+        count3 = Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
       } else {
         const c = a.contacts[pid];
         if (!c || c.blocked) return { outcome: "rejected", reason: "不是可聊天的联系人" };
       }
-      if (cents < count2) return { outcome: "rejected", reason: "金额太小" };
+      if (cents < count3) return { outcome: "rejected", reason: "金额太小" };
       const mode = gid && p.mode === "lucky" ? "lucky" : "normal";
       const e = pushEvent(a, ctx2, {
         type: "redpacket.send",
         origin,
         actor: pid,
-        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count2, mode, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count2, mode) }
+        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count3, mode, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count3, mode) }
       });
       (gid ? ensureGroupConv(a, gid) : ensureDmConv(a, pid)).hidden = false;
       counters.addMessage();
@@ -2158,8 +2158,8 @@ function sameTitle(x, y) {
 }
 function sameCalendarItem(a, chat, item) {
   const hit2 = (i) => i.date === item.date && (sameTitle(i.title, item.title) || !!item.time && i.time === item.time && !!item.people?.length && !!i.people?.some((x) => item.people.includes(x)));
-  const found = calendarItems(a, chat).find(hit2);
-  if (found) return found;
+  const found2 = calendarItems(a, chat).find(hit2);
+  if (found2) return found2;
   const removed = new Set(a.events.filter((e) => e.type === "calendar.remove" && e.origin === "user" && isEventEffective(a, e, chat)).map((e) => String(e.payload.item)));
   if (!removed.size) return null;
   const gone = a.events.some((e) => e.type === "calendar.add" && removed.has(String(e.payload.item)) && isEventEffective(a, e, chat) && hit2({ title: String(e.payload.title ?? ""), date: String(e.payload.date ?? ""), ...e.payload.time ? { time: String(e.payload.time) } : {}, ...Array.isArray(e.payload.people) ? { people: e.payload.people } : {} }));
@@ -3019,14 +3019,14 @@ function styleProblem(text, recent, kind = "chat", chatMax = 160, persona) {
   return null;
 }
 function overused(recent) {
-  const count2 = /* @__PURE__ */ new Map();
+  const count3 = /* @__PURE__ */ new Map();
   for (const r of recent.slice(0, 12)) {
     const t = r.replace(/[\s\p{P}\p{S}]/gu, "");
     const seen = /* @__PURE__ */ new Set();
     for (const n of [4, 3]) for (let i = 0; i + n <= t.length; i++) seen.add(t.slice(i, i + n));
-    for (const g of seen) count2.set(g, (count2.get(g) ?? 0) + 1);
+    for (const g of seen) count3.set(g, (count3.get(g) ?? 0) + 1);
   }
-  const hot = [...count2].filter(([, n]) => n >= 3).sort((a, b) => b[0].length - a[0].length || b[1] - a[1]).map(([g]) => g);
+  const hot = [...count3].filter(([, n]) => n >= 3).sort((a, b) => b[0].length - a[0].length || b[1] - a[1]).map(([g]) => g);
   return hot.filter((g, i) => !hot.slice(0, i).some((x) => x.includes(g))).slice(0, 5);
 }
 var loreOf = () => "";
@@ -4899,8 +4899,8 @@ function userDiscardPending(a, eventId) {
   return true;
 }
 function ensureCharacterPerson(a, name, summary) {
-  const found = Object.values(a.people).find((p) => p.source === "character" && p.name === name);
-  if (found) return found;
+  const found2 = Object.values(a.people).find((p) => p.source === "character" && p.name === name);
+  if (found2) return found2;
   const person = { id: newId("p"), name, aliases: [], source: "character", summary: summary.slice(0, 300), anchor: null };
   a.people[person.id] = person;
   return person;
@@ -7715,11 +7715,11 @@ function setStoryBrief(on) {
 function isStoryBrief() {
   return storyBrief;
 }
-function recentStory(beforeIndex, count2 = 6, perMessage = 600) {
+function recentStory(beforeIndex, count3 = 6, perMessage = 600) {
   if (storyBrief) return [{ speaker: "（说明）", text: "正文原文没有交给手机。只按剧情时间、地点、人物资料和手机里已有的记录来判断。" }];
   const chat = ctx().chat ?? [];
   const out = [];
-  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count2; i--) {
+  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count3; i--) {
     const m = chat[i];
     if (!m || m.is_system) continue;
     const raw = String(m.mes ?? "");
@@ -7992,9 +7992,9 @@ var WORLD_NAMES = {
 };
 var WORLD_LABEL = { modern: "现代中文", western: "欧美", ancient: "古代 / 架空" };
 function guessWorld(text) {
-  const count2 = (re) => (text.match(re) ?? []).length;
-  const western = count2(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count2(/[A-Za-z]{4,}/g) / 40;
-  const ancient = count2(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
+  const count3 = (re) => (text.match(re) ?? []).length;
+  const western = count3(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count3(/[A-Za-z]{4,}/g) / 40;
+  const ancient = count3(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
   if (ancient >= 3 && ancient >= western) return "ancient";
   if (western >= 3) return "western";
   return "modern";
@@ -8111,6 +8111,165 @@ function appNamesPattern(apps) {
   return names2.length ? new RegExp(names2.join("|"), "i") : null;
 }
 
+// src/core/group-plan.ts
+var SETTING_LABEL = {
+  "school-west": "欧美学校（走班制）",
+  "school-cn": "国内中学",
+  "college-cn": "国内大学",
+  "school-jp": "日本学校",
+  office: "公司",
+  ancient: "古代 / 架空",
+  plain: "日常"
+};
+var count = (text, re) => (text.match(re) ?? []).length;
+function guessSetting(text, world) {
+  if (world === "ancient") return "ancient";
+  const school = count(text, /学校|班主任|同学|同桌|高中|初中|中学|宿舍|校园|学生|教室|老师|上课|下课|校服|school|student|class(?:mate)?|teacher|campus/gi);
+  const college = count(text, /大学|大[一二三四]|学院|专业|辅导员|研究生|研[一二三]|课题组|实验室|室友|学长|学姐|university|college|freshman|sophomore|professor|dorm/gi);
+  const jp = count(text, /日本|東京|东京|大阪|京都|部活|社团活动|先輩|前辈|後輩|学年|組|LINE|〜くん|ちゃん|さん/g);
+  const office = count(text, /公司|上班|下班|同事|老板|部门|总监|经理|实习|职场|加班|工位|项目组|客户|入职|office|colleague|boss|intern/gi);
+  if (world === "western" && school + college >= 2 && school + college >= office) return "school-west";
+  if (jp >= 3 && school + college >= 2) return "school-jp";
+  const best = Math.max(school, college, office);
+  if (best < 2) return "plain";
+  if (office === best && office > school + college / 2) return "office";
+  if (college >= 2 && college >= school * 0.6) return "college-cn";
+  if (school >= 2) return world === "western" ? "school-west" : "school-cn";
+  return office >= 2 ? "office" : "plain";
+}
+function found(text, re, min = 1, pick = (m) => m[0]) {
+  const tally = /* @__PURE__ */ new Map();
+  for (const m of text.matchAll(re)) {
+    const v = pick(m).replace(/\s+/g, " ").trim();
+    if (v) tally.set(v, (tally.get(v) ?? 0) + 1);
+  }
+  return [...tally.entries()].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]).map(([v]) => v);
+}
+var CN_NUM = "一二三四五六七八九十";
+function loreUnits(text) {
+  const t = text.slice(0, 6e4);
+  const classes = found(t, new RegExp(`([高初][一二三]|大[一二三四]|[1-9一二三四五六]年级)\\s*[（(]?\\s*(\\d{1,2}|[${CN_NUM}]{1,3})\\s*[)）]?\\s*班`, "g"), 1, (m) => `${m[1]}（${m[2]}）班`);
+  const jpClasses = found(t, /([1-3１-３])\s*年\s*([A-Za-zＡ-Ｚ1-9１-９])\s*組/g, 1, (m) => `${m[1]}年${m[2]}組`);
+  const grades = found(t, /\b(Year|Grade)\s?(\d{1,2})\b/g, 1, (m) => `${m[1]} ${m[2]}`).concat(found(t, /(Upper|Lower) Sixth/g, 1));
+  const dorms = found(t, /([A-Za-z]?\d{3,4})\s*(宿舍|寝室)/g, 1, (m) => `${m[1]}${m[2]}`);
+  const houses = found(t, /\b([A-Z][a-z]{2,14}) (House|Hall)\b/g, 1, (m) => `${m[1]} ${m[2]}`);
+  const SPORTS = "篮球|足球|排球|网球|羽毛球|乒乓球|游泳|田径|棒球|橄榄球|冰球|曲棍球|长曲棍球|击剑|马术|赛艇|划船|辩论|话剧|戏剧|合唱|管弦乐|吹奏乐|摄影|文学|动漫|天文|电竞|舞蹈|美术|轻音|剑道|弓道|弓箭|机器人|模联|模拟联合国";
+  const clubs = found(t, new RegExp(`(${SPORTS})(社|部|队|团)`, "g"), 1);
+  const enClubs = found(t, /\b(Lacrosse|Rowing|Crew|Rugby|Hockey|Soccer|Football|Basketball|Swim(?:ming)?|Tennis|Fencing|Debate|Drama|Choir|Orchestra|Chess|Robotics|Model UN)\s+(team|club|society|squad)\b/gi, 1, (m) => `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2].toLowerCase()}`);
+  const councils = found(t, /学生会|Student Council|学生自治会|生徒会/g, 1);
+  const depts = found(t, /(市场|销售|技术|研发|人事|财务|设计|运营|产品|法务|行政|公关|策划|编辑|采编)(部|组)/g, 1);
+  const projects = found(t, /[「“"《]?([\u4e00-\u9fa5A-Za-z0-9]{2,8})[」”"》]?\s*项目组/g, 1, (m) => `${m[1]}项目组`);
+  const sects = found(t, /(?=([\u4e00-\u9fa5]{2})(宗|派|阁|山庄|书院|镖局|商会|学宫))/g, 2, (m) => `${m[1]}${m[2]}`).filter((s) => !/^(这个|那个|一个|什么|哪个|我们|他们|你们|本门|本宗|门派|宗门|帮派)/.test(s));
+  return { classes, jpClasses, grades, dorms, houses, clubs: [...clubs, ...enClubs], councils, depts, projects, sects };
+}
+var ELDERS = /老师|班主任|教授|导师|辅导员|教练|校长|主任|Mr\.|Mrs\.|Ms\.|Dr\.|teacher|professor|coach|上司|老板|经理|总监|主管|领导|父亲|母亲|爸爸|妈妈|师父|师尊|长老|掌门|先生/i;
+function isElder(p) {
+  return ELDERS.test(`${p.summary ?? ""}`.slice(0, 80));
+}
+function idea(key, name, big, note, keys, extra = {}) {
+  return { key, name, big, note, keys, ...extra };
+}
+function groupIdeas(setting, text) {
+  const u = loreUnits(text);
+  const out = [];
+  const add = (x) => {
+    if (!out.some((o) => o.key === x.key || o.name === x.name)) out.push(x);
+  };
+  const clubKeys = (c) => [c, c.replace(/(社|部|队|团|team|club|society|squad)$/i, ""), "队友", "社员", "部员", "teammate"];
+  switch (setting) {
+    case "school-cn": {
+      const cls = u.classes[0];
+      add(idea("class", cls ?? "班级群", true, "班主任和全班都在，发通知、交作业；大多数人潜水", [cls ?? "", "同班", "同学", "班长", "课代表", "班主任", "同桌"], { fromLore: !!cls }));
+      add(idea("class-side", cls ? `${cls.replace(/（|）/g, "")}没有老师的群` : "班级小群（没有老师）", false, "同一个班、没拉老师的群，吐槽和八卦都在这", [cls ?? "", "同班", "同学", "同桌"], { noElders: true }));
+      const dorm = u.dorms[0];
+      add(idea("dorm", dorm ?? "宿舍群", false, "同寝室几个人，作息、外卖、谁没带钥匙", [dorm ?? "", "室友", "舍友", "同寝"], { noElders: true, fromLore: !!dorm }));
+      const grade = cls?.match(/^[高初][一二三]/)?.[0];
+      add(idea("grade", grade ? `${grade}年级群` : "年级群", true, "年级通知、考试安排，几乎没人说话", ["同年级", "年级", "同学"]));
+      for (const c of u.councils.slice(0, 1)) add(idea("council", c, false, "开会、排班、催材料", [c, "学生会", "部长", "主席", "干事"], { fromLore: true }));
+      for (const c of u.clubs.slice(0, 3)) add(idea(`club:${c}`, c, false, "训练、比赛、活动安排", clubKeys(c), { fromLore: true }));
+      break;
+    }
+    case "college-cn": {
+      const cls = u.classes[0];
+      add(idea("major", cls ?? "专业班级群", true, "辅导员发通知、班委收材料，大多数人潜水", [cls ?? "", "同班", "同学", "同专业", "班长", "辅导员"], { fromLore: !!cls }));
+      const dorm = u.dorms[0];
+      add(idea("dorm", dorm ?? "寝室群", false, "同寝室几个人，作息、外卖、水电费", [dorm ?? "", "室友", "舍友", "同寝"], { noElders: true, fromLore: !!dorm }));
+      add(idea("course", "课程群", true, "老师和助教发课件、布置作业，平时没人说话", ["同学", "助教", "教授", "老师"]));
+      add(idea("lab", "课题组", false, "导师和师兄师姐，开组会、交周报", ["导师", "课题组", "实验室", "师兄", "师姐", "师弟", "师妹"]));
+      for (const c of u.councils.slice(0, 1)) add(idea("council", c, false, "开会、排班、催材料", [c, "学生会", "部长", "主席", "干事"], { fromLore: true }));
+      for (const c of u.clubs.slice(0, 3)) add(idea(`club:${c}`, c, false, "训练、比赛、活动安排", clubKeys(c), { fromLore: true }));
+      break;
+    }
+    case "school-west": {
+      const grade = u.grades[0];
+      add(idea("year", grade ? `${grade} group chat` : "Year group chat", true, "同年级的大群：活动、八卦、找人借笔记；多数人潜水", [grade ?? "", "同年级", "同学", "classmate"]));
+      const house = u.houses[0];
+      add(idea("house", house ?? "Dorm group chat", false, "同一栋宿舍楼（House）的人：熄灯、外出登记、周末去哪", [house ?? "", "室友", "舍友", "同宿舍", "roommate", "housemate"], { noElders: true, fromLore: !!house }));
+      add(idea("study", "Chem study group", false, "走班制同一门课的几个人：对答案、分组作业、考前互救", ["同学", "同组", "lab partner", "study"]));
+      for (const c of u.clubs.slice(0, 3)) add(idea(`club:${c}`, c, false, "训练、比赛、出发时间", clubKeys(c), { noElders: true, fromLore: true }));
+      if (!u.clubs.length) add(idea("team", "Team chat", false, "球队或社团：训练、比赛、出发时间", ["队友", "队长", "teammate", "captain"]));
+      add(idea("advisor", "Advisor group", false, "导师带的几个学生（导师一般发邮件，群里是学生自己）", ["导师", "advisor", "tutor"], { noElders: true }));
+      break;
+    }
+    case "school-jp": {
+      const cls = u.jpClasses[0];
+      add(idea("class", cls ? `${cls} クラスLINE` : "クラスLINE", true, "班级的 LINE 群：通知、文化祭分工，多数人潜水", [cls ?? "", "同班", "同学", "クラスメイト"], { noElders: true, fromLore: !!cls }));
+      for (const c of u.clubs.slice(0, 3)) add(idea(`club:${c}`, c, false, "部活：训练、比赛、前辈后辈", clubKeys(c).concat(["先輩", "後輩", "前辈", "后辈"]), { fromLore: true }));
+      if (!u.clubs.length) add(idea("club", "部活のグループ", false, "部活：训练、比赛、前辈后辈", ["部活", "先輩", "後輩", "前辈", "后辈", "部长"]));
+      for (const c of u.councils.slice(0, 1)) add(idea("council", c, false, "开会、活动筹备", [c, "会长", "书记"], { fromLore: true }));
+      add(idea("friends", "放学后小群", false, "同班几个熟的，放学去哪、考试互相提醒", ["同班", "朋友", "幼驯染", "青梅竹马"], { noElders: true }));
+      break;
+    }
+    case "office": {
+      const dept = u.depts[0];
+      add(idea("dept", dept ? `${dept}工作群` : "部门工作群", true, "领导在，发通知、对进度；说话客气", [dept ?? "", "同事", "组长", "主管", "经理", "上司"]));
+      add(idea("dept-side", dept ? `${dept}（没有领导）` : "部门小群（没有领导）", false, "同组几个人，吐槽、点外卖、对口径", [dept ?? "", "同事", "同组", "搭档"], { noElders: true }));
+      for (const p of u.projects.slice(0, 2)) add(idea(`proj:${p}`, p, false, "项目对接：需求、排期、催进度", [p, p.replace(/项目组$/, ""), "同事", "客户"], { fromLore: true }));
+      add(idea("all", "公司全员群", true, "行政发通知、老板发红包，平时没人说话", ["同事", "公司"]));
+      add(idea("lunch", "午饭搭子", false, "几个关系好的同事，约饭、摸鱼", ["同事", "同期", "搭档"], { noElders: true }));
+      break;
+    }
+    case "ancient": {
+      for (const s of u.sects.slice(0, 2)) {
+        const school = /书院|学宫/.test(s);
+        add(idea(`sect:${s}`, school ? `${s}同窗` : `${s}同门`, true, school ? "同窗的书信往来：功课、诗会、休沐去哪" : "同门的传书：门中消息、任务、比试", [s, s.slice(0, 2), school ? "同窗" : "同门", "师兄", "师姐", "师弟", "师妹", "弟子"], { fromLore: true }));
+      }
+      if (!u.sects.length) add(idea("sect", "同门传书", true, "同门的传书：门中消息、任务、比试", ["同门", "师兄", "师姐", "师弟", "师妹", "弟子"]));
+      add(idea("siblings", "师兄弟几个", false, "交好的几位同辈，私下的话、互相打掩护", ["师兄", "师姐", "师弟", "师妹", "同窗", "挚友", "知己"], { noElders: true }));
+      add(idea("family", "府中家书", false, "家里人的往来书信", ["兄长", "长姐", "妹妹", "弟弟", "父亲", "母亲", "家人", "表哥", "表妹"]));
+      break;
+    }
+    case "plain": {
+      add(idea("friends", "朋友小群", false, "几个常一起玩的朋友：约饭、吐槽、发梗", ["朋友", "好友", "闺蜜", "兄弟", "发小", "青梅竹马"]));
+      add(idea("family", "家人群", true, "家里人：报平安、转发养生文章、过节发红包", ["家人", "哥哥", "姐姐", "弟弟", "妹妹", "表哥", "表姐", "父亲", "母亲", "爸爸", "妈妈"]));
+      break;
+    }
+  }
+  if (setting !== "ancient") {
+    for (const c of u.clubs.slice(0, 2)) add(idea(`club:${c}`, c, false, "训练、比赛、活动安排", clubKeys(c), { fromLore: true }));
+  }
+  return out.filter((o) => o.fromLore).concat(out.filter((o) => !o.fromLore)).slice(0, 8);
+}
+function suggestMembers(x, people) {
+  const keys = x.keys.filter((k) => k && k.length >= 2);
+  return people.filter((p) => {
+    if (x.noElders && isElder(p)) return false;
+    const text = `${p.summary ?? ""}`;
+    return keys.some((k) => text.toLowerCase().includes(k.toLowerCase()));
+  }).map((p) => p.id);
+}
+var norm = (s) => s.toLowerCase().replace(/[\s（）()【】「」·\-_]/g, "");
+function freshIdeas(ideas, existingNames) {
+  const have = new Set(existingNames.map(norm));
+  return ideas.filter((x) => !have.has(norm(x.name)));
+}
+function sideGroup(bigName, members) {
+  const peers = members.filter((p) => !isElder(p)).map((p) => p.id);
+  if (members.length < 3 || peers.length < 2) return null;
+  const base2 = bigName.replace(/群$|group chat$/i, "").trim() || bigName;
+  return { name: `${base2}小群`.slice(0, 40), members: peers };
+}
+
 // src/ui/menu.ts
 function popMenu(phone, pane, anchor, items) {
   pane.el.querySelector(".sp-pop")?.remove();
@@ -8177,8 +8336,8 @@ function keepVisible(order, current) {
 function batchHows(items) {
   const total = items.length;
   if (!total) return [];
-  const count2 = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
-  return ["local", "story", "forget"].map((how) => ({ how, count: count2(how), total })).filter((o) => o.count > 0);
+  const count3 = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
+  return ["local", "story", "forget"].map((how) => ({ how, count: count3(how), total })).filter((o) => o.count > 0);
 }
 function partNote(o) {
   return o.count < o.total ? `选中的 ${o.total} 条里有 ${o.count} 条能这样删，其余 ${o.total - o.count} 条不动。` : "";
@@ -8486,7 +8645,7 @@ function exportConv(a, chat, convId, opts = {}) {
   let lastDay = null;
   let first = null;
   let last = null;
-  let count2 = 0;
+  let count3 = 0;
   for (const m of msgs) {
     const t = tl.at.get(m.eventId);
     if (t !== void 0) {
@@ -8504,7 +8663,7 @@ function exportConv(a, chat, convId, opts = {}) {
       lines.push(`${hm2}〔${m.text}〕`);
       continue;
     }
-    count2++;
+    count3++;
     const marks = [m.sms ? "短信" : "", m.fromStory ? "正文里" : "", m.status === "needs_info" ? "待确认" : ""].filter(Boolean);
     const quote = m.replyTo ? `
       ↳ 回复 ${nameOf(m.replyTo.actor)}：${m.replyTo.text}` : "";
@@ -8518,14 +8677,14 @@ function exportConv(a, chat, convId, opts = {}) {
     head2.push(`对方：${a.people[conv.personId].name}`);
   }
   const range = first !== null && last !== null ? dateStr(parts(first)) === dateStr(parts(last)) ? dayLabel(first) : `${dayLabel(first)} 至 ${dayLabel(last)}` : "";
-  head2.push(`共 ${count2} 条消息${range ? ` · 剧情时间 ${range}` : ""}`);
+  head2.push(`共 ${count3} 条消息${range ? ` · 剧情时间 ${range}` : ""}`);
   const packed = a.compacted?.[convId];
   if (packed?.count) head2.push(`更早的 ${packed.count} 条已经整理进记忆，不在这份记录里`);
   if (conv.clearedSeq > 0) head2.push("你删除过这个会话，删除之前的消息不在这份记录里");
   if (opts.now) head2.push(`导出于 ${realStamp(opts.now)}${opts.version ? `（SillyPhone Duo ${opts.version}）` : ""}`);
   head2.push("────────────────");
   const body = lines.length ? lines : ["（还没有消息）"];
-  return { convId, title, count: count2, text: `${head2.join("\n")}
+  return { convId, title, count: count3, text: `${head2.join("\n")}
 
 ${body.join("\n")}
 ` };
@@ -8631,11 +8790,11 @@ async function readZip(buf) {
     }
   }
   if (eocd < 0) throw new Error("不是有效的 zip 文件");
-  const count2 = dv.getUint16(eocd + 10, true);
+  const count3 = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const dec2 = new TextDecoder();
   const out = /* @__PURE__ */ new Map();
-  for (let i = 0; i < count2; i++) {
+  for (let i = 0; i < count3; i++) {
     if (dv.getUint32(p, true) !== 33639248) break;
     const method = dv.getUint16(p + 10, true);
     const size = dv.getUint32(p + 20, true);
@@ -9651,7 +9810,7 @@ function unreadableCount(samples, min = MIN_CONTRAST) {
 }
 
 // src/core/cover.ts
-var count = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
+var count2 = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
 function clip(text, n) {
   const chars = Array.from(text.replace(/\s+/g, " ").trim());
   return chars.length > n ? `${chars.slice(0, Math.max(1, n - 1)).join("")}…` : chars.join("");
@@ -9661,7 +9820,7 @@ function initial(name) {
   return /[a-z]/.test(first) ? first.toUpperCase() : first;
 }
 function coverFace(i) {
-  const corner = { badge: count(i.unread), pend: count(i.pending) };
+  const corner = { badge: count2(i.unread), pend: count2(i.pending) };
   if (i.ringing) {
     return { mode: "ring", big: clip(i.ringing.name, 6), small: i.ringing.video ? "视频通话" : "来电", glyph: initial(i.ringing.name), playing: false, ...corner };
   }
@@ -9674,7 +9833,7 @@ function coverFace(i) {
   if (i.music && i.music.title) {
     return { mode: "music", big: clip(i.music.title, /^[\x00-\x7f]*$/.test(i.music.title) ? 14 : 8), small: clip(i.music.artist || (i.music.playing ? "正在播放" : "已暂停"), 10), glyph: "", playing: i.music.playing, ...corner };
   }
-  const extra = i.pending ? `${count(i.pending)} 条待确认` : i.unread ? `${count(i.unread)} 条未读` : "";
+  const extra = i.pending ? `${count2(i.pending)} 条待确认` : i.unread ? `${count2(i.unread)} 条未读` : "";
   return { mode: "idle", big: i.time, small: extra || clip(i.date ?? "", 10), glyph: "", playing: false, ...corner };
 }
 function coverTitle(f) {
@@ -9695,7 +9854,7 @@ function coverSize(size, mobile) {
 }
 function quickActions(i) {
   const out = [];
-  if (i.pending) out.push({ id: "pending", label: `去确认（${count(i.pending)} 条）` });
+  if (i.pending) out.push({ id: "pending", label: `去确认（${count2(i.pending)} 条）` });
   if (i.reply) out.push({ id: "reply", label: `回复 ${clip(i.reply.title, 8)}` });
   if (i.music?.canToggle) out.push({ id: "music", label: i.music.playing ? "暂停音乐" : "继续播放" });
   if (i.music?.canNext) out.push({ id: "next", label: "下一首" });
@@ -11631,9 +11790,9 @@ function decodeText(buf) {
     }
   }
 }
-var CN_NUM = "0-9０-９零〇一二三四五六七八九十百千万两";
+var CN_NUM2 = "0-9０-９零〇一二三四五六七八九十百千万两";
 var HEADING = new RegExp(
-  `^[ \\t　]*((第[${CN_NUM}]+[章节回卷部集篇幕话][^\\n]{0,30})|((序章|序言|楔子|引子|尾声|后记|番外|终章)[^\\n]{0,30})|((chapter|CHAPTER|Chapter)[ \\t]+[0-9IVXLC]+[^\\n]{0,40}))[ \\t　]*$`,
+  `^[ \\t　]*((第[${CN_NUM2}]+[章节回卷部集篇幕话][^\\n]{0,30})|((序章|序言|楔子|引子|尾声|后记|番外|终章)[^\\n]{0,30})|((chapter|CHAPTER|Chapter)[ \\t]+[0-9IVXLC]+[^\\n]{0,40}))[ \\t　]*$`,
   "gm"
 );
 var CHUNK = 6e3;
@@ -11693,11 +11852,11 @@ function readZip2(buf) {
     }
   }
   if (eocd < 0) throw new Error("不是有效的 epub（zip）文件");
-  const count2 = dv.getUint16(eocd + 10, true);
+  const count3 = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const out = /* @__PURE__ */ new Map();
   const dec2 = new TextDecoder();
-  for (let i = 0; i < count2; i++) {
+  for (let i = 0; i < count3; i++) {
     if (dv.getUint32(p, true) !== 33639248) break;
     const method = dv.getUint16(p + 10, true);
     const compSize = dv.getUint32(p + 20, true);
@@ -12159,8 +12318,8 @@ function profileDirty(s) {
   const all = [defaultProfile(), ...s.writingProfiles ?? []];
   const p = all.find((x) => x.id === (s.writingActive ?? "default"));
   if (!p) return true;
-  const norm2 = (x) => JSON.stringify([x.styleGuide, x.guideText.trim(), [...x.presetPicks].sort(), x.extraReq.trim(), Object.entries(x.extraReqBy).filter(([, v]) => v.trim()).sort()]);
-  return norm2(currentProfile(s, p.id, p.name)) !== norm2(p);
+  const norm3 = (x) => JSON.stringify([x.styleGuide, x.guideText.trim(), [...x.presetPicks].sort(), x.extraReq.trim(), Object.entries(x.extraReqBy).filter(([, v]) => v.trim()).sort()]);
+  return norm3(currentProfile(s, p.id, p.name)) !== norm3(p);
 }
 function writingView() {
   return (phone) => {
@@ -12321,7 +12480,7 @@ function writingView() {
 // src/ui/inline-bubbles.ts
 var WRAP = "stphone-inline";
 var SRC = "stphone-inline-src";
-var norm = (s) => s.replace(/\s+/g, " ").trim();
+var norm2 = (s) => s.replace(/\s+/g, " ").trim();
 function restoreInline(textEl) {
   delete textEl.dataset.spInline;
   for (const w of Array.from(textEl.querySelectorAll(`.${WRAP}`))) {
@@ -12334,7 +12493,7 @@ function runsOf(el2) {
   const out = [];
   let cur2 = [];
   const push2 = (br) => {
-    out.push({ nodes: cur2, br, text: norm(cur2.map((n) => n.textContent ?? "").join("")) });
+    out.push({ nodes: cur2, br, text: norm2(cur2.map((n) => n.textContent ?? "").join("")) });
     cur2 = [];
   };
   for (const n of Array.from(el2.childNodes)) {
@@ -12362,7 +12521,7 @@ function paintInline(textEl, lines, isUser, align) {
   restoreInline(textEl);
   delete el0.dataset.spInline;
   if (!lines.length) return 0;
-  const byRaw = new Map(lines.map((l) => [norm(l.raw), l]));
+  const byRaw = new Map(lines.map((l) => [norm2(l.raw), l]));
   let painted = 0;
   const containers = [textEl, ...Array.from(textEl.querySelectorAll("p, div, li, blockquote"))].filter((el2) => !el2.closest(`.${WRAP}, .stphone-scard`));
   for (const el2 of containers) {
@@ -12398,7 +12557,7 @@ function paintInline(textEl, lines, isUser, align) {
       if (!line && run.text.startsWith("[") && !run.text.endsWith("]")) {
         for (let k = 1; k <= 8 && i + k < runs.length; k++) {
           const parts2 = runs.slice(i, i + k + 1);
-          const joined = norm(parts2.map((r) => r.text).join(" "));
+          const joined = norm2(parts2.map((r) => r.text).join(" "));
           const hit2 = byRaw.get(joined);
           if (hit2) {
             line = hit2;
@@ -17877,7 +18036,7 @@ function bankView(phone) {
       );
     };
     const section = (title, ...kids) => h("div", { class: "sp-set-section" }, h("div", { class: "sp-set-title" }, title), ...kids.filter(Boolean));
-    const count2 = (a, mine) => h("p", { class: "sp-set-note" }, `内置 ${a} 条${mine ? `，你加的 ${mine} 条` : ""}`);
+    const count3 = (a, mine) => h("p", { class: "sp-set-note" }, `内置 ${a} 条${mine ? `，你加的 ${mine} 条` : ""}`);
     const clear = (what, fn) => h("button", { class: "sp-mini-btn sp-danger", onclick: async () => await ask(`清空你加的${what}？内置的不受影响`) && (fn(), save2()) }, "清空我加的");
     const tierBox = (kind) => Object.keys(TIER_LABEL).map(
       (t) => h(
@@ -17899,7 +18058,7 @@ function bankView(phone) {
       section("大冒险", ...tierBox("dare")),
       section(
         "你说我猜的词",
-        count2(Object.values(WORDS).flat().length, b.words.length),
+        count3(Object.values(WORDS).flat().length, b.words.length),
         importBox("加进去", "一行一个词", (txt) => {
           const add = parseLines(txt, 12).filter((x) => !b.words.includes(x));
           b.words = [...b.words, ...add].slice(-1e3);
@@ -17909,7 +18068,7 @@ function bankView(phone) {
       ),
       section(
         "海龟汤",
-        count2(SOUPS.length, mySoups.length),
+        count3(SOUPS.length, mySoups.length),
         importBox("加进去", "每碗之间空一行：\n标题：可以不写\n汤面：……\n汤底：……\n关键点：……；……（可以不写）\n红汤：是（可以不写）", (txt) => {
           const add = parseSoups(txt);
           b.soups = [...b.soups, ...add].slice(-300);
@@ -18949,7 +19108,7 @@ function redPacketComposeView(where) {
     const g = s && where.group ? groupStates(s, app.chat()).get(where.group) : void 0;
     let mode = "lucky";
     const amount = h("input", { class: "sp-rp-input", inputmode: "decimal", placeholder: "0.00", "aria-label": "金额" });
-    const count2 = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
+    const count3 = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
     const noteInput = h("input", { class: "sp-rp-note", placeholder: "恭喜发财，大吉大利", maxlength: 30 });
     const total = h("div", { class: "sp-rp-total" });
     const modeLabel = h("span", { class: "sp-rp-label" });
@@ -18958,7 +19117,7 @@ function redPacketComposeView(where) {
     const cur2 = w?.currency ?? "¥";
     const calc = () => {
       const a = Number(amount.value) || 0;
-      const n = isGroup ? Math.max(1, Math.floor(Number(count2.value) || 1)) : 1;
+      const n = isGroup ? Math.max(1, Math.floor(Number(count3.value) || 1)) : 1;
       const sum = isGroup && mode === "normal" ? a * n : a;
       total.textContent = `${cur2}${sum.toFixed(2)}`;
       modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : "单个金额" : "金额";
@@ -18970,7 +19129,7 @@ function redPacketComposeView(where) {
       calc();
     });
     amount.addEventListener("input", calc);
-    count2.addEventListener("input", calc);
+    count3.addEventListener("input", calc);
     calc();
     const submit = h("button", { class: "sp-btn-primary sp-btn-packet" }, "塞钱进红包");
     submit.addEventListener("click", async () => {
@@ -18991,7 +19150,7 @@ function redPacketComposeView(where) {
         "div",
         { class: "sp-app-body sp-form" },
         !w?.initialized ? h("p", { class: "sp-hint" }, "还没有设置零钱余额，先去“我 → 钱包”设置。") : null,
-        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count2, h("span", { class: "sp-rp-unit" }, "个")) : null,
+        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count3, h("span", { class: "sp-rp-unit" }, "个")) : null,
         h("label", { class: "sp-rp-row" }, modeLabel, h("span", { class: "sp-rp-unit" }, cur2), amount),
         isGroup ? modeBtn : null,
         h("label", { class: "sp-rp-row" }, noteInput),
@@ -19114,57 +19273,107 @@ function pav(s, id, size = 40) {
   return avatar(p?.name ?? "?", size, p?.avatar);
 }
 function createGroupView(phone) {
-  const pane = phone.creating;
-  const back = phone.backFn(pane);
-  const app = phone.app;
-  const s = app.state;
-  const name = h("input", { class: "sp-field", placeholder: "群名称（可选）", maxlength: 40 });
-  const picks = /* @__PURE__ */ new Set();
-  const people = s ? Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked) : [];
-  const el2 = h(
-    "div",
-    { class: "sp-app-screen" },
-    nav(phone, "发起群聊"),
-    h(
-      "div",
-      { class: "sp-app-body sp-form" },
-      h("div", { class: "sp-section-title" }, "群名称"),
-      name,
-      h("div", { class: "sp-section-title" }, "选择联系人（至少两位）"),
-      people.length ? h(
-        "ul",
-        { class: "sp-list sp-rounded" },
-        people.map(
-          (p) => h(
-            "li",
-            null,
-            h(
-              "label",
-              { class: "sp-row" },
-              h("input", { type: "checkbox", class: "sp-check", onchange: (e) => e.target.checked ? picks.add(p.id) : picks.delete(p.id) }),
-              pav(s, p.id, 36),
-              h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, displayName(s, p.id)))
-            )
-          )
+  return createGroupWith()(phone);
+}
+function createGroupWith(preset) {
+  return (phone) => {
+    const pane = phone.creating;
+    const back = phone.backFn(pane);
+    const app = phone.app;
+    const s = app.state;
+    const name = h("input", { class: "sp-field", placeholder: "群名称（可选）", maxlength: 40 });
+    const picks = /* @__PURE__ */ new Set();
+    const people = s ? Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked) : [];
+    const boxes = /* @__PURE__ */ new Map();
+    const setPicks = (ids) => {
+      picks.clear();
+      for (const id of ids) if (boxes.has(id)) picks.add(id);
+      for (const [id, b] of boxes) b.checked = picks.has(id);
+    };
+    const note = h("p", { class: "sp-hint sp-group-idea-note", hidden: true });
+    const ideaBox = h("div", { class: "sp-group-ideas", hidden: true });
+    let chosen = "";
+    const renderIdeas = () => {
+      const plan = groupPlan();
+      if (!s || !plan || preset) return;
+      const existing = [...groupStates(s, app.chat()).values()].map((g) => g.name);
+      const ideas = freshIdeas(plan.ideas, existing);
+      if (!ideas.length) return;
+      ideaBox.hidden = false;
+      const chips = ideas.map(
+        (x) => h(
+          "button",
+          {
+            class: `sp-chip${chosen === x.key ? " sp-on" : ""}`,
+            title: x.note,
+            "data-key": x.key,
+            onclick: () => {
+              chosen = chosen === x.key ? "" : x.key;
+              if (chosen) {
+                name.value = x.name;
+                setPicks(suggestMembers(x, people));
+                note.hidden = false;
+                note.textContent = `${x.big ? "大群" : "小群"}：${x.note}${picks.size ? `。按人物设定先勾了 ${picks.size} 位，可以改` : "。设定里没看出该拉谁，自己勾"}`;
+              } else {
+                name.value = "";
+                setPicks([]);
+                note.hidden = true;
+              }
+              for (const c of chips) c.classList.toggle("sp-on", c.getAttribute("data-key") === chosen);
+            }
+          },
+          x.name
         )
-      ) : h("div", { class: "sp-empty" }, "先在通讯录添加联系人"),
+      );
+      ideaBox.replaceChildren(h("div", { class: "sp-section-title" }, `按这个世界建议（${SETTING_LABEL[plan.setting]}）`), h("div", { class: "sp-chips" }, ...chips), note);
+    };
+    if (preset) {
+      name.value = preset.name;
+      note.hidden = false;
+      note.textContent = preset.from ? `从「${preset.from}」拉的小群：先勾了群里的同辈（老师、上司、长辈没勾），可以改` : "";
+    }
+    const el2 = h(
+      "div",
+      { class: "sp-app-screen" },
+      nav(phone, "发起群聊"),
       h(
-        "button",
-        {
-          class: "sp-btn-primary",
-          onclick: async () => {
-            const r = await app.createGroup(name.value, [...picks]);
-            if (!r.ok) return phone.toast(r.reason);
-            back();
-            const gid = [...groupStates(app.state, app.chat()).values()].sort((x, y) => y.createdSeq - x.createdSeq)[0]?.id;
-            if (gid) phone.openDetail(phone.creating, groupChatView(gid));
-          }
-        },
-        "创建群聊"
+        "div",
+        { class: "sp-app-body sp-form" },
+        ideaBox,
+        h("div", { class: "sp-section-title" }, "群名称"),
+        name,
+        preset ? note : null,
+        h("div", { class: "sp-section-title" }, "选择联系人（至少两位）"),
+        people.length ? h(
+          "ul",
+          { class: "sp-list sp-rounded" },
+          people.map((p) => {
+            const box = h("input", { type: "checkbox", class: "sp-check", "data-pid": p.id, onchange: (e) => e.target.checked ? picks.add(p.id) : picks.delete(p.id) });
+            boxes.set(p.id, box);
+            return h("li", null, h("label", { class: "sp-row" }, box, pav(s, p.id, 36), h("div", { class: "sp-row-main" }, h("span", { class: "sp-row-name" }, displayName(s, p.id)))));
+          })
+        ) : h("div", { class: "sp-empty" }, "先在通讯录添加联系人"),
+        h(
+          "button",
+          {
+            class: "sp-btn-primary",
+            onclick: async () => {
+              const r = await app.createGroup(name.value, [...picks]);
+              if (!r.ok) return phone.toast(r.reason);
+              back();
+              const gid = [...groupStates(app.state, app.chat()).values()].sort((x, y) => y.createdSeq - x.createdSeq)[0]?.id;
+              if (gid) phone.openDetail(phone.creating, groupChatView(gid));
+            }
+          },
+          "创建群聊"
+        )
       )
-    )
-  );
-  return { el: el2 };
+    );
+    if (preset) setPicks(preset.members);
+    else if (groupPlan()) renderIdeas();
+    else void refreshAppSuggestions().then(() => el2.isConnected !== false && renderIdeas());
+    return { el: el2 };
+  };
 }
 function groupInfoView(groupId) {
   return (phone) => {
@@ -19260,7 +19469,14 @@ function groupInfoView(groupId) {
             h("span", { class: "sp-chev" }, "›")
           )
         ),
-        !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员") : null
+        !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员") : null,
+        // 4.1：大群旁边常有小群——从这个群拉几个人另建一个（老师、上司、长辈默认不勾）
+        (() => {
+          if (!g.userIn) return null;
+          const side = sideGroup(g.name, g.members.filter((m) => s.contacts[m] && !s.contacts[m].blocked).map((m) => ({ id: m, name: s.people[m]?.name ?? "", summary: s.people[m]?.summary })));
+          if (!side) return null;
+          return h("div", { class: "sp-cells sp-grouped sp-mt" }, h("button", { class: "sp-cell sp-cell-row sp-side-group", onclick: () => phone.creating.push(createGroupWith({ ...side, from: g.name })) }, h("span", { class: "sp-cell-text" }, "从这个群拉个小群"), h("span", { class: "sp-chev" }, "›")));
+        })()
       );
       body.replaceChildren(...parts2.filter((x) => !!x));
     };
@@ -22164,13 +22380,19 @@ function refreshAppSuggestions(force = false) {
     }
     const cards = `${loreExcerpt(4e3)}
 ${characterCards(4e3).map((c) => c.text).join("\n")}`;
+    const world = guessWorld(`${cards}
+${lore.slice(0, 8e3)}`);
+    const setText = `${personaText()}
+${cards}
+${lore.slice(0, 3e4)}`;
+    const setting = guessSetting(setText, world);
     named = { key, lore: loreAppNames(`${lore}
-${cards}`), world: guessWorld(`${cards}
-${lore.slice(0, 8e3)}`) };
+${cards}`), world, setting, ideas: groupIdeas(setting, setText) };
   })().finally(() => naming = null);
   return naming;
 }
 var appSuggestionsReady = () => named?.key === chatKey();
+var groupPlan = () => named && named.key === chatKey() ? { setting: named.setting, ideas: named.ideas } : null;
 var appWorld = () => named?.world ?? "modern";
 function appSuggestion(id) {
   const a = APPS.find((x) => x.id === id);
@@ -22540,9 +22762,9 @@ function generateView(phone) {
   const back = phone.backFn(pane);
   const app = phone.app;
   const hint = h("textarea", { class: "sp-field", rows: 3, placeholder: "想要什么样的人？例如：同社团的学妹，活泼，有点粘人；或者：楼下便利店的夜班店员" });
-  let count2 = 1;
+  let count3 = 1;
   const seg = h("div", { class: "sp-seg" });
-  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map((n) => h("button", { class: `sp-seg-btn${count2 === n ? " sp-on" : ""}`, onclick: () => (count2 = n, renderSeg()) }, `${n} 人`)));
+  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map((n) => h("button", { class: `sp-seg-btn${count3 === n ? " sp-on" : ""}`, onclick: () => (count3 = n, renderSeg()) }, `${n} 人`)));
   renderSeg();
   const results = h("div");
   let drafts = [];
@@ -22551,7 +22773,7 @@ function generateView(phone) {
   gen.addEventListener("click", async () => {
     gen.disabled = true;
     gen.textContent = "生成中…";
-    const r = await app.generatePeople(hint.value, count2);
+    const r = await app.generatePeople(hint.value, count3);
     gen.disabled = false;
     gen.textContent = "重新生成";
     if (typeof r === "string") return phone.toast(r);
@@ -22583,7 +22805,7 @@ function shakeView(phone) {
   const result = h("div", { class: "sp-shake-result" });
   const phoneIc = h("div", { class: "sp-shake-ic" }, icon("shake", 64));
   const btn = h("button", { class: "sp-btn-primary sp-shake-btn" }, "摇一摇");
-  let found = null;
+  let found2 = null;
   const shake = async () => {
     btn.disabled = true;
     result.replaceChildren(h("div", { class: "sp-loading" }, h("span", { class: "sp-spinner" }), "正在搜寻同一时刻摇晃手机的人…"));
@@ -22594,7 +22816,7 @@ function shakeView(phone) {
     btn.disabled = false;
     btn.textContent = "再摇一次";
     if (typeof r === "string") return result.replaceChildren(h("div", { class: "sp-empty" }, r));
-    found = r;
+    found2 = r;
     result.replaceChildren(
       h(
         "div",
@@ -22608,14 +22830,14 @@ function shakeView(phone) {
         {
           class: "sp-btn-primary",
           onclick: async () => {
-            if (!found) return;
-            const v = await sheet(phone, `向 ${found.name} 打招呼`, [{ label: "打招呼的话", placeholder: "你好，刚刚也在摇手机吗？" }], "发送");
+            if (!found2) return;
+            const v = await sheet(phone, `向 ${found2.name} 打招呼`, [{ label: "打招呼的话", placeholder: "你好，刚刚也在摇手机吗？" }], "发送");
             if (!v) return;
-            const c = await app.createPerson({ name: found.name, summary: found.summary, speechStyle: found.speechStyle, signature: found.signature, source: "generated", addContact: false });
+            const c = await app.createPerson({ name: found2.name, summary: found2.summary, speechStyle: found2.speechStyle, signature: found2.signature, source: "generated", addContact: false });
             if (!c.ok) return phone.toast(c.reason);
             const q = await app.sendFriendRequest(c.eventId, v[0] || "你好");
             phone.toast(q.ok ? "已打招呼，等对方通过" : q.reason);
-            found = null;
+            found2 = null;
             result.replaceChildren();
           }
         },
@@ -23960,18 +24182,18 @@ function cardAliases(text) {
 
 // src/core/storychat.ts
 function chatLineProposals(a, chat, lines, names2) {
-  const norm2 = (s) => s.trim().toLowerCase();
-  const isUser = (n) => ["{{user}}", "我", "user", norm2(names2.user)].includes(norm2(n));
+  const norm3 = (s) => s.trim().toLowerCase();
+  const isUser = (n) => ["{{user}}", "我", "user", norm3(names2.user)].includes(norm3(n));
   const person = (n) => {
-    const k = norm2(n === "{{char}}" ? names2.char : n);
+    const k = norm3(n === "{{char}}" ? names2.char : n);
     if (!k) return void 0;
     const who3 = findPerson(a, n === "{{char}}" ? names2.char : n, { skipGone: true });
     if (who3 && "id" in who3) return who3.id;
-    if (k === norm2(names2.char)) return Object.values(a.people).find((p) => norm2(p.name) === norm2(names2.char))?.id;
+    if (k === norm3(names2.char)) return Object.values(a.people).find((p) => norm3(p.name) === norm3(names2.char))?.id;
     return void 0;
   };
   const groups = [...groupStates(a, chat).values()];
-  const group = (n) => groups.find((g) => norm2(g.name) === norm2(n) && g.userIn)?.id;
+  const group = (n) => groups.find((g) => norm3(g.name) === norm3(n) && g.userIn)?.id;
   const seen = new Set(
     a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat)).slice(-80).map((e) => `${e.actor}|${normText(String(e.payload.text ?? ""))}`)
   );
@@ -23980,7 +24202,7 @@ function chatLineProposals(a, chat, lines, names2) {
   const newcomer = (n) => {
     const name = n.trim().replace(/^[@＠]/, "");
     if (!name || name.length > 20 || /^(群|系统|system)/i.test(name)) return void 0;
-    const k = norm2(name);
+    const k = norm3(name);
     if (fresh.has(k)) return fresh.get(k);
     if (fresh.size >= 3) return void 0;
     const ref = `np${fresh.size + 1}`;
@@ -25985,8 +26207,8 @@ ${lore}`);
     if (r.ok && !r.duplicate && target !== "user") this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
     return r;
   }
-  async sendRedPacket(where, amount, count2, mode, note, opId) {
-    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count2, mode, note));
+  async sendRedPacket(where, amount, count3, mode, note, opId) {
+    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count3, mode, note));
     if (r.ok && !r.duplicate) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
     return r;
   }
@@ -26212,9 +26434,9 @@ ${personaText()}`.replaceAll("{{user}}", user) : ""
     return { list: list2, books: new Set(entries.map((e) => e.book)).size };
   }
   /** 按提示生成符合世界观的新人物（不写成与 {{user}} 已有的关系） */
-  async generatePeople(hint, count2 = 1) {
+  async generatePeople(hint, count3 = 1) {
     const { user } = names();
-    const n = Math.max(1, Math.min(5, count2));
+    const n = Math.max(1, Math.min(5, count3));
     const system = `你在为角色扮演生成${n}个新的配角（NPC），会出现在{{user}}的手机通讯录里。
 要求：符合下面的世界观和时代背景；名字自然、不与已有人物重名（已有：${this.knownNames()}）；不要编造与{{user}}的共同经历或确定关系。新人物的性格和说话方式要和已有人物明显不同，也不要套“温柔 / 高冷 / 毒舌 / 霸道”这类模板；写得像真人，不用网文腔，不写占有欲、控制欲强的设定（除非玩家要求）。
 只输出 JSON 数组：[{"name":"姓名","summary":"身份与性格（不超过60字）","speechStyle":"说话习惯（不超过30字）","signature":"个性签名（不超过20字，像真人随手填的，可以空）"}]`.replaceAll("{{user}}", user);
