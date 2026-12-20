@@ -9480,6 +9480,7 @@ function ccTiles(i) {
     { id: "dark", label: i.dark ? "深色" : "浅色", on: i.dark, sub: i.dark ? "点一下换浅色" : "点一下换深色", hint: "换手机的深色 / 浅色（只改深浅，主题和壁纸不变）" }
   ];
   if (i.folded !== null) out.push({ id: "fold", label: i.folded ? "展开" : "合上", sub: i.folded ? "现在是外屏" : "现在是内屏", hint: "展开成两栏的内屏，或合上用外屏" });
+  if (i.rotateLock !== null && i.rotateLock !== void 0) out.push({ id: "rotate", label: "竖屏锁定", on: i.rotateLock, sub: i.rotateLock ? "横过来也是竖屏排版" : "关", hint: "手机横过来时也保持竖屏的单栏排版（不换成两栏的内屏）" });
   out.push({ id: "extract", label: "从正文更新", sub: i.busy ? "正在更新…" : i.hasChat ? "读最新一段正文" : "先打开一个聊天", disabled: !i.hasChat || i.busy, hint: "自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动" });
   out.push({ id: "refresh", label: "全部刷新", sub: !i.hasChat ? "先打开一个聊天" : i.refreshWait > 0 ? `${Math.ceil(i.refreshWait / 1e3)} 秒后能再刷` : "大家看看要不要找你", disabled: !i.hasChat || i.refreshWait > 0, hint: "一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信" });
   return out;
@@ -10292,6 +10293,7 @@ var Phone = class {
   }
   get unfolded() {
     if (this.mobile) {
+      if (this.settings.rotateLock) return false;
       const b = this.mobileBox();
       return b.w > b.h && b.w >= 600;
     }
@@ -10746,6 +10748,11 @@ var Phone = class {
       h("button", { class: "sp-sidebar-btn", title: "收起小窗（App 留在应用栏）", "aria-label": "收起小窗", onclick: () => this.goHome(p) }, icon("minus", 15)),
       h("button", { class: "sp-sidebar-btn", title: `退出${meta?.name ?? ""}`, "aria-label": "退出", onclick: () => this.closeApp(p.appId) }, icon("close", 13))
     );
+  }
+  /** 竖屏锁定改了（控制中心）：按新的形态重新排版 */
+  applyRotateLock() {
+    this.layout();
+    this.syncFold(true);
   }
   syncFold(rebuild = false) {
     this.root.classList.toggle("sp-unfolded", this.unfolded);
@@ -26404,7 +26411,7 @@ function closeNotices() {
 }
 
 // src/ui/control-center.ts
-var GLYPH2 = { airplane: "plane", dnd: "moon", silent: "belloff", dark: "sun", fold: "unfold", extract: "import", refresh: "refresh" };
+var GLYPH2 = { airplane: "plane", dnd: "moon", silent: "belloff", dark: "sun", fold: "unfold", rotate: "reset", extract: "import", refresh: "refresh" };
 var openEl2 = null;
 var cleanup = null;
 function nowPlaying() {
@@ -26448,6 +26455,13 @@ function toggleControls(phone, opts = {}) {
       case "fold":
         closeControls();
         phone.toggleFold();
+        return;
+      case "rotate":
+        st.rotateLock = !st.rotateLock;
+        saveSettings();
+        closeControls();
+        phone.applyRotateLock();
+        phone.toast(st.rotateLock ? "竖屏锁定：横过来也是竖屏排版" : "已关闭竖屏锁定");
         return;
       case "extract":
         closeControls();
@@ -26493,6 +26507,7 @@ function toggleControls(phone, opts = {}) {
       silent: !!phone.settings.silent,
       dark: !!phone.settings.theme.dark,
       folded: phone.mobile ? null : !phone.unfolded,
+      rotateLock: phone.mobile ? !!phone.settings.rotateLock : null,
       hasChat: !!s,
       refreshWait: s ? app.refreshWait() : 0,
       busy: app.status?.kind === "busy"

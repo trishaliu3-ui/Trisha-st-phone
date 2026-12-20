@@ -238,6 +238,8 @@ export interface Settings {
   silent?: boolean;
   /** 亮度（控制中心）：30–100，调暗手机画面，没设过是 100 */
   brightness?: number;
+  /** 竖屏锁定（控制中心，只管手机浏览器）：横过来也用竖屏的单栏排版 */
+  rotateLock?: boolean;
   /** 音乐音量（控制中心）：0–100，没设过是 100 */
   volume?: number;
   /** 好物里的常备商品（架空世界可以关掉） */

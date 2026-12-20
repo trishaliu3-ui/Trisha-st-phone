@@ -159,6 +159,38 @@ const out = process.argv[2] || './shots/';
   await swipe(0.1);
   R.mNc = (await mp.locator('#stphone-root .sp-nc.sp-show').count() > 0) && !(await mp.locator('#stphone-root .sp-cc').count());
 
+  // 7. 手机横屏：本来是两栏内屏；控制中心里开竖屏锁定后变回单栏，再关掉恢复
+  {
+    const lctx = await b.newContext({ ...devices['iPhone 13 landscape'] });
+    const lp = await lctx.newPage();
+    lp.on('pageerror', e => errs.push('L PAGEERR ' + e.message));
+    await serve(lp);
+    await lp.goto('http://127.0.0.1:8765/test/harness/index.html');
+    await lp.evaluate(() => localStorage.clear()); await lp.reload(); await lp.waitForTimeout(300);
+    await lp.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
+    await lp.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
+    await lp.waitForTimeout(300);
+    if (!(await lp.locator('#stphone-root.sp-open').count())) { await lp.tap('#stphone-launcher'); await lp.waitForTimeout(900); }
+    if (await lp.locator('#stphone-root .sp-lock-hint').isVisible().catch(() => false)) { await lp.tap('#stphone-root .sp-lock-hint'); await lp.waitForTimeout(400); }
+    const unf = () => lp.evaluate(() => document.getElementById('stphone-root').classList.contains('sp-unfolded'));
+    R.lBefore = await unf();
+    const open = async () => {
+      const r = await lp.locator('#stphone-root .sp-statusbar').boundingBox();
+      await lp.evaluate(({ x, y }) => { const el = document.querySelector('#stphone-root .sp-statusbar'); const ev = (t, yy) => el.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: yy, pointerId: 9, bubbles: true })); ev('pointerdown', y); ev('pointerup', y + 60); }, { x: r.x + r.width * 0.92, y: r.y + r.height / 2 });
+      await lp.waitForTimeout(400);
+    };
+    await open();
+    R.lTiles = await lp.$$eval('#stphone-root .sp-cc-tile', xs => xs.map(x => x.dataset.cc));
+    await lp.screenshot({ path: out + 'c1-landscape-cc.png' });
+    await lp.click('#stphone-root .sp-cc-tile[data-cc="rotate"]'); await lp.waitForTimeout(600);
+    R.lLocked = await unf();
+    R.lSaved = await lp.evaluate(() => window.SillyTavern.getContext().extensionSettings.stphone.rotateLock);
+    await lp.screenshot({ path: out + 'c2-landscape-locked.png' });
+    await open();
+    await lp.click('#stphone-root .sp-cc-tile[data-cc="rotate"]'); await lp.waitForTimeout(600);
+    R.lAfter = await unf();
+  }
+
   console.log(JSON.stringify(R, null, 1));
   errs.forEach(e => console.log('ERR', e));
   const ok = R.ccOpen && !R.ncWhenCc && R.tiles.join() === 'airplane,dnd,silent,dark,fold,extract,refresh' && R.musicEmpty
@@ -170,7 +202,7 @@ const out = process.argv[2] || './shots/';
     && R.foldFlip && R.ccClosedAfterFold && R.unfoldedPanel && R.foldLabel === '合上'
     && R.extractClosed && R.extracted && R.settings
     && R.qk.includes('控制中心') && R.qkCc
-    && R.mCc && !R.mTiles.includes('fold') && R.mInside && R.mNc
+    && R.mCc && !R.mTiles.includes('fold') && R.mTiles.includes('rotate') && R.lBefore === true && R.lTiles.includes('rotate') && R.lLocked === false && R.lSaved === true && R.lAfter === true && R.mInside && R.mNc
     && !errs.length;
   console.log(ok ? 'V55 OK' : 'V55 FAIL');
   await b.close();

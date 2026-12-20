@@ -13,7 +13,7 @@ import type { Phone } from './phone.ts';
 
 type Glyph = Parameters<typeof icon>[0];
 
-const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dnd: 'moon', silent: 'belloff', dark: 'sun', fold: 'unfold', extract: 'import', refresh: 'refresh' };
+const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dnd: 'moon', silent: 'belloff', dark: 'sun', fold: 'unfold', rotate: 'reset', extract: 'import', refresh: 'refresh' };
 
 let openEl: HTMLElement | null = null;
 let cleanup: (() => void) | null = null;
@@ -65,6 +65,13 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
         closeControls();
         phone.toggleFold();
         return;
+      case 'rotate':
+        st.rotateLock = !st.rotateLock;
+        saveSettings();
+        closeControls();
+        phone.applyRotateLock();
+        phone.toast(st.rotateLock ? '竖屏锁定：横过来也是竖屏排版' : '已关闭竖屏锁定');
+        return;
       case 'extract':
         closeControls();
         phone.toast('正在从正文提取…');
@@ -110,6 +117,7 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
       silent: !!phone.settings.silent,
       dark: !!phone.settings.theme.dark,
       folded: phone.mobile ? null : !phone.unfolded,
+      rotateLock: phone.mobile ? !!phone.settings.rotateLock : null,
       hasChat: !!s,
       refreshWait: s ? app.refreshWait() : 0,
       busy: app.status?.kind === 'busy',

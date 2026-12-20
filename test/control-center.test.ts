@@ -25,6 +25,11 @@ test('开关：飞行、深浅色、折叠（手机浏览器里没有折叠）�
   assert.equal(t[4]!.label, '展开');
   assert.ok(t.every(x => x.hint.length > 0));
   assert.ok(!ccTiles({ ...base, folded: null }).some(x => x.id === 'fold'));
+  // 竖屏锁定只在手机浏览器里有，放在折叠的位置
+  assert.ok(!ccTiles(base).some(x => x.id === 'rotate'));
+  const m = ccTiles({ ...base, folded: null, rotateLock: true });
+  assert.deepEqual(m.map(x => x.id), ['airplane', 'dnd', 'silent', 'dark', 'rotate', 'extract', 'refresh']);
+  assert.equal(m[4]!.on, true);
   assert.equal(ccTiles({ ...base, folded: false }).find(x => x.id === 'fold')!.label, '合上');
   const on = ccTiles({ ...base, airplane: true, dark: true });
   assert.equal(on[0]!.on, true);

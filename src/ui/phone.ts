@@ -582,6 +582,7 @@ export class Phone {
   get unfolded(): boolean {
     // 手机上：横过来、够宽时用内屏的两栏排版，竖着用外屏
     if (this.mobile) {
+      if (this.settings.rotateLock) return false; // 控制中心的竖屏锁定
       const b = this.mobileBox();
       return b.w > b.h && b.w >= 600;
     }
@@ -1091,6 +1092,12 @@ export class Phone {
       h('button', { class: 'sp-sidebar-btn', title: '收起小窗（App 留在应用栏）', 'aria-label': '收起小窗', onclick: () => this.goHome(p) }, icon('minus', 15)),
       h('button', { class: 'sp-sidebar-btn', title: `退出${meta?.name ?? ''}`, 'aria-label': '退出', onclick: () => this.closeApp(p.appId) }, icon('close', 13)),
     );
+  }
+
+  /** 竖屏锁定改了（控制中心）：按新的形态重新排版 */
+  applyRotateLock(): void {
+    this.layout();
+    this.syncFold(true);
   }
 
   private syncFold(rebuild = false): void {
