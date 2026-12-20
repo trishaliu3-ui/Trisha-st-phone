@@ -249,6 +249,11 @@ class Player {
     return null;
   }
 
+  /** 音量 0–100（控制中心） */
+  setVolume(v: number): void {
+    this.audio.volume = Math.min(1, Math.max(0, v / 100));
+  }
+
   toggle(): void {
     if (!this.current || this.current.kind !== 'file') return;
     if (this.audio.paused) void this.audio.play().catch(() => {});

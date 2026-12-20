@@ -14,7 +14,7 @@ export function statusZone(x: number, left: number, width: number): StatusZone {
   return x - left >= width * (1 - CONTROL_ZONE) ? 'controls' : 'notices';
 }
 
-export type TileId = 'airplane' | 'dark' | 'fold' | 'extract' | 'refresh';
+export type TileId = 'airplane' | 'dnd' | 'silent' | 'dark' | 'fold' | 'extract' | 'refresh';
 
 export interface Tile {
   id: TileId;
@@ -30,6 +30,10 @@ export interface Tile {
 
 export interface CcInput {
   airplane: boolean;
+  /** 勿扰：人物暂停主动找你，回复照常 */
+  dnd: boolean;
+  /** 静音：来电不响铃（音乐照放） */
+  silent: boolean;
   dark: boolean;
   /** 电脑上：手机现在是不是合着；手机浏览器里没法展开时为 null */
   folded: boolean | null;
@@ -44,6 +48,8 @@ export interface CcInput {
 export function ccTiles(i: CcInput): Tile[] {
   const out: Tile[] = [
     { id: 'airplane', label: '飞行模式', on: i.airplane, sub: i.airplane ? '已暂停自动调用' : '关', hint: '暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）；你手动点的照常' },
+    { id: 'dnd', label: '勿扰', on: i.dnd, sub: i.airplane ? '飞行模式下都暂停了' : i.dnd ? '人物不主动找你' : '关', hint: '人物暂停主动找你（不主动发消息、发圈、打电话）；你发的消息照常回，正文里写了的手机上的事照常记' },
+    { id: 'silent', label: '静音', on: i.silent, sub: i.silent ? '来电不响铃' : '关', hint: '来电不响铃；音乐照放，横幅照常' },
     { id: 'dark', label: i.dark ? '深色' : '浅色', on: i.dark, sub: i.dark ? '点一下换浅色' : '点一下换深色', hint: '换手机的深色 / 浅色（只改深浅，主题和壁纸不变）' },
   ];
   if (i.folded !== null) out.push({ id: 'fold', label: i.folded ? '展开' : '合上', sub: i.folded ? '现在是外屏' : '现在是内屏', hint: '展开成两栏的内屏，或合上用外屏' });
@@ -65,4 +71,29 @@ export function nowPlayingText(m: NowPlaying | null): { title: string; sub: stri
   if (!m) return { title: '没有在放歌', sub: '去音乐里挑一首' };
   const sub = [m.artist?.trim(), m.playing ? '正在播放' : '已暂停'].filter(Boolean).join(' · ');
   return { title: m.title.trim() || '未命名的歌', sub: m.canToggle ? sub : `${sub}（链接里的歌在音乐里控制）` };
+}
+
+/**
+ * 正文后的自动更新这次按哪种方式走：
+ * 飞行模式全停；勿扰时只记正文里写了的手机动作、人物不主动（和“只看不动”同一种），原来关着的仍关着。
+ */
+export function updateModeOf<M extends string>(s: { airplane?: boolean; dnd?: boolean; autoUpdate: M }): M | 'off' | 'extract' {
+  if (s.airplane) return 'off';
+  if (s.dnd && s.autoUpdate !== 'off') return 'extract';
+  return s.autoUpdate;
+}
+
+/** 亮度、音量这类 0–100 的值：没设过用默认，超出范围夹回来 */
+export function level(v: unknown, min: number, def: number): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : def;
+  return Math.round(Math.min(100, Math.max(min, n)));
+}
+
+/** 亮度最低调到三成，免得调成全黑找不回来 */
+export const MIN_BRIGHTNESS = 30;
+
+/** 亮度 → 盖在屏幕上那层黑的透明度（100 = 不盖） */
+export function dimOpacity(brightness: unknown): number {
+  const b = level(brightness, MIN_BRIGHTNESS, 100);
+  return Math.round((1 - b / 100) * 100) / 100;
 }

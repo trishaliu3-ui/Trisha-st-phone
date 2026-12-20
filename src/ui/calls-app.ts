@@ -414,7 +414,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
   // ---------- 打进来：响一阵，没接就算未接 ----------
   if (o.ring) {
     phone.setRinging({ name, video: o.kind === 'video' });
-    if (phone.settings.ringtone !== false) stopRing = startRingtone();
+    if (phone.settings.ringtone !== false && !phone.settings.silent) stopRing = startRingtone();
     closeCard = phone.outerCall({ name, video: o.kind === 'video', avatar: pav(s, o.with, 40), onAccept: () => connect([o.ring!.open]), onDecline: () => hangUp() });
     const left = Math.max(3000, RING_MS - (Date.now() - o.ring.createdAt));
     later(left, () => {

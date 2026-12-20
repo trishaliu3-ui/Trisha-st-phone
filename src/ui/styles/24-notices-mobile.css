@@ -94,3 +94,15 @@
 #stphone-root .sp-cc-link { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 0; border-radius: 10px; background: transparent; font-size: 12px; color: var(--sp-sub); cursor: pointer; }
 #stphone-root .sp-cc-link:hover { color: var(--sp-text); background: color-mix(in srgb, var(--sp-text) 6%, transparent); }
 @media (prefers-reduced-motion: reduce) { #stphone-root .sp-cc-panel { transition: none; } }
+/* 3.8b：亮度（屏幕最上面一层半透明的黑，点得穿）、勿扰 / 静音的状态栏小图标、滑块 */
+#stphone-root .sp-dim { position: absolute; inset: 0; z-index: 999; pointer-events: none; background: #000; opacity: var(--sp-dim, 0); border-radius: inherit; }
+#stphone-root .sp-sys .sp-dnd-ic, #stphone-root .sp-sys .sp-silent-ic { display: none; font-style: normal; font-size: 11px; line-height: 1; }
+#stphone-root.sp-dnd .sp-sys .sp-dnd-ic { display: inline-block; }
+#stphone-root.sp-silent .sp-sys .sp-silent-ic { display: inline-flex; }
+#stphone-root .sp-cc-tile[data-cc="dnd"].sp-on .sp-cc-ic { background: #6366f1; color: #fff; }
+#stphone-root .sp-cc-tile[data-cc="silent"].sp-on .sp-cc-ic { background: #ef4444; color: #fff; }
+#stphone-root .sp-cc-slider { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 16px; color: var(--sp-text); background: color-mix(in srgb, var(--sp-card) 85%, transparent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05); }
+#stphone-root .sp-cc-sic { flex: none; display: grid; place-items: center; color: var(--sp-sub); }
+#stphone-root .sp-cc-slabel { flex: none; font-size: 12.5px; }
+#stphone-root .sp-cc-range { flex: 1; min-width: 0; margin: 0; accent-color: var(--sp-accent); cursor: pointer; }
+#stphone-root .sp-cc-val { flex: none; width: 36px; text-align: right; font-size: 11.5px; color: var(--sp-sub); font-variant-numeric: tabular-nums; }

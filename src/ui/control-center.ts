@@ -3,7 +3,8 @@
  * 飞行模式、深色浅色、展开合上、从正文更新、全部刷新、正在播放。
  * 开关都改的是已有的设置，不另外存东西。
  */
-import { ccTiles, nowPlayingText, type NowPlaying, type TileId } from '../core/control-center.ts';
+import { ccTiles, level, MIN_BRIGHTNESS, nowPlayingText, type NowPlaying, type TileId } from '../core/control-center.ts';
+import { lastOnly } from '../core/pattern-tile.ts';
 import { chatTimeLabel, storyNow } from '../core/clock.ts';
 import { saveSettings } from '../host/st.ts';
 import { h, icon } from './dom.ts';
@@ -12,7 +13,7 @@ import type { Phone } from './phone.ts';
 
 type Glyph = Parameters<typeof icon>[0];
 
-const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dark: 'moon', fold: 'unfold', extract: 'import', refresh: 'refresh' };
+const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dnd: 'moon', silent: 'belloff', dark: 'sun', fold: 'unfold', extract: 'import', refresh: 'refresh' };
 
 let openEl: HTMLElement | null = null;
 let cleanup: (() => void) | null = null;
@@ -42,6 +43,18 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
         phone.applyTheme();
         app.emit();
         phone.toast(st.airplane ? '飞行模式：不会再自动调用模型' : '已关闭飞行模式');
+        break;
+      case 'dnd':
+        st.dnd = !st.dnd;
+        saveSettings();
+        phone.applyTheme();
+        phone.toast(st.dnd ? '勿扰：人物暂停主动找你，回复照常' : '已关闭勿扰');
+        break;
+      case 'silent':
+        st.silent = !st.silent;
+        saveSettings();
+        phone.applyTheme();
+        phone.toast(st.silent ? '静音：来电不响铃' : '已关闭静音');
         break;
       case 'dark':
         st.theme.dark = !st.theme.dark;
@@ -75,11 +88,26 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
     if (phone.locked) phone.unlock();
     phone.openApp('music', root);
   };
+  const saveLater = lastOnly(() => saveSettings(), 500);
+  /** 亮度、音量：拖的时候马上生效，停下来再保存 */
+  const slider = (id: string, label: string, glyph: Glyph, min: number, get: () => number, set: (v: number) => void) => {
+    const num = h('span', { class: 'sp-cc-val' }, `${get()}%`);
+    const input = h('input', { class: 'sp-cc-range', type: 'range', min: String(min), max: '100', step: '1', value: String(get()), 'aria-label': label, 'data-cc': id }) as HTMLInputElement;
+    input.addEventListener('input', () => {
+      const v = level(Number(input.value), min, 100);
+      set(v);
+      num.textContent = `${v}%`;
+      saveLater();
+    });
+    return h('label', { class: 'sp-cc-slider', title: label }, h('span', { class: 'sp-cc-sic' }, icon(glyph, 16)), h('span', { class: 'sp-cc-slabel' }, label), input, num);
+  };
   const render = () => {
     const s = app.state;
     const now = s ? storyNow(s, app.chat()) : null;
     const tiles = ccTiles({
       airplane: !!phone.settings.airplane,
+      dnd: !!phone.settings.dnd,
+      silent: !!phone.settings.silent,
       dark: !!phone.settings.theme.dark,
       folded: phone.mobile ? null : !phone.unfolded,
       hasChat: !!s,
@@ -109,6 +137,8 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
           ),
         ),
       ),
+      slider('brightness', '亮度', 'sun', MIN_BRIGHTNESS, () => level(phone.settings.brightness, MIN_BRIGHTNESS, 100), v => ((phone.settings.brightness = v), phone.applyBrightness())),
+      slider('volume', '音乐音量', 'speaker', 0, () => level(phone.settings.volume, 0, 100), v => ((phone.settings.volume = v), player.setVolume(v))),
       h(
         'div',
         { class: `sp-cc-music${m ? '' : ' sp-empty'}` },

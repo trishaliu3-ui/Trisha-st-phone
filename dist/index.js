@@ -3161,7 +3161,7 @@ function lineScore(b, idx, who3) {
   }
   return total;
 }
-function aiMove(b, level, rnd = Math.random) {
+function aiMove(b, level2, rnd = Math.random) {
   if (b.every((v) => v === 0)) return Math.floor(N / 2) * N + Math.floor(N / 2);
   const cands = [];
   for (let i = 0; i < N * N; i++) {
@@ -3173,11 +3173,11 @@ function aiMove(b, level, rnd = Math.random) {
     if (!near) continue;
     const atk = lineScore(b, i, 2);
     const def = lineScore(b, i, 1);
-    const s = level === 3 ? atk * 1.1 + def : level === 2 ? atk + def * 0.8 : atk * 0.6 + def * 0.35;
-    cands.push({ i, s: s * (1 + (rnd() - 0.5) * (level === 1 ? 0.9 : level === 2 ? 0.3 : 0.08)) });
+    const s = level2 === 3 ? atk * 1.1 + def : level2 === 2 ? atk + def * 0.8 : atk * 0.6 + def * 0.35;
+    cands.push({ i, s: s * (1 + (rnd() - 0.5) * (level2 === 1 ? 0.9 : level2 === 2 ? 0.3 : 0.08)) });
   }
   cands.sort((x, y) => y.s - x.s);
-  const pick = level === 1 && cands.length > 2 && rnd() < 0.35 ? cands[1 + Math.floor(rnd() * Math.min(3, cands.length - 1))] : cands[0];
+  const pick = level2 === 1 && cands.length > 2 && rnd() < 0.35 ? cands[1 + Math.floor(rnd() * Math.min(3, cands.length - 1))] : cands[0];
   return pick.i;
 }
 function userThreat(b) {
@@ -5969,6 +5969,10 @@ var Player = class {
     emit2();
     return null;
   }
+  /** 音量 0–100（控制中心） */
+  setVolume(v) {
+    this.audio.volume = Math.min(1, Math.max(0, v / 100));
+  }
   toggle() {
     if (!this.current || this.current.kind !== "file") return;
     if (this.audio.paused) void this.audio.play().catch(() => {
@@ -6132,6 +6136,7 @@ var ICONS = {
   history: ["M3 12a9 9 0 1 0 3-6.7", "M3 4v4h4", "M12 8v4l3 2"],
   repost: ["M7 7h10l-3-3", "M17 7v5", "M17 17H7l3 3", "M7 17v-5"],
   bell: ["M6 16V11a6 6 0 1 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0"],
+  belloff: ["M6 16V11a6 6 0 0 1 9.5-4.9", "M18 11v5l2 2H8", "M10 20a2 2 0 0 0 4 0", "M4 4l16 16"],
   moon: ["M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"],
   plane: ["M12 2.5a1.5 1.5 0 0 1 1.5 1.5v6l7.5 4.5v2l-7.5-2.5v4.5l2 1.5v1.5L12 20l-3.5 1.5V20l2-1.5V14L3 16.5v-2l7.5-4.5V4A1.5 1.5 0 0 1 12 2.5z"],
   mail: ["M4 6h16v12H4z", "M4 7l8 6 8-6"],
@@ -9310,8 +9315,8 @@ function likelySame(a) {
 function scan(a, chat) {
   const items = [];
   const fix = [];
-  const add = (level, text, f) => {
-    items.push({ level, text });
+  const add = (level2, text, f) => {
+    items.push({ level: level2, text });
     if (f) fix.push(f);
   };
   const ids = /* @__PURE__ */ new Set();
@@ -9470,6 +9475,8 @@ function statusZone(x, left2, width) {
 function ccTiles(i) {
   const out = [
     { id: "airplane", label: "飞行模式", on: i.airplane, sub: i.airplane ? "已暂停自动调用" : "关", hint: "暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）；你手动点的照常" },
+    { id: "dnd", label: "勿扰", on: i.dnd, sub: i.airplane ? "飞行模式下都暂停了" : i.dnd ? "人物不主动找你" : "关", hint: "人物暂停主动找你（不主动发消息、发圈、打电话）；你发的消息照常回，正文里写了的手机上的事照常记" },
+    { id: "silent", label: "静音", on: i.silent, sub: i.silent ? "来电不响铃" : "关", hint: "来电不响铃；音乐照放，横幅照常" },
     { id: "dark", label: i.dark ? "深色" : "浅色", on: i.dark, sub: i.dark ? "点一下换浅色" : "点一下换深色", hint: "换手机的深色 / 浅色（只改深浅，主题和壁纸不变）" }
   ];
   if (i.folded !== null) out.push({ id: "fold", label: i.folded ? "展开" : "合上", sub: i.folded ? "现在是外屏" : "现在是内屏", hint: "展开成两栏的内屏，或合上用外屏" });
@@ -9481,6 +9488,20 @@ function nowPlayingText(m) {
   if (!m) return { title: "没有在放歌", sub: "去音乐里挑一首" };
   const sub = [m.artist?.trim(), m.playing ? "正在播放" : "已暂停"].filter(Boolean).join(" · ");
   return { title: m.title.trim() || "未命名的歌", sub: m.canToggle ? sub : `${sub}（链接里的歌在音乐里控制）` };
+}
+function updateModeOf(s) {
+  if (s.airplane) return "off";
+  if (s.dnd && s.autoUpdate !== "off") return "extract";
+  return s.autoUpdate;
+}
+function level(v, min, def) {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : def;
+  return Math.round(Math.min(100, Math.max(min, n)));
+}
+var MIN_BRIGHTNESS = 30;
+function dimOpacity(brightness) {
+  const b = level(brightness, MIN_BRIGHTNESS, 100);
+  return Math.round((1 - b / 100) * 100) / 100;
 }
 
 // src/core/pattern-tile.ts
@@ -10027,7 +10048,7 @@ var Phone = class {
       { class: "sp-statusbar", title: "点左边看通知，点右边打开控制中心；按住拖动手机" },
       h("span", { class: "sp-time" }, "9:41"),
       h("span", { class: "sp-island" }),
-      h("span", { class: "sp-sys" }, h("i", { class: "sp-plane", title: "飞行模式：暂停所有自动调用" }, "✈"), h("i", { class: "sp-signal" }), h("i", { class: "sp-wifi" }), h("i", { class: "sp-battery" }))
+      h("span", { class: "sp-sys" }, h("i", { class: "sp-dnd-ic", title: "勿扰：人物暂停主动找你" }, "☾"), h("i", { class: "sp-silent-ic", title: "静音：来电不响铃" }, icon("bell", 11)), h("i", { class: "sp-plane", title: "飞行模式：暂停所有自动调用" }, "✈"), h("i", { class: "sp-signal" }), h("i", { class: "sp-wifi" }), h("i", { class: "sp-battery" }))
     );
     this.toastEl = h("div", { class: "sp-toast", role: "status", "aria-live": "polite" });
     this.bannerEl = h("button", { class: "sp-banner", "aria-live": "polite" });
@@ -10039,7 +10060,8 @@ var Phone = class {
       h("div", { class: "sp-crease", "aria-hidden": "true" }),
       this.bannerEl,
       this.lockEl,
-      this.toastEl
+      this.toastEl,
+      h("div", { class: "sp-dim", "aria-hidden": "true" })
     );
     this.rail = h("nav", { class: "sp-rail", "aria-label": "正在运行的 App" });
     this.sideBar = h("div", { class: "sp-sidebar" });
@@ -10873,6 +10895,9 @@ var Phone = class {
     this.root.classList.remove("sp-form-guard");
     this.checkFormsSoon();
     this.root.classList.toggle("sp-airplane", !!this.settings.airplane);
+    this.root.classList.toggle("sp-dnd", !!this.settings.dnd);
+    this.root.classList.toggle("sp-silent", !!this.settings.silent);
+    this.applyBrightness();
     this.root.dataset.family = t.family ?? "porcelain";
     this.launcher.dataset.family = t.family ?? "porcelain";
     this.outerBanner.dataset.family = t.family ?? "porcelain";
@@ -11551,6 +11576,10 @@ var Phone = class {
     const el2 = this.statusBar.querySelector(".sp-time");
     if (el2 && el2.textContent !== text) el2.textContent = text;
     this.syncBackTime(text);
+  }
+  /** 亮度（控制中心）：屏幕最上面盖一层半透明的黑，点得穿 */
+  applyBrightness() {
+    this.root.style.setProperty("--sp-dim", String(dimOpacity(this.settings.brightness)));
   }
   /** 点在状态栏的哪一边（屏幕坐标） */
   statusZoneAt(clientX) {
@@ -20768,7 +20797,7 @@ function callScreen(phone, o) {
   draw();
   if (o.ring) {
     phone.setRinging({ name, video: o.kind === "video" });
-    if (phone.settings.ringtone !== false) stopRing = startRingtone();
+    if (phone.settings.ringtone !== false && !phone.settings.silent) stopRing = startRingtone();
     closeCard = phone.outerCall({ name, video: o.kind === "video", avatar: pav(s, o.with, 40), onAccept: () => connect([o.ring.open]), onDecline: () => hangUp() });
     const left2 = Math.max(3e3, RING_MS - (Date.now() - o.ring.createdAt));
     later(left2, () => {
@@ -25353,7 +25382,7 @@ var PhoneApp = class _PhoneApp {
     if (!["normal", "swipe", "regenerate", void 0, ""].includes(type)) return;
     const reply = cleanStory(rawReply);
     const userInput = lastUserTextBefore(index);
-    const mode = this.settings.airplane ? "off" : this.settings.autoUpdate;
+    const mode = updateModeOf(this.settings);
     const extractOnly = mode === "extract";
     if (mode === "off" || !this.coord) return;
     const said = `${userInput ?? ""}
@@ -26375,7 +26404,7 @@ function closeNotices() {
 }
 
 // src/ui/control-center.ts
-var GLYPH2 = { airplane: "plane", dark: "moon", fold: "unfold", extract: "import", refresh: "refresh" };
+var GLYPH2 = { airplane: "plane", dnd: "moon", silent: "belloff", dark: "sun", fold: "unfold", extract: "import", refresh: "refresh" };
 var openEl2 = null;
 var cleanup = null;
 function nowPlaying() {
@@ -26398,6 +26427,18 @@ function toggleControls(phone, opts = {}) {
         phone.applyTheme();
         app.emit();
         phone.toast(st.airplane ? "飞行模式：不会再自动调用模型" : "已关闭飞行模式");
+        break;
+      case "dnd":
+        st.dnd = !st.dnd;
+        saveSettings();
+        phone.applyTheme();
+        phone.toast(st.dnd ? "勿扰：人物暂停主动找你，回复照常" : "已关闭勿扰");
+        break;
+      case "silent":
+        st.silent = !st.silent;
+        saveSettings();
+        phone.applyTheme();
+        phone.toast(st.silent ? "静音：来电不响铃" : "已关闭静音");
         break;
       case "dark":
         st.theme.dark = !st.theme.dark;
@@ -26431,11 +26472,25 @@ function toggleControls(phone, opts = {}) {
     if (phone.locked) phone.unlock();
     phone.openApp("music", root);
   };
+  const saveLater = lastOnly(() => saveSettings(), 500);
+  const slider = (id, label, glyph, min, get, set) => {
+    const num4 = h("span", { class: "sp-cc-val" }, `${get()}%`);
+    const input = h("input", { class: "sp-cc-range", type: "range", min: String(min), max: "100", step: "1", value: String(get()), "aria-label": label, "data-cc": id });
+    input.addEventListener("input", () => {
+      const v = level(Number(input.value), min, 100);
+      set(v);
+      num4.textContent = `${v}%`;
+      saveLater();
+    });
+    return h("label", { class: "sp-cc-slider", title: label }, h("span", { class: "sp-cc-sic" }, icon(glyph, 16)), h("span", { class: "sp-cc-slabel" }, label), input, num4);
+  };
   const render = () => {
     const s = app.state;
     const now2 = s ? storyNow(s, app.chat()) : null;
     const tiles = ccTiles({
       airplane: !!phone.settings.airplane,
+      dnd: !!phone.settings.dnd,
+      silent: !!phone.settings.silent,
       dark: !!phone.settings.theme.dark,
       folded: phone.mobile ? null : !phone.unfolded,
       hasChat: !!s,
@@ -26465,6 +26520,8 @@ function toggleControls(phone, opts = {}) {
           )
         )
       ),
+      slider("brightness", "亮度", "sun", MIN_BRIGHTNESS, () => level(phone.settings.brightness, MIN_BRIGHTNESS, 100), (v) => (phone.settings.brightness = v, phone.applyBrightness())),
+      slider("volume", "音乐音量", "speaker", 0, () => level(phone.settings.volume, 0, 100), (v) => (phone.settings.volume = v, player.setVolume(v))),
       h(
         "div",
         { class: `sp-cc-music${m ? "" : " sp-empty"}` },
@@ -26548,6 +26605,7 @@ function init() {
   });
   const offCalls = installCallWatcher(phone);
   const offMusic = installMusic(phone);
+  player.setVolume(level(settings.volume, 0, 100));
   const offMem = onMemoryChange(() => void refreshLoreMemory().then(() => app.syncMemory()));
   const openNotices = () => (closeControls(), toggleNotices(phone, { onControls: () => openControls() }));
   const openControls = () => (closeNotices(), toggleControls(phone, { onNotices: () => openNotices() }));

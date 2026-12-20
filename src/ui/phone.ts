@@ -1,4 +1,4 @@
-import { statusZone, type StatusZone } from '../core/control-center.ts';
+import { dimOpacity, statusZone, type StatusZone } from '../core/control-center.ts';
 import type { PhoneApp } from '../app.ts';
 import { saveSettings } from '../host/st.ts';
 import { rgba, type Settings } from '../settings.ts';
@@ -395,7 +395,7 @@ export class Phone {
       { class: 'sp-statusbar', title: '点左边看通知，点右边打开控制中心；按住拖动手机' },
       h('span', { class: 'sp-time' }, '9:41'),
       h('span', { class: 'sp-island' }),
-      h('span', { class: 'sp-sys' }, h('i', { class: 'sp-plane', title: '飞行模式：暂停所有自动调用' }, '✈'), h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
+      h('span', { class: 'sp-sys' }, h('i', { class: 'sp-dnd-ic', title: '勿扰：人物暂停主动找你' }, '☾'), h('i', { class: 'sp-silent-ic', title: '静音：来电不响铃' }, icon('bell', 11)), h('i', { class: 'sp-plane', title: '飞行模式：暂停所有自动调用' }, '✈'), h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
     );
     this.toastEl = h('div', { class: 'sp-toast', role: 'status', 'aria-live': 'polite' });
     this.bannerEl = h('button', { class: 'sp-banner', 'aria-live': 'polite' });
@@ -408,6 +408,7 @@ export class Phone {
       this.bannerEl,
       this.lockEl,
       this.toastEl,
+      h('div', { class: 'sp-dim', 'aria-hidden': 'true' }),
     );
     this.rail = h('nav', { class: 'sp-rail', 'aria-label': '正在运行的 App' });
     this.sideBar = h('div', { class: 'sp-sidebar' });
@@ -1254,6 +1255,9 @@ export class Phone {
     this.root.classList.remove('sp-form-guard');
     this.checkFormsSoon();
     this.root.classList.toggle('sp-airplane', !!this.settings.airplane);
+    this.root.classList.toggle('sp-dnd', !!this.settings.dnd);
+    this.root.classList.toggle('sp-silent', !!this.settings.silent);
+    this.applyBrightness();
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';
     this.outerBanner.dataset.family = t.family ?? 'porcelain';
@@ -1993,6 +1997,11 @@ export class Phone {
     const el = this.statusBar.querySelector('.sp-time');
     if (el && el.textContent !== text) el.textContent = text;
     this.syncBackTime(text);
+  }
+
+  /** 亮度（控制中心）：屏幕最上面盖一层半透明的黑，点得穿 */
+  applyBrightness(): void {
+    this.root.style.setProperty('--sp-dim', String(dimOpacity(this.settings.brightness)));
   }
 
   /** 点在状态栏的哪一边（屏幕坐标） */

@@ -1,3 +1,4 @@
+import { updateModeOf } from './core/control-center.ts';
 import { addedWords, annotateGen } from './core/genlog.ts';
 import { appNamesLine, appNamesPattern, namedApps } from './core/app-names.ts';
 import { userPeek, userStoryDelete } from './core/knowing.ts';
@@ -328,7 +329,7 @@ export class PhoneApp {
     if (!['normal', 'swipe', 'regenerate', undefined, ''].includes(type)) return; // continue/impersonate 等不触发
     const reply = cleanStory(rawReply);
     const userInput = host.lastUserTextBefore(index);
-    const mode = this.settings.airplane ? 'off' : this.settings.autoUpdate;
+    const mode = updateModeOf(this.settings);
     const extractOnly = mode === 'extract';
     if (mode === 'off' || !this.coord) return;
     const said = `${userInput ?? ''}\n${reply}`;

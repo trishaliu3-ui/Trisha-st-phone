@@ -232,6 +232,14 @@ export interface Settings {
   autoMemo?: boolean;
   /** 飞行模式：暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复） */
   airplane?: boolean;
+  /** 勿扰（控制中心）：人物暂停主动找你，回复照常 */
+  dnd?: boolean;
+  /** 静音（控制中心）：来电不响铃，音乐照放 */
+  silent?: boolean;
+  /** 亮度（控制中心）：30–100，调暗手机画面，没设过是 100 */
+  brightness?: number;
+  /** 音乐音量（控制中心）：0–100，没设过是 100 */
+  volume?: number;
   /** 好物里的常备商品（架空世界可以关掉） */
   shopBase?: boolean;
   /** 主屏幕：图标顺序、Dock、隐藏的 App、自定义名字 / 图标 / 颜色 */

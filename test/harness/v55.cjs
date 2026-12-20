@@ -46,6 +46,20 @@ const out = process.argv[2] || './shots/';
   await p.click('#stphone-root .sp-cc-tile[data-cc="dark"]'); await p.waitForTimeout(100);
   await p.click('#stphone-root .sp-cc-tile[data-cc="airplane"]'); await p.waitForTimeout(100);
   R.restored = await p.evaluate(() => { const s = window.SillyTavern.getContext().extensionSettings.stphone; return !s.airplane && !s.theme.dark; });
+  // 勿扰、静音：状态栏上有小图标；亮度、音量滑块
+  await p.click('#stphone-root .sp-cc-tile[data-cc="dnd"]'); await p.waitForTimeout(100);
+  await p.click('#stphone-root .sp-cc-tile[data-cc="silent"]'); await p.waitForTimeout(100);
+  const setRange = (id, v) => p.evaluate(({ id, v }) => { const el = document.querySelector(`#stphone-root .sp-cc-range[data-cc="${id}"]`); el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }, { id, v });
+  await setRange('brightness', 60);
+  await setRange('volume', 35);
+  await setRange('brightness', 10);
+  await p.waitForTimeout(800);
+  R.b = await p.evaluate(() => { const s = window.SillyTavern.getContext().extensionSettings.stphone; const root = document.getElementById('stphone-root'); const vis = c => getComputedStyle(root.querySelector(c)).display !== 'none'; return { dnd: s.dnd, silent: s.silent, bright: s.brightness, vol: s.volume, dim: getComputedStyle(root.querySelector('.sp-dim')).opacity, dndIc: vis('.sp-dnd-ic'), silentIc: vis('.sp-silent-ic'), val: root.querySelector('.sp-cc-range[data-cc="brightness"]').value }; });
+  await p.screenshot({ path: out + 'a2b-cc-dnd-dim.png' });
+  // 调暗时屏幕照样点得到
+  R.dimClickThrough = await p.evaluate(() => { const r = document.querySelector('#stphone-root .sp-cc-tile[data-cc="dark"]').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!el?.closest('.sp-cc-tile'); });
+  await setRange('brightness', 100);
+  await p.click('#stphone-root .sp-cc-tile[data-cc="silent"]'); await p.waitForTimeout(100);
   // Esc 关掉
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   R.esc = !(await has('#stphone-root .sp-cc'));
@@ -63,6 +77,27 @@ const out = process.argv[2] || './shots/';
   R.foldLabel = await p.textContent('#stphone-root .sp-cc-tile[data-cc="fold"] b');
   await p.screenshot({ path: out + 'a3-cc-unfolded.png' });
   await p.click('#stphone-root .sp-cc-tile[data-cc="fold"]'); await p.waitForTimeout(900);
+
+  // 3b. 勿扰：正文没提手机、剧情过了一天，也不去请人物主动（不调用模型）；关掉勿扰后照常
+  const storyNoPhone = async () => {
+    const before = await p.evaluate(() => window.prompts.length);
+    await p.evaluate(async () => {
+      const es = window.SillyTavern.getContext().eventSource;
+      await es.emit('generation_started', 'normal', {}, false);
+      window.mock.chat.push({ name: '我', is_user: true, mes: '继续' });
+      window.mock.chat.push({ name: '青川高中', is_user: false, swipe_id: 0, mes: '第二天早上，雨停了，操场上很安静。' });
+      window.renderChat();
+      await es.emit('message_received', window.mock.chat.length - 1, 'normal');
+    });
+    await p.waitForTimeout(1500);
+    return (await p.evaluate(() => window.prompts.length)) - before;
+  };
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.autoUpdate = 'always'; });
+  R.dndCalls = await storyNoPhone();
+  await p.evaluate(x => window.genQueue.push(x), upd([]));
+  await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.dnd = false; });
+  R.normalCalls = await storyNoPhone();
+  await p.evaluate(() => { const s = window.SillyTavern.getContext().extensionSettings.stphone; s.autoUpdate = 'smart'; });
 
   // 4. 从正文更新：正文里林澈发了消息，点了以后进了手机
   await p.evaluate(() => {
@@ -126,10 +161,12 @@ const out = process.argv[2] || './shots/';
 
   console.log(JSON.stringify(R, null, 1));
   errs.forEach(e => console.log('ERR', e));
-  const ok = R.ccOpen && !R.ncWhenCc && R.tiles.join() === 'airplane,dark,fold,extract,refresh' && R.musicEmpty
+  const ok = R.ccOpen && !R.ncWhenCc && R.tiles.join() === 'airplane,dnd,silent,dark,fold,extract,refresh' && R.musicEmpty
     && R.ncOpen && R.ccGone && R.ncButton
     && R.airplane.set === true && R.airplane.cls && R.airplane.pressed === 'true'
     && R.dark.set === true && R.dark.cls && R.dark.label === '深色' && R.restored && R.esc
+    && R.b.dnd === true && R.b.silent === true && R.b.bright === 30 && R.b.vol === 35 && R.b.dim === '0.7' && R.b.dndIc && R.b.silentIc && R.b.val === '30' && R.dimClickThrough
+    && R.dndCalls === 0 && R.normalCalls >= 1
     && R.foldFlip && R.ccClosedAfterFold && R.unfoldedPanel && R.foldLabel === '合上'
     && R.extractClosed && R.extracted && R.settings
     && R.qk.includes('控制中心') && R.qkCc

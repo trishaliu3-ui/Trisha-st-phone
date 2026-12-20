@@ -19,6 +19,7 @@ import { closeControls, toggleControls } from './ui/control-center.ts';
 import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { pendingNudge, pendingSpots, pendingTotal, quickReplyTarget, updateDoneNote } from './core/collapsed.ts';
 import { quickActions } from './core/cover.ts';
+import { level } from './core/control-center.ts';
 import { DEFAULT_THEME } from './settings.ts';
 import { imageUrl } from './ui/assets.ts';
 import { setImageLoader } from './ui/dom.ts';
@@ -91,6 +92,7 @@ function init(): void {
   void host.refreshLoreMemory().then(() => setClimateText(host.loreExcerpt(4000))).catch(() => {});
   const offCalls = installCallWatcher(phone);
   const offMusic = installMusic(phone);
+  player.setVolume(level(settings.volume, 0, 100)); // 控制中心里调过的音乐音量
   // 柏宝书等记忆插件更新了：重新读一遍
   const offMem = onMemoryChange(() => void host.refreshLoreMemory().then(() => app.syncMemory()));
   // 状态栏：左边通知中心，右边控制中心（3.8）；打开一边时先关另一边
