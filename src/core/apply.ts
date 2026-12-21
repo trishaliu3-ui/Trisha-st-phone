@@ -18,6 +18,7 @@ import { applyDatingStory } from './dating-story.ts';
 import { applyStoryGame } from './story-media.ts';
 import { recentTexts, styleAllowance, styleProblem } from './style.ts';
 import { applyPeek } from './knowing.ts';
+import { archiveGroupLife, groupCap, mentions, overCapReason, type Voice } from './group-life.ts';
 
 const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter', 'call.ring': 'chat' };
 
@@ -60,6 +61,8 @@ export interface ApplyContext {
   wakeAll?: boolean;
   /** 只记正文里明确发生的（“只看不动”）：人物主动做的一律不收 */
   extractOnly?: boolean;
+  /** 群像真的群（4.2）：潜水的人一批里最多冒一句 */
+  groupLife?: boolean;
 }
 
 const ONLINE_GATED = new Set(['dm.send', 'call.ring', 'contact.request', 'moment.post', 'moment.like', 'moment.comment']);
@@ -216,6 +219,9 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   const clockDone = { clock: false };
   const readDone = new Set<string>();
   const sqBatch: SquareBatch = { refAccounts: new Map(), counts: {} };
+  /** 群像真的群：每个群里每个人的样子（按需算一次）、这一批说了几条 */
+  const lifeCache = new Map<string, Map<string, Voice> | null>();
+  const groupSaid = new Map<string, number>();
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
     if (!key) return undefined;
@@ -282,6 +288,24 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       if (why) {
         done('rejected', { reason: `${name}${why}` });
         return;
+      }
+    }
+
+    // 群像真的群：潜水、隔很久冒一句的人一批里在一个群最多一条，爱发表情的两条；被 @ 到的多一条
+    if (ctx.groupLife && type === 'group.send' && p.origin !== 'extracted' && p.actor && p.actor !== 'user' && !((p as { __part?: number }).__part! > 1)) {
+      const gid = String(p.group ?? '');
+      const who = resolvePerson(p.actor);
+      const id = who && who !== 'failed' ? who : p.actor;
+      if (!lifeCache.has(gid)) lifeCache.set(gid, archiveGroupLife(a, ctx.chat, gid)?.voices ?? null);
+      const v = lifeCache.get(gid)?.get(id);
+      if (v && groupCap(v) !== Infinity) {
+        const k = `${gid}|${id}`;
+        const n = (groupSaid.get(k) ?? 0) + 1;
+        groupSaid.set(k, n);
+        if (n > groupCap(v) + (mentionedLately(a, ctx.chat, gid, id) ? 1 : 0)) {
+          done('rejected', { reason: `${a.people[id]?.name ?? ''}${overCapReason(v)}` });
+          return;
+        }
       }
     }
 
@@ -872,4 +896,12 @@ export function userDeletePerson(a: Archive, personId: string, mode: 'contact' |
   if (conv) userDeleteConversation(a, conv.id);
   if (mode === 'all') delete a.people[personId];
   return true;
+}
+
+/** 群里最近你说的话 @ 到了这个人（最近 6 条群消息里你发的） */
+function mentionedLately(a: Archive, chat: ChatView, gid: string, id: string): boolean {
+  const p = a.people[id];
+  if (!p) return false;
+  const msgs = a.events.filter(e => e.type === 'group.send' && e.payload.group === gid && isEventEffective(a, e, chat)).slice(-6);
+  return msgs.some(e => e.actor === 'user' && mentions(String(e.payload.text ?? ''), [p.name, ...p.aliases]));
 }

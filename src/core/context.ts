@@ -19,6 +19,7 @@ import { GUARD_BUDGET, personGuard } from './style.ts';
 import { weatherLine } from './weather.ts';
 import { describeDelete, describePeek, recentPeeks, storyDeletes } from './knowing.ts';
 import { strangerNumber, strangerThread } from './apply.ts';
+import { archiveGroupLife, GROUP_LIFE_RULE, groupLifeLine } from './group-life.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -273,6 +274,8 @@ export interface UpdateInput {
   nudge?: string;
   /** {{user}} 给 scopePersonId 打电话没打通（附留言） */
   callMissed?: string;
+  /** 群像真的群（4.2，设置里开了才有）：每个群写一行“群里的样子” */
+  groupLife?: boolean;
   /** {{user}} 写给 scopePersonId 的信刚送到 */
   mailArrived?: { id: string; style: 'email' | 'letter'; text: string };
 }
@@ -298,6 +301,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: 'always', text: `只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容（陌生人对话里已经在聊的，可以接着回）。`, ex: [`{"ref":"m1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"text":"…"},"basis":"一句话依据"}`, `{"ref":"v1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"voice":"语音里说的话"}}`, `{"ref":"s1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"sticker":"表情含义"}}`] },
   { need: 'always', text: `消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。真人发消息多半短；话多的时候会分几条连着发。真需要认真说一大段（吵架、解释、道歉、表白、深夜长谈）时，可以发一整段，在这条提议里加 "long": true，不要常用。` },
   { need: ['group'], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
+  { need: ['group-life'], text: GROUP_LIFE_RULE },
   { need: ['moments'], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ['share-in'], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ['shareables'], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -391,6 +395,10 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
     groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
+    if (input.groupLife && !input.extractOnly && g.userIn && g.members.length) {
+      const life = archiveGroupLife(a, chat, g.id);
+      if (life) groupLines.push(groupLifeLine(life.voices, id => displayName(a, id), life.heat));
+    }
     const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
   }
@@ -501,6 +509,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (input.mode === 'reply' && soon.some(x => x.startsWith('[cal'))) need.add('reply-cal');
   if (input.mode === 'reply' && mediaMentioned(`${input.userInput ?? ''}\n${input.replyText ?? ''}`)) need.add('reply-media');
   if (!input.scopePersonId && [...groups.values()].some(g => g.userIn)) need.add('group');
+  if (need.has('group') && input.groupLife && !input.extractOnly) need.add('group-life');
   if (!narrow || input.scopeMoments) need.add('moments');
   if (!input.scopeGroupId && !input.scopeMoments) need.add('dm');
   if (pendingToNpc.length) need.add('transfer-in');

@@ -218,7 +218,7 @@ export class PhoneApp {
     }
     const store = new Store(host.chatKey(), res.archive, host.makePersister({ verify: () => this.settings.verifySave }), () => host.chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? 'split', currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? 'split', groupLife: () => this.settings.groupLife === true, currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === '模型没有提出改动' ? '模型决定这次不回 / 没有新内容' : status, results);
     // 正在跑的是正文后的更新：写明“正在从正文更新手机”，打开手机就知道还没好
     coord.onStart = spec => this.setStatus({ kind: 'busy', text: spec.input.mode === 'reply' && !spec.prompt ? '正在从正文更新手机…' : '手机更新中…' });

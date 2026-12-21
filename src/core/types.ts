@@ -249,6 +249,8 @@ export interface Archive {
   callHidden?: string[];
   /** 每个人记得的事（记忆摘要）：人物 ID → 摘要、摘要覆盖到哪条事件 */
   memos?: Record<string, import('./memo.ts').Memo>;
+  /** 群里每个人的样子（你在群聊信息里手动定的）：群 ID → 人物 ID → 样子（4.2） */
+  groupVoices?: Record<string, Record<string, import('./group-life.ts').Voice>>;
   /** 等剧情时间到了再回的消息（睡觉、忙、已读不回之后补一句） */
   later?: { scope: { personId?: string; groupId?: string }; at: number; reason: string; kind: 'wake' | 'free' | 'followup' }[];
   /** 聊天里的灰色提示（“林澈看了消息，没回”），只显示，不算剧情 */
