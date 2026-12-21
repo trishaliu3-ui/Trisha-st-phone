@@ -1,6 +1,6 @@
 {
   "name": "sillyphone-duo",
-  "version": "0.57.0",
+  "version": "0.58.0",
   "private": true,
   "description": "SillyTavern 小手机扩展",
   "type": "module",

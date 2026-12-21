@@ -7,7 +7,8 @@ import { setClimateText } from './core/climate.ts';
 import { listTracks, onMusic, player } from './ui/music-store.ts';
 import { clockSheet } from './ui/time-views.ts';
 import { PhoneApp } from './app.ts';
-import { setUserNames, totalUnread } from './core/views.ts';
+import { myNames, setUserNames, totalUnread } from './core/views.ts';
+import { atMe } from './core/group-extra.ts';
 import * as host from './host/st.ts';
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts';
 import { installCallWatcher } from './ui/calls-app.ts';
@@ -27,7 +28,7 @@ import { richLabel } from './core/wechat.ts';
 import { parts, realMinutes, storyNow, timeStr, WEEKDAYS } from './core/clock.ts';
 import { upcoming } from './core/calendar.ts';
 import type { Archive } from './core/types.ts';
-import { formatMoney, groupStates } from './core/social.ts';
+import { formatMoney, groupConvId, groupStates } from './core/social.ts';
 import { settingsPage, settingsView } from './ui/settings-view.ts';
 import { isEventEffective, newId } from './core/archive.ts';
 import { displayName } from './core/views.ts';
@@ -250,6 +251,8 @@ function init(): void {
       if (e.type.startsWith('moment.')) return myPosts.has(String(e.payload.post)) && !phone.isConvOpen('moments');
       if (e.type === 'pat' && e.payload.target !== 'user') return false;
       const key = e.payload.group ? String(e.payload.group) : e.actor;
+      // 4.3：群开了免打扰不弹横幅，有人 @ 我除外
+      if (e.payload.group && s.convs[groupConvId(key)]?.muted && !(e.type === 'group.send' && atMe(String(e.payload.text ?? ''), myNames(s, key)))) return false;
       return !s.contacts[e.actor]?.muted && !phone.isConvOpen(key);
     });
     const last = show.at(-1);

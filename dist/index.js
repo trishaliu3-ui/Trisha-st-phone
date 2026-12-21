@@ -5921,7 +5921,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.57.0" : "dev";
+var VERSION = true ? "0.58.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
@@ -27588,6 +27588,7 @@ function init() {
       if (e.type.startsWith("moment.")) return myPosts.has(String(e.payload.post)) && !phone.isConvOpen("moments");
       if (e.type === "pat" && e.payload.target !== "user") return false;
       const key = e.payload.group ? String(e.payload.group) : e.actor;
+      if (e.payload.group && s.convs[groupConvId(key)]?.muted && !(e.type === "group.send" && atMe(String(e.payload.text ?? ""), myNames(s, key)))) return false;
       return !s.contacts[e.actor]?.muted && !phone.isConvOpen(key);
     });
     const last = show.at(-1);
