@@ -912,6 +912,15 @@ function atMe(text, myNames2) {
   if (/[@＠](所有人|全体成员|all|everyone)/i.test(t)) return true;
   return myNames2.some((n) => !!n && (t.includes(`@${n}`) || t.includes(`＠${n}`)));
 }
+function insertMention(value, caret, name) {
+  const at = Math.max(0, Math.min(caret, value.length));
+  const before = value.slice(0, at);
+  const after = value.slice(at);
+  const typed = /[@＠]$/.test(before);
+  const ins = `${typed ? "" : "@"}${name} `;
+  const v = before + ins + after.replace(/^ /, "");
+  return { value: v, caret: before.length + ins.length };
+}
 function countedUnread(unread, muted, mentioned) {
   if (!unread) return 0;
   if (!muted) return unread;
@@ -13679,7 +13688,8 @@ var HELP = [
     "正文里不在通讯录的人发来短信或消息，会放进“陌生人”（通讯录 → 新的朋友 里也有），可以直接回，也可以存为联系人。",
     "右上角 ⋯ → 查找聊天记录、导出聊天记录（存成能读的 .txt）、回复方式（自动 / 手动 / 跟正文一起）。",
     "建群：消息右上角 ＋ → 发起群聊，上面有按这个世界建议的群（班级群、宿舍群、球队、部门群……），点一个就填好群名、勾上像这个群的人。群聊信息里能“从这个群拉个小群”（老师、上司默认不勾）。",
-    "群像真的群：设置 → 消息里打开后，群里有人话多、有人潜水，管事的人会发通知、接龙、投票；群聊信息里能改每个人在群里的样子。群里的“接龙：……”“投票：……”会显示成卡片，点一下就能接上、投票。"
+    "群像真的群：设置 → 消息里打开后，群里有人话多、有人潜水，管事的人会发通知、接龙、投票；群聊信息里能改每个人在群里的样子。群里的“接龙：……”“投票：……”会显示成卡片，点一下就能接上、投票。",
+    "群功能：群聊信息里能发群公告（群主才能改）、设置你在本群的昵称、开消息免打扰（不弹横幅、不算未读，有人 @ 你照样提醒）；在群里打“@”会弹出群成员让你选。群里醒着的人都在上课上班时，会等有人下课再回。"
   ]],
   ["人物资料", [
     "点聊天顶上的名字进资料。",
@@ -18494,6 +18504,16 @@ function convView(ref) {
     const stickerPanel = h("div", { class: "sp-sticker-panel sp-hidden" });
     const wrap = h("div", { class: "sp-msgs-wrap sp-chat-bg" }, list2, newPill);
     const composer = h("div", { class: "sp-composer" }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
+    const noticeBar = h("div", { class: "sp-notice-bar sp-hidden" });
+    const noticeKey = `sp-notice-seen-${ref.id}`;
+    const noticeSeen = () => {
+      try {
+        return Number(localStorage.getItem(noticeKey) ?? 0) || 0;
+      } catch {
+        return 0;
+      }
+    };
+    let noticeHidden = 0;
     const askBar = h("div", { class: "sp-askbar sp-hidden" });
     const selectBarSlot = h("div", { class: "sp-selectbar-slot" });
     const el2 = h(
@@ -18501,6 +18521,7 @@ function convView(ref) {
       { class: "sp-app-screen sp-chat" },
       nav(phone, title, h("button", { class: "sp-nav-btn", title: "刷新这个会话（调用一次模型）", "aria-label": "刷新", onclick: () => doRefresh() }, icon("refresh")), h("button", { class: "sp-nav-btn", "aria-label": "更多", onclick: () => toggleMenu() }, icon("more"))),
       menu,
+      noticeBar,
       wrap,
       typing,
       replyInfo,
@@ -19266,10 +19287,28 @@ function convView(ref) {
       input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
       el2.classList.toggle("sp-has-text", !!input.value.trim());
     };
-    input.addEventListener("input", () => {
+    input.addEventListener("input", (e) => {
       saveDraft(convId, input.value);
       autosize();
+      const ie = e;
+      if (isGroup && ie.inputType === "insertText" && (ie.data === "@" || ie.data === "＠")) void pickMention();
     });
+    const pickMention = async () => {
+      const s0 = app.state;
+      const g = s0 ? groupStates(s0, app.chat()).get(ref.id) : void 0;
+      if (!s0 || !g?.userIn) return;
+      const people = [{ id: "*", name: "所有人" }, ...g.members.map((id) => ({ id, name: displayName(s0, id) }))];
+      const caret = input.selectionStart ?? input.value.length;
+      const who3 = await pickPerson(phone, "选择提醒的人", people);
+      if (!who3) return input.focus();
+      const name = who3 === "*" ? "所有人" : people.find((p) => p.id === who3)?.name ?? "";
+      const r = insertMention(input.value, caret, name);
+      input.value = r.value;
+      saveDraft(convId, input.value);
+      autosize();
+      input.focus();
+      input.setSelectionRange(r.caret, r.caret);
+    };
     const update = () => {
       const s = app.state;
       if (!s) return;
@@ -19278,6 +19317,32 @@ function convView(ref) {
         const g = groupStates(s, app.chat()).get(ref.id);
         title.textContent = g ? `${g.name}（${g.members.length + 1}）` : "群聊";
         if (g && !g.userIn) blockedText = "你已退出这个群，之后收不到新消息；此前的记录仍然保留。";
+        const nt = g?.userIn ? g.notice : void 0;
+        const showNotice = !!nt && nt.seq > Math.max(noticeSeen(), noticeHidden);
+        noticeBar.classList.toggle("sp-hidden", !showNotice);
+        if (showNotice && noticeBar.dataset.seq !== String(nt.seq)) {
+          noticeBar.dataset.seq = String(nt.seq);
+          noticeBar.replaceChildren(
+            h("button", { class: "sp-notice-text", onclick: () => void ask(`群公告
+${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告"), h("span", null, noticeShort(nt.text))),
+            h(
+              "button",
+              {
+                class: "sp-notice-x",
+                "aria-label": "不再显示这条公告",
+                onclick: () => {
+                  noticeHidden = nt.seq;
+                  try {
+                    localStorage.setItem(noticeKey, String(nt.seq));
+                  } catch {
+                  }
+                  noticeBar.classList.add("sp-hidden");
+                }
+              },
+              icon("close", 14)
+            )
+          );
+        }
       } else {
         const tl = timeline(s, app.chat());
         let lastThem = null;
@@ -19882,7 +19947,58 @@ function groupInfoView(groupId) {
             h("span", { class: "sp-chev" }, "›")
           )
         ),
-        !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员") : null,
+        // 4.3：群公告、我在本群的昵称、消息免打扰
+        g.userIn ? h(
+          "div",
+          { class: "sp-cells sp-grouped sp-mt sp-group-more" },
+          h(
+            "button",
+            {
+              class: "sp-cell sp-cell-row sp-notice-cell",
+              onclick: async () => {
+                const canEdit = g.owner === "user" || g.owner === null;
+                if (!canEdit) {
+                  if (g.notice) await ask(`群公告
+${g.notice.text}`, { ok: "知道了", cancel: "关闭" });
+                  else phone.toast("还没有群公告；只有群主可以发");
+                  return;
+                }
+                const v = await sheet(phone, "群公告", [{ label: "公告内容（留空 = 清空公告）", value: g.notice?.text ?? "", multiline: true, placeholder: "比如：周五前交班费，周六八点校门口集合" }], "发布");
+                if (!v) return;
+                const r = await app.setGroupNotice(groupId, v[0] ?? "");
+                phone.toast(r.ok ? (v[0] ?? "").trim() ? "群公告已发布" : "群公告已清空" : r.reason);
+                render();
+              }
+            },
+            h("span", { class: "sp-cell-text" }, "群公告"),
+            h("span", { class: "sp-cell-val" }, g.notice ? noticeShort(g.notice.text, 14) : "未设置"),
+            h("span", { class: "sp-chev" }, "›")
+          ),
+          h(
+            "button",
+            {
+              class: "sp-cell sp-cell-row sp-nick-cell",
+              onclick: async () => {
+                const v = await sheet(phone, "我在本群的昵称", [{ label: "群昵称（留空 = 用手机里的名字）", value: s.groupNicks?.[groupId] ?? "", placeholder: displayName(s, "user") }], "保存");
+                if (!v) return;
+                await app.setGroupNick(groupId, v[0] ?? "");
+                phone.toast("已保存");
+                render();
+              }
+            },
+            h("span", { class: "sp-cell-text" }, "我在本群的昵称"),
+            h("span", { class: "sp-cell-val" }, s.groupNicks?.[groupId] || "未设置"),
+            h("span", { class: "sp-chev" }, "›")
+          ),
+          h(
+            "label",
+            { class: "sp-cell sp-cell-row sp-inline sp-mute-cell" },
+            h("span", { class: "sp-cell-text" }, "消息免打扰"),
+            switchEl(!!s.convs[groupConvId(groupId)]?.muted, (v) => void app.setGroupMuted(groupId, v).then(() => render()))
+          )
+        ) : null,
+        g.userIn && s.convs[groupConvId(groupId)]?.muted ? h("p", { class: "sp-hint" }, "免打扰：新消息不弹横幅、不算进未读数；有人 @ 你照样提醒。") : null,
+        !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员和改群公告") : null,
         // 4.2：群像真的群开着时，列出每个人在这个群里的样子（按资料和最近说话自动算，点一下改）
         (() => {
           if (!g.userIn || phone.settings.groupLife !== true || !g.members.length) return null;
@@ -23004,10 +23120,12 @@ function messagesApp(initial2) {
                     h(
                       "div",
                       { class: "sp-row-sub" },
-                      app.typing.has(c.key) ? "正在输入…" : c.last ? `${c.last.mine ? "我：" : c.group && c.last.actor !== "user" && c.last.kind !== "system" ? `${displayName(s, c.last.actor)}：` : ""}${c.last.text}` : ""
+                      c.atMe && !app.typing.has(c.key) ? h("em", { class: "sp-atme" }, "[有人@我] ") : null,
+                      app.typing.has(c.key) ? "正在输入…" : c.last ? `${c.muted && c.unread > 1 ? `[${c.unread}条] ` : ""}${c.last.mine ? "我：" : c.group && c.last.actor !== "user" && c.last.kind !== "system" ? `${displayName(s, c.last.actor)}：` : ""}${c.last.text}` : ""
                     )
                   ),
-                  c.unread ? h("span", { class: "sp-unread" }, String(c.unread)) : null
+                  c.muted ? h("span", { class: "sp-row-mute", title: "消息免打扰", "aria-label": "消息免打扰" }, icon("belloff", 13)) : null,
+                  c.unread ? c.muted && !c.atMe ? h("span", { class: "sp-unread sp-unread-dot", "aria-label": `${c.unread} 条未读` }) : h("span", { class: "sp-unread" }, String(c.muted ? 1 : c.unread)) : null
                 )
               )
             )

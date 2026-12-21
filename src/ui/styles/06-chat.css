@@ -82,3 +82,14 @@
 #stphone-root .sp-read.sp-read-fail { color: #fff; background: #e5484d; width: 15px; height: 15px; line-height: 15px; border-radius: 50%; text-align: center; font-weight: 700; font-size: 11px; padding: 0; margin-left: auto; }
 #stphone-root .sp-nav-title-btn { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
 #stphone-root .sp-nav-status { font-size: 10.5px; font-weight: 400; color: var(--sp-sub); margin-top: 1px; white-space: nowrap; }
+
+/* 4.3 群公告条、@ 我、免打扰 */
+#stphone-root .sp-notice-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 12px; font-size: 12px; color: var(--sp-text); background: var(--sp-card); border-bottom: 1px solid rgba(120, 120, 128, 0.16); }
+#stphone-root .sp-notice-bar.sp-hidden { display: none; }
+#stphone-root .sp-notice-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#stphone-root .sp-notice-text b { flex: none; padding: 1px 6px; border-radius: 4px; background: rgba(255, 149, 0, 0.16); color: #c76a00; font-size: 11px; font-weight: 600; }
+#stphone-root .sp-notice-text span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#stphone-root .sp-notice-x { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; color: var(--sp-sub); cursor: pointer; }
+#stphone-root .sp-atme { font-style: normal; color: #e5484d; }
+#stphone-root .sp-row-mute { flex: none; display: inline-flex; align-items: center; color: var(--sp-sub); opacity: 0.8; margin-right: 4px; }
+#stphone-root .sp-unread.sp-unread-dot { min-width: 10px; width: 10px; height: 10px; padding: 0; border-radius: 50%; }

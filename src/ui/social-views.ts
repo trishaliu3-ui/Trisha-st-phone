@@ -7,7 +7,7 @@ import { freshIdeas, SETTING_LABEL, sideGroup, suggestMembers } from '../core/gr
 import { VOICE_HINT, VOICE_LABEL, VOICES, type Voice } from '../core/group-life.ts';
 import { archiveGroupLife } from '../core/group-life-archive.ts';
 import { newId } from '../core/archive.ts';
-import { formatMoney, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
+import { formatMoney, groupConvId, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
 import { pendingPays } from '../core/story-pay.ts';
 import { BILL_CATS, billRows, monthKey, monthSummary } from '../core/bills.ts';
 import { storyNow, timeline } from '../core/clock.ts';
@@ -15,7 +15,8 @@ import { displayName } from '../core/views.ts';
 import type { Archive } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { imageUrl } from './assets.ts';
-import { avatar, avatarColor, h, icon, onLongPress } from './dom.ts';
+import { avatar, avatarColor, h, icon, onLongPress, switchEl } from './dom.ts';
+import { noticeShort } from '../core/group-extra.ts';
 import type { Phone, View } from './phone.ts';
 
 // ---------- 小工具 ----------
@@ -303,7 +304,59 @@ export function groupInfoView(groupId: string) {
             h('span', { class: 'sp-chev' }, '›'),
           ),
         ),
-        !isOwner && g.userIn ? h('p', { class: 'sp-hint sp-center' }, '只有群主可以移出成员') : null,
+        // 4.3：群公告、我在本群的昵称、消息免打扰
+        g.userIn
+          ? h(
+              'div',
+              { class: 'sp-cells sp-grouped sp-mt sp-group-more' },
+              h(
+                'button',
+                {
+                  class: 'sp-cell sp-cell-row sp-notice-cell',
+                  onclick: async () => {
+                    const canEdit = g.owner === 'user' || g.owner === null;
+                    if (!canEdit) {
+                      if (g.notice) await ask(`群公告\n${g.notice.text}`, { ok: '知道了', cancel: '关闭' });
+                      else phone.toast('还没有群公告；只有群主可以发');
+                      return;
+                    }
+                    const v = await sheet(phone, '群公告', [{ label: '公告内容（留空 = 清空公告）', value: g.notice?.text ?? '', multiline: true, placeholder: '比如：周五前交班费，周六八点校门口集合' }], '发布');
+                    if (!v) return;
+                    const r = await app.setGroupNotice(groupId, v[0] ?? '');
+                    phone.toast(r.ok ? ((v[0] ?? '').trim() ? '群公告已发布' : '群公告已清空') : r.reason);
+                    render();
+                  },
+                },
+                h('span', { class: 'sp-cell-text' }, '群公告'),
+                h('span', { class: 'sp-cell-val' }, g.notice ? noticeShort(g.notice.text, 14) : '未设置'),
+                h('span', { class: 'sp-chev' }, '›'),
+              ),
+              h(
+                'button',
+                {
+                  class: 'sp-cell sp-cell-row sp-nick-cell',
+                  onclick: async () => {
+                    const v = await sheet(phone, '我在本群的昵称', [{ label: '群昵称（留空 = 用手机里的名字）', value: s.groupNicks?.[groupId] ?? '', placeholder: displayName(s, 'user') }], '保存');
+                    if (!v) return;
+                    await app.setGroupNick(groupId, v[0] ?? '');
+                    phone.toast('已保存');
+                    render();
+                  },
+                },
+                h('span', { class: 'sp-cell-text' }, '我在本群的昵称'),
+                h('span', { class: 'sp-cell-val' }, s.groupNicks?.[groupId] || '未设置'),
+                h('span', { class: 'sp-chev' }, '›'),
+              ),
+              h(
+                'label',
+                { class: 'sp-cell sp-cell-row sp-inline sp-mute-cell' },
+                h('span', { class: 'sp-cell-text' }, '消息免打扰'),
+                switchEl(!!s.convs[groupConvId(groupId)]?.muted, v => void app.setGroupMuted(groupId, v).then(() => render())),
+              ),
+            )
+          : null,
+        g.userIn && s.convs[groupConvId(groupId)]?.muted ? h('p', { class: 'sp-hint' }, '免打扰：新消息不弹横幅、不算进未读数；有人 @ 你照样提醒。') : null,
+        !isOwner && g.userIn ? h('p', { class: 'sp-hint sp-center' }, '只有群主可以移出成员和改群公告') : null,
         // 4.2：群像真的群开着时，列出每个人在这个群里的样子（按资料和最近说话自动算，点一下改）
         (() => {
           if (!g.userIn || phone.settings.groupLife !== true || !g.members.length) return null;

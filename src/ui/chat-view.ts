@@ -14,6 +14,7 @@ import { grabBlocker, redPacketStates, SHARE_SOURCES } from '../core/wechat.ts';
 import { chatTimeLabel, dmReadState, timeline } from '../core/clock.ts';
 import { personStatus } from '../core/rhythm.ts';
 import { chainAppend, parseChain, parsePoll, pollTally } from '../core/group-life.ts';
+import { insertMention, noticeShort } from '../core/group-extra.ts';
 import type { Archive, GameKind, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
@@ -132,6 +133,17 @@ function convView(ref: ConvRef) {
     const stickerPanel = h('div', { class: 'sp-sticker-panel sp-hidden' });
     const wrap = h('div', { class: 'sp-msgs-wrap sp-chat-bg' }, list, newPill);
     const composer = h('div', { class: 'sp-composer' }, voiceBtn, input, smileBtn, plusBtn, sendBtn);
+    /** 群公告（4.3）：聊天顶上一条，点开看全文；关掉后同一条不再显示，换了新公告再出来 */
+    const noticeBar = h('div', { class: 'sp-notice-bar sp-hidden' });
+    const noticeKey = `sp-notice-seen-${ref.id}`;
+    const noticeSeen = (): number => {
+      try {
+        return Number(localStorage.getItem(noticeKey) ?? 0) || 0;
+      } catch {
+        return 0;
+      }
+    };
+    let noticeHidden = 0;
     /** 手动 / 跟正文一起 模式：发完消息后在这里请对方回复 */
     const askBar = h('div', { class: 'sp-askbar sp-hidden' });
     /** 多选（合并转发、删除）：createSelector 在 el 建好后创建 */
@@ -141,6 +153,7 @@ function convView(ref: ConvRef) {
       { class: 'sp-app-screen sp-chat' },
       nav(phone, title, h('button', { class: 'sp-nav-btn', title: '刷新这个会话（调用一次模型）', 'aria-label': '刷新', onclick: () => doRefresh() }, icon('refresh')), h('button', { class: 'sp-nav-btn', 'aria-label': '更多', onclick: () => toggleMenu() }, icon('more'))),
       menu,
+      noticeBar,
       wrap,
       typing,
       replyInfo,
@@ -982,10 +995,29 @@ function convView(ref: ConvRef) {
       input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
       el.classList.toggle('sp-has-text', !!input.value.trim());
     };
-    input.addEventListener('input', () => {
+    input.addEventListener('input', (e: Event) => {
       saveDraft(convId, input.value);
       autosize();
+      // 4.3：群里打了“@”，弹出群成员（和“所有人”）选一个，名字接在 @ 后面
+      const ie = e as InputEvent;
+      if (isGroup && ie.inputType === 'insertText' && (ie.data === '@' || ie.data === '＠')) void pickMention();
     });
+    const pickMention = async () => {
+      const s0 = app.state;
+      const g = s0 ? groupStates(s0, app.chat()).get(ref.id) : undefined;
+      if (!s0 || !g?.userIn) return;
+      const people = [{ id: '*', name: '所有人' }, ...g.members.map(id => ({ id, name: displayName(s0, id) }))];
+      const caret = input.selectionStart ?? input.value.length;
+      const who = await pickPerson(phone, '选择提醒的人', people);
+      if (!who) return input.focus();
+      const name = who === '*' ? '所有人' : (people.find(p => p.id === who)?.name ?? '');
+      const r = insertMention(input.value, caret, name);
+      input.value = r.value;
+      saveDraft(convId, input.value);
+      autosize();
+      input.focus();
+      input.setSelectionRange(r.caret, r.caret);
+    };
 
     const update = () => {
       const s = app.state;
@@ -995,6 +1027,32 @@ function convView(ref: ConvRef) {
         const g = groupStates(s, app.chat()).get(ref.id);
         title.textContent = g ? `${g.name}（${g.members.length + 1}）` : '群聊';
         if (g && !g.userIn) blockedText = '你已退出这个群，之后收不到新消息；此前的记录仍然保留。';
+        const nt = g?.userIn ? g.notice : undefined;
+        const showNotice = !!nt && nt.seq > Math.max(noticeSeen(), noticeHidden);
+        noticeBar.classList.toggle('sp-hidden', !showNotice);
+        if (showNotice && noticeBar.dataset.seq !== String(nt!.seq)) {
+          noticeBar.dataset.seq = String(nt!.seq);
+          noticeBar.replaceChildren(
+            h('button', { class: 'sp-notice-text', onclick: () => void ask(`群公告\n${nt!.text}`, { ok: '知道了', cancel: '关闭' }) }, h('b', null, '群公告'), h('span', null, noticeShort(nt!.text))),
+            h(
+              'button',
+              {
+                class: 'sp-notice-x',
+                'aria-label': '不再显示这条公告',
+                onclick: () => {
+                  noticeHidden = nt!.seq;
+                  try {
+                    localStorage.setItem(noticeKey, String(nt!.seq));
+                  } catch {
+                    /* 存不了就只在这次关掉 */
+                  }
+                  noticeBar.classList.add('sp-hidden');
+                },
+              },
+              icon('close', 14),
+            ),
+          );
+        }
       } else {
         const tl = timeline(s as Archive, app.chat());
         let lastThem: number | null = null;
