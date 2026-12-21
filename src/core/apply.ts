@@ -18,7 +18,8 @@ import { applyDatingStory } from './dating-story.ts';
 import { applyStoryGame } from './story-media.ts';
 import { recentTexts, styleAllowance, styleProblem } from './style.ts';
 import { applyPeek } from './knowing.ts';
-import { archiveGroupLife, groupCap, mentions, overCapReason, type Voice } from './group-life.ts';
+import { groupCap, mentions, overCapReason, type Voice } from './group-life.ts';
+import { archiveGroupLife } from './group-life-archive.ts';
 
 const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter', 'call.ring': 'chat' };
 

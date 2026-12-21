@@ -19,7 +19,8 @@ import { GUARD_BUDGET, personGuard } from './style.ts';
 import { weatherLine } from './weather.ts';
 import { describeDelete, describePeek, recentPeeks, storyDeletes } from './knowing.ts';
 import { strangerNumber, strangerThread } from './apply.ts';
-import { archiveGroupLife, GROUP_LIFE_RULE, groupLifeLine } from './group-life.ts';
+import { GROUP_LIFE_RULE, groupLifeLine } from './group-life.ts';
+import { archiveGroupLife } from './group-life-archive.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 

@@ -4,10 +4,7 @@
  * - 纯逻辑，不调用模型；写给模型看的是一行“群里的样子”。
  * - 设置里“群像真的群”开着才用（默认关，等用户回来用真模型比较）。
  */
-import type { Archive, Person } from './types.ts';
-import { isEventEffective, type ChatView } from './archive.ts';
-import { groupStates } from './social.ts';
-import { timeline } from './clock.ts';
+import type { Person } from './types.ts';
 
 export type Voice = 'chatty' | 'lurker' | 'sticker' | 'long' | 'rare' | 'organizer';
 
@@ -200,23 +197,6 @@ export function trimGroupBatch(items: readonly (TrimItem | null)[], voicesOf: (g
 
 export function overCapReason(v: Voice): string {
   return `在这个群里${VOICE_LABEL[v]}，这一批已经说过了`;
-}
-
-/** 存档里一个群的样子和热度（提示词和把关共用） */
-export function archiveGroupLife(a: Archive, chat: ChatView, gid: string): { voices: Map<string, Voice>; heat: Heat } | null {
-  const g = groupStates(a, chat).get(gid);
-  if (!g) return null;
-  const msgs = a.events.filter(e => e.type === 'group.send' && e.payload.group === gid && isEventEffective(a, e, chat));
-  const voices = groupVoices({
-    groupId: gid,
-    members: g.members.map(id => a.people[id]).filter((p): p is Person => !!p),
-    recentSpeakers: msgs.slice(-30).map(e => e.actor).filter(x => x !== 'user'),
-    ...(a.groupVoices?.[gid] ? { manual: a.groupVoices[gid] } : {}),
-  });
-  const tl = timeline(a, chat);
-  const times = msgs.map(e => tl.at.get(e.id)).filter((t): t is number => t !== undefined);
-  const heat: Heat = tl.now.source === 'real' || !times.length ? (msgs.length ? 'normal' : 'cold') : groupHeat(times, tl.now.minutes);
-  return { voices, heat };
 }
 
 // ---------- 接龙、投票（群里的一条普通文字消息，按格式认出来画成卡片） ----------

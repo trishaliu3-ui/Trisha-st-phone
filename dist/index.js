@@ -3782,21 +3782,6 @@ function mentions(text, names2) {
 function overCapReason(v) {
   return `在这个群里${VOICE_LABEL[v]}，这一批已经说过了`;
 }
-function archiveGroupLife(a, chat, gid) {
-  const g = groupStates(a, chat).get(gid);
-  if (!g) return null;
-  const msgs = a.events.filter((e) => e.type === "group.send" && e.payload.group === gid && isEventEffective(a, e, chat));
-  const voices = groupVoices({
-    groupId: gid,
-    members: g.members.map((id) => a.people[id]).filter((p) => !!p),
-    recentSpeakers: msgs.slice(-30).map((e) => e.actor).filter((x) => x !== "user"),
-    ...a.groupVoices?.[gid] ? { manual: a.groupVoices[gid] } : {}
-  });
-  const tl = timeline(a, chat);
-  const times = msgs.map((e) => tl.at.get(e.id)).filter((t) => t !== void 0);
-  const heat = tl.now.source === "real" || !times.length ? msgs.length ? "normal" : "cold" : groupHeat(times, tl.now.minutes);
-  return { voices, heat };
-}
 var CHAIN_HEAD = /^\s*#?\s*接龙\s*[:：]?\s*(.*)$/;
 var CHAIN_LINE = /^\s*(\d{1,3})\s*[.、．)）]\s*(.+?)\s*$/;
 function parseChain(text) {
@@ -3850,6 +3835,23 @@ function pollTally(p, replies) {
   const out = new Map(p.options.map((o) => [o.key, []]));
   for (const [actor, k] of last) out.get(k).push(actor);
   return out;
+}
+
+// src/core/group-life-archive.ts
+function archiveGroupLife(a, chat, gid) {
+  const g = groupStates(a, chat).get(gid);
+  if (!g) return null;
+  const msgs = a.events.filter((e) => e.type === "group.send" && e.payload.group === gid && isEventEffective(a, e, chat));
+  const voices = groupVoices({
+    groupId: gid,
+    members: g.members.map((id) => a.people[id]).filter((p) => !!p),
+    recentSpeakers: msgs.slice(-30).map((e) => e.actor).filter((x) => x !== "user"),
+    ...a.groupVoices?.[gid] ? { manual: a.groupVoices[gid] } : {}
+  });
+  const tl = timeline(a, chat);
+  const times = msgs.map((e) => tl.at.get(e.id)).filter((t) => t !== void 0);
+  const heat = tl.now.source === "real" || !times.length ? msgs.length ? "normal" : "cold" : groupHeat(times, tl.now.minutes);
+  return { voices, heat };
 }
 
 // src/core/context.ts
@@ -5736,7 +5738,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.56.0" : "dev";
+var VERSION = true ? "0.57.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
@@ -13568,7 +13570,8 @@ var HELP = [
     "长按一条消息：引用、收藏、撤回、删除、“不像 TA”（记进注意事项）、“被人看到”（谁瞄到了这条，TA 以后只知道这几个字）。",
     "正文里不在通讯录的人发来短信或消息，会放进“陌生人”（通讯录 → 新的朋友 里也有），可以直接回，也可以存为联系人。",
     "右上角 ⋯ → 查找聊天记录、导出聊天记录（存成能读的 .txt）、回复方式（自动 / 手动 / 跟正文一起）。",
-    "建群：消息右上角 ＋ → 发起群聊，上面有按这个世界建议的群（班级群、宿舍群、球队、部门群……），点一个就填好群名、勾上像这个群的人。群聊信息里能“从这个群拉个小群”（老师、上司默认不勾）。"
+    "建群：消息右上角 ＋ → 发起群聊，上面有按这个世界建议的群（班级群、宿舍群、球队、部门群……），点一个就填好群名、勾上像这个群的人。群聊信息里能“从这个群拉个小群”（老师、上司默认不勾）。",
+    "群像真的群：设置 → 消息里打开后，群里有人话多、有人潜水，管事的人会发通知、接龙、投票；群聊信息里能改每个人在群里的样子。群里的“接龙：……”“投票：……”会显示成卡片，点一下就能接上、投票。"
   ]],
   ["人物资料", [
     "点聊天顶上的名字进资料。",
