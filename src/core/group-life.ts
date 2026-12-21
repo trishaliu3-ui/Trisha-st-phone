@@ -218,3 +218,82 @@ export function archiveGroupLife(a: Archive, chat: ChatView, gid: string): { voi
   const heat: Heat = tl.now.source === 'real' || !times.length ? (msgs.length ? 'normal' : 'cold') : groupHeat(times, tl.now.minutes);
   return { voices, heat };
 }
+
+// ---------- 接龙、投票（群里的一条普通文字消息，按格式认出来画成卡片） ----------
+
+export interface Chain {
+  title: string;
+  lines: { n: number; text: string }[];
+}
+
+const CHAIN_HEAD = /^\s*#?\s*接龙\s*[:：]?\s*(.*)$/;
+const CHAIN_LINE = /^\s*(\d{1,3})\s*[.、．)）]\s*(.+?)\s*$/;
+
+/** “接龙：事情\n1. 名字 内容\n2. …” → 接龙；不是这个格式返回 null */
+export function parseChain(text: string): Chain | null {
+  const rows = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const head = rows[0]?.match(CHAIN_HEAD);
+  if (!head) return null;
+  const lines: Chain['lines'] = [];
+  let title = head[1]!.trim();
+  for (const r of rows.slice(1)) {
+    const m = r.match(CHAIN_LINE);
+    if (m) lines.push({ n: Number(m[1]), text: m[2]! });
+    else if (!lines.length) title = title ? `${title} ${r}` : r;
+  }
+  if (!title && !lines.length) return null;
+  return { title: title || '接龙', lines };
+}
+
+/** 在接龙末尾加上自己的一行（编号接着往下） */
+export function chainAppend(c: Chain, line: string): string {
+  const n = (c.lines.at(-1)?.n ?? 0) + 1;
+  return [`接龙：${c.title}`, ...c.lines.map(l => `${l.n}. ${l.text}`), `${n}. ${line.trim()}`].join('\n');
+}
+
+export interface Poll {
+  question: string;
+  options: { key: string; text: string }[];
+}
+
+const POLL_HEAD = /^\s*#?\s*投票\s*[:：]?\s*(.*)$/;
+const POLL_OPT = /^\s*([A-Ha-h])\s*[.、．:：)）]\s*(.+?)\s*$/;
+
+/** “投票：问题\nA. …\nB. …” → 投票（至少两个选项）；不是这个格式返回 null */
+export function parsePoll(text: string): Poll | null {
+  const rows = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const head = rows[0]?.match(POLL_HEAD);
+  if (!head) return null;
+  const options: Poll['options'] = [];
+  for (const r of rows.slice(1)) {
+    const m = r.match(POLL_OPT);
+    if (m && !options.some(o => o.key === m[1]!.toUpperCase())) options.push({ key: m[1]!.toUpperCase(), text: m[2]! });
+  }
+  if (options.length < 2) return null;
+  return { question: head[1]!.trim() || '投票', options };
+}
+
+/** 一句回复投的是哪一项（“A”“选B”“b 吧”“投A，因为……”）；看不出来返回 null */
+export function voteOf(p: Poll, reply: string): string | null {
+  const t = reply.trim();
+  const m = t.match(/^(?:我?(?:选|投|支持)\s*)?([A-Ha-h])(?![A-Za-z])/);
+  if (m) {
+    const k = m[1]!.toUpperCase();
+    return p.options.some(o => o.key === k) ? k : null;
+  }
+  // 直接回了选项的原文
+  const hit = p.options.find(o => t === o.text || t === `选${o.text}`);
+  return hit?.key ?? null;
+}
+
+/** 投票结果：每个人以最后一次为准 */
+export function pollTally(p: Poll, replies: readonly { actor: string; text: string }[]): Map<string, string[]> {
+  const last = new Map<string, string>();
+  for (const r of replies) {
+    const k = voteOf(p, r.text);
+    if (k) last.set(r.actor, k);
+  }
+  const out = new Map<string, string[]>(p.options.map(o => [o.key, []]));
+  for (const [actor, k] of last) out.get(k)!.push(actor);
+  return out;
+}

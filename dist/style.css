@@ -5814,6 +5814,119 @@
     animation: none;
   }
 }
+#stphone-root .sp-gcard {
+  width: min(240px, 100%);
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--sp-card);
+  color: var(--sp-text);
+  box-shadow: 0 0 0 0.5px var(--sp-line), 0 1px 2px rgba(0, 0, 0, 0.05);
+  text-align: left;
+}
+#stphone-root .sp-gcard-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+#stphone-root .sp-gcard-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--sp-accent);
+  color: #fff;
+}
+#stphone-root .sp-gcard-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#stphone-root .sp-gcard-lines {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#stphone-root .sp-gcard-foot {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-gcard-btn {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sp-accent);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+#stphone-root .sp-gcard-btn:disabled {
+  background: var(--sp-line);
+  color: var(--sp-sub);
+  cursor: default;
+}
+#stphone-root .sp-poll-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+#stphone-root .sp-poll-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sp-bg);
+  color: var(--sp-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+#stphone-root .sp-poll-opt::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--pct, 0%);
+  background: var(--sp-accent);
+  opacity: 0.18;
+  transition: width 0.3s;
+}
+#stphone-root .sp-poll-opt.sp-on {
+  box-shadow: inset 0 0 0 1.5px var(--sp-accent);
+}
+#stphone-root .sp-poll-opt > span {
+  position: relative;
+}
+#stphone-root .sp-poll-key {
+  flex: none;
+  font-weight: 700;
+}
+#stphone-root .sp-poll-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#stphone-root .sp-poll-n {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-voice-row .sp-cell-val {
+  font-size: 12.5px;
+}
 
 /* src/ui/styles/13-menus-forms.css */
 #stphone-root .sp-pop {

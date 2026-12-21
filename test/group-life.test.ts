@@ -128,3 +128,27 @@ test('把关：开了以后潜水的人一批里只收第一句；你 @ 了 TA �
     assert.deepEqual(r.map(x => x.outcome), ['committed', 'committed', 'committed', 'committed']);
   }
 });
+
+test('接龙：认出格式、接上自己的一行；不是接龙的普通话不算', async () => {
+  const { parseChain, chainAppend } = await import('../src/core/group-life.ts');
+  const c = parseChain('接龙：周六去爬山\n1. 林澈 带水\n2. 托比 带零食');
+  assert.deepEqual(c, { title: '周六去爬山', lines: [{ n: 1, text: '林澈 带水' }, { n: 2, text: '托比 带零食' }] });
+  assert.equal(chainAppend(c!, '小雨 带相机'), '接龙：周六去爬山\n1. 林澈 带水\n2. 托比 带零食\n3. 小雨 带相机');
+  assert.deepEqual(parseChain('#接龙 交班费\n1. 许宁安'), { title: '交班费', lines: [{ n: 1, text: '许宁安' }] });
+  assert.equal(parseChain('我们接龙吧'), null);
+});
+
+test('投票：认出选项、按每人最后一次计票', async () => {
+  const { parsePoll, pollTally, voteOf } = await import('../src/core/group-life.ts');
+  const p = parsePoll('投票：班服颜色\nA. 白色\nB. 藏青\nC、酒红');
+  assert.deepEqual(p?.options.map(o => o.key), ['A', 'B', 'C']);
+  assert.equal(parsePoll('投票：只有一个\nA. 好'), null);
+  assert.equal(voteOf(p!, 'b'), 'B');
+  assert.equal(voteOf(p!, '我选C，显白'), 'C');
+  assert.equal(voteOf(p!, '藏青'), 'B');
+  assert.equal(voteOf(p!, 'Also fine'), null);
+  assert.equal(voteOf(p!, 'D'), null);
+  const t = pollTally(p!, [{ actor: 'x', text: 'A' }, { actor: 'y', text: 'B' }, { actor: 'x', text: '算了还是B' }, { actor: 'x', text: 'b' }, { actor: 'z', text: '哈哈' }]);
+  assert.deepEqual(t.get('A'), []);
+  assert.deepEqual(t.get('B'), ['x', 'y']);
+});

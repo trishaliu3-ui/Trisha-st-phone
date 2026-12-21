@@ -13,6 +13,7 @@ import { convList, convMessages, displayName, isPlainMessage, strangerTitle, typ
 import { grabBlocker, redPacketStates, SHARE_SOURCES } from '../core/wechat.ts';
 import { chatTimeLabel, dmReadState, timeline } from '../core/clock.ts';
 import { personStatus } from '../core/rhythm.ts';
+import { chainAppend, parseChain, parsePoll, pollTally } from '../core/group-life.ts';
 import type { Archive, GameKind, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
@@ -352,6 +353,88 @@ function convView(ref: ConvRef) {
       return b;
     };
 
+    // ---------- 4.2：群里的接龙、投票画成卡片（还是一条普通文字消息） ----------
+    const cardCache = new Map<string, HTMLElement | null>();
+    const groupCard = (m: DisplayMessage): HTMLElement | null => {
+      const key = `${m.eventId}|${app.state?.rev ?? 0}`;
+      if (cardCache.has(key)) return cardCache.get(key)!;
+      const el = chainCard(m) ?? pollCard(m);
+      if (cardCache.size > 300) cardCache.clear();
+      cardCache.set(key, el);
+      return el;
+    };
+    const myName = () => app.state?.me?.nickname || host.names().user;
+    const chainCard = (m: DisplayMessage): HTMLElement | null => {
+      const c = parseChain(m.text);
+      if (!c) return null;
+      const s = app.state!;
+      // 只有同一个接龙里最新的那条有“接龙”按钮（后面的人接过了，前面的就是旧的）
+      const later = convMessages(s, app.chat(), convId).filter(x => x.seq > m.seq && x.kind === 'text' && parseChain(x.text)?.title === c.title);
+      const joined = c.lines.some(l => l.text.startsWith(myName()));
+      return h(
+        'div',
+        { class: 'sp-gcard sp-chain', tabindex: 0 },
+        h('div', { class: 'sp-gcard-head' }, h('span', { class: 'sp-gcard-tag' }, '接龙'), h('span', { class: 'sp-gcard-title' }, c.title)),
+        c.lines.length ? h('ol', { class: 'sp-gcard-lines' }, c.lines.map(l => h('li', { value: String(l.n) }, l.text))) : null,
+        later.length
+          ? h('div', { class: 'sp-gcard-foot' }, '后面有人接上了，往下看最新的')
+          : h(
+              'button',
+              {
+                class: 'sp-gcard-btn',
+                disabled: joined,
+                onclick: async () => {
+                  const v = await sheet(phone, `接龙：${c.title}`, [{ label: '你这一行', value: `${myName()} ` }], '接上');
+                  const line = v?.[0]?.trim();
+                  if (!line) return;
+                  const r = await app.groupSend(ref.id, chainAppend(c, line), newId('op'));
+                  if (!r.ok) phone.toast(r.reason);
+                },
+              },
+              joined ? '你已经接过了' : '我也接',
+            ),
+      );
+    };
+    const pollCard = (m: DisplayMessage): HTMLElement | null => {
+      const p = parsePoll(m.text);
+      if (!p) return null;
+      const s = app.state!;
+      const replies = convMessages(s, app.chat(), convId).filter(x => x.seq > m.seq && x.kind === 'text' && x.status === 'committed').map(x => ({ actor: x.actor, text: x.text }));
+      const tally = pollTally(p, replies);
+      const total = [...tally.values()].reduce((n, x) => n + x.length, 0);
+      const mine = [...tally].find(([, who]) => who.includes('user'))?.[0];
+      return h(
+        'div',
+        { class: 'sp-gcard sp-poll', tabindex: 0 },
+        h('div', { class: 'sp-gcard-head' }, h('span', { class: 'sp-gcard-tag' }, '投票'), h('span', { class: 'sp-gcard-title' }, p.question)),
+        h(
+          'div',
+          { class: 'sp-poll-opts' },
+          p.options.map(o => {
+            const who = tally.get(o.key) ?? [];
+            const pct = total ? Math.round((who.length / total) * 100) : 0;
+            return h(
+              'button',
+              {
+                class: `sp-poll-opt${mine === o.key ? ' sp-on' : ''}`,
+                style: `--pct:${pct}%`,
+                title: who.length ? who.map(x => (x === 'user' ? myName() : displayName(s, x))).join('、') : '还没人选',
+                onclick: async () => {
+                  if (mine === o.key) return;
+                  const r = await app.groupSend(ref.id, o.key, newId('op'));
+                  if (!r.ok) phone.toast(r.reason);
+                },
+              },
+              h('span', { class: 'sp-poll-key' }, o.key),
+              h('span', { class: 'sp-poll-text' }, o.text),
+              h('span', { class: 'sp-poll-n' }, who.length ? `${who.length} 票` : ''),
+            );
+          }),
+        ),
+        h('div', { class: 'sp-gcard-foot' }, total ? `${total} 人投了${mine ? `，你选了 ${mine}` : ''}` : '点一项就是投它（在群里回一个字母）'),
+      );
+    };
+
     const bubble = (m: DisplayMessage, prev?: DisplayMessage, next?: DisplayMessage) => {
       const s = app.state!;
       if (m.kind === 'system') {
@@ -400,6 +483,9 @@ function convView(ref: ConvRef) {
         flat = true;
       } else if (m.kind === 'voice') {
         body = voiceEl(m);
+      } else if (isGroup && m.kind === 'text' && !m.replyTo && (groupCard(m))) {
+        body = groupCard(m)!;
+        flat = true;
       } else {
         body = h(
           'div',

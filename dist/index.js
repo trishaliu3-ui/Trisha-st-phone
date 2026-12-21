@@ -3662,6 +3662,196 @@ function datingMeetBlock(a, who3, now2, chat) {
   return ["【今天的约会（约会软件上约的，只有{{user}}知道）】", ...out, "- 只是提醒有这个约：去不去、怎么去、见面以后怎样，都由{{user}}的输入决定，不要替{{user}}去或者不去。"];
 }
 
+// src/core/group-life.ts
+var VOICE_LABEL = {
+  chatty: "话多",
+  lurker: "潜水",
+  sticker: "爱发表情",
+  long: "发长段",
+  rare: "隔很久冒一句",
+  organizer: "管事的"
+};
+var VOICE_HINT = {
+  chatty: "接话最多，常常连发几条",
+  lurker: "大多时候只看，被@到或说到 TA 关心的事才冒一句",
+  sticker: "多用表情回应（content.sticker），偶尔一两个字",
+  long: "想说的时候一次说完整一段",
+  rare: "隔很久才出现一次，常常回的是早就聊过去的话题",
+  organizer: "发通知、@所有人、组织接龙和投票"
+};
+var VOICES = Object.keys(VOICE_LABEL);
+var ORGANIZER = /班长|班委|团支书|课代表|学习委员|群主|组长|队长|社长|部长|主席|会长|干事|负责人|经理|主管|班主任|辅导员|宿舍长|寝室长|舍长|召集人|captain|prefect|president|head\s?(girl|boy)|manager|organi[sz]er/i;
+var CHATTY = /话痨|话多|活泼|开朗|社牛|自来熟|爱热闹|外向|大大咧咧|段子|搞笑|八卦|吵闹|咋咋呼呼|碎嘴|健谈|chatty|talkative|outgoing|extrovert/i;
+var QUIET = /内向|寡言|沉默|高冷|社恐|冷淡|话少|安静|不爱说话|惜字如金|闷|木讷|quiet|reserved|introvert|shy/i;
+var STICKER = /表情包|斗图|发表情|emoji|meme/i;
+var LONG = /较真|啰嗦|长篇|小作文|文艺|认真|学霸|严谨|一板一眼|理性|讲道理/i;
+var RARE = /很忙|忙碌|神出鬼没|不常看手机|很少看手机|消失|失联|佛系|老干部/i;
+function voiceFromProfile(p) {
+  const head2 = `${p.summary ?? ""}`.slice(0, 120);
+  const style = `${p.speechStyle ?? ""} ${p.online?.typing ?? ""}`;
+  if (ORGANIZER.test(head2)) return "organizer";
+  if (STICKER.test(style)) return "sticker";
+  const talk = p.online?.talk;
+  if (talk === "chatty") return "chatty";
+  if (talk === "terse") return "lurker";
+  if (CHATTY.test(head2) || CHATTY.test(style)) return "chatty";
+  if (QUIET.test(head2) || QUIET.test(style) || talk === "quiet") return "lurker";
+  if (RARE.test(head2) || RARE.test(style) || p.online?.speed === "ghost") return "rare";
+  if (LONG.test(head2) || LONG.test(style)) return "long";
+  return null;
+}
+function hash2(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h2 ^= s.charCodeAt(i);
+    h2 = Math.imul(h2, 16777619);
+  }
+  return h2 >>> 0;
+}
+function groupVoices(x) {
+  const out = /* @__PURE__ */ new Map();
+  const n = x.members.length;
+  const counts = /* @__PURE__ */ new Map();
+  for (const s of x.recentSpeakers ?? []) counts.set(s, (counts.get(s) ?? 0) + 1);
+  const total = (x.recentSpeakers ?? []).length;
+  const rest = [];
+  for (const p of x.members) {
+    const m = x.manual?.[p.id];
+    if (m && VOICES.includes(m)) {
+      out.set(p.id, m);
+      continue;
+    }
+    const c = counts.get(p.id) ?? 0;
+    const prof = voiceFromProfile(p);
+    if (c >= 4 && c / Math.max(1, total) >= 0.4 && prof !== "organizer") {
+      out.set(p.id, "chatty");
+      continue;
+    }
+    if (prof) {
+      out.set(p.id, prof);
+      continue;
+    }
+    rest.push(p);
+  }
+  const chattyNow = [...out.values()].filter((v) => v === "chatty").length;
+  const wantChatty = Math.max(1, Math.round(n / 4));
+  const sorted = [...rest].sort((a, b) => hash2(`${x.groupId}|${a.id}`) - hash2(`${x.groupId}|${b.id}`));
+  let chatty = chattyNow;
+  for (const p of sorted) {
+    if (chatty < wantChatty) {
+      out.set(p.id, "chatty");
+      chatty++;
+      continue;
+    }
+    const r = hash2(`${p.id}|${x.groupId}|v`) % 10;
+    if (n <= 4) out.set(p.id, r < 4 ? "chatty" : r < 6 ? "sticker" : r < 8 ? "long" : "lurker");
+    else out.set(p.id, r < 6 ? "lurker" : r < 8 ? "sticker" : r < 9 ? "rare" : "long");
+  }
+  return out;
+}
+function groupHeat(times, now2) {
+  if (!times.length) return "cold";
+  const last = Math.max(...times);
+  if (now2 - last >= 1440) return "cold";
+  const hour = times.filter((t) => now2 - t <= 60 && now2 - t >= -1).length;
+  return hour >= 6 ? "hot" : "normal";
+}
+var HEAT_TEXT = {
+  hot: "这会儿正热闹，话题可以接着往下聊，也可能岔到别的事上",
+  normal: "这会儿平常，有人说话就有人接",
+  cold: "冷了一阵，要有人起个新话题才会热起来"
+};
+function groupLifeLine(voices, nameOf, heat) {
+  const by = /* @__PURE__ */ new Map();
+  for (const [id, v] of voices) {
+    const list2 = by.get(v) ?? [];
+    list2.push(nameOf(id));
+    by.set(v, list2);
+  }
+  const parts2 = VOICES.filter((v) => by.has(v)).map((v) => `${VOICE_LABEL[v]}（${VOICE_HINT[v]}）：${by.get(v).join("、")}`);
+  return `  群里的样子：${parts2.join("；")}。${HEAT_TEXT[heat]}。`;
+}
+var GROUP_LIFE_RULE = `群像真的群：按【群聊】里每个群“群里的样子”安排谁说话。话多的人接话最多；潜水的人这一批大多只看，最多冒一句；爱发表情的人多用 content.sticker；发长段的人一次说完整一段；隔很久冒一句的人常常接的是前面聊过的话题。管事的人可以发通知、@所有人（text 以“@所有人 ”开头），也可以发起接龙（第一条写“接龙：事情\\n1. 自己的名字 内容”，后面的人复制整条、在末尾加上自己那一行）或投票（“投票：问题\\nA. …\\nB. …”，大家回“A”“B”或说理由）。话题会热、会冷、会岔到别的事上；两个人聊到私事会说一句“私聊说”，再改用私聊（dm.send 只能发给{{user}}，人物之间的私聊不用记）。群里的话只有群成员知道，群外的人只能听群成员转述。`;
+function groupCap(v) {
+  return v === "lurker" || v === "rare" ? 1 : v === "sticker" ? 2 : Infinity;
+}
+function mentions(text, names2) {
+  if (/[@＠](所有人|全体成员|all|everyone)/i.test(text)) return true;
+  return names2.some((n) => n && (text.includes(`@${n}`) || text.includes(`＠${n}`)));
+}
+function overCapReason(v) {
+  return `在这个群里${VOICE_LABEL[v]}，这一批已经说过了`;
+}
+function archiveGroupLife(a, chat, gid) {
+  const g = groupStates(a, chat).get(gid);
+  if (!g) return null;
+  const msgs = a.events.filter((e) => e.type === "group.send" && e.payload.group === gid && isEventEffective(a, e, chat));
+  const voices = groupVoices({
+    groupId: gid,
+    members: g.members.map((id) => a.people[id]).filter((p) => !!p),
+    recentSpeakers: msgs.slice(-30).map((e) => e.actor).filter((x) => x !== "user"),
+    ...a.groupVoices?.[gid] ? { manual: a.groupVoices[gid] } : {}
+  });
+  const tl = timeline(a, chat);
+  const times = msgs.map((e) => tl.at.get(e.id)).filter((t) => t !== void 0);
+  const heat = tl.now.source === "real" || !times.length ? msgs.length ? "normal" : "cold" : groupHeat(times, tl.now.minutes);
+  return { voices, heat };
+}
+var CHAIN_HEAD = /^\s*#?\s*接龙\s*[:：]?\s*(.*)$/;
+var CHAIN_LINE = /^\s*(\d{1,3})\s*[.、．)）]\s*(.+?)\s*$/;
+function parseChain(text) {
+  const rows = text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const head2 = rows[0]?.match(CHAIN_HEAD);
+  if (!head2) return null;
+  const lines = [];
+  let title = head2[1].trim();
+  for (const r of rows.slice(1)) {
+    const m = r.match(CHAIN_LINE);
+    if (m) lines.push({ n: Number(m[1]), text: m[2] });
+    else if (!lines.length) title = title ? `${title} ${r}` : r;
+  }
+  if (!title && !lines.length) return null;
+  return { title: title || "接龙", lines };
+}
+function chainAppend(c, line) {
+  const n = (c.lines.at(-1)?.n ?? 0) + 1;
+  return [`接龙：${c.title}`, ...c.lines.map((l) => `${l.n}. ${l.text}`), `${n}. ${line.trim()}`].join("\n");
+}
+var POLL_HEAD = /^\s*#?\s*投票\s*[:：]?\s*(.*)$/;
+var POLL_OPT = /^\s*([A-Ha-h])\s*[.、．:：)）]\s*(.+?)\s*$/;
+function parsePoll(text) {
+  const rows = text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const head2 = rows[0]?.match(POLL_HEAD);
+  if (!head2) return null;
+  const options = [];
+  for (const r of rows.slice(1)) {
+    const m = r.match(POLL_OPT);
+    if (m && !options.some((o) => o.key === m[1].toUpperCase())) options.push({ key: m[1].toUpperCase(), text: m[2] });
+  }
+  if (options.length < 2) return null;
+  return { question: head2[1].trim() || "投票", options };
+}
+function voteOf(p, reply) {
+  const t = reply.trim();
+  const m = t.match(/^(?:我?(?:选|投|支持)\s*)?([A-Ha-h])(?![A-Za-z])/);
+  if (m) {
+    const k = m[1].toUpperCase();
+    return p.options.some((o) => o.key === k) ? k : null;
+  }
+  const hit2 = p.options.find((o) => t === o.text || t === `选${o.text}`);
+  return hit2?.key ?? null;
+}
+function pollTally(p, replies) {
+  const last = /* @__PURE__ */ new Map();
+  for (const r of replies) {
+    const k = voteOf(p, r.text);
+    if (k) last.set(r.actor, k);
+  }
+  const out = new Map(p.options.map((o) => [o.key, []]));
+  for (const [actor, k] of last) out.get(k).push(actor);
+  return out;
+}
+
 // src/core/context.ts
 var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
 var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek"];
@@ -3853,6 +4043,7 @@ var UPDATE_RULES = [
   { need: "always", text: `只能给已是联系人、且未被拉黑的人物生成私聊、转账和朋友圈内容（陌生人对话里已经在聊的，可以接着回）。`, ex: [`{"ref":"m1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"text":"…"},"basis":"一句话依据"}`, `{"ref":"v1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"voice":"语音里说的话"}}`, `{"ref":"s1","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"sticker":"表情含义"}}`] },
   { need: "always", text: `消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。真人发消息多半短；话多的时候会分几条连着发。真需要认真说一大段（吵架、解释、道歉、表白、深夜长谈）时，可以发一整段，在这条提议里加 "long": true，不要常用。` },
   { need: ["group"], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
+  { need: ["group-life"], text: GROUP_LIFE_RULE },
   { need: ["moments"], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ["share-in"], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ["shareables"], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -3936,6 +4127,10 @@ function buildUpdatePrompt(a, chat, input) {
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
     groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}`);
+    if (input.groupLife && !input.extractOnly && g.userIn && g.members.length) {
+      const life = archiveGroupLife(a, chat, g.id);
+      if (life) groupLines.push(groupLifeLine(life.voices, (id) => displayName(a, id), life.heat));
+    }
     const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
   }
@@ -4038,6 +4233,7 @@ ${datingLines.join("\n")}`);
   if (input.mode === "reply" && mediaMentioned(`${input.userInput ?? ""}
 ${input.replyText ?? ""}`)) need.add("reply-media");
   if (!input.scopePersonId && [...groups.values()].some((g) => g.userIn)) need.add("group");
+  if (need.has("group") && input.groupLife && !input.extractOnly) need.add("group-life");
   if (!narrow || input.scopeMoments) need.add("moments");
   if (!input.scopeGroupId && !input.scopeMoments) need.add("dm");
   if (pendingToNpc.length) need.add("transfer-in");
@@ -4393,6 +4589,8 @@ function applyProposals(a, proposals, ctx2) {
   const clockDone = { clock: false };
   const readDone = /* @__PURE__ */ new Set();
   const sqBatch = { refAccounts: /* @__PURE__ */ new Map(), counts: {} };
+  const lifeCache = /* @__PURE__ */ new Map();
+  const groupSaid = /* @__PURE__ */ new Map();
   const resolvePerson = (key) => {
     if (!key) return void 0;
     if (key.startsWith("$")) {
@@ -4450,6 +4648,22 @@ function applyProposals(a, proposals, ctx2) {
       if (why) {
         done("rejected", { reason: `${name}${why}` });
         return;
+      }
+    }
+    if (ctx2.groupLife && type === "group.send" && p.origin !== "extracted" && p.actor && p.actor !== "user" && !(p.__part > 1)) {
+      const gid = String(p.group ?? "");
+      const who3 = resolvePerson(p.actor);
+      const id = who3 && who3 !== "failed" ? who3 : p.actor;
+      if (!lifeCache.has(gid)) lifeCache.set(gid, archiveGroupLife(a, ctx2.chat, gid)?.voices ?? null);
+      const v = lifeCache.get(gid)?.get(id);
+      if (v && groupCap(v) !== Infinity) {
+        const k = `${gid}|${id}`;
+        const n = (groupSaid.get(k) ?? 0) + 1;
+        groupSaid.set(k, n);
+        if (n > groupCap(v) + (mentionedLately(a, ctx2.chat, gid, id) ? 1 : 0)) {
+          done("rejected", { reason: `${a.people[id]?.name ?? ""}${overCapReason(v)}` });
+          return;
+        }
       }
     }
     if (p.origin !== "extracted" && p.actor && p.actor !== "user" && STYLE_CHECKED[type]) {
@@ -4943,6 +5157,12 @@ function userDeletePerson(a, personId, mode) {
   if (conv) userDeleteConversation(a, conv.id);
   if (mode === "all") delete a.people[personId];
   return true;
+}
+function mentionedLately(a, chat, gid, id) {
+  const p = a.people[id];
+  if (!p) return false;
+  const msgs = a.events.filter((e) => e.type === "group.send" && e.payload.group === gid && isEventEffective(a, e, chat)).slice(-6);
+  return msgs.some((e) => e.actor === "user" && mentions(String(e.payload.text ?? ""), [p.name, ...p.aliases]));
 }
 
 // src/core/persona.ts
@@ -14166,6 +14386,7 @@ function buildSettings(phone, scope, page) {
       "消息",
       row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
       row("来电铃声", toggle(() => s.ringtone !== false, (v) => s.ringtone = v), "有人打来时轻轻响两声，隔两秒一次"),
+      row("群像真的群", toggle(() => s.groupLife === true, (v) => s.groupLife = v), "群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
         "对方什么时候回复",
@@ -18349,6 +18570,83 @@ function convView(ref) {
       });
       return b;
     };
+    const cardCache = /* @__PURE__ */ new Map();
+    const groupCard = (m) => {
+      const key = `${m.eventId}|${app.state?.rev ?? 0}`;
+      if (cardCache.has(key)) return cardCache.get(key);
+      const el3 = chainCard(m) ?? pollCard(m);
+      if (cardCache.size > 300) cardCache.clear();
+      cardCache.set(key, el3);
+      return el3;
+    };
+    const myName = () => app.state?.me?.nickname || names().user;
+    const chainCard = (m) => {
+      const c = parseChain(m.text);
+      if (!c) return null;
+      const s = app.state;
+      const later = convMessages(s, app.chat(), convId).filter((x) => x.seq > m.seq && x.kind === "text" && parseChain(x.text)?.title === c.title);
+      const joined = c.lines.some((l) => l.text.startsWith(myName()));
+      return h(
+        "div",
+        { class: "sp-gcard sp-chain", tabindex: 0 },
+        h("div", { class: "sp-gcard-head" }, h("span", { class: "sp-gcard-tag" }, "接龙"), h("span", { class: "sp-gcard-title" }, c.title)),
+        c.lines.length ? h("ol", { class: "sp-gcard-lines" }, c.lines.map((l) => h("li", { value: String(l.n) }, l.text))) : null,
+        later.length ? h("div", { class: "sp-gcard-foot" }, "后面有人接上了，往下看最新的") : h(
+          "button",
+          {
+            class: "sp-gcard-btn",
+            disabled: joined,
+            onclick: async () => {
+              const v = await sheet(phone, `接龙：${c.title}`, [{ label: "你这一行", value: `${myName()} ` }], "接上");
+              const line = v?.[0]?.trim();
+              if (!line) return;
+              const r = await app.groupSend(ref.id, chainAppend(c, line), newId("op"));
+              if (!r.ok) phone.toast(r.reason);
+            }
+          },
+          joined ? "你已经接过了" : "我也接"
+        )
+      );
+    };
+    const pollCard = (m) => {
+      const p = parsePoll(m.text);
+      if (!p) return null;
+      const s = app.state;
+      const replies = convMessages(s, app.chat(), convId).filter((x) => x.seq > m.seq && x.kind === "text" && x.status === "committed").map((x) => ({ actor: x.actor, text: x.text }));
+      const tally = pollTally(p, replies);
+      const total = [...tally.values()].reduce((n, x) => n + x.length, 0);
+      const mine = [...tally].find(([, who3]) => who3.includes("user"))?.[0];
+      return h(
+        "div",
+        { class: "sp-gcard sp-poll", tabindex: 0 },
+        h("div", { class: "sp-gcard-head" }, h("span", { class: "sp-gcard-tag" }, "投票"), h("span", { class: "sp-gcard-title" }, p.question)),
+        h(
+          "div",
+          { class: "sp-poll-opts" },
+          p.options.map((o) => {
+            const who3 = tally.get(o.key) ?? [];
+            const pct2 = total ? Math.round(who3.length / total * 100) : 0;
+            return h(
+              "button",
+              {
+                class: `sp-poll-opt${mine === o.key ? " sp-on" : ""}`,
+                style: `--pct:${pct2}%`,
+                title: who3.length ? who3.map((x) => x === "user" ? myName() : displayName(s, x)).join("、") : "还没人选",
+                onclick: async () => {
+                  if (mine === o.key) return;
+                  const r = await app.groupSend(ref.id, o.key, newId("op"));
+                  if (!r.ok) phone.toast(r.reason);
+                }
+              },
+              h("span", { class: "sp-poll-key" }, o.key),
+              h("span", { class: "sp-poll-text" }, o.text),
+              h("span", { class: "sp-poll-n" }, who3.length ? `${who3.length} 票` : "")
+            );
+          })
+        ),
+        h("div", { class: "sp-gcard-foot" }, total ? `${total} 人投了${mine ? `，你选了 ${mine}` : ""}` : "点一项就是投它（在群里回一个字母）")
+      );
+    };
     const bubble2 = (m, prev, next) => {
       const s = app.state;
       if (m.kind === "system") {
@@ -18397,6 +18695,9 @@ function convView(ref) {
         flat = true;
       } else if (m.kind === "voice") {
         body = voiceEl(m);
+      } else if (isGroup && m.kind === "text" && !m.replyTo && groupCard(m)) {
+        body = groupCard(m);
+        flat = true;
       } else {
         body = h(
           "div",
@@ -19471,6 +19772,52 @@ function groupInfoView(groupId) {
           )
         ),
         !isOwner && g.userIn ? h("p", { class: "sp-hint sp-center" }, "只有群主可以移出成员") : null,
+        // 4.2：群像真的群开着时，列出每个人在这个群里的样子（按资料和最近说话自动算，点一下改）
+        (() => {
+          if (!g.userIn || phone.settings.groupLife !== true || !g.members.length) return null;
+          const life = archiveGroupLife(s, app.chat(), groupId);
+          if (!life) return null;
+          const manual = s.groupVoices?.[groupId] ?? {};
+          return h(
+            "div",
+            { class: "sp-group-voices" },
+            h("div", { class: "sp-section-title" }, "群里每个人的样子"),
+            h(
+              "div",
+              { class: "sp-cells sp-grouped" },
+              g.members.map((m) => {
+                const v = life.voices.get(m);
+                return h(
+                  "button",
+                  {
+                    class: "sp-cell sp-cell-row sp-voice-row",
+                    "data-person": m,
+                    onclick: async () => {
+                      const pick = await choose(
+                        `${displayName(s, m)}在这个群里`,
+                        [...VOICES.map((x) => ({ label: VOICE_LABEL[x], sub: VOICE_HINT[x], value: x })), { label: "自动", sub: "按人物资料和最近说话的多少来定", value: "auto" }]
+                      );
+                      if (!pick) return;
+                      await app.local((d) => {
+                        const all = d.groupVoices ??= {};
+                        const mine = all[groupId] ??= {};
+                        if (pick === "auto") delete mine[m];
+                        else mine[m] = pick;
+                        if (!Object.keys(mine).length) delete all[groupId];
+                      });
+                      render();
+                    }
+                  },
+                  pav(s, m, 28),
+                  h("span", { class: "sp-cell-text" }, displayName(s, m)),
+                  h("span", { class: "sp-cell-val" }, `${v ? VOICE_LABEL[v] : "—"}${manual[m] ? "" : "（自动）"}`),
+                  h("span", { class: "sp-chev" }, "›")
+                );
+              })
+            ),
+            h("p", { class: "sp-hint" }, "模型照这个安排谁说话：潜水的人一次最多冒一句，你 @ 了 TA 会多说一句。")
+          );
+        })(),
         // 4.1：大群旁边常有小群——从这个群拉几个人另建一个（老师、上司、长辈默认不勾）
         (() => {
           if (!g.userIn) return null;
@@ -24329,6 +24676,7 @@ var Coordinator = class _Coordinator {
     this.shareCatalog = opts.shareCatalog ?? (() => ({}));
     this.longMode = opts.longMode ?? (() => "split");
     this.currentStore = opts.currentStore ?? (() => null);
+    this.groupLife = opts.groupLife ?? (() => false);
   }
   store;
   gen;
@@ -24344,6 +24692,7 @@ var Coordinator = class _Coordinator {
   shareCatalog;
   longMode;
   currentStore;
+  groupLife;
   busy = 0;
   /** 开始跑一个任务（界面显示“正在从正文更新手机…”） */
   onStart;
@@ -24404,7 +24753,7 @@ var Coordinator = class _Coordinator {
   }
   async runInner(spec, tag) {
     const ticket = this.store.ticket();
-    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
+    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
     let raw;
     try {
       raw = await this.gen.generate({ ...prompt, feature: spec.feature ?? "update", tag });
@@ -24440,7 +24789,8 @@ ${repairInstruction(parsed.error)}`, feature: spec.feature ?? "update", tag, ret
         longMode: this.longMode(),
         ...spec.input.scopePersonId ? { scopePerson: spec.input.scopePersonId } : {},
         ...spec.input.extractOnly ? { extractOnly: true } : {},
-        ...spec.input.wake ? { wakeAll: true } : {}
+        ...spec.input.wake ? { wakeAll: true } : {},
+        ...this.groupLife() ? { groupLife: true } : {}
       });
       const changed = r.some((x) => x.outcome === "committed" || x.outcome === "needs_info");
       return { changed, value: r };
@@ -25510,7 +25860,7 @@ var PhoneApp = class _PhoneApp {
     }
     const store = new Store(chatKey(), res.archive, makePersister({ verify: () => this.settings.verifySave }), () => chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === "模型没有提出改动" ? "模型决定这次不回 / 没有新内容" : status, results);
     coord.onStart = (spec) => this.setStatus({ kind: "busy", text: spec.input.mode === "reply" && !spec.prompt ? "正在从正文更新手机…" : "手机更新中…" });
     coord.onBusyChange = (n) => this.setStatus(n > 0 ? this.status.kind === "busy" ? this.status : { kind: "busy", text: "手机更新中…" } : this.status.kind === "busy" ? { kind: "idle" } : this.status);

@@ -842,6 +842,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       '消息',
       row('新消息横幅', toggle(() => s.banners, v => (s.banners = v))),
       row('来电铃声', toggle(() => s.ringtone !== false, v => (s.ringtone = v)), '有人打来时轻轻响两声，隔两秒一次'),
+      row('群像真的群', toggle(() => s.groupLife === true, v => (s.groupLife = v)), '群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开'),
       row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),
       row(
         '对方什么时候回复',

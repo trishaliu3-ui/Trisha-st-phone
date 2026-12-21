@@ -1,9 +1,10 @@
 import { menuAt } from './menu.ts';
-import { ask } from './confirm.ts';
+import { ask, choose } from './confirm.ts';
 import { deleteChooser, type DeleteSpec } from './delete-menu.ts';
 import { createSelector } from './multi-select.ts';
 import { appTitle, groupPlan, refreshAppSuggestions } from './apps.ts';
 import { freshIdeas, SETTING_LABEL, sideGroup, suggestMembers } from '../core/group-plan.ts';
+import { archiveGroupLife, VOICE_HINT, VOICE_LABEL, VOICES, type Voice } from '../core/group-life.ts';
 import { newId } from '../core/archive.ts';
 import { formatMoney, groupStates, momentViewers, pendingMoments, transferStates, visibleMoments, walletState, type Moment } from '../core/social.ts';
 import { pendingPays } from '../core/story-pay.ts';
@@ -302,6 +303,52 @@ export function groupInfoView(groupId: string) {
           ),
         ),
         !isOwner && g.userIn ? h('p', { class: 'sp-hint sp-center' }, '只有群主可以移出成员') : null,
+        // 4.2：群像真的群开着时，列出每个人在这个群里的样子（按资料和最近说话自动算，点一下改）
+        (() => {
+          if (!g.userIn || phone.settings.groupLife !== true || !g.members.length) return null;
+          const life = archiveGroupLife(s, app.chat(), groupId);
+          if (!life) return null;
+          const manual = s.groupVoices?.[groupId] ?? {};
+          return h(
+            'div',
+            { class: 'sp-group-voices' },
+            h('div', { class: 'sp-section-title' }, '群里每个人的样子'),
+            h(
+              'div',
+              { class: 'sp-cells sp-grouped' },
+              g.members.map(m => {
+                const v = life.voices.get(m);
+                return h(
+                  'button',
+                  {
+                    class: 'sp-cell sp-cell-row sp-voice-row',
+                    'data-person': m,
+                    onclick: async () => {
+                      const pick = await choose<Voice | 'auto'>(
+                        `${displayName(s, m)}在这个群里`,
+                        [...VOICES.map(x => ({ label: VOICE_LABEL[x], sub: VOICE_HINT[x], value: x })), { label: '自动', sub: '按人物资料和最近说话的多少来定', value: 'auto' as const }],
+                      );
+                      if (!pick) return;
+                      await app.local(d => {
+                        const all = (d.groupVoices ??= {});
+                        const mine = (all[groupId] ??= {});
+                        if (pick === 'auto') delete mine[m];
+                        else mine[m] = pick;
+                        if (!Object.keys(mine).length) delete all[groupId];
+                      });
+                      render();
+                    },
+                  },
+                  pav(s, m, 28),
+                  h('span', { class: 'sp-cell-text' }, displayName(s, m)),
+                  h('span', { class: 'sp-cell-val' }, `${v ? VOICE_LABEL[v] : '—'}${manual[m] ? '' : '（自动）'}`),
+                  h('span', { class: 'sp-chev' }, '›'),
+                );
+              }),
+            ),
+            h('p', { class: 'sp-hint' }, '模型照这个安排谁说话：潜水的人一次最多冒一句，你 @ 了 TA 会多说一句。'),
+          );
+        })(),
         // 4.1：大群旁边常有小群——从这个群拉几个人另建一个（老师、上司、长辈默认不勾）
         (() => {
           if (!g.userIn) return null;
