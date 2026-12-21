@@ -46,6 +46,8 @@ export type EventType =
   | 'group.leave'
   | 'group.kick'
   | 'group.rename'
+  /** 群公告（4.3）：text 为空 = 清空公告 */
+  | 'group.notice'
   | 'contact.request'
   | 'contact.respond'
   | 'group.send'
@@ -195,6 +197,8 @@ export interface Conversation {
   /** 本地删除会话时的 seq：此前的消息不再显示 */
   clearedSeq: number;
   hidden: boolean;
+  /** 消息免打扰（群聊用；私聊的免打扰在联系人上）：不算进未读总数、不弹横幅，有人 @ 我除外 */
+  muted?: boolean;
 }
 
 export interface Lineage {
@@ -251,6 +255,8 @@ export interface Archive {
   memos?: Record<string, import('./memo.ts').Memo>;
   /** 群里每个人的样子（你在群聊信息里手动定的）：群 ID → 人物 ID → 样子（4.2） */
   groupVoices?: Record<string, Record<string, import('./group-life.ts').Voice>>;
+  /** 我在群里的群昵称（4.3）：群 ID → 昵称；群成员看到的是这个名字 */
+  groupNicks?: Record<string, string>;
   /** 等剧情时间到了再回的消息（睡觉、忙、已读不回之后补一句） */
   later?: { scope: { personId?: string; groupId?: string }; at: number; reason: string; kind: 'wake' | 'free' | 'followup' }[];
   /** 聊天里的灰色提示（“林澈看了消息，没回”），只显示，不算剧情 */

@@ -50,15 +50,15 @@ export const rhythmMethods = {
     this.emit();
   },
 
-  /** 群里的人都睡了：记下来，第一个人醒了再看群消息 */
-  async groupLater(this: PhoneApp, gid: string, at: number): Promise<void> {
+  /** 群里的人都睡了（或醒着的都在忙）：记下来，第一个人醒了 / 忙完了再看群消息 */
+  async groupLater(this: PhoneApp, gid: string, at: number, reason = '群里的人都在睡觉', note = '群里的人好像都睡了', why: 'sleep' | 'busy' = 'sleep'): Promise<void> {
     const conv = groupConvId(gid);
     const hints = this.settings.replyHints !== false;
     await this.mutate(d => {
-      d.later = [...(d.later ?? []).filter(x => x.scope.groupId !== gid), { scope: { groupId: gid }, at: at + 5, reason: '群里的人都在睡觉', kind: 'wake' }];
-      if (hints) d.replyNotes = [...(d.replyNotes ?? []).filter(x => x.conv !== conv), { conv, afterSeq: d.seq, text: '群里的人好像都睡了' }].slice(-100);
+      d.later = [...(d.later ?? []).filter(x => x.scope.groupId !== gid), { scope: { groupId: gid }, at, reason, kind: why === 'sleep' ? 'wake' : 'free' }];
+      if (hints) d.replyNotes = [...(d.replyNotes ?? []).filter(x => x.conv !== conv), { conv, afterSeq: d.seq, text: note }].slice(-100);
     });
-    logDecision('群里的人都在睡觉，等有人醒了再回');
+    logDecision(`${reason}，等有人${why === 'sleep' ? '醒' : '忙完'}了再回`);
     this.emit();
   },
 
@@ -77,7 +77,7 @@ export const rhythmMethods = {
       });
       for (const x of due) {
         if (x.scope.groupId) {
-          await this.requestReply(x.scope, { nudge: '群里有人醒了，看到了之前的消息。' });
+          await this.requestReply(x.scope, { nudge: x.kind === 'free' ? '群里有人忙完了，看到了之前的消息。' : '群里有人醒了，看到了之前的消息。' });
           continue;
         }
         const p = x.scope.personId ? this.state?.people[x.scope.personId] : undefined;

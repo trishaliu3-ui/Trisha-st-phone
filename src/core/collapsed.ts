@@ -120,7 +120,7 @@ export interface QuickReply {
  * 屏蔽、免打扰的人不算（免打扰的本来就不弹）；最后一句是你说的就不用回。
  */
 export function quickReplyTarget(a: Archive, chat: ChatView): QuickReply | null {
-  const rows = convList(a, chat).filter(c => c.last && !c.last.mine && c.last.kind !== 'system' && !c.last.recalled && !(c.person && (a.contacts[c.person.id]?.muted || a.contacts[c.person.id]?.blocked)));
+  const rows = convList(a, chat).filter(c => c.last && !c.last.mine && c.last.kind !== 'system' && !c.last.recalled && !(c.muted && !c.atMe) && !(c.person && a.contacts[c.person.id]?.blocked));
   if (!rows.length) return null;
   rows.sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || (y.last!.seq ?? 0) - (x.last!.seq ?? 0));
   const c = rows[0]!;

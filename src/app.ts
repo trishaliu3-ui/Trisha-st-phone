@@ -5,7 +5,8 @@ import { userPeek, userStoryDelete } from './core/knowing.ts';
 import { findAvatarLink, nameForms } from './core/lore-slice.ts';
 import { logError } from './core/genlog.ts';
 import { isRefusal } from './core/protocol.ts';
-import { groupAsleep } from './core/rhythm.ts';
+import { groupPace } from './core/rhythm.ts';
+import { archiveGroupLife } from './core/group-life-archive.ts';
 import type { ShareCatalog } from './core/share-ref.ts';
 import type { Zone } from './core/climate.ts';
 import { looseJson } from './core/jsonfix.ts';
@@ -35,7 +36,8 @@ import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
 import { memoryInfo } from './host/memory.ts';
 import { swipe } from './core/dating.ts';
-import { userAdjustWallet, userComment, userConfirmTransfer, userCreateGroup, userGroupSend, userInitWallet, userInviteToGroup, userKickFromGroup, userLeaveGroup, userRenameGroup, userRespondFriendRequest, userSendFriendRequest, userPostMoment, userRespondTransfer, userSendTransfer, userToggleLike } from './core/social.ts';
+import { userAdjustWallet, userComment, userConfirmTransfer, userCreateGroup, userGroupSend, userInitWallet, userInviteToGroup, userKickFromGroup, userLeaveGroup, userRenameGroup, userSetGroupNotice, groupConvId, userRespondFriendRequest, userSendFriendRequest, userPostMoment, userRespondTransfer, userSendTransfer, userToggleLike } from './core/social.ts';
+import { cleanNick } from './core/group-extra.ts';
 import { squareMethods, type SquareMethods } from './app/square.ts';
 import { shopMethods, type ShopMethods } from './app/shop.ts';
 import { mailMethods, type MailMethods } from './app/mail.ts';
@@ -500,14 +502,16 @@ export class PhoneApp {
       return;
     }
     if (plan?.kind === 'now') delay = plan.delayMs;
-    // 群聊：群里的人都睡了，等第一个人醒了再说
+    // 群聊（4.3）：都睡了等第一个人醒、醒着的都在忙等第一个人忙完；热闹的群回得快、冷清的慢
     if (scope.groupId && this.state) {
       const now = storyNow(this.state, host.chatView());
-      const wake = groupAsleep(this.state, host.chatView(), scope.groupId, now.source === 'real' ? null : now.minutes);
-      if (wake !== null) {
-        void this.groupLater(scope.groupId, wake);
+      const heat = archiveGroupLife(this.state, host.chatView(), scope.groupId)?.heat ?? 'normal';
+      const pace = groupPace(this.state, host.chatView(), scope.groupId, now.source === 'real' ? null : now.minutes, this.settings.replyDelay || 6, heat);
+      if (pace.kind === 'later') {
+        void this.groupLater(scope.groupId, pace.at, pace.reason, pace.note, pace.why);
         return;
       }
+      delay = pace.delayMs;
     }
     // 这次会回：去掉之前“没回”的灰色提示
     const conv = scope.personId ? dmConvId(scope.personId) : '';
@@ -605,6 +609,32 @@ export class PhoneApp {
 
   renameGroup(groupId: string, name: string) {
     return this.op((d, c) => userRenameGroup(d, c, newId('op'), groupId, name));
+  }
+
+  /** 改群公告（4.3）：群主才能改，空的 = 清空 */
+  setGroupNotice(groupId: string, text: string) {
+    return this.op((d, c) => userSetGroupNotice(d, c, newId('op'), groupId, text));
+  }
+
+  /** 我在这个群的群昵称（4.3）：空的 = 不设 */
+  async setGroupNick(groupId: string, nick: string): Promise<void> {
+    const n = cleanNick(nick);
+    await this.local(d => {
+      const all = (d.groupNicks ??= {});
+      if (n) all[groupId] = n;
+      else delete all[groupId];
+      if (!Object.keys(all).length) delete d.groupNicks;
+    });
+  }
+
+  /** 群消息免打扰（4.3） */
+  async setGroupMuted(groupId: string, on: boolean): Promise<void> {
+    await this.local(d => {
+      const c = d.convs[groupConvId(groupId)];
+      if (!c) return;
+      if (on) c.muted = true;
+      else delete c.muted;
+    });
   }
 
   // ---------- 好友申请 ----------

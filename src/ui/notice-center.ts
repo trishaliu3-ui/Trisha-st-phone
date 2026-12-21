@@ -43,8 +43,8 @@ function collect(phone: Phone, s: Archive): Notice[] {
   const now = storyNow(s, chat).minutes;
   // 消息
   for (const c of convList(s, chat)) {
-    if (!c.unread || (c.person && s.contacts[c.person.id]?.muted)) continue;
-    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: appTitle('messages'), glyph: 'chat', color: '#22c55e', title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ''}${c.last?.text ?? ''}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
+    if (!c.unread || (c.muted && !c.atMe)) continue;
+    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: appTitle('messages'), glyph: 'chat', color: '#22c55e', title: c.title, text: `${c.atMe ? '[有人@我] ' : ''}${c.unread > 1 ? `[${c.unread} 条] ` : ''}${c.last?.text ?? ''}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
   }
   // 正文里你好像回了谁、但原话对不上的：等你确认（收起来也能在通知里看到）
   for (const c of convList(s, chat)) {

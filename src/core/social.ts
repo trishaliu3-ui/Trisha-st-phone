@@ -12,6 +12,7 @@ import type { Archive, Conversation, MsgKind, PhoneEvent } from './types.ts';
 import { sendPayload, type SendOpts } from './apply.ts';
 import { applyWechat, redPacketStates, richFromProposal, richPayload } from './wechat.ts';
 import { sameStoryMoney } from './story-money.ts';
+import { MAX_NOTICE, noticeText } from './group-extra.ts';
 
 /** 账单分类（和 bills.ts 的 BILL_CATS 一致；放这里免得互相引用） */
 export const PAY_CATS = ['餐饮', '交通', '购物', '娱乐', '学习', '日用', '人情', '其他'];
@@ -27,6 +28,8 @@ export interface GroupState {
   createdSeq: number;
   /** 群主：玩家建的群是 'user'；剧情里建立的群可能是某个人物或未知 */
   owner: string | null;
+  /** 群公告（4.3）：最新的一条；清空后没有 */
+  notice?: { text: string; by: string; seq: number };
 }
 
 export function groupConvId(groupId: string): string {
@@ -39,7 +42,7 @@ function effective(a: Archive, chat: ChatView, types: string[]): PhoneEvent[] {
 
 export function groupStates(a: Archive, chat: ChatView): Map<string, GroupState> {
   const out = new Map<string, GroupState>();
-  for (const e of effective(a, chat, ['group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename'])) {
+  for (const e of effective(a, chat, ['group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice'])) {
     const gid = String(e.payload.group);
     if (e.type === 'group.create') {
       const owner = e.actor === 'user' ? 'user' : typeof e.payload.owner === 'string' ? e.payload.owner : null;
@@ -60,6 +63,10 @@ export function groupStates(a: Archive, chat: ChatView): Map<string, GroupState>
       g.members = g.members.filter(m => !out_.includes(m));
     } else if (e.type === 'group.rename') {
       g.name = String(e.payload.name ?? g.name);
+    } else if (e.type === 'group.notice') {
+      const t = String(e.payload.text ?? '').trim();
+      if (t) g.notice = { text: t, by: e.actor, seq: e.seq };
+      else delete g.notice;
     }
   }
   // 被删除（或暂时失效）的人物不再显示为群成员
@@ -403,6 +410,9 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       }
       const replyTo = p.replyTo && a.events.some(e => e.id === p.replyTo && e.type === 'group.send' && e.payload.group === gid) ? p.replyTo : undefined;
       const ev = pushEvent(a, ctx, { type: 'group.send', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, ...richPayload(rich), ...(replyTo ? { replyTo } : {}) } });
+      // 4.3：群主（或没有群主的群里任何人）发“群公告：……”，同时改掉群公告
+      const nt = rich.kind === 'text' || !rich.kind ? noticeText(text) : null;
+      if (nt && (g.owner === actor || g.owner === null)) pushEvent(a, ctx, { type: 'group.notice', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, text: nt, via: ev.id } });
       const conv = ensureGroupConv(a, gid!);
       conv.hidden = false;
       if (actor === 'user') conv.readSeq = ev.seq;
@@ -747,6 +757,18 @@ export function userKickFromGroup(a: Archive, ctx: ApplyContext, opId: string, g
   const out = members.filter(m => g.members.includes(m));
   if (!out.length) return { ok: false, reason: '没有选择要移出的成员' };
   return ok(pushEvent(a, ctx, { type: 'group.kick', origin: 'user', actor: 'user', payload: { group: groupId, members: out }, opId }));
+}
+
+/** 改群公告（4.3）：群主才能改；没有群主的群（正文里建的）谁都能改。空的 = 清空。 */
+export function userSetGroupNotice(a: Archive, ctx: ApplyContext, opId: string, groupId: string, text: string): OpResult {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx.chat).get(groupId);
+  if (!g || !g.userIn) return { ok: false, reason: '你不在这个群里' };
+  if (g.owner !== 'user' && g.owner !== null) return { ok: false, reason: '只有群主可以改群公告' };
+  const t = text.trim().slice(0, MAX_NOTICE);
+  if (t === (g.notice?.text ?? '')) return { ok: false, reason: '群公告没有变化' };
+  return ok(pushEvent(a, ctx, { type: 'group.notice', origin: 'user', actor: 'user', payload: { group: groupId, text: t }, opId }));
 }
 
 export function userRenameGroup(a: Archive, ctx: ApplyContext, opId: string, groupId: string, name: string): OpResult {

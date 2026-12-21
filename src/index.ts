@@ -7,7 +7,7 @@ import { setClimateText } from './core/climate.ts';
 import { listTracks, onMusic, player } from './ui/music-store.ts';
 import { clockSheet } from './ui/time-views.ts';
 import { PhoneApp } from './app.ts';
-import { totalUnread } from './core/views.ts';
+import { setUserNames, totalUnread } from './core/views.ts';
 import * as host from './host/st.ts';
 import { DEFAULT_SETTINGS, type Settings } from './settings.ts';
 import { installCallWatcher } from './ui/calls-app.ts';
@@ -62,6 +62,14 @@ function init(): void {
     settings.lastVersion = VERSION;
     host.saveSettings();
   }
+  setUserNames(() => {
+    try {
+      const u = host.names().user;
+      return u && u !== '我' ? [u] : [];
+    } catch {
+      return [];
+    }
+  });
   const app = new PhoneApp(settings);
   app.onArchiveLoaded = (key, raw) => {
     if (upgraded) void savePrev(key, raw, prevVersion, VERSION);

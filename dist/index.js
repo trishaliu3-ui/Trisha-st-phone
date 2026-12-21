@@ -890,6 +890,34 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
   }
 }
 
+// src/core/group-extra.ts
+var MAX_NOTICE = 300;
+var MAX_NICK = 16;
+function noticeText(text) {
+  const t = String(text ?? "").trim().replace(/^[@＠](所有人|全体成员)\s*/, "");
+  const m = /^(?:【群公告】|\[群公告\]|群公告\s*[:：])\s*([\s\S]+)$/.exec(t);
+  if (!m) return null;
+  const body = m[1].trim().slice(0, MAX_NOTICE);
+  return body || null;
+}
+function noticeShort(text, max = 40) {
+  const one = String(text ?? "").replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max)}…` : one;
+}
+function cleanNick(s) {
+  return String(s ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, MAX_NICK);
+}
+function atMe(text, myNames2) {
+  const t = String(text ?? "");
+  if (/[@＠](所有人|全体成员|all|everyone)/i.test(t)) return true;
+  return myNames2.some((n) => !!n && (t.includes(`@${n}`) || t.includes(`＠${n}`)));
+}
+function countedUnread(unread, muted, mentioned) {
+  if (!unread) return 0;
+  if (!muted) return unread;
+  return mentioned ? 1 : 0;
+}
+
 // src/core/social.ts
 var PAY_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
 var BILL_CAT_SET = new Set(PAY_CATS);
@@ -901,7 +929,7 @@ function effective(a, chat, types) {
 }
 function groupStates(a, chat) {
   const out = /* @__PURE__ */ new Map();
-  for (const e of effective(a, chat, ["group.create", "group.invite", "group.leave", "group.kick", "group.rename"])) {
+  for (const e of effective(a, chat, ["group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice"])) {
     const gid = String(e.payload.group);
     if (e.type === "group.create") {
       const owner = e.actor === "user" ? "user" : typeof e.payload.owner === "string" ? e.payload.owner : null;
@@ -922,6 +950,10 @@ function groupStates(a, chat) {
       g.members = g.members.filter((m) => !out_.includes(m));
     } else if (e.type === "group.rename") {
       g.name = String(e.payload.name ?? g.name);
+    } else if (e.type === "group.notice") {
+      const t = String(e.payload.text ?? "").trim();
+      if (t) g.notice = { text: t, by: e.actor, seq: e.seq };
+      else delete g.notice;
     }
   }
   for (const g of out.values()) g.members = g.members.filter((m) => a.people[m]);
@@ -1165,6 +1197,8 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       }
       const replyTo = p.replyTo && a.events.some((e) => e.id === p.replyTo && e.type === "group.send" && e.payload.group === gid) ? p.replyTo : void 0;
       const ev = pushEvent(a, ctx2, { type: "group.send", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, ...richPayload(rich2), ...replyTo ? { replyTo } : {} } });
+      const nt = rich2.kind === "text" || !rich2.kind ? noticeText(text) : null;
+      if (nt && (g.owner === actor || g.owner === null)) pushEvent(a, ctx2, { type: "group.notice", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, text: nt, via: ev.id } });
       const conv = ensureGroupConv(a, gid);
       conv.hidden = false;
       if (actor === "user") conv.readSeq = ev.seq;
@@ -1467,6 +1501,16 @@ function userKickFromGroup(a, ctx2, opId, groupId, members) {
   const out = members.filter((m) => g.members.includes(m));
   if (!out.length) return { ok: false, reason: "没有选择要移出的成员" };
   return ok(pushEvent(a, ctx2, { type: "group.kick", origin: "user", actor: "user", payload: { group: groupId, members: out }, opId }));
+}
+function userSetGroupNotice(a, ctx2, opId, groupId, text) {
+  const d = dup(a, opId);
+  if (d) return d;
+  const g = groupStates(a, ctx2.chat).get(groupId);
+  if (!g || !g.userIn) return { ok: false, reason: "你不在这个群里" };
+  if (g.owner !== "user" && g.owner !== null) return { ok: false, reason: "只有群主可以改群公告" };
+  const t = text.trim().slice(0, MAX_NOTICE);
+  if (t === (g.notice?.text ?? "")) return { ok: false, reason: "群公告没有变化" };
+  return ok(pushEvent(a, ctx2, { type: "group.notice", origin: "user", actor: "user", payload: { group: groupId, text: t }, opId }));
 }
 function userRenameGroup(a, ctx2, opId, groupId, name) {
   const d = dup(a, opId);
@@ -2702,7 +2746,8 @@ function convMessages(a, chat, convId, shared) {
     if (conv.kind === "dm") {
       belongs = ["dm.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
     } else {
-      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
+      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
+      if (e.type === "group.notice" && e.payload.via) belongs = false;
     }
     if (!belongs) continue;
     const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
@@ -2728,7 +2773,7 @@ function convMessages(a, chat, convId, shared) {
     } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
       const who3 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
       const members = (e.payload.members ?? []).map(name).join("、");
-      const text = e.type === "group.create" ? `${who3 ? `${who3}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who3}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who3}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who3}将群名改为「${String(e.payload.name ?? "")}」` : `${who3}退出了群聊`;
+      const text = e.type === "group.create" ? `${who3 ? `${who3}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who3}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who3}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who3}将群名改为「${String(e.payload.name ?? "")}」` : e.type === "group.notice" ? String(e.payload.text ?? "").trim() ? `${who3 || "群主"}修改了群公告：${noticeShort(String(e.payload.text ?? ""), 30)}` : `${who3 || "群主"}清空了群公告` : `${who3}退出了群聊`;
       out.push({ ...base2, mine: false, kind: "system", text });
     } else {
       const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
@@ -2770,12 +2815,22 @@ function convList(a, chat) {
     const unread = msgs.filter((m) => !m.mine && m.kind !== "system" && m.status === "committed" && m.seq > conv.readSeq).length;
     const last = [...msgs].reverse().find((m) => m.kind !== "system" || m.recalled) ?? msgs.at(-1);
     const pending = msgs.filter((m) => m.mine && m.status === "needs_info").length;
-    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread, ...pending ? { pending } : {} });
+    const muted = conv.kind === "group" ? !!conv.muted : !!(summary.person && a.contacts[summary.person.id]?.muted);
+    const names2 = myNames(a, conv.kind === "group" ? conv.personId : "");
+    const mentioned = conv.kind === "group" && unread > 0 && msgs.some((m) => !m.mine && m.kind === "text" && m.status === "committed" && m.seq > conv.readSeq && atMe(m.text, names2));
+    out.push({ ...summary, ...last ? { last: { ...last, text: preview(last) } } : {}, unread, ...pending ? { pending } : {}, ...muted ? { muted: true } : {}, ...mentioned ? { atMe: true } : {} });
   }
   return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
 }
 function totalUnread(a, chat) {
-  return convList(a, chat).reduce((n, c) => n + (c.person && a.contacts[c.person.id]?.muted ? 0 : c.unread), 0);
+  return convList(a, chat).reduce((n, c) => n + countedUnread(c.unread, !!c.muted, !!c.atMe), 0);
+}
+var userNames = () => [];
+function setUserNames(fn) {
+  userNames = fn;
+}
+function myNames(a, groupId, extra = []) {
+  return [groupId ? a.groupNicks?.[groupId] : "", a.me?.nickname, ...userNames(), ...extra].filter((x) => !!x && !!x.trim());
 }
 function displayName(a, personId) {
   if (personId === "user") return a.me?.nickname || "我";
@@ -3837,6 +3892,116 @@ function pollTally(p, replies) {
   return out;
 }
 
+// src/core/rhythm.ts
+var HM2 = (t) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t ?? "");
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+function busyNow2(a, chat, pid, now2) {
+  const day = Math.floor(now2 / 1440) * 1440;
+  const mod = now2 - day;
+  for (const it of itemsOn(a, chat, day, { real: false })) {
+    if (it.owner !== pid || !["class", "shift", "work", "exam"].includes(it.kind)) continue;
+    const s = HM2(it.time);
+    const e = HM2(it.end) ?? (s !== null ? s + 45 : null);
+    if (s === null || e === null) continue;
+    if (mod >= s && mod < e) return { until: day + e, title: it.title };
+  }
+  return null;
+}
+function replyPlan(a, chat, p, now2, baseDelaySec, rnd = Math.random) {
+  const o = p.online;
+  const name = p.name;
+  if (now2 !== null) {
+    const sleep = asleepFor(o, (now2 % 1440 + 1440) % 1440);
+    if (sleep > 0) return { kind: "later", at: now2 + sleep + Math.round(rnd() * 40), why: "sleep", reason: `剧情时间 ${fmt2(now2)}，${name}在睡觉`, note: `${name}可能睡了` };
+    const busy = busyNow2(a, chat, p.id, now2);
+    if (busy) return { kind: "later", at: busy.until + 2 + Math.round(rnd() * 10), why: "busy", reason: `${name}在${busy.title}`, note: `${name}在忙（${busy.title}）` };
+  }
+  if (o?.speed === "ghost" && rnd() < 0.6) {
+    const follow = rnd() < 0.5 && now2 !== null ? now2 + 60 + Math.round(rnd() * 180) : null;
+    return { kind: "ghost", note: `${name}看了消息，没回`, followAt: follow };
+  }
+  const base2 = Math.max(1, baseDelaySec);
+  const sec = o?.speed === "instant" ? 1.5 + rnd() * 1.5 : o?.speed === "slow" ? Math.min(45, base2 * (2.5 + rnd())) : base2 * (0.8 + rnd() * 0.4);
+  return { kind: "now", delayMs: Math.round(sec * 1e3) };
+}
+function fmt2(m) {
+  const d = (m % 1440 + 1440) % 1440;
+  return `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
+}
+function groupAsleep(a, chat, gid, now2) {
+  if (now2 === null) return null;
+  const g = groupStates(a, chat).get(gid);
+  if (!g) return null;
+  const mod = (now2 % 1440 + 1440) % 1440;
+  const members = g.members.filter((m) => m !== "user" && a.people[m] && !a.people[m].status);
+  if (!members.length) return null;
+  let wake = Infinity;
+  for (const m of members) {
+    const left2 = asleepFor(a.people[m].online, mod);
+    if (!left2) return null;
+    wake = Math.min(wake, now2 + left2);
+  }
+  return wake;
+}
+function groupPace(a, chat, gid, now2, baseDelaySec, heat = "normal", rnd = Math.random) {
+  const base2 = Math.max(1, baseDelaySec);
+  const g = groupStates(a, chat).get(gid);
+  const members = g ? g.members.filter((m) => m !== "user" && a.people[m] && !a.people[m].status) : [];
+  const away = [];
+  let free = members.length;
+  if (now2 !== null && members.length) {
+    const mod = (now2 % 1440 + 1440) % 1440;
+    let wake = Infinity;
+    let done = Infinity;
+    let busyTitle = "";
+    for (const m of members) {
+      const left2 = asleepFor(a.people[m].online, mod);
+      if (left2) {
+        away.push({ id: m, why: "sleep" });
+        wake = Math.min(wake, now2 + left2);
+        continue;
+      }
+      const b = busyNow2(a, chat, m, now2);
+      if (b) {
+        away.push({ id: m, why: "busy" });
+        if (b.until < done) {
+          done = b.until;
+          busyTitle = b.title;
+        }
+      }
+    }
+    free = members.length - away.length;
+    if (!free) {
+      if (done === Infinity || wake <= done) return { kind: "later", at: wake + 5, why: "sleep", reason: "群里的人都在睡觉", note: "群里的人好像都睡了" };
+      return { kind: "later", at: done + 2 + Math.round(rnd() * 8), why: "busy", reason: `群里醒着的人都在忙（${busyTitle}）`, note: "群里的人好像都在忙" };
+    }
+  }
+  const k = heat === "hot" ? 0.6 : heat === "cold" ? 1.5 : 1;
+  const lone = free === 1 && members.length > 1 ? 1.3 : 1;
+  const sec = Math.min(45, base2 * k * lone * (0.8 + rnd() * 0.4));
+  return { kind: "now", delayMs: Math.round(sec * 1e3), away };
+}
+function awayLine(away, nameOf) {
+  if (!away.length) return "";
+  const s = away.filter((x) => x.why === "sleep").map((x) => nameOf(x.id));
+  const b = away.filter((x) => x.why === "busy").map((x) => nameOf(x.id));
+  return `这会儿${[s.length ? `在睡觉：${s.join("、")}` : "", b.length ? `在忙：${b.join("、")}` : ""].filter(Boolean).join("；")}（这一批由其他醒着的人说话）`;
+}
+function personStatus(a, chat, pid, now2, lastFromThem) {
+  const p = a.people[pid];
+  if (!p || now2 === null) return "";
+  if (p.status) return p.status === "dead" ? "" : "联系不上";
+  const mod = (now2 % 1440 + 1440) % 1440;
+  const sleep = asleepFor(p.online, mod);
+  if (sleep > 0) return `在睡觉 · ${fmt2(now2 + sleep)} 醒`;
+  const busy = busyNow2(a, chat, pid, now2);
+  if (busy) return `在${busy.title} · ${fmt2(busy.until)} 结束`;
+  if (lastFromThem !== null && now2 - lastFromThem <= 10) return "在线";
+  return "";
+}
+
 // src/core/group-life-archive.ts
 function archiveGroupLife(a, chat, gid) {
   const g = groupStates(a, chat).get(gid);
@@ -3856,7 +4021,7 @@ function archiveGroupLife(a, chat, gid) {
 
 // src/core/context.ts
 var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
-var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek"];
+var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek"];
 function who(a, id) {
   return id === "user" ? "{{user}}" : displayName(a, id);
 }
@@ -3901,6 +4066,8 @@ function describeEvent(a, e, opts = {}) {
       return `${who(a, e.actor)} 把 ${(e.payload.members ?? []).map((m) => who(a, m)).join("、")} 移出了群「${gname(e.payload.group)}」`;
     case "group.rename":
       return `${who(a, e.actor)} 把群名改成了「${String(e.payload.name ?? "")}」`;
+    case "group.notice":
+      return String(e.payload.text ?? "").trim() ? `${who(a, e.actor)} 把群「${gname(e.payload.group)}」的群公告改成：${String(e.payload.text ?? "")}` : `${who(a, e.actor)} 清空了群「${gname(e.payload.group)}」的群公告`;
     case "contact.request":
       return `${who(a, e.actor)} 向 ${who(a, String(e.payload.to))} 发送了好友申请${e.payload.greeting ? `：“${String(e.payload.greeting)}”` : ""}`;
     case "contact.respond":
@@ -4128,10 +4295,17 @@ function buildUpdatePrompt(a, chat, input) {
   const groupLines = [];
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
-    groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}`);
+    const nick = a.groupNicks?.[g.id];
+    groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map((m) => `${displayName(a, m)}(${m})`).join("、")}${g.userIn ? "" : "｜{{user}} 已退群"}${g.owner ? `｜群主：${g.owner === "user" ? "{{user}}" : displayName(a, g.owner)}` : ""}${nick && g.userIn ? `｜{{user}} 在这个群的群昵称是「${nick}」，群里的人这样称呼 TA、@ TA` : ""}`);
+    if (g.notice && g.userIn) groupLines.push(`  群公告：${g.notice.text.slice(0, 120)}`);
     if (input.groupLife && !input.extractOnly && g.userIn && g.members.length) {
       const life = archiveGroupLife(a, chat, g.id);
       if (life) groupLines.push(groupLifeLine(life.voices, (id) => displayName(a, id), life.heat));
+      if (nowForBusy.source !== "real") {
+        const pace = groupPace(a, chat, g.id, nowForBusy.minutes, 1, life?.heat ?? "normal", () => 0.5);
+        const line = pace.kind === "now" ? awayLine(pace.away, (id) => displayName(a, id)) : "";
+        if (line) groupLines.push(`  ${line}`);
+      }
     }
     const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
@@ -6885,7 +7059,7 @@ function updateDoneNote(status) {
   return null;
 }
 function quickReplyTarget(a, chat) {
-  const rows = convList(a, chat).filter((c2) => c2.last && !c2.last.mine && c2.last.kind !== "system" && !c2.last.recalled && !(c2.person && (a.contacts[c2.person.id]?.muted || a.contacts[c2.person.id]?.blocked)));
+  const rows = convList(a, chat).filter((c2) => c2.last && !c2.last.mine && c2.last.kind !== "system" && !c2.last.recalled && !(c2.muted && !c2.atMe) && !(c2.person && a.contacts[c2.person.id]?.blocked));
   if (!rows.length) return null;
   rows.sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || (y.last.seq ?? 0) - (x.last.seq ?? 0));
   const c = rows[0];
@@ -9446,72 +9620,6 @@ function importSection(phone, onDone) {
     h("div", { class: "sp-api-row" }, linkBtn),
     status
   );
-}
-
-// src/core/rhythm.ts
-var HM2 = (t) => {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(t ?? "");
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-};
-function busyNow2(a, chat, pid, now2) {
-  const day = Math.floor(now2 / 1440) * 1440;
-  const mod = now2 - day;
-  for (const it of itemsOn(a, chat, day, { real: false })) {
-    if (it.owner !== pid || !["class", "shift", "work", "exam"].includes(it.kind)) continue;
-    const s = HM2(it.time);
-    const e = HM2(it.end) ?? (s !== null ? s + 45 : null);
-    if (s === null || e === null) continue;
-    if (mod >= s && mod < e) return { until: day + e, title: it.title };
-  }
-  return null;
-}
-function replyPlan(a, chat, p, now2, baseDelaySec, rnd = Math.random) {
-  const o = p.online;
-  const name = p.name;
-  if (now2 !== null) {
-    const sleep = asleepFor(o, (now2 % 1440 + 1440) % 1440);
-    if (sleep > 0) return { kind: "later", at: now2 + sleep + Math.round(rnd() * 40), why: "sleep", reason: `剧情时间 ${fmt2(now2)}，${name}在睡觉`, note: `${name}可能睡了` };
-    const busy = busyNow2(a, chat, p.id, now2);
-    if (busy) return { kind: "later", at: busy.until + 2 + Math.round(rnd() * 10), why: "busy", reason: `${name}在${busy.title}`, note: `${name}在忙（${busy.title}）` };
-  }
-  if (o?.speed === "ghost" && rnd() < 0.6) {
-    const follow = rnd() < 0.5 && now2 !== null ? now2 + 60 + Math.round(rnd() * 180) : null;
-    return { kind: "ghost", note: `${name}看了消息，没回`, followAt: follow };
-  }
-  const base2 = Math.max(1, baseDelaySec);
-  const sec = o?.speed === "instant" ? 1.5 + rnd() * 1.5 : o?.speed === "slow" ? Math.min(45, base2 * (2.5 + rnd())) : base2 * (0.8 + rnd() * 0.4);
-  return { kind: "now", delayMs: Math.round(sec * 1e3) };
-}
-function fmt2(m) {
-  const d = (m % 1440 + 1440) % 1440;
-  return `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
-}
-function groupAsleep(a, chat, gid, now2) {
-  if (now2 === null) return null;
-  const g = groupStates(a, chat).get(gid);
-  if (!g) return null;
-  const mod = (now2 % 1440 + 1440) % 1440;
-  const members = g.members.filter((m) => m !== "user" && a.people[m] && !a.people[m].status);
-  if (!members.length) return null;
-  let wake = Infinity;
-  for (const m of members) {
-    const left2 = asleepFor(a.people[m].online, mod);
-    if (!left2) return null;
-    wake = Math.min(wake, now2 + left2);
-  }
-  return wake;
-}
-function personStatus(a, chat, pid, now2, lastFromThem) {
-  const p = a.people[pid];
-  if (!p || now2 === null) return "";
-  if (p.status) return p.status === "dead" ? "" : "联系不上";
-  const mod = (now2 % 1440 + 1440) % 1440;
-  const sleep = asleepFor(p.online, mod);
-  if (sleep > 0) return `在睡觉 · ${fmt2(now2 + sleep)} 醒`;
-  const busy = busyNow2(a, chat, pid, now2);
-  if (busy) return `在${busy.title} · ${fmt2(busy.until)} 结束`;
-  if (lastFromThem !== null && now2 - lastFromThem <= 10) return "在线";
-  return "";
 }
 
 // src/stickers.ts
@@ -23701,7 +23809,7 @@ var meViewFactory = meView;
 function lockView(phone, unlock) {
   const app = phone.app;
   const s = app.state;
-  const items = s ? convList(s, app.chat()).filter((c) => c.unread && !(c.person && s.contacts[c.person.id]?.muted)).slice(0, 4) : [];
+  const items = s ? convList(s, app.chat()).filter((c) => c.unread && !(c.muted && !c.atMe)).slice(0, 4) : [];
   const openConv = (key, isGroup) => {
     unlock();
     openConversation(phone, key, isGroup);
@@ -25608,15 +25716,15 @@ var rhythmMethods = {
     logDecision(plan.kind === "ghost" ? `${p.name}的人设是经常已读不回，这次决定不回${plan.followAt !== null ? "（过一阵可能补一句）" : ""}` : `${plan.reason}，等剧情时间到了再回`);
     this.emit();
   },
-  /** 群里的人都睡了：记下来，第一个人醒了再看群消息 */
-  async groupLater(gid, at) {
+  /** 群里的人都睡了（或醒着的都在忙）：记下来，第一个人醒了 / 忙完了再看群消息 */
+  async groupLater(gid, at, reason = "群里的人都在睡觉", note = "群里的人好像都睡了", why = "sleep") {
     const conv = groupConvId(gid);
     const hints = this.settings.replyHints !== false;
     await this.mutate((d) => {
-      d.later = [...(d.later ?? []).filter((x) => x.scope.groupId !== gid), { scope: { groupId: gid }, at: at + 5, reason: "群里的人都在睡觉", kind: "wake" }];
-      if (hints) d.replyNotes = [...(d.replyNotes ?? []).filter((x) => x.conv !== conv), { conv, afterSeq: d.seq, text: "群里的人好像都睡了" }].slice(-100);
+      d.later = [...(d.later ?? []).filter((x) => x.scope.groupId !== gid), { scope: { groupId: gid }, at, reason, kind: why === "sleep" ? "wake" : "free" }];
+      if (hints) d.replyNotes = [...(d.replyNotes ?? []).filter((x) => x.conv !== conv), { conv, afterSeq: d.seq, text: note }].slice(-100);
     });
-    logDecision("群里的人都在睡觉，等有人醒了再回");
+    logDecision(`${reason}，等有人${why === "sleep" ? "醒" : "忙完"}了再回`);
     this.emit();
   },
   /** 剧情时间走到了：该醒的醒、该忙完的忙完、已读不回的补一句 */
@@ -25634,7 +25742,7 @@ var rhythmMethods = {
       });
       for (const x of due) {
         if (x.scope.groupId) {
-          await this.requestReply(x.scope, { nudge: "群里有人醒了，看到了之前的消息。" });
+          await this.requestReply(x.scope, { nudge: x.kind === "free" ? "群里有人忙完了，看到了之前的消息。" : "群里有人醒了，看到了之前的消息。" });
           continue;
         }
         const p = x.scope.personId ? this.state?.people[x.scope.personId] : void 0;
@@ -26123,11 +26231,13 @@ ${reply}`;
     if (plan?.kind === "now") delay = plan.delayMs;
     if (scope.groupId && this.state) {
       const now2 = storyNow(this.state, chatView());
-      const wake = groupAsleep(this.state, chatView(), scope.groupId, now2.source === "real" ? null : now2.minutes);
-      if (wake !== null) {
-        void this.groupLater(scope.groupId, wake);
+      const heat = archiveGroupLife(this.state, chatView(), scope.groupId)?.heat ?? "normal";
+      const pace = groupPace(this.state, chatView(), scope.groupId, now2.source === "real" ? null : now2.minutes, this.settings.replyDelay || 6, heat);
+      if (pace.kind === "later") {
+        void this.groupLater(scope.groupId, pace.at, pace.reason, pace.note, pace.why);
         return;
       }
+      delay = pace.delayMs;
     }
     const conv = scope.personId ? dmConvId(scope.personId) : "";
     if (conv && this.state?.replyNotes?.some((x) => x.conv === conv)) void this.mutate((d) => void (d.replyNotes = (d.replyNotes ?? []).filter((x) => x.conv !== conv)));
@@ -26229,6 +26339,29 @@ ${reply}`;
   }
   renameGroup(groupId, name) {
     return this.op((d, c) => userRenameGroup(d, c, newId("op"), groupId, name));
+  }
+  /** 改群公告（4.3）：群主才能改，空的 = 清空 */
+  setGroupNotice(groupId, text) {
+    return this.op((d, c) => userSetGroupNotice(d, c, newId("op"), groupId, text));
+  }
+  /** 我在这个群的群昵称（4.3）：空的 = 不设 */
+  async setGroupNick(groupId, nick) {
+    const n = cleanNick(nick);
+    await this.local((d) => {
+      const all = d.groupNicks ??= {};
+      if (n) all[groupId] = n;
+      else delete all[groupId];
+      if (!Object.keys(all).length) delete d.groupNicks;
+    });
+  }
+  /** 群消息免打扰（4.3） */
+  async setGroupMuted(groupId, on) {
+    await this.local((d) => {
+      const c = d.convs[groupConvId(groupId)];
+      if (!c) return;
+      if (on) c.muted = true;
+      else delete c.muted;
+    });
   }
   // ---------- 好友申请 ----------
   async sendFriendRequest(personId, greeting) {
@@ -26876,8 +27009,8 @@ function collect(phone, s) {
   const out = [];
   const now2 = storyNow(s, chat).minutes;
   for (const c of convList(s, chat)) {
-    if (!c.unread || c.person && s.contacts[c.person.id]?.muted) continue;
-    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: appTitle("messages"), glyph: "chat", color: "#22c55e", title: c.title, text: `${c.unread > 1 ? `[${c.unread} 条] ` : ""}${c.last?.text ?? ""}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
+    if (!c.unread || c.muted && !c.atMe) continue;
+    out.push({ key: `msg:${c.key}:${c.last?.seq ?? 0}`, app: appTitle("messages"), glyph: "chat", color: "#22c55e", title: c.title, text: `${c.atMe ? "[有人@我] " : ""}${c.unread > 1 ? `[${c.unread} 条] ` : ""}${c.last?.text ?? ""}`, order: c.last?.seq ?? 0, open: () => openConversation(phone, c.key, !!c.group) });
   }
   for (const c of convList(s, chat)) {
     if (!c.pending) continue;
@@ -27167,6 +27300,14 @@ function init() {
     settings.lastVersion = VERSION;
     saveSettings();
   }
+  setUserNames(() => {
+    try {
+      const u = names().user;
+      return u && u !== "我" ? [u] : [];
+    } catch {
+      return [];
+    }
+  });
   const app = new PhoneApp(settings);
   app.onArchiveLoaded = (key, raw) => {
     if (upgraded) void savePrev(key, raw, prevVersion, VERSION);

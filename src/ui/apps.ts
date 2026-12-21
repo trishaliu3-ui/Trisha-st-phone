@@ -1195,7 +1195,7 @@ export function lockView(phone: Phone, unlock: () => void): HTMLElement {
   const s = app.state;
   const items = s
     ? convList(s, app.chat())
-        .filter(c => c.unread && !(c.person && s.contacts[c.person.id]?.muted))
+        .filter(c => c.unread && !(c.muted && !c.atMe))
         .slice(0, 4)
     : [];
   const openConv = (key: string, isGroup: boolean) => {

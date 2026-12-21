@@ -1,3 +1,4 @@
+import { atMe, countedUnread, noticeShort } from './group-extra.ts';
 import { idSet, isEventEffective, type ChatView } from './archive.ts';
 import { groupStates, transferStates, type GroupState, type TransferState } from './social.ts';
 import type { Archive, Conversation, PhoneEvent, Person, ShareContent } from './types.ts';
@@ -56,6 +57,10 @@ export interface ConvSummary {
   stranger?: boolean;
   /** 正文里像是你回了、但没法确定原话的消息，等你确认（条数） */
   pending?: number;
+  /** 开了消息免打扰（私聊看联系人，群聊看会话） */
+  muted?: boolean;
+  /** 没读的消息里有人 @ 了我（@所有人、@我的群昵称或手机昵称） */
+  atMe?: boolean;
 }
 
 function anchorOk(e: PhoneEvent, chat: ChatView): boolean {
@@ -121,7 +126,9 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
     if (conv.kind === 'dm') {
       belongs = ['dm.send', 'transfer.send', 'redpacket.send', 'pat'].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
     } else {
-      belongs = ['group.send', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === key;
+      belongs = ['group.send', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === key;
+      // 群里发的“群公告：……”本身就是一条消息，不再多一行系统提示
+      if (e.type === 'group.notice' && e.payload.via) belongs = false;
     }
     if (!belongs) continue;
     const base = { eventId: e.id, seq: e.seq, mine: e.actor === 'user', actor: e.actor, status: e.status, ...(e.reason ? { reason: e.reason } : {}) };
@@ -156,7 +163,11 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
               ? `${who}将 ${members} 移出了群聊`
               : e.type === 'group.rename'
                 ? `${who}将群名改为「${String(e.payload.name ?? '')}」`
-                : `${who}退出了群聊`;
+                : e.type === 'group.notice'
+                  ? String(e.payload.text ?? '').trim()
+                    ? `${who || '群主'}修改了群公告：${noticeShort(String(e.payload.text ?? ''), 30)}`
+                    : `${who || '群主'}清空了群公告`
+                  : `${who}退出了群聊`;
       out.push({ ...base, mine: false, kind: 'system', text });
     } else {
       const rid = e.payload.replyTo ? String(e.payload.replyTo) : '';
@@ -199,13 +210,27 @@ export function convList(a: Archive, chat: ChatView): ConvSummary[] {
     const unread = msgs.filter(m => !m.mine && m.kind !== 'system' && m.status === 'committed' && m.seq > conv.readSeq).length;
     const last = [...msgs].reverse().find(m => m.kind !== 'system' || m.recalled) ?? msgs.at(-1);
     const pending = msgs.filter(m => m.mine && m.status === 'needs_info').length;
-    out.push({ ...summary, ...(last ? { last: { ...last, text: preview(last) } } : {}), unread, ...(pending ? { pending } : {}) });
+    const muted = conv.kind === 'group' ? !!conv.muted : !!(summary.person && a.contacts[summary.person.id]?.muted);
+    const names = myNames(a, conv.kind === 'group' ? conv.personId : '');
+    const mentioned = conv.kind === 'group' && unread > 0 && msgs.some(m => !m.mine && m.kind === 'text' && m.status === 'committed' && m.seq > conv.readSeq && atMe(m.text, names));
+    out.push({ ...summary, ...(last ? { last: { ...last, text: preview(last) } } : {}), unread, ...(pending ? { pending } : {}), ...(muted ? { muted: true } : {}), ...(mentioned ? { atMe: true } : {}) });
   }
   return out.sort((x, y) => Number(y.pinned) - Number(x.pinned) || (y.last?.seq ?? y.conv.readSeq) - (x.last?.seq ?? x.conv.readSeq));
 }
 
 export function totalUnread(a: Archive, chat: ChatView): number {
-  return convList(a, chat).reduce((n, c) => n + (c.person && a.contacts[c.person.id]?.muted ? 0 : c.unread), 0);
+  return convList(a, chat).reduce((n, c) => n + countedUnread(c.unread, !!c.muted, !!c.atMe), 0);
+}
+
+let userNames: () => string[] = () => [];
+/** 界面启动时告诉这里酒馆的用户名（core 里拿不到），用来认“有人 @ 我” */
+export function setUserNames(fn: () => string[]): void {
+  userNames = fn;
+}
+
+/** 群里别人 @ 我时可能用的名字：我在这个群的群昵称、手机里的昵称（酒馆用户名由界面另外补上） */
+export function myNames(a: Archive, groupId: string, extra: readonly string[] = []): string[] {
+  return [groupId ? a.groupNicks?.[groupId] : '', a.me?.nickname, ...userNames(), ...extra].filter((x): x is string => !!x && !!x.trim());
 }
 
 export function displayName(a: Archive, personId: string): string {

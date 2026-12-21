@@ -20,13 +20,14 @@ import { weatherLine } from './weather.ts';
 import { describeDelete, describePeek, recentPeeks, storyDeletes } from './knowing.ts';
 import { strangerNumber, strangerThread } from './apply.ts';
 import { GROUP_LIFE_RULE, groupLifeLine } from './group-life.ts';
+import { awayLine, groupPace } from './rhythm.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
 const GAME_NAMES: Record<string, string> = { gomoku: '五子棋', truth: '真心话大冒险', guess: '你说我猜', soup: '海龟汤', chain: '接龙' };
 
-const INJECT_TYPES = ['music.like', 'game.result', 'call.log', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add', 'post.delete', 'peek'];
+const INJECT_TYPES = ['music.like', 'game.result', 'call.log', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add', 'post.delete', 'peek'];
 
 function who(a: Archive, id: string): string {
   return id === 'user' ? '{{user}}' : displayName(a, id);
@@ -74,6 +75,8 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `${who(a, e.actor)} 把 ${((e.payload.members as string[]) ?? []).map(m => who(a, m)).join('、')} 移出了群「${gname(e.payload.group)}」`;
     case 'group.rename':
       return `${who(a, e.actor)} 把群名改成了「${String(e.payload.name ?? '')}」`;
+    case 'group.notice':
+      return String(e.payload.text ?? '').trim() ? `${who(a, e.actor)} 把群「${gname(e.payload.group)}」的群公告改成：${String(e.payload.text ?? '')}` : `${who(a, e.actor)} 清空了群「${gname(e.payload.group)}」的群公告`;
     case 'contact.request':
       return `${who(a, e.actor)} 向 ${who(a, String(e.payload.to))} 发送了好友申请${e.payload.greeting ? `：“${String(e.payload.greeting)}”` : ''}`;
     case 'contact.respond':
@@ -395,10 +398,18 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const groupLines: string[] = [];
   for (const g of groups.values()) {
     if (narrow && g.id !== input.scopeGroupId) continue;
-    groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}`);
+    const nick = a.groupNicks?.[g.id];
+    groupLines.push(`群 ${g.id}｜${g.name}｜只有群成员知道｜成员：${g.members.map(m => `${displayName(a, m)}(${m})`).join('、')}${g.userIn ? '' : '｜{{user}} 已退群'}${g.owner ? `｜群主：${g.owner === 'user' ? '{{user}}' : displayName(a, g.owner)}` : ''}${nick && g.userIn ? `｜{{user}} 在这个群的群昵称是「${nick}」，群里的人这样称呼 TA、@ TA` : ''}`);
+    if (g.notice && g.userIn) groupLines.push(`  群公告：${g.notice.text.slice(0, 120)}`);
     if (input.groupLife && !input.extractOnly && g.userIn && g.members.length) {
       const life = archiveGroupLife(a, chat, g.id);
       if (life) groupLines.push(groupLifeLine(life.voices, id => displayName(a, id), life.heat));
+      // 4.3：这会儿谁在睡觉、谁在忙
+      if (nowForBusy.source !== 'real') {
+        const pace = groupPace(a, chat, g.id, nowForBusy.minutes, 1, life?.heat ?? 'normal', () => 0.5);
+        const line = pace.kind === 'now' ? awayLine(pace.away, id => displayName(a, id)) : '';
+        if (line) groupLines.push(`  ${line}`);
+      }
     }
     const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
