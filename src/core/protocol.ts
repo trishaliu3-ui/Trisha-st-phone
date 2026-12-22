@@ -25,7 +25,7 @@ export interface Proposal {
   name?: string;
   members?: string[];
   /** 广场：新账号、热搜、语言、标签、引用的帖子、发帖时间（几分钟前）、初始热度 */
-  account?: { handle?: string; name?: string; bio?: string; lang?: string; region?: string; followers?: number; following?: number; verified?: boolean; person?: string; open?: boolean };
+  account?: { handle?: string; name?: string; bio?: string; lang?: string; region?: string; followers?: number; following?: number; verified?: boolean; person?: string; open?: boolean; voice?: string; stance?: string };
   topics?: { tag?: string; heat?: number; desc?: string; story?: boolean }[];
   lang?: string;
   tags?: string[];

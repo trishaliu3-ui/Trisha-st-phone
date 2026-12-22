@@ -1588,6 +1588,47 @@ function momentViewers(a, post, postedAt, now2) {
   return out;
 }
 
+// src/core/square-live.ts
+var CN_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+var toNum = (s) => /^\d+$/.test(s) ? Number(s) : CN_NUM[s] ?? 0;
+function parseLottery(text, tags = []) {
+  const t = text.replace(/\s+/g, " ");
+  const hasTag = tags.some((x) => /抽奖/.test(x)) || /#抽奖#?/.test(t);
+  const m = t.match(/(?:转发?|转评赞?|关注\+?转发?)?抽\s*([0-9]{1,2}|[一两二三四五六七八九十])\s*(?:个|位|名|人)(?:[^\s，,。！!送]{0,4})?(?:[，, ]*(?:每人|各)?(?:送|发|包邮送|得)\s*([^，,。！!\n#]{1,24}))?/);
+  if (!m) {
+    if (!hasTag) return null;
+    const prize = t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1];
+    return { count: 1, prize: (prize ?? "").trim() || "小礼物" };
+  }
+  const count3 = toNum(m[1]);
+  if (count3 < 1 || count3 > 20) return null;
+  if (!hasTag && !/转|关注|评/.test(m[0])) return null;
+  return { count: count3, prize: (m[2] ?? t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1] ?? "").trim() || "小礼物" };
+}
+function lotteryResultText(names2, prize) {
+  if (!names2.length) return `抽奖已结束：没有人转发，${prize}没送出去`;
+  return `抽奖已开奖：恭喜 ${names2.map((n) => `@${n}`).join("、")} 获得${prize}`;
+}
+function isLive(text, tags = []) {
+  return /^\s*(【(文字)?直播】|\[(文字)?直播\]|(文字)?直播[:：])/.test(text) || tags.some((t) => /直播$/.test(t) && t.length <= 20);
+}
+function cleanVoice(v, s) {
+  const f = (x) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, 30);
+  const voice = f(v);
+  const stance = f(s);
+  return { ...voice ? { voice } : {}, ...stance ? { stance } : {} };
+}
+function voiceTail(acc) {
+  return `${acc.voice ? `｜口吻：${acc.voice}` : ""}${acc.stance ? `｜立场：${acc.stance}` : ""}`;
+}
+var SQ_LIVE_RULE = `【像真的社交平台】
+1. 内容要杂：日常和吐槽打底，夹着八卦、互相抬杠、阴阳怪气、玩梗接梗、求助、广告和营销号、深夜碎碎念；有人打错字、标点乱用、话说一半。一批里情绪有高有低，有人开心有人烦，有人吵起来。
+2. 每个账号有固定的口吻和立场：新账号在 account 里写 "voice"（说话的样子，比如“短句、爱用省略号”“营销号腔、标题党”）和 "stance"（对常聊话题的态度，比如“护着主角那边”“什么都质疑”）。【已有账号】里写了口吻、立场的，照着写，前后一致；同一个人换话题也还是那个味道。
+3. 发了又删：偶尔有人发完后悔，用 {"type":"sq.delete","origin":"npc_initiative","actor":"作者账号ID","post":"帖子ID"} 删掉自己的帖子（只能删自己的）。已删除的帖子别人可能截了图、会问“删了？”。
+4. 剧情里公开发生的事会在网上发酵：先有人目击或爆料，然后有人猜、有人传错细节、有人带节奏、有人辟谣、有人只想吃瓜；热度随着剧情起落。认识的人刷到了，按自己的性格反应。
+5. 平台上的玩法：带 #话题# 和超话的粉丝帖、热搜下面的讨论、一层层引用转发（转发时说自己的话）、抽奖帖（写成“转发抽 2 个人送……”，一天后程序从真的转发了的人里开奖，你不用写结果）、文字直播（第一条以“【文字直播】”开头，之后作者用回复自己那条的方式一条条往下接）。
+6. 界限（只写这一处）：网上只有公开发生过、或者当事人自己发出来的事——私聊、心里话、只有少数人知道的事，只有当事人自己说出去才会出现在广场上；还没发生的剧情只有发生了才会有人聊。这样网友的“知道”才和剧情对得上。`;
+
 // src/core/square.ts
 var LANGS = { zh: "中文", en: "English", ja: "日本語", ko: "한국어", fr: "Français", de: "Deutsch", es: "Español", ru: "Русский", pt: "Português", it: "Italiano", th: "ไทย", vi: "Tiếng Việt", ar: "العربية" };
 var num = (v, d = 0) => Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : d;
@@ -1616,7 +1657,8 @@ function squareState(a, chat, opts = {}) {
           verified: !!p.verified,
           ...p.person && a.people[String(p.person)] ? { person: String(p.person) } : {},
           open: !!p.open,
-          seq: e.seq
+          seq: e.seq,
+          ...cleanVoice(p.voice, p.stance)
         });
         break;
       case "sq.post": {
@@ -1641,6 +1683,11 @@ function squareState(a, chat, opts = {}) {
           replies: [],
           quotes: []
         };
+        if (!post.replyTo) {
+          const lot = parseLottery(post.text, post.tags);
+          if (lot) post.lottery = lot;
+          if (isLive(post.text, post.tags)) post.live = true;
+        }
         st.posts.set(e.id, post);
         if (e.actor === "user") mine.add(e.id);
         const parent = post.replyTo ? st.posts.get(post.replyTo) : void 0;
@@ -1690,6 +1737,21 @@ function squareState(a, chat, opts = {}) {
         const other = e.actor === "user" ? String(p.to) : e.actor;
         st.dms.set(other, [...st.dms.get(other) ?? [], e]);
         if (e.actor !== "user") st.notices.push({ kind: "dm", actor: e.actor, seq: e.seq, eventId: e.id });
+        break;
+      }
+      case "sq.delete": {
+        const post = st.posts.get(String(p.post));
+        if (!post || post.author !== e.actor) break;
+        post.deleted = true;
+        st.feed = st.feed.filter((f) => f.post !== post.id);
+        break;
+      }
+      case "sq.draw": {
+        const post = st.posts.get(String(p.post));
+        if (!post?.lottery || post.lottery.drawn) break;
+        const winners = Array.isArray(p.winners) ? p.winners.map(String) : [];
+        post.lottery = { ...post.lottery, drawn: winners };
+        if (winners.includes("user")) st.notices.push({ kind: "draw", actor: post.author, post: post.id, seq: e.seq, eventId: e.id });
         break;
       }
       case "sq.trend": {
@@ -1750,6 +1812,8 @@ function squareRelated(a, st, e) {
   if (e.type === "sq.trend") return (e.payload.topics ?? []).some((t) => t.story);
   if (e.type === "sq.dm") return e.payload.to === "user";
   if (e.type === "sq.follow") return e.payload.target === "user";
+  if (e.type === "sq.draw") return Array.isArray(e.payload.winners) && e.payload.winners.includes("user");
+  if (e.type === "sq.delete") return !!st.accounts.get(e.actor)?.person;
   if (st.accounts.get(e.actor)?.person) return e.type === "sq.post" || e.type === "sq.repost";
   if (e.type === "sq.post") {
     const parent = st.posts.get(String(e.payload.replyTo ?? e.payload.quote ?? ""));
@@ -1780,6 +1844,13 @@ function describeSquare(a, st, e, who3) {
       return `广场 ${acct(e.actor)} 关注了 ${acct(String(p.target))}`;
     case "sq.dm":
       return `广场私信 ${acct(e.actor)} → ${acct(String(p.to))}：${text(p)}`;
+    case "sq.delete":
+      return `广场 ${acct(e.actor)} 删掉了自己的${postBrief(p.post)}`;
+    case "sq.draw": {
+      const post = st.posts.get(String(p.post));
+      const names2 = (Array.isArray(p.winners) ? p.winners.map(String) : []).map((id) => id === "user" ? "{{user}}" : sqName(a, st, id));
+      return `广场 ${post ? acct(post.author) : "某个账号"} 的抽奖开奖：${lotteryResultText(names2, post?.lottery?.prize ?? "奖品")}`;
+    }
     case "sq.trend":
       return `广场热搜：${(p.topics ?? []).filter((t) => t.story).map((t) => `#${t.tag}#（${t.desc}）`).join("、")}`;
     default:
@@ -1826,7 +1897,7 @@ function userSqDm(a, ctx2, opId, to, text) {
   if (!t) return { ok: false, reason: "消息不能为空" };
   return ok2(pushEvent(a, ctx2, { type: "sq.dm", origin: "user", actor: "user", payload: { to, text: t }, opId }));
 }
-var CAP = { "sq.account": 10, "sq.post": 20, "sq.repost": 12, "sq.like": 40, "sq.follow": 8, "sq.dm": 3, "sq.trend": 1 };
+var CAP = { "sq.account": 10, "sq.post": 20, "sq.repost": 12, "sq.like": 40, "sq.follow": 8, "sq.dm": 3, "sq.trend": 1, "sq.delete": 2 };
 function applySquare(a, p, ctx2, batch, ref) {
   const type = String(p.type);
   const q = p;
@@ -1871,7 +1942,8 @@ function applySquare(a, p, ctx2, batch, ref) {
         followers: num(acc.followers),
         following: num(acc.following, 100),
         ...acc.verified ? { verified: true } : {},
-        ...person ? { person, open: !!acc.open } : {}
+        ...person ? { person, open: !!acc.open } : {},
+        ...cleanVoice(acc.voice, acc.stance)
       }
     });
     batch.refAccounts.set(ref, id);
@@ -1981,6 +2053,15 @@ function applySquare(a, p, ctx2, batch, ref) {
       const lang = st.accounts.get(actor)?.lang ?? "zh";
       const trans = String(p.content?.trans ?? "").trim().slice(0, 500);
       const e = pushEvent(a, ctx2, { type: "sq.dm", origin, actor, payload: { to: "user", text, lang, ...trans && lang !== "zh" ? { trans } : {} } });
+      return { outcome: "committed", eventId: e.id };
+    }
+    case "sq.delete": {
+      const post = resolvePost(p.post);
+      const cur2 = post ? st.posts.get(post) : void 0;
+      if (!post || !cur2) return { outcome: "rejected", reason: "帖子不存在" };
+      if (cur2.author !== actor) return { outcome: "rejected", reason: "只能删自己发的帖子" };
+      if (cur2.deleted) return { outcome: "noop", reason: "已经删过了" };
+      const e = pushEvent(a, ctx2, { type: "sq.delete", origin, actor, payload: { post } });
       return { outcome: "committed", eventId: e.id };
     }
     default:
@@ -8641,10 +8722,10 @@ function found(text, re, min = 1, pick = (m) => m[0]) {
   }
   return [...tally.entries()].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]).map(([v]) => v);
 }
-var CN_NUM = "一二三四五六七八九十";
+var CN_NUM2 = "一二三四五六七八九十";
 function loreUnits(text) {
   const t = text.slice(0, 6e4);
-  const classes = found(t, new RegExp(`([高初][一二三]|大[一二三四]|[1-9一二三四五六]年级)\\s*[（(]?\\s*(\\d{1,2}|[${CN_NUM}]{1,3})\\s*[)）]?\\s*班`, "g"), 1, (m) => `${m[1]}（${m[2]}）班`);
+  const classes = found(t, new RegExp(`([高初][一二三]|大[一二三四]|[1-9一二三四五六]年级)\\s*[（(]?\\s*(\\d{1,2}|[${CN_NUM2}]{1,3})\\s*[)）]?\\s*班`, "g"), 1, (m) => `${m[1]}（${m[2]}）班`);
   const jpClasses = found(t, /([1-3１-３])\s*年\s*([A-Za-zＡ-Ｚ1-9１-９])\s*組/g, 1, (m) => `${m[1]}年${m[2]}組`);
   const grades = found(t, /\b(Year|Grade)\s?(\d{1,2})\b/g, 1, (m) => `${m[1]} ${m[2]}`).concat(found(t, /(Upper|Lower) Sixth/g, 1));
   const dorms = found(t, /([A-Za-z]?\d{3,4})\s*(宿舍|寝室)/g, 1, (m) => `${m[1]}${m[2]}`);
@@ -12220,9 +12301,9 @@ function decodeText(buf) {
     }
   }
 }
-var CN_NUM2 = "0-9０-９零〇一二三四五六七八九十百千万两";
+var CN_NUM3 = "0-9０-９零〇一二三四五六七八九十百千万两";
 var HEADING = new RegExp(
-  `^[ \\t　]*((第[${CN_NUM2}]+[章节回卷部集篇幕话][^\\n]{0,30})|((序章|序言|楔子|引子|尾声|后记|番外|终章)[^\\n]{0,30})|((chapter|CHAPTER|Chapter)[ \\t]+[0-9IVXLC]+[^\\n]{0,40}))[ \\t　]*$`,
+  `^[ \\t　]*((第[${CN_NUM3}]+[章节回卷部集篇幕话][^\\n]{0,30})|((序章|序言|楔子|引子|尾声|后记|番外|终章)[^\\n]{0,30})|((chapter|CHAPTER|Chapter)[ \\t]+[0-9IVXLC]+[^\\n]{0,40}))[ \\t　]*$`,
   "gm"
 );
 var CHUNK = 6e3;
@@ -15891,20 +15972,23 @@ var SQ_FORMAT = `只输出
 <stphone_update>{"v":${PROTOCOL_VERSION},"proposals":[...]}</stphone_update>
 不要输出其他文字。`;
 var RULES2 = layered("回声广场", SQ_INTRO, SQ_RULES, SQ_FORMAT);
-var DM_RULES = compose(
-  "回声广场",
-  SQ_INTRO,
-  SQ_RULES.split("\n").filter((l) => !/^(5|7)\. |^- (新账号|发帖|回复|点赞|关注|热搜)/.test(l)).join("\n"),
-  SQ_FORMAT
-);
+var DM_FEATURE = SQ_RULES.split("\n").filter((l) => !/^(5|7)\. |^- (新账号|发帖|回复|点赞|关注|热搜)/.test(l)).join("\n");
+var DM_RULES = compose("回声广场", SQ_INTRO, DM_FEATURE, SQ_FORMAT);
+var RULES_LIVE = compose("回声广场", SQ_INTRO, `${SQ_RULES}
+
+${SQ_LIVE_RULE}`, SQ_FORMAT);
+var DM_RULES_LIVE = compose("回声广场", SQ_INTRO, `${DM_FEATURE}
+
+${SQ_LIVE_RULE}`, SQ_FORMAT);
 var fmtPost = (a, st, p) => {
   const extra = [p.replyTo ? `回复 ${p.replyTo}` : "", p.quote ? `引用 ${p.quote}` : ""].filter(Boolean).join("，");
-  return `[${p.id}] ${sqName(a, st, p.author)}(${p.author})${extra ? `（${extra}）` : ""}：${p.text}${p.trans ? `（中文：${p.trans}）` : ""}${p.image ? ` [图片：${p.image}]` : ""}｜赞 ${likeCount(p)} 转 ${repostCount(p)} 评 ${p.replies.length}`;
+  const flags = [p.deleted ? "作者已删除" : "", p.lottery ? p.lottery.drawn ? `抽奖已开奖：${p.lottery.drawn.map((id) => id === "user" ? "{{user}}" : sqName(a, st, id)).join("、") || "没人中"}` : `抽奖帖，抽 ${p.lottery.count} 个，还没开奖` : "", p.live ? "文字直播" : ""].filter(Boolean).join("，");
+  return `[${p.id}] ${sqName(a, st, p.author)}(${p.author})${extra ? `（${extra}）` : ""}${flags ? `【${flags}】` : ""}：${p.text}${p.trans ? `（中文：${p.trans}）` : ""}${p.image ? ` [图片：${p.image}]` : ""}｜赞 ${likeCount(p)} 转 ${repostCount(p)} 评 ${p.replies.length}`;
 };
 function buildSquarePrompt(a, chat, input) {
   const st = squareState(a, chat, { story: true });
   const people = Object.values(a.people).filter((p) => !p.status).map((p) => `- ${p.id}｜${p.name}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${personGuard(a, chat, p, { budget: GUARD_BUDGET.crowd, publicOnly: true })}`);
-  const accounts = [...st.accounts.values()].sort((x, y) => y.seq - x.seq).slice(0, 40).filter((x) => !a.sqMe?.blocked?.includes(x.id)).map((x) => `- ${x.id}｜${x.name} @${x.handle}｜${LANGS[x.lang] ?? x.lang}${x.region ? `·${x.region}` : ""}｜粉丝 ${x.baseFollowers}${x.verified ? "｜认证" : ""}${x.person ? `｜是 ${displayName(a, x.person)}(${x.person}) 的${x.open ? "实名" : "小号"}账号` : ""}｜${x.bio}${st.following.has(x.id) ? "｜{{user}} 关注了" : ""}${st.followers.has(x.id) ? "｜关注了 {{user}}" : ""}`);
+  const accounts = [...st.accounts.values()].sort((x, y) => y.seq - x.seq).slice(0, 40).filter((x) => !a.sqMe?.blocked?.includes(x.id)).map((x) => `- ${x.id}｜${x.name} @${x.handle}｜${LANGS[x.lang] ?? x.lang}${x.region ? `·${x.region}` : ""}｜粉丝 ${x.baseFollowers}${x.verified ? "｜认证" : ""}${x.person ? `｜是 ${displayName(a, x.person)}(${x.person}) 的${x.open ? "实名" : "小号"}账号` : ""}｜${x.bio}${voiceTail(x)}${st.following.has(x.id) ? "｜{{user}} 关注了" : ""}${st.followers.has(x.id) ? "｜关注了 {{user}}" : ""}`);
   const posts = [...st.posts.values()].sort((x, y) => y.seq - x.seq);
   const recent = posts.filter((p) => p.author !== "user").slice(0, 24).reverse().map((p) => fmtPost(a, st, p));
   const mine = posts.filter((p) => p.author === "user").slice(0, 8).reverse().map((p) => {
@@ -15972,7 +16056,8 @@ ${dms.join("\n")}`);
   sections.push(`【最近剧情】
 ${input.recentStory.map((m) => `${m.speaker}：${m.text}`).join("\n") || "（无）"}`, task);
   const sub = (s) => s.replaceAll("{{user}}", input.userName).replaceAll("{{char}}", input.charName);
-  return { system: sub(input.mode === "dm" ? DM_RULES : RULES2), user: sub(sections.join("\n\n")) };
+  const system = input.mode === "dm" ? input.live ? DM_RULES_LIVE : DM_RULES : input.live ? RULES_LIVE : RULES2;
+  return { system: sub(system), user: sub(sections.join("\n\n")) };
 }
 
 // src/ui/square-app.ts
@@ -16373,8 +16458,8 @@ function squareApp(phone) {
       );
     } else if (tab === "notices") {
       app.markSqSeen();
-      const label = { like: "喜欢了你的帖子", reply: "回复了你", repost: "转发了你的帖子", quote: "引用了你的帖子", follow: "关注了你", dm: "给你发了私信" };
-      const glyph = { like: "heart2", reply: "comment", repost: "repost", quote: "quote", follow: "userplus", dm: "mail" };
+      const label = { like: "喜欢了你的帖子", reply: "回复了你", repost: "转发了你的帖子", quote: "引用了你的帖子", follow: "关注了你", dm: "给你发了私信", draw: "的抽奖你中奖了" };
+      const glyph = { like: "heart2", reply: "comment", repost: "repost", quote: "quote", follow: "userplus", dm: "mail", draw: "gift" };
       body.replaceChildren(
         visibleNotices(c).length ? h(
           "ul",
@@ -16720,7 +16805,7 @@ function sqSettingsView(phone) {
     const me = app.state?.sqMe;
     if (!me) return body.replaceChildren(h("div", { class: "sp-empty" }, "先创建广场账号"));
     const setMe = (patch) => void app.setSqMe(patch).then((r) => !r.ok && phone.toast(r.reason));
-    const notifyLabels = [["like", "喜欢"], ["repost", "转发"], ["reply", "回复"], ["quote", "引用"], ["follow", "新关注者"], ["dm", "私信"]];
+    const notifyLabels = [["like", "喜欢"], ["repost", "转发"], ["reply", "回复"], ["quote", "引用"], ["follow", "新关注者"], ["dm", "私信"], ["draw", "抽奖中奖"]];
     body.replaceChildren(
       section("你的账号", link("编辑资料", `${me.name} @${me.handle}`, () => phone.openDetail(phone.activePane, sqSetupView))),
       section(
@@ -16734,7 +16819,7 @@ function sqSettingsView(phone) {
       ),
       section(
         "通知",
-        ...notifyLabels.map(([k, l]) => row(l, switchEl(pref.notify[k], (v) => (pref.notify[k] = v, save2())))),
+        ...notifyLabels.map(([k, l]) => row(l, switchEl(pref.notify[k] !== false, (v) => (pref.notify[k] = v, save2())))),
         row("只看我关注的人", switchEl(pref.notifyFollowingOnly, (v) => (pref.notifyFollowingOnly = v, save2())), "陌生人的互动不提醒")
       ),
       section(

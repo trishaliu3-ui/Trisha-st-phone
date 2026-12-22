@@ -91,6 +91,9 @@ export type EventType =
   | 'sq.unfollow'
   | 'sq.dm'
   | 'sq.trend'
+  /** 作者删帖（4.5）、抽奖开奖（程序记） */
+  | 'sq.delete'
+  | 'sq.draw'
   /** 商店 */
   | 'shop.item'
   | 'shop.order'

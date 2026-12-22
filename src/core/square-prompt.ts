@@ -6,6 +6,7 @@ import { displayName } from './views.ts';
 import { PROTOCOL_VERSION, type Archive } from './types.ts';
 import { compose, layered } from './layers.ts';
 import { GUARD_BUDGET, personGuard } from './style.ts';
+import { SQ_LIVE_RULE, voiceTail } from './square-live.ts';
 import { LANGS, likeCount, repostCount, sqName, squareState, type SqPost, type SquareState } from './square.ts';
 
 export type SquareMode = 'feed' | 'trends' | 'topic' | 'react' | 'dm' | 'account';
@@ -26,6 +27,8 @@ export interface SquareInput {
   batch?: 'small' | 'medium' | 'large';
   /** 平台氛围 */
   platform?: SquarePlatform;
+  /** 广场像真的社交平台（4.5，设置里开了才带那段规则） */
+  live?: boolean;
 }
 
 export type SquarePlatform = 'auto' | 'weibo' | 'xhs' | 'x' | 'tieba' | 'douban' | 'forum';
@@ -74,18 +77,18 @@ const SQ_FORMAT = `只输出
 不要输出其他文字。`;
 const RULES = layered('回声广场', SQ_INTRO, SQ_RULES, SQ_FORMAT);
 /** 私信回复用的精简版：只要世界观、说话风格和私信的格式（不带发帖、热搜、点赞那些） */
-const DM_RULES = compose(
-  '回声广场',
-  SQ_INTRO,
-  SQ_RULES.split('\n')
-    .filter(l => !/^(5|7)\. |^- (新账号|发帖|回复|点赞|关注|热搜)/.test(l))
-    .join('\n'),
-  SQ_FORMAT,
-);
+const DM_FEATURE = SQ_RULES.split('\n')
+  .filter(l => !/^(5|7)\. |^- (新账号|发帖|回复|点赞|关注|热搜)/.test(l))
+  .join('\n');
+const DM_RULES = compose('回声广场', SQ_INTRO, DM_FEATURE, SQ_FORMAT);
+/** 开着“广场像真的社交平台”时用的两份（同样的规则 + 那一段） */
+const RULES_LIVE = compose('回声广场', SQ_INTRO, `${SQ_RULES}\n\n${SQ_LIVE_RULE}`, SQ_FORMAT);
+const DM_RULES_LIVE = compose('回声广场', SQ_INTRO, `${DM_FEATURE}\n\n${SQ_LIVE_RULE}`, SQ_FORMAT);
 
 const fmtPost = (a: Archive, st: SquareState, p: SqPost) => {
   const extra = [p.replyTo ? `回复 ${p.replyTo}` : '', p.quote ? `引用 ${p.quote}` : ''].filter(Boolean).join('，');
-  return `[${p.id}] ${sqName(a, st, p.author)}(${p.author})${extra ? `（${extra}）` : ''}：${p.text}${p.trans ? `（中文：${p.trans}）` : ''}${p.image ? ` [图片：${p.image}]` : ''}｜赞 ${likeCount(p)} 转 ${repostCount(p)} 评 ${p.replies.length}`;
+  const flags = [p.deleted ? '作者已删除' : '', p.lottery ? (p.lottery.drawn ? `抽奖已开奖：${p.lottery.drawn.map(id => (id === 'user' ? '{{user}}' : sqName(a, st, id))).join('、') || '没人中'}` : `抽奖帖，抽 ${p.lottery.count} 个，还没开奖`) : '', p.live ? '文字直播' : ''].filter(Boolean).join('，');
+  return `[${p.id}] ${sqName(a, st, p.author)}(${p.author})${extra ? `（${extra}）` : ''}${flags ? `【${flags}】` : ''}：${p.text}${p.trans ? `（中文：${p.trans}）` : ''}${p.image ? ` [图片：${p.image}]` : ''}｜赞 ${likeCount(p)} 转 ${repostCount(p)} 评 ${p.replies.length}`;
 };
 
 export function buildSquarePrompt(a: Archive, chat: ChatView, input: SquareInput): { system: string; user: string } {
@@ -97,7 +100,7 @@ export function buildSquarePrompt(a: Archive, chat: ChatView, input: SquareInput
     .sort((x, y) => y.seq - x.seq)
     .slice(0, 40)
     .filter(x => !a.sqMe?.blocked?.includes(x.id))
-    .map(x => `- ${x.id}｜${x.name} @${x.handle}｜${LANGS[x.lang] ?? x.lang}${x.region ? `·${x.region}` : ''}｜粉丝 ${x.baseFollowers}${x.verified ? '｜认证' : ''}${x.person ? `｜是 ${displayName(a, x.person)}(${x.person}) 的${x.open ? '实名' : '小号'}账号` : ''}｜${x.bio}${st.following.has(x.id) ? '｜{{user}} 关注了' : ''}${st.followers.has(x.id) ? '｜关注了 {{user}}' : ''}`);
+    .map(x => `- ${x.id}｜${x.name} @${x.handle}｜${LANGS[x.lang] ?? x.lang}${x.region ? `·${x.region}` : ''}｜粉丝 ${x.baseFollowers}${x.verified ? '｜认证' : ''}${x.person ? `｜是 ${displayName(a, x.person)}(${x.person}) 的${x.open ? '实名' : '小号'}账号` : ''}｜${x.bio}${voiceTail(x)}${st.following.has(x.id) ? '｜{{user}} 关注了' : ''}${st.followers.has(x.id) ? '｜关注了 {{user}}' : ''}`);
   const posts = [...st.posts.values()].sort((x, y) => y.seq - x.seq);
   const recent = posts.filter(p => p.author !== 'user').slice(0, 24).reverse().map(p => fmtPost(a, st, p));
   const mine = posts.filter(p => p.author === 'user').slice(0, 8).reverse().map(p => {
@@ -153,5 +156,6 @@ export function buildSquarePrompt(a: Archive, chat: ChatView, input: SquareInput
   if (dms.length) sections.push(`【私信记录】\n${dms.join('\n')}`);
   sections.push(`【最近剧情】\n${input.recentStory.map(m => `${m.speaker}：${m.text}`).join('\n') || '（无）'}`, task);
   const sub = (s: string) => s.replaceAll('{{user}}', input.userName).replaceAll('{{char}}', input.charName);
-  return { system: sub(input.mode === 'dm' ? DM_RULES : RULES), user: sub(sections.join('\n\n')) };
+  const system = input.mode === 'dm' ? (input.live ? DM_RULES_LIVE : DM_RULES) : input.live ? RULES_LIVE : RULES;
+  return { system: sub(system), user: sub(sections.join('\n\n')) };
 }

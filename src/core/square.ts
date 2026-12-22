@@ -10,9 +10,10 @@ import { isAnchorActive, isEventEffective, newId, storyDeletedIds, type ChatView
 import { normalizeForQuote, pushEvent, type ApplyContext, type OpResult, type Outcome } from './apply.ts';
 import { normText } from './who.ts';
 import type { Proposal } from './protocol.ts';
+import { cleanVoice, isLive, lotteryResultText, parseLottery, type Lottery } from './square-live.ts';
 import type { Archive, PhoneEvent } from './types.ts';
 
-export const SQ_TYPES = ['sq.account', 'sq.post', 'sq.repost', 'sq.unrepost', 'sq.like', 'sq.unlike', 'sq.follow', 'sq.unfollow', 'sq.dm', 'sq.trend'];
+export const SQ_TYPES = ['sq.account', 'sq.post', 'sq.repost', 'sq.unrepost', 'sq.like', 'sq.unlike', 'sq.follow', 'sq.unfollow', 'sq.dm', 'sq.trend', 'sq.delete'];
 
 export const LANGS: Record<string, string> = { zh: '中文', en: 'English', ja: '日本語', ko: '한국어', fr: 'Français', de: 'Deutsch', es: 'Español', ru: 'Русский', pt: 'Português', it: 'Italiano', th: 'ไทย', vi: 'Tiếng Việt', ar: 'العربية' };
 
@@ -32,6 +33,9 @@ export interface SqAccount {
   /** 身份是公开的（一看就知道是谁） */
   open: boolean;
   seq: number;
+  /** 口吻、立场（4.5，模型给的，之后每批照着写） */
+  voice?: string;
+  stance?: string;
 }
 
 export interface SqPost {
@@ -56,6 +60,12 @@ export interface SqPost {
   quotes: string[];
   /** 正文里写到的（从正文提取进手机的） */
   fromStory?: boolean;
+  /** 作者自己删掉了（发了又删，4.5） */
+  deleted?: boolean;
+  /** 抽奖帖（4.5）：开奖后 drawn 是中奖的账号 */
+  lottery?: Lottery & { drawn?: string[] };
+  /** 文字直播（4.5） */
+  live?: boolean;
 }
 
 export interface SqTrend {
@@ -69,7 +79,7 @@ export interface SqTrend {
 }
 
 export interface SqNotice {
-  kind: 'like' | 'reply' | 'repost' | 'quote' | 'follow' | 'dm';
+  kind: 'like' | 'reply' | 'repost' | 'quote' | 'follow' | 'dm' | 'draw';
   actor: string;
   post?: string;
   seq: number;
@@ -118,6 +128,7 @@ export function squareState(a: Archive, chat: ChatView, opts: { story?: boolean 
           ...(p.person && a.people[String(p.person)] ? { person: String(p.person) } : {}),
           open: !!p.open,
           seq: e.seq,
+          ...cleanVoice(p.voice, p.stance),
         });
         break;
       case 'sq.post': {
@@ -142,6 +153,11 @@ export function squareState(a: Archive, chat: ChatView, opts: { story?: boolean 
           replies: [],
           quotes: [],
         };
+        if (!post.replyTo) {
+          const lot = parseLottery(post.text, post.tags);
+          if (lot) post.lottery = lot;
+          if (isLive(post.text, post.tags)) post.live = true;
+        }
         st.posts.set(e.id, post);
         if (e.actor === 'user') mine.add(e.id);
         const parent = post.replyTo ? st.posts.get(post.replyTo) : undefined;
@@ -191,6 +207,21 @@ export function squareState(a: Archive, chat: ChatView, opts: { story?: boolean 
         const other = e.actor === 'user' ? String(p.to) : e.actor;
         st.dms.set(other, [...(st.dms.get(other) ?? []), e]);
         if (e.actor !== 'user') st.notices.push({ kind: 'dm', actor: e.actor, seq: e.seq, eventId: e.id });
+        break;
+      }
+      case 'sq.delete': {
+        const post = st.posts.get(String(p.post));
+        if (!post || post.author !== e.actor) break;
+        post.deleted = true;
+        st.feed = st.feed.filter(f => f.post !== post.id);
+        break;
+      }
+      case 'sq.draw': {
+        const post = st.posts.get(String(p.post));
+        if (!post?.lottery || post.lottery.drawn) break;
+        const winners = Array.isArray(p.winners) ? (p.winners as unknown[]).map(String) : [];
+        post.lottery = { ...post.lottery, drawn: winners };
+        if (winners.includes('user')) st.notices.push({ kind: 'draw', actor: post.author, post: post.id, seq: e.seq, eventId: e.id });
         break;
       }
       case 'sq.trend': {
@@ -261,6 +292,8 @@ export function squareRelated(a: Archive, st: SquareState, e: PhoneEvent): boole
   if (e.type === 'sq.trend') return ((e.payload.topics as SqTrend[]) ?? []).some(t => t.story);
   if (e.type === 'sq.dm') return e.payload.to === 'user';
   if (e.type === 'sq.follow') return e.payload.target === 'user';
+  if (e.type === 'sq.draw') return Array.isArray(e.payload.winners) && (e.payload.winners as unknown[]).includes('user');
+  if (e.type === 'sq.delete') return !!st.accounts.get(e.actor)?.person;
   if (st.accounts.get(e.actor)?.person) return e.type === 'sq.post' || e.type === 'sq.repost';
   if (e.type === 'sq.post') {
     const parent = st.posts.get(String(e.payload.replyTo ?? e.payload.quote ?? ''));
@@ -293,6 +326,13 @@ export function describeSquare(a: Archive, st: SquareState, e: PhoneEvent, who: 
       return `广场 ${acct(e.actor)} 关注了 ${acct(String(p.target))}`;
     case 'sq.dm':
       return `广场私信 ${acct(e.actor)} → ${acct(String(p.to))}：${text(p)}`;
+    case 'sq.delete':
+      return `广场 ${acct(e.actor)} 删掉了自己的${postBrief(p.post)}`;
+    case 'sq.draw': {
+      const post = st.posts.get(String(p.post));
+      const names = (Array.isArray(p.winners) ? (p.winners as unknown[]).map(String) : []).map(id => (id === 'user' ? '{{user}}' : sqName(a, st, id)));
+      return `广场 ${post ? acct(post.author) : '某个账号'} 的抽奖开奖：${lotteryResultText(names, post?.lottery?.prize ?? '奖品')}`;
+    }
     case 'sq.trend':
       return `广场热搜：${((p.topics as SqTrend[]) ?? []).filter(t => t.story).map(t => `#${t.tag}#（${t.desc}）`).join('、')}`;
     default:
@@ -354,7 +394,7 @@ export interface SquareBatch {
   counts: Record<string, number>;
 }
 
-const CAP: Record<string, number> = { 'sq.account': 10, 'sq.post': 20, 'sq.repost': 12, 'sq.like': 40, 'sq.follow': 8, 'sq.dm': 3, 'sq.trend': 1 };
+const CAP: Record<string, number> = { 'sq.account': 10, 'sq.post': 20, 'sq.repost': 12, 'sq.like': 40, 'sq.follow': 8, 'sq.dm': 3, 'sq.trend': 1, 'sq.delete': 2 };
 
 type R = { outcome: Outcome; eventId?: string; reason?: string };
 
@@ -403,6 +443,7 @@ export function applySquare(a: Archive, p: Proposal, ctx: ApplyContext, batch: S
         following: num(acc.following, 100),
         ...(acc.verified ? { verified: true } : {}),
         ...(person ? { person, open: !!acc.open } : {}),
+        ...cleanVoice(acc.voice, acc.stance),
       },
     });
     batch.refAccounts.set(ref, id);
@@ -518,6 +559,15 @@ export function applySquare(a: Archive, p: Proposal, ctx: ApplyContext, batch: S
       const lang = st.accounts.get(actor)?.lang ?? 'zh';
       const trans = String((p.content as any)?.trans ?? '').trim().slice(0, 500);
       const e = pushEvent(a, ctx, { type: 'sq.dm', origin, actor, payload: { to: 'user', text, lang, ...(trans && lang !== 'zh' ? { trans } : {}) } });
+      return { outcome: 'committed', eventId: e.id };
+    }
+    case 'sq.delete': {
+      const post = resolvePost(p.post);
+      const cur = post ? st.posts.get(post) : undefined;
+      if (!post || !cur) return { outcome: 'rejected', reason: '帖子不存在' };
+      if (cur.author !== actor) return { outcome: 'rejected', reason: '只能删自己发的帖子' };
+      if (cur.deleted) return { outcome: 'noop', reason: '已经删过了' };
+      const e = pushEvent(a, ctx, { type: 'sq.delete', origin, actor, payload: { post } });
       return { outcome: 'committed', eventId: e.id };
     }
     default:

@@ -463,8 +463,8 @@ export function squareApp(phone: Phone): View {
       );
     } else if (tab === 'notices') {
       app.markSqSeen();
-      const label = { like: '喜欢了你的帖子', reply: '回复了你', repost: '转发了你的帖子', quote: '引用了你的帖子', follow: '关注了你', dm: '给你发了私信' } as const;
-      const glyph = { like: 'heart2', reply: 'comment', repost: 'repost', quote: 'quote', follow: 'userplus', dm: 'mail' } as const;
+      const label = { like: '喜欢了你的帖子', reply: '回复了你', repost: '转发了你的帖子', quote: '引用了你的帖子', follow: '关注了你', dm: '给你发了私信', draw: '的抽奖你中奖了' } as const;
+      const glyph = { like: 'heart2', reply: 'comment', repost: 'repost', quote: 'quote', follow: 'userplus', dm: 'mail', draw: 'gift' } as const;
       body.replaceChildren(
         visibleNotices(c).length
           ? h(
@@ -843,7 +843,7 @@ export function sqSettingsView(phone: Phone): View {
     const me = app.state?.sqMe;
     if (!me) return body.replaceChildren(h('div', { class: 'sp-empty' }, '先创建广场账号'));
     const setMe = (patch: Parameters<typeof app.setSqMe>[0]) => void app.setSqMe(patch).then(r => !r.ok && phone.toast(r.reason));
-    const notifyLabels: [keyof typeof pref.notify, string][] = [['like', '喜欢'], ['repost', '转发'], ['reply', '回复'], ['quote', '引用'], ['follow', '新关注者'], ['dm', '私信']];
+    const notifyLabels: [keyof typeof pref.notify, string][] = [['like', '喜欢'], ['repost', '转发'], ['reply', '回复'], ['quote', '引用'], ['follow', '新关注者'], ['dm', '私信'], ['draw', '抽奖中奖']];
     body.replaceChildren(
       section('你的账号', link('编辑资料', `${me.name} @${me.handle}`, () => phone.openDetail(phone.activePane, sqSetupView))),
       section(
@@ -857,7 +857,7 @@ export function sqSettingsView(phone: Phone): View {
       ),
       section(
         '通知',
-        ...notifyLabels.map(([k, l]) => row(l, switchEl(pref.notify[k], v => ((pref.notify[k] = v), save())))),
+        ...notifyLabels.map(([k, l]) => row(l, switchEl(pref.notify[k] !== false, v => ((pref.notify[k] = v), save())))),
         row('只看我关注的人', switchEl(pref.notifyFollowingOnly, v => ((pref.notifyFollowingOnly = v), save())), '陌生人的互动不提醒'),
       ),
       section(
