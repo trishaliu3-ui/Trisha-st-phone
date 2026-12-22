@@ -15,6 +15,7 @@ import { chatTimeLabel, dmReadState, timeline } from '../core/clock.ts';
 import { personStatus } from '../core/rhythm.ts';
 import { chainAppend, parseChain, parsePoll, pollTally } from '../core/group-life.ts';
 import { insertMention, noticeShort } from '../core/group-extra.ts';
+import { luckiest } from '../core/money-extra.ts';
 import type { Archive, GameKind, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
@@ -277,9 +278,11 @@ function convView(ref: ConvRef) {
                 ? m.mine
                   ? '已被接收'
                   : '已收款'
-                : m.mine
-                  ? '已被退还'
-                  : '已退还';
+                : t.auto
+                  ? '超过 24 小时，已退回'
+                  : m.mine
+                    ? '已被退还'
+                    : '已退还';
       const done = t && t.status !== 'pending';
       const card = h(
         'button',
@@ -306,12 +309,12 @@ function convView(ref: ConvRef) {
       const p = m.packet;
       const mineGrab = p?.grabs.find(g => g.actor === 'user');
       const finished = !!p && p.grabs.length >= p.shares.length;
-      const status = mineGrab ? '已领取' : finished ? (p!.to ? '已被领取' : '已被领完') : '';
+      const status = mineGrab ? '已领取' : finished ? (p!.to || p!.for ? '已被领取' : '已被领完') : p?.expired ? '已过期' : '';
       return h(
         'button',
         { class: `sp-packet${status ? ' sp-done' : ''}`, 'aria-label': `红包：${m.text}${status ? `，${status}` : ''}`, onclick: () => p && openPacket(p.id) },
         h('div', { class: 'sp-packet-top' }, h('span', { class: 'sp-packet-ic' }, icon('redpacket', 22)), h('div', { class: 'sp-packet-txt' }, h('div', { class: 'sp-packet-note' }, m.text || '恭喜发财，大吉大利'), status ? h('div', { class: 'sp-packet-st' }, status) : null)),
-        h('div', { class: 'sp-packet-foot' }, p?.mode === 'lucky' ? '拼手气红包' : '红包', m.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的红包，手机里也记上了；不对的话长按删除，选“当没发生过”' }, '正文里') : null),
+        h('div', { class: 'sp-packet-foot' }, p?.mode === 'lucky' ? '拼手气红包' : p?.for ? `专属红包 · 给${p.for === 'user' ? '你' : displayName(app.state!, p.for)}` : '红包', m.fromStory ? h('span', { class: 'sp-story-tag', title: '正文里写到的红包，手机里也记上了；不对的话长按删除，选“当没发生过”' }, '正文里') : null),
       );
     };
 
@@ -843,7 +846,7 @@ function convView(ref: ConvRef) {
       const p = s ? redPacketStates(s, app.chat()).get(packetId) : undefined;
       if (!s || !p) return;
       const blocked = grabBlocker(s, app.chat(), p, 'user');
-      if (p.from === 'user' && p.to) return pane.push(redPacketDetailView(packetId));
+      if (p.from === 'user' && (p.to || p.for)) return pane.push(redPacketDetailView(packetId));
       if (blocked) return pane.push(redPacketDetailView(packetId));
       openEnvelope(phone, pane, s, p.from, p.note, async () => {
         const r = await app.grabRedPacket(packetId);
@@ -1308,26 +1311,41 @@ function redPacketComposeView(where: { dm?: string; group?: string }) {
     const w = s ? walletState(s, app.chat()) : null;
     const isGroup = !!where.group;
     const g = s && where.group ? groupStates(s, app.chat()).get(where.group) : undefined;
-    let mode: 'lucky' | 'normal' = 'lucky';
+    let mode: 'lucky' | 'normal' | 'exclusive' = 'lucky';
+    /** 专属红包给谁（4.4） */
+    let forId: string | null = null;
     const amount = h('input', { class: 'sp-rp-input', inputmode: 'decimal', placeholder: '0.00', 'aria-label': '金额' }) as HTMLInputElement;
     const count = h('input', { class: 'sp-rp-input', inputmode: 'numeric', placeholder: '填写个数', value: g ? String(Math.max(1, g.members.length)) : '1', 'aria-label': '红包个数' }) as HTMLInputElement;
     const noteInput = h('input', { class: 'sp-rp-note', placeholder: '恭喜发财，大吉大利', maxlength: 30 }) as HTMLInputElement;
     const total = h('div', { class: 'sp-rp-total' });
     const modeLabel = h('span', { class: 'sp-rp-label' });
     const modeBtn = h('button', { class: 'sp-link sp-rp-mode' });
+    const forBtn = h('button', { class: 'sp-link sp-rp-mode sp-rp-for' });
+    const countRow = h('label', { class: 'sp-rp-row' }, h('span', { class: 'sp-rp-label' }, '红包个数'), count, h('span', { class: 'sp-rp-unit' }, '个'));
     const opId = newId('op');
     const cur = w?.currency ?? '¥';
     const calc = () => {
       const a = Number(amount.value) || 0;
-      const n = isGroup ? Math.max(1, Math.floor(Number(count.value) || 1)) : 1;
+      const n = isGroup && mode !== 'exclusive' ? Math.max(1, Math.floor(Number(count.value) || 1)) : 1;
       const sum = isGroup && mode === 'normal' ? a * n : a;
       total.textContent = `${cur}${sum.toFixed(2)}`;
-      modeLabel.textContent = isGroup ? (mode === 'lucky' ? '总金额' : '单个金额') : '金额';
-      modeBtn.textContent = mode === 'lucky' ? '当前为拼手气红包，改为普通红包' : '当前为普通红包，改为拼手气红包';
+      modeLabel.textContent = isGroup ? (mode === 'lucky' ? '总金额' : mode === 'exclusive' ? '金额' : '单个金额') : '金额';
+      modeBtn.textContent = mode === 'lucky' ? '当前为拼手气红包，改为普通红包' : mode === 'normal' ? '当前为普通红包，改为拼手气红包' : '改回拼手气红包';
+      forBtn.textContent = mode === 'exclusive' && forId && s ? `专属红包：给 ${displayName(s, forId)}（点这里换人）` : '发专属红包（只有一个人能领）';
+      countRow.style.display = mode === 'exclusive' ? 'none' : '';
       return { sum, n };
     };
     modeBtn.addEventListener('click', () => {
       mode = mode === 'lucky' ? 'normal' : 'lucky';
+      forId = null;
+      calc();
+    });
+    forBtn.addEventListener('click', async () => {
+      if (!s || !g) return;
+      const v = await pickPerson(phone, '专属红包发给谁？', g.members.filter(id => id !== 'user').map(id => ({ id, name: displayName(s, id) })));
+      if (!v) return;
+      forId = v;
+      mode = 'exclusive';
       calc();
     });
     amount.addEventListener('input', calc);
@@ -1339,7 +1357,8 @@ function redPacketComposeView(where: { dm?: string; group?: string }) {
       if (!(sum > 0)) return phone.toast('请填写金额');
       if (!(await ask(`从零钱支付 ${cur}${sum.toFixed(2)}？`))) return;
       submit.disabled = true;
-      const r = await app.sendRedPacket(where, sum.toFixed(2), n, mode, noteInput.value, opId);
+      if (mode === 'exclusive' && !forId) return phone.toast('先选专属红包发给谁');
+      const r = await app.sendRedPacket(where, sum.toFixed(2), n, mode, noteInput.value, opId, forId ?? undefined);
       submit.disabled = false;
       if (!r.ok) return phone.toast(r.reason);
       back();
@@ -1352,14 +1371,15 @@ function redPacketComposeView(where: { dm?: string; group?: string }) {
         'div',
         { class: 'sp-app-body sp-form' },
         !w?.initialized ? h('p', { class: 'sp-hint' }, '还没有设置零钱余额，先去“我 → 钱包”设置。') : null,
-        isGroup ? h('label', { class: 'sp-rp-row' }, h('span', { class: 'sp-rp-label' }, '红包个数'), count, h('span', { class: 'sp-rp-unit' }, '个')) : null,
+        isGroup ? countRow : null,
         h('label', { class: 'sp-rp-row' }, modeLabel, h('span', { class: 'sp-rp-unit' }, cur), amount),
         isGroup ? modeBtn : null,
+        isGroup ? forBtn : null,
         h('label', { class: 'sp-rp-row' }, noteInput),
         total,
         submit,
         w?.initialized ? h('p', { class: 'sp-hint sp-center' }, `零钱可用 ${formatMoney(w.available, cur)}`) : null,
-        h('p', { class: 'sp-hint sp-center' }, '未被领取的部分在零钱里显示为“冻结”。'),
+        h('p', { class: 'sp-hint sp-center' }, '未被领取的部分在零钱里显示为“冻结”，超过 24 小时（剧情时间）没领完会退回零钱。'),
       ),
     );
     requestAnimationFrame(() => amount.focus());
@@ -1379,16 +1399,17 @@ export function redPacketDetailView(packetId: string) {
       const cur = walletState(s, app.chat()).currency;
       const mine = p.grabs.find(g => g.actor === 'user');
       const finished = p.grabs.length >= p.shares.length;
-      const best = finished && p.mode === 'lucky' && p.count > 1 ? p.grabs.reduce((x, y) => (y.amount > x.amount ? y : x), p.grabs[0]!) : undefined;
+      const best = luckiest(p.grabs, finished, p.mode === 'lucky', p.count);
       const got = p.grabs.reduce((n, g) => n + g.amount, 0);
       body.replaceChildren(
         ...nn(
           h('div', { class: 'sp-rp-head' }),
-          h('div', { class: 'sp-rp-from' }, pav(s, p.from, 44), h('div', { class: 'sp-rp-from-name' }, `${displayName(s, p.from)}发出的红包`), p.mode === 'lucky' && p.count > 1 ? h('span', { class: 'sp-rp-tag' }, '拼') : null),
+          h('div', { class: 'sp-rp-from' }, pav(s, p.from, 44), h('div', { class: 'sp-rp-from-name' }, `${displayName(s, p.from)}发出的红包`), p.mode === 'lucky' && p.count > 1 ? h('span', { class: 'sp-rp-tag' }, '拼') : p.for ? h('span', { class: 'sp-rp-tag' }, '专属') : null),
+          p.for ? h('div', { class: 'sp-rp-sub' }, `专属红包，只有${p.for === 'user' ? '你' : ` ${displayName(s, p.for)} `}能领`) : null,
           h('div', { class: 'sp-rp-note2' }, p.note),
           mine ? h('div', { class: 'sp-rp-big' }, formatMoney(mine.amount, cur)) : null,
           mine ? h('div', { class: 'sp-rp-sub' }, '已存入零钱') : !finished && p.from !== 'user' ? null : null,
-          h('div', { class: 'sp-rp-summary' }, `${p.count} 个红包共 ${formatMoney(p.total, cur)}，${finished ? '已全部领完' : `已领取 ${p.grabs.length}/${p.count} 个，共 ${formatMoney(got, cur)}`}`),
+          h('div', { class: 'sp-rp-summary' }, `${p.count} 个红包共 ${formatMoney(p.total, cur)}，${finished ? '已全部领完' : `已领取 ${p.grabs.length}/${p.count} 个，共 ${formatMoney(got, cur)}`}${p.expired ? `；超过 24 小时没领完，${formatMoney(p.refunded ?? 0, cur)} 已退回${p.from === 'user' ? '你的零钱' : `给${displayName(s, p.from)}`}` : ''}`),
           p.grabs.length
             ? h(
                 'ul',

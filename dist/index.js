@@ -419,7 +419,7 @@ function timelineRaw(a, chat, real) {
       before.push([e.id, t]);
       continue;
     }
-    if (TICKS.has(e.type)) cur2 += e.actor === "user" ? 1 : 1 + hash(e.id) % 3;
+    if (TICKS.has(e.type) && !e.payload.auto) cur2 += e.actor === "user" ? 1 : 1 + hash(e.id) % 3;
     else if (e.type === "call.log" && !e.payload.summary) cur2 += Math.max(1, Math.round((Number(e.payload.secs) || 0) / 60));
     at.set(e.id, cur2);
   }
@@ -728,7 +728,7 @@ function splitPacket(total, count3, mode, rand = Math.random) {
 function redPacketStates(a, chat) {
   const out = /* @__PURE__ */ new Map();
   for (const e of a.events) {
-    if (e.type !== "redpacket.send" && e.type !== "redpacket.grab" || !isEventEffective(a, e, chat)) continue;
+    if (e.type !== "redpacket.send" && e.type !== "redpacket.grab" && e.type !== "redpacket.refund" || !isEventEffective(a, e, chat)) continue;
     const id = String(e.payload.packet);
     if (e.type === "redpacket.send") {
       out.set(id, {
@@ -739,7 +739,8 @@ function redPacketStates(a, chat) {
         ...e.payload.group ? { group: String(e.payload.group) } : {},
         total: Number(e.payload.amount),
         count: Number(e.payload.count ?? 1),
-        mode: e.payload.mode === "lucky" ? "lucky" : "normal",
+        mode: e.payload.mode === "lucky" ? "lucky" : e.payload.mode === "exclusive" && e.payload.for ? "exclusive" : "normal",
+        ...e.payload.for ? { for: String(e.payload.for) } : {},
         note: String(e.payload.note ?? ""),
         shares: (e.payload.shares ?? [Number(e.payload.amount)]).map(Number),
         grabs: [],
@@ -748,7 +749,17 @@ function redPacketStates(a, chat) {
       continue;
     }
     const p = out.get(id);
-    if (!p || p.grabs.length >= p.shares.length || p.grabs.some((g) => g.actor === e.actor)) continue;
+    if (!p || p.expired) continue;
+    if (e.type === "redpacket.refund") {
+      const left2 = p.total - p.grabs.reduce((n, g) => n + g.amount, 0);
+      if (left2 <= 0) continue;
+      p.expired = true;
+      p.refunded = left2;
+      p.refundEventId = e.id;
+      continue;
+    }
+    if (p.grabs.length >= p.shares.length || p.grabs.some((g) => g.actor === e.actor)) continue;
+    if (p.for && e.actor !== p.for) continue;
     p.grabs.push({ actor: e.actor, amount: p.shares[p.grabs.length], seq: e.seq, eventId: e.id });
   }
   return out;
@@ -757,6 +768,8 @@ function grabBlocker(a, chat, p, actor) {
   if (!p) return "红包不存在";
   if (p.grabs.some((g) => g.actor === actor)) return "已经领过了";
   if (p.grabs.length >= p.shares.length) return "红包已被领完";
+  if (p.expired) return "红包已过期（超过 24 小时）";
+  if (p.for && p.for !== actor) return "这是专属红包，只有指定的人能领";
   if (p.to) {
     if (p.to !== actor) return "这个红包不是发给你的";
   } else if (p.group) {
@@ -766,17 +779,19 @@ function grabBlocker(a, chat, p, actor) {
   }
   return null;
 }
-function userSendRedPacket(a, ctx2, opId, where, amountText, count3, mode, note) {
+function userSendRedPacket(a, ctx2, opId, where, amountText, count3, mode, note, forId) {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
   const cents = parseAmount(amountText);
   if (cents === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
-  const n = where.group ? Math.floor(count3) : 1;
+  const exclusive = !!where.group && mode === "exclusive";
+  const n = where.group && !exclusive ? Math.floor(count3) : 1;
   if (!(n >= 1 && n <= MAX_PACKET_COUNT)) return { ok: false, reason: `红包个数要在 1–${MAX_PACKET_COUNT} 之间` };
   if (cents < n) return { ok: false, reason: "每个红包至少 0.01" };
-  if (cents > 2e4 * n && !where.group) return { ok: false, reason: "单个红包最多 200.00" };
+  if (cents > 2e4 * n && (!where.group || exclusive)) return { ok: false, reason: "单个红包最多 200.00" };
   if (where.group) {
     const g = groupStates(a, ctx2.chat).get(where.group);
     if (!g || !g.userIn) return { ok: false, reason: "你不在这个群里" };
+    if (exclusive && (!forId || !g.members.includes(forId))) return { ok: false, reason: "专属红包要选一个群成员" };
   } else {
     const c = a.contacts[where.dm ?? ""];
     if (!c || c.blocked) return { ok: false, reason: "对方不是可聊天的联系人" };
@@ -784,12 +799,13 @@ function userSendRedPacket(a, ctx2, opId, where, amountText, count3, mode, note)
   const w = walletState(a, ctx2.chat);
   if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
   if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
-  const shares = splitPacket(cents, n, where.group ? mode : "normal");
+  const split2 = where.group && mode === "lucky" ? "lucky" : "normal";
+  const shares = splitPacket(cents, n, split2);
   const e = pushEvent(a, ctx2, {
     type: "redpacket.send",
     origin: "user",
     actor: "user",
-    payload: { packet: newId("rp"), ...where.group ? { group: where.group } : { to: where.dm }, amount: cents, count: n, mode: where.group ? mode : "normal", note: note.trim().slice(0, 30) || "恭喜发财，大吉大利", shares },
+    payload: { packet: newId("rp"), ...where.group ? { group: where.group } : { to: where.dm }, amount: cents, count: n, mode: exclusive ? "exclusive" : split2, ...exclusive ? { for: forId } : {}, note: note.trim().slice(0, 30) || "恭喜发财，大吉大利", shares },
     opId
   });
   const conv = where.group ? ensureGroupConv(a, where.group) : ensureDmConv(a, where.dm);
@@ -856,21 +872,27 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
       const gid = resolveGroup(p.group);
       if (fromStory && sameStoryMoney(a, ctx2.chat, { type: "redpacket.send", actor: pid, to: gid ?? "user", amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这个红包已经记过了" };
       let count3 = 1;
+      let forId;
       if (gid) {
         const g = groupStates(a, ctx2.chat).get(gid);
         if (!g || !g.userIn || !g.members.includes(pid)) return { outcome: "rejected", reason: "不在这个群里" };
-        count3 = Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
+        if (p.for !== void 0 && p.for !== null && String(p.for).trim()) {
+          const f = p.for === "user" ? "user" : resolvePerson(String(p.for));
+          if (!f || f === "failed" || f === pid || (f === "user" ? !g.userIn : !g.members.includes(f))) return { outcome: "rejected", reason: "专属红包要给群里的人" };
+          forId = f;
+        }
+        count3 = forId ? 1 : Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
       } else {
         const c = a.contacts[pid];
         if (!c || c.blocked) return { outcome: "rejected", reason: "不是可聊天的联系人" };
       }
       if (cents < count3) return { outcome: "rejected", reason: "金额太小" };
-      const mode = gid && p.mode === "lucky" ? "lucky" : "normal";
+      const mode = gid && !forId && p.mode === "lucky" ? "lucky" : "normal";
       const e = pushEvent(a, ctx2, {
         type: "redpacket.send",
         origin,
         actor: pid,
-        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count3, mode, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count3, mode) }
+        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count3, mode: forId ? "exclusive" : mode, ...forId ? { for: forId } : {}, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count3, mode) }
       });
       (gid ? ensureGroupConv(a, gid) : ensureDmConv(a, pid)).hidden = false;
       counters.addMessage();
@@ -991,6 +1013,8 @@ function transferStates(a, chat) {
     const t = out.get(id);
     if (!t || t.status !== "pending") continue;
     t.status = e.type === "transfer.accept" ? "accepted" : "returned";
+    t.doneEventId = e.id;
+    if (e.type === "transfer.return" && e.payload.auto) t.auto = true;
   }
   return out;
 }
@@ -1029,12 +1053,14 @@ function walletState(a, chat) {
       const taken = p.grabs.filter((g) => g.actor !== "user").reduce((n, g) => n + g.amount, 0);
       const mineBack = p.grabs.filter((g) => g.actor === "user").reduce((n, g) => n + g.amount, 0);
       const left2 = p.total - taken - mineBack;
-      const where = p.to ? `给 ${name(p.to)}` : "群红包";
+      const where = p.to ? `给 ${name(p.to)}` : p.for ? `群里给 ${name(p.for)} 的专属红包` : "群红包";
       if (taken) {
         w.balance -= taken;
-        w.ledger.push({ seq: p.seq, label: `发红包（${where}，已领 ${p.grabs.length}/${p.count}）`, delta: -taken, status: "done" });
+        w.ledger.push({ seq: p.seq, label: `发红包（${where}，已领 ${p.grabs.length}/${p.count}${p.expired ? `，${formatMoney(p.refunded ?? left2, w.currency)} 过期退回` : ""}）`, delta: -taken, status: "done" });
+      } else if (p.expired) {
+        w.ledger.push({ seq: p.seq, label: `发红包（${where}，没人领，24 小时后已全部退回）`, delta: 0, status: "done" });
       }
-      if (left2) {
+      if (left2 && !p.expired) {
         w.frozen += left2;
         w.ledger.push({ seq: p.seq, label: `发红包（${where}，未领完）`, delta: -left2, status: "frozen" });
       }
@@ -2698,6 +2724,49 @@ function weatherLine(a, chat, t = storyNow(a, chat), city) {
   return `${c ? `${c}，` : ""}今天${condText(today2)} ${today2.lo}~${today2.hi}°（此刻${condAt(today2, hour)} ${tempAt(today2.lo, today2.hi, hour)}°），明天${condText(tomorrow)} ${tomorrow.lo}~${tomorrow.hi}°`;
 }
 
+// src/core/money-extra.ts
+var MONEY_DAY = 1440;
+function overdue(sentAt, now2) {
+  return sentAt !== void 0 && Number.isFinite(sentAt) && now2 - sentAt >= MONEY_DAY;
+}
+var EAGER = { chatty: 0.95, sticker: 0.9, organizer: 0.75, normal: 0.75, long: 0.6, lurker: 0.6, rare: 0.35 };
+var SPEED = { chatty: [2, 8], sticker: [2, 10], organizer: [5, 20], normal: [4, 18], long: [8, 30], lurker: [5, 40], rare: [20, 60] };
+function grabPlan(members, p, rnd = Math.random) {
+  const left2 = p.count - p.taken;
+  if (left2 <= 0) return [];
+  const can = members.filter((m) => m.id !== "user" && m.id !== p.from && !m.away && !p.grabbed.includes(m.id));
+  if (p.for) {
+    const m = can.find((x) => x.id === p.for);
+    if (!m) return [];
+    const [lo, hi] = SPEED[m.voice ?? "normal"];
+    return [{ actor: m.id, delaySec: Math.round(lo + rnd() * (hi - lo)) }];
+  }
+  const out = [];
+  for (const m of can) {
+    const v = m.voice ?? "normal";
+    if (rnd() >= EAGER[v]) continue;
+    const [lo, hi] = SPEED[v];
+    out.push({ actor: m.id, delaySec: Math.round(lo + rnd() * (hi - lo)) });
+  }
+  out.sort((x, y) => x.delaySec - y.delaySec);
+  for (let i = 1; i < out.length; i++) if (out[i].delaySec <= out[i - 1].delaySec) out[i].delaySec = out[i - 1].delaySec + 1;
+  return out.slice(0, left2);
+}
+function luckiest(grabs, finished, lucky, count3) {
+  if (!finished || !lucky || count3 <= 1 || !grabs.length) return void 0;
+  return grabs.reduce((x, y) => y.amount > x.amount ? y : x, grabs[0]);
+}
+function packetDoneText(count3, inGroup, bestName) {
+  if (!inGroup || count3 <= 1) return "你的红包已被领完";
+  return `你发的 ${count3} 个红包已被领完${bestName ? `，${bestName}是手气最佳` : ""}`;
+}
+function refundText(mine, left2, fromName) {
+  return mine ? `红包超过 24 小时没领完，剩下的 ${left2} 已退回零钱` : `${fromName}的红包超过 24 小时没领，已退回给${fromName}`;
+}
+function transferBackText(mine, amount, otherName) {
+  return mine ? `${otherName}超过 24 小时没收款，${amount} 已退回零钱` : `${otherName}转给你的 ${amount} 超过 24 小时没收，已退回给${otherName}`;
+}
+
 // src/core/views.ts
 function strangerTitle(a, chat, personId) {
   return strangerNumber(a, chat, personId) || a.people[personId]?.name || "陌生人";
@@ -2750,6 +2819,26 @@ function convMessages(a, chat, convId, shared) {
       if (!inConv || e.actor !== "user" && p.from !== "user") continue;
       const text = e.actor === "user" ? p.from === "user" ? "你领取了自己发的红包" : `你领取了${name(p.from)}的红包` : `${name(e.actor)}领取了你的红包`;
       out.push({ eventId: e.id, seq: e.seq, mine: false, actor: e.actor, status: e.status, kind: "system", text });
+      const finished = p.grabs.length >= p.shares.length && p.grabs.at(-1)?.eventId === e.id;
+      if (finished && p.from === "user" && (p.group || p.count > 1)) {
+        const best = luckiest(p.grabs, true, p.mode === "lucky", p.count);
+        out.push({ eventId: `${e.id}:done`, seq: e.seq, mine: false, actor: "system", status: e.status, kind: "system", text: packetDoneText(p.count, !!p.group, best ? name(best.actor) : void 0) });
+      }
+      continue;
+    }
+    if (e.type === "redpacket.refund") {
+      const p = packets.get(String(e.payload.packet));
+      if (!p || p.refundEventId !== e.id) continue;
+      const inConv = conv.kind === "dm" ? !p.group && (p.from === key || p.to === key) : p.group === key;
+      if (!inConv || p.from !== "user" && (p.group || p.grabs.some((g) => g.actor === "user"))) continue;
+      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: "system", status: e.status, kind: "system", text: refundText(p.from === "user", formatMoney(p.refunded ?? 0), name(p.from)) });
+      continue;
+    }
+    if (e.type === "transfer.return" && e.payload.auto) {
+      const t = transfers.get(String(e.payload.transfer));
+      if (!t || t.doneEventId !== e.id || conv.kind !== "dm" || t.from !== key && t.to !== key) continue;
+      const mine = t.from === "user";
+      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: "system", status: e.status, kind: "system", text: transferBackText(mine, formatMoney(t.amount), name(mine ? t.to : t.from)) });
       continue;
     }
     if (conv.kind === "dm") {
@@ -4058,7 +4147,9 @@ function describeEvent(a, e, opts = {}) {
     case "transfer.accept":
       return `${who(a, e.actor)} 收下了一笔转账`;
     case "transfer.return":
-      return `${who(a, e.actor)} 退还了一笔转账`;
+      return e.payload.auto ? `一笔转账超过 24 小时没收款，钱自动退回给了转账的人` : `${who(a, e.actor)} 退还了一笔转账`;
+    case "redpacket.refund":
+      return `${who(a, e.actor)} 的红包超过 24 小时没领完，剩下的钱自动退回`;
     case "moment.post":
       return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}${e.payload.visibility === "private" ? "（仅自己可见）" : ""}`;
     case "moment.comment":
@@ -4093,7 +4184,7 @@ function describeEvent(a, e, opts = {}) {
       return `${who(a, e.actor)} ${where}拍了拍${t === e.actor ? "自己" : who(a, t)}`;
     }
     case "redpacket.send": {
-      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === "lucky" ? "拼手气" : "普通"}红包（${Number(e.payload.count ?? 1)} 个）` : `给 ${who(a, String(e.payload.to))} 发了红包`;
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === "exclusive" && e.payload.for ? `给 ${who(a, String(e.payload.for))} 的专属红包` : `${e.payload.mode === "lucky" ? "拼手气" : "普通"}红包（${Number(e.payload.count ?? 1)} 个）`}` : `给 ${who(a, String(e.payload.to))} 发了红包`;
       return `${who(a, e.actor)} ${where}，共 ${formatMoney(Number(e.payload.amount))}「${String(e.payload.note ?? "")}」${unread}`;
     }
     case "redpacket.grab":
@@ -4167,7 +4258,7 @@ function buildInjection(a, chat, opts = {}) {
   const pending = [...transferStates(a, chat).values()].filter((t) => t.status === "pending" && !freshIds.has(t.eventId));
   history.push(...pending.map((t) => `- 仍待领取的转账：${who(a, t.from)} → ${who(a, t.to)} ${formatMoney(t.amount)}`));
   for (const p of redPacketStates(a, chat).values()) {
-    if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
+    if (p.grabs.length >= p.shares.length || p.expired || freshIds.has(p.eventId)) continue;
     history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ""}」` : `给 ${who(a, p.to ?? "")}`}（已领 ${p.grabs.length}/${p.count}）`);
   }
   for (const e of storyDeletes(a, chat).slice(-3)) if (!freshIds.has(e.id)) history.push(`- ${describeDelete(a, e, (id) => who(a, id))}`);
@@ -4337,7 +4428,7 @@ function buildUpdatePrompt(a, chat, input) {
   const pendingToNpc = [...transferStates(a, chat).values()].filter((t) => t.status === "pending" && t.from === "user");
   const pendingRequests = friendRequests(a, chat).filter((r) => r.status === "pending" && r.from === "user");
   const wallet = walletState(a, chat);
-  const openPackets = [...redPacketStates(a, chat).values()].filter((p) => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
+  const openPackets = [...redPacketStates(a, chat).values()].filter((p) => p.grabs.length < p.shares.length && !p.expired && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
   const task = input.mode === "reply" && input.extractOnly ? `任务：只做提取——阅读本轮玩家输入和正文回复，把其中明确发生的手机动作（发消息、发朋友圈和评论、广场发帖、转账、打电话、加好友、约时间、时间地点变化等）记下来，全部用 origin "extracted"。不要让任何人物主动做事，正文里没写的一律不提。${input.parsedChat ? "正文里用固定格式写的线上聊天，程序已经记进手机，不要再提取一遍。" : ""}没有就返回空数组。` : input.mode === "reply" ? `任务：阅读本轮玩家输入和正文回复，提取其中明确发生的手机动作，并判断是否有人物会合理地主动发来消息、在群里说话、发朋友圈或互动。${input.parsedChat ? "正文里用固定格式写的线上聊天，程序已经记进手机（见上面的私聊记录），不要再提取一遍。" : ""}${unanswered.length ? `另外，{{user}} 之前在手机上发给 ${unanswered.join("、")} 的消息还没有得到回应，请按这段剧情之后的时间和各自的状态，判断他们会不会回、回什么。` : ""}` : input.mode === "refresh" ? `任务：玩家点击了刷新（范围：${input.scopePersonId ? `与 ${displayName(a, input.scopePersonId)} 的私聊` : input.scopeGroupId ? `群「${groupNames.get(input.scopeGroupId) ?? ""}」` : input.scopeMoments ? "朋友圈" : "全部会话"}）。判断此刻是否有人物会合理地发来新内容。刷新不代表时间推进，人物也不知道玩家点了刷新。没有就返回空数组。` : input.scopeGroupId ? `任务：{{user}} 刚在群「${groupNames.get(input.scopeGroupId) ?? ""}」里发了消息。判断群成员此刻是否会接话、谁会接、说什么（可以没人回，也可以成员之间互相聊）。` : input.scopeMoments ? "任务：{{user}} 刚在朋友圈发了动态或评论。判断哪些能看到的联系人会合理地点赞或评论（可以没人回应）。" : input.mailArrived && input.scopePersonId ? `任务：{{user}} 写给 ${displayName(a, input.scopePersonId)} 的${input.mailArrived.style === "email" ? "邮件" : "信"}刚刚送到了。TA 什么时候看、看完怎么回，都按 TA 的性格、作息和两人的关系来：可以回一封（mail.send，style 用 "${input.mailArrived.style}"，${input.mailArrived.style === "letter" ? "写 days 表示回信路上要几天，" : ""}replyTo 填 "${input.mailArrived.id}"，content.text 写正文，subject 可选），也可以只发条消息说收到了，或者暂时不回。回信要用 TA 写信时的口吻，比聊天正式、完整，但不要文绉绉地套模板。
 信的内容：
 ${input.mailArrived.text}` : input.callMissed && input.scopePersonId ? `任务：{{user}} 刚才给 ${displayName(a, input.scopePersonId)} 打电话，TA 没接到。${input.callMissed}
@@ -4372,7 +4463,7 @@ ${pendingRequests.map((r) => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ?
   if (openPackets.length)
     sections.push(
       `【还没领完的红包】
-${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
+${openPackets.map((p) => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ""}」` : `发给 ${who(a, p.to ?? "")}`}｜${p.note}${p.for ? `｜专属红包，只有 ${who(a, p.for)} 能领` : ""}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map((g) => who(a, g.actor)).join("、")}）` : ""}`).join("\n")}`
     );
   const gifts = shopState(a, chat).orders.filter((o) => o.to !== "user" && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);
   const mailLines = mailState(a, chat);
@@ -13689,7 +13780,8 @@ var HELP = [
     "右上角 ⋯ → 查找聊天记录、导出聊天记录（存成能读的 .txt）、回复方式（自动 / 手动 / 跟正文一起）。",
     "建群：消息右上角 ＋ → 发起群聊，上面有按这个世界建议的群（班级群、宿舍群、球队、部门群……），点一个就填好群名、勾上像这个群的人。群聊信息里能“从这个群拉个小群”（老师、上司默认不勾）。",
     "群像真的群：设置 → 消息里打开后，群里有人话多、有人潜水，管事的人会发通知、接龙、投票；群聊信息里能改每个人在群里的样子。群里的“接龙：……”“投票：……”会显示成卡片，点一下就能接上、投票。",
-    "群功能：群聊信息里能发群公告（群主才能改）、设置你在本群的昵称、开消息免打扰（不弹横幅、不算未读，有人 @ 你照样提醒）；在群里打“@”会弹出群成员让你选。群里醒着的人都在上课上班时，会等有人下课再回。"
+    "群功能：群聊信息里能发群公告（群主才能改）、设置你在本群的昵称、开消息免打扰（不弹横幅、不算未读，有人 @ 你照样提醒）；在群里打“@”会弹出群成员让你选。群里醒着的人都在上课上班时，会等有人下课再回。",
+    "红包和转账：群里能发拼手气、普通、专属红包（专属的只有你选的那个人能领）；群里醒着的人会自己来抢，领完了会告诉你谁是手气最佳。红包没领完、转账没收款，过了 24 小时（剧情时间）自动退回，零钱里的冻结也跟着解开。"
   ]],
   ["人物资料", [
     "点聊天顶上的名字进资料。",
@@ -18623,7 +18715,7 @@ function convView(ref) {
       const s = app.state;
       const cur2 = walletState(s, app.chat()).currency;
       const t = m.transfer;
-      const line = m.status === "needs_info" ? "待你确认" : !t ? "" : t.status === "pending" ? m.text || (m.mine ? "你发起了一笔转账" : "请收款") : t.status === "accepted" ? m.mine ? "已被接收" : "已收款" : m.mine ? "已被退还" : "已退还";
+      const line = m.status === "needs_info" ? "待你确认" : !t ? "" : t.status === "pending" ? m.text || (m.mine ? "你发起了一笔转账" : "请收款") : t.status === "accepted" ? m.mine ? "已被接收" : "已收款" : t.auto ? "超过 24 小时，已退回" : m.mine ? "已被退还" : "已退还";
       const done = t && t.status !== "pending";
       const card3 = h(
         "button",
@@ -18649,12 +18741,12 @@ function convView(ref) {
       const p = m.packet;
       const mineGrab = p?.grabs.find((g) => g.actor === "user");
       const finished = !!p && p.grabs.length >= p.shares.length;
-      const status = mineGrab ? "已领取" : finished ? p.to ? "已被领取" : "已被领完" : "";
+      const status = mineGrab ? "已领取" : finished ? p.to || p.for ? "已被领取" : "已被领完" : p?.expired ? "已过期" : "";
       return h(
         "button",
         { class: `sp-packet${status ? " sp-done" : ""}`, "aria-label": `红包：${m.text}${status ? `，${status}` : ""}`, onclick: () => p && openPacket(p.id) },
         h("div", { class: "sp-packet-top" }, h("span", { class: "sp-packet-ic" }, icon("redpacket", 22)), h("div", { class: "sp-packet-txt" }, h("div", { class: "sp-packet-note" }, m.text || "恭喜发财，大吉大利"), status ? h("div", { class: "sp-packet-st" }, status) : null)),
-        h("div", { class: "sp-packet-foot" }, p?.mode === "lucky" ? "拼手气红包" : "红包", m.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的红包，手机里也记上了；不对的话长按删除，选“当没发生过”" }, "正文里") : null)
+        h("div", { class: "sp-packet-foot" }, p?.mode === "lucky" ? "拼手气红包" : p?.for ? `专属红包 · 给${p.for === "user" ? "你" : displayName(app.state, p.for)}` : "红包", m.fromStory ? h("span", { class: "sp-story-tag", title: "正文里写到的红包，手机里也记上了；不对的话长按删除，选“当没发生过”" }, "正文里") : null)
       );
     };
     const stickerEl = (m) => {
@@ -19150,7 +19242,7 @@ function convView(ref) {
       const p = s ? redPacketStates(s, app.chat()).get(packetId) : void 0;
       if (!s || !p) return;
       const blocked = grabBlocker(s, app.chat(), p, "user");
-      if (p.from === "user" && p.to) return pane.push(redPacketDetailView(packetId));
+      if (p.from === "user" && (p.to || p.for)) return pane.push(redPacketDetailView(packetId));
       if (blocked) return pane.push(redPacketDetailView(packetId));
       openEnvelope(phone, pane, s, p.from, p.note, async () => {
         const r = await app.grabRedPacket(packetId);
@@ -19585,25 +19677,39 @@ function redPacketComposeView(where) {
     const isGroup = !!where.group;
     const g = s && where.group ? groupStates(s, app.chat()).get(where.group) : void 0;
     let mode = "lucky";
+    let forId = null;
     const amount = h("input", { class: "sp-rp-input", inputmode: "decimal", placeholder: "0.00", "aria-label": "金额" });
     const count3 = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
     const noteInput = h("input", { class: "sp-rp-note", placeholder: "恭喜发财，大吉大利", maxlength: 30 });
     const total = h("div", { class: "sp-rp-total" });
     const modeLabel = h("span", { class: "sp-rp-label" });
     const modeBtn = h("button", { class: "sp-link sp-rp-mode" });
+    const forBtn = h("button", { class: "sp-link sp-rp-mode sp-rp-for" });
+    const countRow = h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count3, h("span", { class: "sp-rp-unit" }, "个"));
     const opId = newId("op");
     const cur2 = w?.currency ?? "¥";
     const calc = () => {
       const a = Number(amount.value) || 0;
-      const n = isGroup ? Math.max(1, Math.floor(Number(count3.value) || 1)) : 1;
+      const n = isGroup && mode !== "exclusive" ? Math.max(1, Math.floor(Number(count3.value) || 1)) : 1;
       const sum = isGroup && mode === "normal" ? a * n : a;
       total.textContent = `${cur2}${sum.toFixed(2)}`;
-      modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : "单个金额" : "金额";
-      modeBtn.textContent = mode === "lucky" ? "当前为拼手气红包，改为普通红包" : "当前为普通红包，改为拼手气红包";
+      modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : mode === "exclusive" ? "金额" : "单个金额" : "金额";
+      modeBtn.textContent = mode === "lucky" ? "当前为拼手气红包，改为普通红包" : mode === "normal" ? "当前为普通红包，改为拼手气红包" : "改回拼手气红包";
+      forBtn.textContent = mode === "exclusive" && forId && s ? `专属红包：给 ${displayName(s, forId)}（点这里换人）` : "发专属红包（只有一个人能领）";
+      countRow.style.display = mode === "exclusive" ? "none" : "";
       return { sum, n };
     };
     modeBtn.addEventListener("click", () => {
       mode = mode === "lucky" ? "normal" : "lucky";
+      forId = null;
+      calc();
+    });
+    forBtn.addEventListener("click", async () => {
+      if (!s || !g) return;
+      const v = await pickPerson(phone, "专属红包发给谁？", g.members.filter((id) => id !== "user").map((id) => ({ id, name: displayName(s, id) })));
+      if (!v) return;
+      forId = v;
+      mode = "exclusive";
       calc();
     });
     amount.addEventListener("input", calc);
@@ -19615,7 +19721,8 @@ function redPacketComposeView(where) {
       if (!(sum > 0)) return phone.toast("请填写金额");
       if (!await ask(`从零钱支付 ${cur2}${sum.toFixed(2)}？`)) return;
       submit.disabled = true;
-      const r = await app.sendRedPacket(where, sum.toFixed(2), n, mode, noteInput.value, opId);
+      if (mode === "exclusive" && !forId) return phone.toast("先选专属红包发给谁");
+      const r = await app.sendRedPacket(where, sum.toFixed(2), n, mode, noteInput.value, opId, forId ?? void 0);
       submit.disabled = false;
       if (!r.ok) return phone.toast(r.reason);
       back();
@@ -19628,14 +19735,15 @@ function redPacketComposeView(where) {
         "div",
         { class: "sp-app-body sp-form" },
         !w?.initialized ? h("p", { class: "sp-hint" }, "还没有设置零钱余额，先去“我 → 钱包”设置。") : null,
-        isGroup ? h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count3, h("span", { class: "sp-rp-unit" }, "个")) : null,
+        isGroup ? countRow : null,
         h("label", { class: "sp-rp-row" }, modeLabel, h("span", { class: "sp-rp-unit" }, cur2), amount),
         isGroup ? modeBtn : null,
+        isGroup ? forBtn : null,
         h("label", { class: "sp-rp-row" }, noteInput),
         total,
         submit,
         w?.initialized ? h("p", { class: "sp-hint sp-center" }, `零钱可用 ${formatMoney(w.available, cur2)}`) : null,
-        h("p", { class: "sp-hint sp-center" }, "未被领取的部分在零钱里显示为“冻结”。")
+        h("p", { class: "sp-hint sp-center" }, "未被领取的部分在零钱里显示为“冻结”，超过 24 小时（剧情时间）没领完会退回零钱。")
       )
     );
     requestAnimationFrame(() => amount.focus());
@@ -19654,16 +19762,17 @@ function redPacketDetailView(packetId) {
       const cur2 = walletState(s, app.chat()).currency;
       const mine = p.grabs.find((g) => g.actor === "user");
       const finished = p.grabs.length >= p.shares.length;
-      const best = finished && p.mode === "lucky" && p.count > 1 ? p.grabs.reduce((x, y) => y.amount > x.amount ? y : x, p.grabs[0]) : void 0;
+      const best = luckiest(p.grabs, finished, p.mode === "lucky", p.count);
       const got = p.grabs.reduce((n, g) => n + g.amount, 0);
       body.replaceChildren(
         ...nn(
           h("div", { class: "sp-rp-head" }),
-          h("div", { class: "sp-rp-from" }, pav(s, p.from, 44), h("div", { class: "sp-rp-from-name" }, `${displayName(s, p.from)}发出的红包`), p.mode === "lucky" && p.count > 1 ? h("span", { class: "sp-rp-tag" }, "拼") : null),
+          h("div", { class: "sp-rp-from" }, pav(s, p.from, 44), h("div", { class: "sp-rp-from-name" }, `${displayName(s, p.from)}发出的红包`), p.mode === "lucky" && p.count > 1 ? h("span", { class: "sp-rp-tag" }, "拼") : p.for ? h("span", { class: "sp-rp-tag" }, "专属") : null),
+          p.for ? h("div", { class: "sp-rp-sub" }, `专属红包，只有${p.for === "user" ? "你" : ` ${displayName(s, p.for)} `}能领`) : null,
           h("div", { class: "sp-rp-note2" }, p.note),
           mine ? h("div", { class: "sp-rp-big" }, formatMoney(mine.amount, cur2)) : null,
           mine ? h("div", { class: "sp-rp-sub" }, "已存入零钱") : !finished && p.from !== "user" ? null : null,
-          h("div", { class: "sp-rp-summary" }, `${p.count} 个红包共 ${formatMoney(p.total, cur2)}，${finished ? "已全部领完" : `已领取 ${p.grabs.length}/${p.count} 个，共 ${formatMoney(got, cur2)}`}`),
+          h("div", { class: "sp-rp-summary" }, `${p.count} 个红包共 ${formatMoney(p.total, cur2)}，${finished ? "已全部领完" : `已领取 ${p.grabs.length}/${p.count} 个，共 ${formatMoney(got, cur2)}`}${p.expired ? `；超过 24 小时没领完，${formatMoney(p.refunded ?? 0, cur2)} 已退回${p.from === "user" ? "你的零钱" : `给${displayName(s, p.from)}`}` : ""}`),
           p.grabs.length ? h(
             "ul",
             { class: "sp-list sp-rounded" },
@@ -20150,13 +20259,14 @@ function transferDetailView(transferId) {
       const cur2 = walletState(s, app.chat()).currency;
       const incoming = t.to === "user";
       const other = displayName(s, incoming ? t.from : t.to);
-      const state = t.status === "pending" ? incoming ? "待你收款" : `待${other}收款` : t.status === "accepted" ? incoming ? "你已收款" : `${other}已收款` : incoming ? "已退还" : `${other}已退还`;
+      const state = t.status === "pending" ? incoming ? "待你收款" : `待${other}收款` : t.status === "accepted" ? incoming ? "你已收款" : `${other}已收款` : t.auto ? "超过 24 小时没收款，已退回" : incoming ? "已退还" : `${other}已退还`;
       body.replaceChildren(
         ...nn(
           h("div", { class: `sp-tf-state-ic${t.status === "accepted" ? " sp-ok" : t.status === "returned" ? " sp-back" : ""}` }),
           h("div", { class: "sp-tf-state" }, state),
           h("div", { class: "sp-tf-big" }, formatMoney(t.amount, cur2)),
           t.note ? h("div", { class: "sp-tf-note2" }, t.note) : null,
+          incoming && t.status === "pending" ? h("div", { class: "sp-hint sp-center" }, "超过 24 小时（剧情时间）没收款，会自动退回给对方。") : null,
           incoming && t.status === "pending" ? h(
             "div",
             { class: "sp-tf-actions" },
@@ -20164,7 +20274,7 @@ function transferDetailView(transferId) {
             h("button", { class: "sp-link", onclick: async () => await ask(`把 ${formatMoney(t.amount, cur2)} 退还给${other}？`) && (phone.toast((await app.respondTransfer(t.id, "return")).ok ? "已退还" : "退还失败"), render()) }, "退还")
           ) : null,
           t.status === "accepted" && incoming ? h("div", { class: "sp-hint sp-center" }, "已存入零钱") : null,
-          !incoming && t.status === "pending" ? h("div", { class: "sp-hint sp-center" }, "对方收款前，这笔钱在零钱里冻结；对方退还后自动解冻。") : null
+          !incoming && t.status === "pending" ? h("div", { class: "sp-hint sp-center" }, "对方收款前，这笔钱在零钱里冻结；对方退还或超过 24 小时（剧情时间）没收款，自动退回零钱。") : null
         )
       );
     };
@@ -25897,6 +26007,103 @@ var rhythmMethods = {
   }
 };
 
+// src/core/money-due.ts
+function dueMoney(a, chat, realNow) {
+  const tl = realNow === void 0 ? timeline(a, chat) : timeline(a, chat, realNow);
+  const now2 = tl.now.minutes;
+  const packets = [];
+  for (const p of redPacketStates(a, chat).values()) {
+    if (p.expired) continue;
+    const left2 = p.total - p.grabs.reduce((n, g) => n + g.amount, 0);
+    if (left2 <= 0 || p.grabs.length >= p.shares.length) continue;
+    if (overdue(tl.at.get(p.eventId), now2)) packets.push({ id: p.id, from: p.from, left: left2 });
+  }
+  const transfers = [];
+  for (const t of transferStates(a, chat).values()) {
+    if (t.status !== "pending") continue;
+    const e = a.events.find((x) => x.id === t.eventId);
+    if (!e || e.status !== "committed") continue;
+    if (overdue(tl.at.get(t.eventId), now2)) transfers.push({ id: t.id, from: t.from, to: t.to, amount: t.amount });
+  }
+  return { packets, transfers };
+}
+function expireMoney(a, ctx2, realNow) {
+  const due = dueMoney(a, ctx2.chat, realNow);
+  const out = [];
+  for (const p of due.packets) out.push(pushEvent(a, ctx2, { type: "redpacket.refund", origin: "system", actor: p.from, payload: { packet: p.id, amount: p.left, auto: true } }));
+  for (const t of due.transfers) out.push(pushEvent(a, ctx2, { type: "transfer.return", origin: "system", actor: t.to, payload: { transfer: t.id, auto: true } }));
+  return out;
+}
+function groupGrabPlan(a, chat, packetId, rnd = Math.random) {
+  const p = redPacketStates(a, chat).get(packetId);
+  if (!p || !p.group || p.expired) return [];
+  const g = groupStates(a, chat).get(p.group);
+  if (!g) return [];
+  const life = archiveGroupLife(a, chat, p.group);
+  const tl = timeline(a, chat);
+  const now2 = tl.now.source === "real" ? null : tl.now.minutes;
+  const mod = now2 === null ? 0 : (now2 % 1440 + 1440) % 1440;
+  const members = g.members.filter((id) => id !== "user" && a.people[id] && !a.people[id].status).map((id) => ({
+    id,
+    ...life?.voices.get(id) ? { voice: life.voices.get(id) } : {},
+    away: now2 !== null && (asleepFor(a.people[id].online, mod) > 0 || !!busyNow2(a, chat, id, now2))
+  }));
+  return grabPlan(members, { count: p.count, taken: p.grabs.length, from: p.from, grabbed: p.grabs.map((x) => x.actor), ...p.for ? { for: p.for } : {} }, rnd);
+}
+function npcGrab(a, ctx2, packetId, actor) {
+  const p = redPacketStates(a, ctx2.chat).get(packetId);
+  if (!p || p.expired || p.grabs.length >= p.shares.length || p.grabs.some((x) => x.actor === actor)) return null;
+  if (p.for && p.for !== actor) return null;
+  const g = p.group ? groupStates(a, ctx2.chat).get(p.group) : void 0;
+  if (!g || !g.members.includes(actor)) return null;
+  return pushEvent(a, ctx2, { type: "redpacket.grab", origin: "system", actor, payload: { packet: p.id, auto: true } });
+}
+
+// src/app/money.ts
+var moneyMethods = {
+  /** 发出去超过 24 小时（剧情时间）还没领完的红包、没收款的转账：退回去。没有到期的什么都不做（不保存） */
+  async sweepMoney() {
+    const s = this.state;
+    if (!s || this.moneySweeping) return 0;
+    const due = dueMoney(s, chatView());
+    if (!due.packets.length && !due.transfers.length) return 0;
+    this.moneySweeping = true;
+    try {
+      let n = 0;
+      await this.op((d, c) => {
+        n = expireMoney(d, c).length;
+        return n ? { ok: true, eventId: "money", duplicate: false } : { ok: true, eventId: "money", duplicate: true };
+      });
+      return n;
+    } finally {
+      this.moneySweeping = false;
+    }
+  },
+  /**
+   * 群红包发出来以后，群里醒着的人隔几秒一个个来抢（程序做，不调用模型）。
+   * 飞行模式不抢；换了聊天、红包被领完、被模型领过的，到点了就跳过。
+   */
+  scheduleGrabs(packetId) {
+    const s = this.state;
+    if (!s || this.settings.airplane) return;
+    const key = chatKey();
+    for (const g of groupGrabPlan(s, chatView(), packetId)) {
+      setTimeout(() => {
+        if (chatKey() !== key || this.settings.airplane || !this.state) return;
+        void this.op((d, c) => npcGrab(d, c, packetId, g.actor) ? { ok: true, eventId: "grab", duplicate: false } : { ok: true, eventId: "grab", duplicate: true });
+      }, g.delaySec * 1e3);
+    }
+  },
+  /** 一次更新里人物在群里发了红包：群里其他人也来抢 */
+  grabsAfterUpdate(results) {
+    const s = this.state;
+    if (!s) return;
+    const sent = results.filter((r) => r.outcome === "committed" && r.type === "redpacket.send" && r.eventId).map((r) => r.eventId);
+    if (!sent.length) return;
+    for (const p of redPacketStates(s, chatView()).values()) if (p.group && sent.includes(p.eventId)) this.scheduleGrabs(p.id);
+  }
+};
+
 // src/app/memo.ts
 var lastCheck = 0;
 var memoMethods = {
@@ -26019,6 +26226,8 @@ var PhoneApp = class _PhoneApp {
   /** 回复失败的会话：会话键 → 原因（聊天里显示红色感叹号） */
   replyFail = /* @__PURE__ */ new Map();
   laterRunning = false;
+  /** 正在退回到期的红包转账（4.4） */
+  moneySweeping = false;
   memoRunning = /* @__PURE__ */ new Set();
   /** 你音乐里的歌（存在浏览器里；人物分享 / 收藏歌时按 ID 找） */
   shareCat = {};
@@ -26266,6 +26475,7 @@ ${reply}`;
     return res.status === "failed" ? res.error : res.status === "empty" ? "这段正文里没找到手机上的动作" : null;
   }
   report(res, label) {
+    if (res.status === "done") this.grabsAfterUpdate(res.results);
     if (res.status === "failed") this.setStatus({ kind: "error", text: `${label}失败：${res.error}` });
     else if (res.status === "stale") this.setStatus({ kind: "info", text: `${label}结果已过期，已丢弃` });
     else if (res.status === "empty") this.setStatus(label === "刷新" ? { kind: "info", text: "暂无新内容" } : { kind: "idle" });
@@ -26812,9 +27022,13 @@ ${lore}`);
     if (r.ok && !r.duplicate && target !== "user") this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
     return r;
   }
-  async sendRedPacket(where, amount, count3, mode, note, opId) {
-    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count3, mode, note));
-    if (r.ok && !r.duplicate) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
+  async sendRedPacket(where, amount, count3, mode, note, opId, forId) {
+    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count3, mode, note, forId));
+    if (r.ok && !r.duplicate) {
+      const p = where.group && this.state ? [...redPacketStates(this.state, chatView()).values()].find((x) => x.eventId === r.eventId) : void 0;
+      if (p) this.scheduleGrabs(p.id);
+      this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
+    }
     return r;
   }
   grabRedPacket(packetId) {
@@ -27116,7 +27330,7 @@ ${story || "（无）"}`);
     return Object.values(this.store?.state.people ?? {});
   }
 };
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods);
 
 // src/ui/notice-center.ts
 function collect(phone, s) {
@@ -27657,7 +27871,10 @@ function init() {
     const t = s ? storyNow(s, app.chat()) : null;
     phone.setTime(timeStr(parts(t ? t.minutes : realMinutes())));
   };
-  const clockTimer = setInterval(syncTime, 3e4);
+  const clockTimer = setInterval(() => {
+    syncTime();
+    void app.sweepMoney();
+  }, 3e4);
   app.onChange(() => {
     syncTime();
     phone.update();
@@ -27665,6 +27882,7 @@ function init() {
     checkReminders();
     if (app.state) setLoreNames(Object.values(app.state.people).map((p) => nameForms(p.name, p.aliases)));
     void app.checkLater();
+    void app.sweepMoney();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

@@ -333,7 +333,11 @@ function init(): void {
     const t = s ? storyNow(s as Archive, app.chat()) : null;
     phone.setTime(timeStr(parts(t ? t.minutes : realMinutes())));
   };
-  const clockTimer = setInterval(syncTime, 30_000);
+  const clockTimer = setInterval(() => {
+    syncTime();
+    // 没有剧情时间时按现实时间算 24 小时：隔一阵看一次有没有该退回的红包转账（4.4）
+    void app.sweepMoney();
+  }, 30_000);
   app.onChange(() => {
     syncTime();
     phone.update();
@@ -341,6 +345,7 @@ function init(): void {
     checkReminders();
     if (app.state) host.setLoreNames(Object.values(app.state.people).map(p => nameForms(p.name, p.aliases)));
     void app.checkLater();
+    void app.sweepMoney();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

@@ -527,14 +527,17 @@ export function transferDetailView(transferId: string) {
             ? incoming
               ? '你已收款'
               : `${other}已收款`
-            : incoming
-              ? '已退还'
-              : `${other}已退还`;
+            : t.auto
+              ? '超过 24 小时没收款，已退回'
+              : incoming
+                ? '已退还'
+                : `${other}已退还`;
       body.replaceChildren(
         ...nn(h('div', { class: `sp-tf-state-ic${t.status === 'accepted' ? ' sp-ok' : t.status === 'returned' ? ' sp-back' : ''}` }),
         h('div', { class: 'sp-tf-state' }, state),
         h('div', { class: 'sp-tf-big' }, formatMoney(t.amount, cur)),
         t.note ? h('div', { class: 'sp-tf-note2' }, t.note) : null,
+        incoming && t.status === 'pending' ? h('div', { class: 'sp-hint sp-center' }, '超过 24 小时（剧情时间）没收款，会自动退回给对方。') : null,
         incoming && t.status === 'pending'
           ? h(
               'div',
@@ -544,7 +547,7 @@ export function transferDetailView(transferId: string) {
             )
           : null,
         t.status === 'accepted' && incoming ? h('div', { class: 'sp-hint sp-center' }, '已存入零钱') : null,
-        !incoming && t.status === 'pending' ? h('div', { class: 'sp-hint sp-center' }, '对方收款前，这笔钱在零钱里冻结；对方退还后自动解冻。') : null),
+        !incoming && t.status === 'pending' ? h('div', { class: 'sp-hint sp-center' }, '对方收款前，这笔钱在零钱里冻结；对方退还或超过 24 小时（剧情时间）没收款，自动退回零钱。') : null),
       );
     };
     render();

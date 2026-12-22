@@ -27,7 +27,7 @@ import type { Archive, EventSource, Person } from './core/types.ts';
 import * as host from './host/st.ts';
 import type { Settings } from './settings.ts';
 import { allStickers } from './stickers.ts';
-import { userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
+import { redPacketStates, userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
 import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
 import { userEditPersona } from './core/persona.ts';
 import { dayIndex, parseStoryTime, parts, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
@@ -46,6 +46,7 @@ import { datingMethods, type DatingMethods } from './app/dating.ts';
 import { gamesMethods, type GamesMethods } from './app/games.ts';
 import { notesMethods, type NotesMethods } from './app/notes.ts';
 import { rhythmMethods, type RhythmMethods } from './app/rhythm.ts';
+import { moneyMethods, type MoneyMethods } from './app/money.ts';
 import { memoMethods } from './app/memo.ts';
 type MemoMethods = typeof memoMethods;
 
@@ -128,7 +129,7 @@ export type Status = { kind: 'idle' } | { kind: 'busy'; text: string } | { kind:
 
 // 各功能的方法拆在 src/app/ 里，这里合并回 PhoneApp
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods {}
+export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods {}
 
 export class PhoneApp {
   store: Store | null = null;
@@ -143,6 +144,8 @@ export class PhoneApp {
   /** 回复失败的会话：会话键 → 原因（聊天里显示红色感叹号） */
   replyFail = new Map<string, string>();
   laterRunning = false;
+  /** 正在退回到期的红包转账（4.4） */
+  moneySweeping = false;
   memoRunning = new Set<string>();
   /** 你音乐里的歌（存在浏览器里；人物分享 / 收藏歌时按 ID 找） */
   shareCat: ShareCatalog = {};
@@ -409,6 +412,7 @@ export class PhoneApp {
   }
 
   report(res: JobResult, label: string): void {
+    if (res.status === 'done') this.grabsAfterUpdate(res.results);
     if (res.status === 'failed') this.setStatus({ kind: 'error', text: `${label}失败：${res.error}` });
     else if (res.status === 'stale') this.setStatus({ kind: 'info', text: `${label}结果已过期，已丢弃` });
     // 后台自动检查没有新内容很正常，不弹提示；只有玩家点了刷新才告诉 TA
@@ -1010,9 +1014,14 @@ ${ONLINE_RULE_TEXT}
     return r;
   }
 
-  async sendRedPacket(where: { dm?: string; group?: string }, amount: string, count: number, mode: 'normal' | 'lucky', note: string, opId: string): Promise<OpResult> {
-    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count, mode, note));
-    if (r.ok && !r.duplicate ) this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+  async sendRedPacket(where: { dm?: string; group?: string }, amount: string, count: number, mode: 'normal' | 'lucky' | 'exclusive', note: string, opId: string, forId?: string): Promise<OpResult> {
+    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count, mode, note, forId));
+    if (r.ok && !r.duplicate) {
+      // 群红包：群里醒着的人一个个来抢（4.4）
+      const p = where.group && this.state ? [...redPacketStates(this.state, host.chatView()).values()].find(x => x.eventId === r.eventId) : undefined;
+      if (p) this.scheduleGrabs(p.id);
+      this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm! });
+    }
     return r;
   }
 
@@ -1390,4 +1399,4 @@ ${ONLINE_RULE_TEXT}
   }
 }
 
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods);
