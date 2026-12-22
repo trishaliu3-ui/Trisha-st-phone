@@ -1589,6 +1589,7 @@ function momentViewers(a, post, postedAt, now2) {
 }
 
 // src/core/square-live.ts
+var LOTTERY_DAY = 1440;
 var CN_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 var toNum = (s) => /^\d+$/.test(s) ? Number(s) : CN_NUM[s] ?? 0;
 function parseLottery(text, tags = []) {
@@ -1605,12 +1606,66 @@ function parseLottery(text, tags = []) {
   if (!hasTag && !/转|关注|评/.test(m[0])) return null;
   return { count: count3, prize: (m[2] ?? t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1] ?? "").trim() || "小礼物" };
 }
+function lotteryDue(postedAt, now2) {
+  return postedAt !== void 0 && Number.isFinite(postedAt) && now2 - postedAt >= LOTTERY_DAY;
+}
+function seedOf(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) h2 = Math.imul(h2 ^ s.charCodeAt(i), 16777619);
+  return h2 >>> 0;
+}
+function drawLottery(postId, author, entrants, count3) {
+  const pool = [...new Set(entrants)].filter((x) => x !== author);
+  let s = seedOf(postId) || 1;
+  const rnd = () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, Math.max(0, count3));
+}
 function lotteryResultText(names2, prize) {
   if (!names2.length) return `抽奖已结束：没有人转发，${prize}没送出去`;
   return `抽奖已开奖：恭喜 ${names2.map((n) => `@${n}`).join("、")} 获得${prize}`;
 }
 function isLive(text, tags = []) {
   return /^\s*(【(文字)?直播】|\[(文字)?直播\]|(文字)?直播[:：])/.test(text) || tags.some((t) => /直播$/.test(t) && t.length <= 20);
+}
+function liveThread(posts, rootId, max = 60) {
+  const root = posts.get(rootId);
+  if (!root) return [];
+  const out = [];
+  const walk = (p) => {
+    for (const r of p.replies) {
+      const c = posts.get(r);
+      if (!c || c.author !== root.author || out.length >= max) continue;
+      out.push(c);
+      walk(c);
+    }
+  };
+  walk(root);
+  return out.sort((x, y) => x.seq - y.seq);
+}
+function quoteChain(posts, id, max = 5) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set([id]);
+  let cur2 = posts.get(id);
+  while (cur2?.quote && out.length < max && !seen.has(cur2.quote)) {
+    seen.add(cur2.quote);
+    const next = posts.get(cur2.quote);
+    if (!next) break;
+    out.push(next);
+    cur2 = next;
+  }
+  return out;
+}
+function chainText(items) {
+  return items.map((x) => `//@${x.name}：${x.text}`).join("");
 }
 function cleanVoice(v, s) {
   const f = (x) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, 30);
@@ -16140,14 +16195,28 @@ function richText(c, text) {
 }
 function quoteEmbed(c, p) {
   if (!p) return h("div", { class: "sp-sq-quote sp-sq-gone" }, "这条帖子已不可见");
+  if (p.deleted) return h("div", { class: "sp-sq-quote sp-sq-gone" }, "原帖已被作者删除");
+  const chain = quoteChain(c.st.posts, p.id, 3);
   return h(
     "button",
     { class: "sp-sq-quote", onclick: (e) => (e.stopPropagation(), push(c, postView(p.id))) },
     h("div", { class: "sp-sq-head" }, aav(c, p.author, 18), h("b", null, sqName(c.s, c.st, p.author)), h("span", { class: "sp-sq-handle" }, `@${sqHandle(c.s, c.st, p.author)} · ${c.when(p)}`)),
-    h("div", { class: "sp-sq-text" }, p.text),
+    h("div", { class: "sp-sq-text" }, p.text, chain.length ? h("span", { class: "sp-sq-chain" }, chainText(chain.map((x) => ({ name: sqName(c.s, c.st, x.author), text: x.deleted ? "（已删除）" : x.text })))) : null),
     p.trans ? h("div", { class: "sp-sq-trans" }, p.trans) : null,
     p.image ? h("div", { class: "sp-sq-img sp-sq-img-sm" }, icon("photo", 16), h("span", null, p.image)) : null
   );
+}
+function badgeEl(c, p) {
+  if (p.lottery) {
+    const l = p.lottery;
+    const text = l.drawn ? lotteryResultText(l.drawn.map((id) => sqName(c.s, c.st, id)), l.prize) : `抽奖 · 转发抽 ${l.count} 个 · 送${l.prize}${p.reposts.has("user") ? " · 你已参与" : " · 转发就能参与"}`;
+    return h("div", { class: `sp-sq-badge sp-sq-lottery${l.drawn?.includes("user") ? " sp-on" : ""}` }, icon("gift", 14), h("span", null, text));
+  }
+  if (p.live) {
+    const n = liveThread(c.st.posts, p.id).length;
+    return h("div", { class: "sp-sq-badge sp-sq-live" }, h("i", { class: "sp-sq-livedot" }), h("span", null, n ? `文字直播 · 已更新 ${n} 条` : "文字直播"));
+  }
+  return null;
 }
 async function compose2(c, opts = {}) {
   if (!c.s.sqMe?.name) {
@@ -16194,6 +16263,7 @@ function mineSelector(phone, root, rerender2, hide = () => []) {
   return state;
 }
 function postEl(c, p, opts = {}) {
+  if (p.deleted) return h("article", { class: "sp-sq-post sp-sq-deleted" }, h("div", { class: "sp-sq-gone" }, "这条帖子已被作者删除"));
   const app = c.phone.app;
   const acc = c.st.accounts.get(p.author);
   const liked = p.likes.has("user");
@@ -16267,6 +16337,7 @@ function postEl(c, p, opts = {}) {
         transBox,
         p.image ? h("div", { class: "sp-sq-img" }, icon("photo", 22), h("span", null, p.image)) : null,
         p.quote ? quoteEmbed(c, c.st.posts.get(p.quote)) : null,
+        badgeEl(c, p),
         h(
           "div",
           { class: "sp-sq-acts" },
@@ -16641,7 +16712,9 @@ function postView(postId) {
         chain.unshift(cur2);
         cur2 = cur2.replyTo ? c.st.posts.get(cur2.replyTo) : void 0;
       }
-      const replies = p.replies.map((r) => c.st.posts.get(r)).filter((r) => r && !hiddenFor(c.s, r));
+      const live = p.live ? liveThread(c.st.posts, p.id) : [];
+      const liveIds = new Set(live.map((x) => x.id));
+      const replies = p.replies.map((r) => c.st.posts.get(r)).filter((r) => r && !hiddenFor(c.s, r) && !liveIds.has(r.id));
       const app = phone.app;
       const waiting = app.sqAwaiting.has(p.id);
       const busy = app.sqBusy.has(app.sqBusyKey("react", p.id));
@@ -16650,6 +16723,8 @@ function postView(postId) {
           ...chain.map((x) => h("div", { class: "sp-sq-thread" }, postEl(c, x, { noReplyTag: true }))),
           postEl(c, p, { big: true }),
           h("div", { class: "sp-sq-stats" }, h("span", null, h("b", null, compact(repostCount(p))), " 转发"), h("span", null, h("b", null, String(p.quotes.length)), " 引用"), h("span", null, h("b", null, compact(likeCount(p))), " 喜欢")),
+          live.length ? h("div", { class: "sp-sq-section" }, "直播进展") : null,
+          ...live.map((x) => h("div", { class: "sp-sq-liveitem" }, h("span", { class: "sp-sq-livetime" }, c.when(x)), postEl(c, x, { noReplyTag: true }))),
           h("button", { class: "sp-sq-replybar", onclick: () => void compose2(c, { replyTo: p }) }, aav(c, "user", 28), h("span", null, "发布你的回复")),
           waiting ? awaitRow(c, "还没人回应", () => void app.sqGenerate("react", { post: p.id })) : null,
           busy ? busyRow2("有人在输入…") : null,
@@ -16834,6 +16909,7 @@ function sqSettingsView(phone) {
           ),
           "决定网友怎么说话、发什么样的帖子"
         ),
+        row("像真的社交平台", switchEl(pref.live === true, (v) => (pref.live = v, save2())), "网友吵架玩梗、发了又删、营销号、抽奖和文字直播，口吻立场前后一致；改的是给模型的提示词，先试试再决定要不要一直开"),
         row("外地 / 外国网友", select([["few", "很少"], ["some", "适中"], ["many", "很多"]], () => pref.foreign, (v) => (pref.foreign = v, save2()))),
         row("每次刷新", select([["small", "少一点（省额度）"], ["medium", "适中"], ["large", "多一点"]], () => pref.batch, (v) => (pref.batch = v, phone.settings.budgetMode = "custom", save2())))
       ),
@@ -25235,7 +25311,26 @@ ${repairInstruction(parsed.error)}`, feature: spec.feature ?? "update", tag, ret
   }
 };
 
+// src/core/square-due.ts
+function dueLotteries(a, chat, realNow) {
+  const st = squareState(a, chat, { story: true });
+  const posts = [...st.posts.values()].filter((p) => p.lottery && !p.lottery.drawn && !p.deleted);
+  if (!posts.length) return [];
+  const tl = realNow === void 0 ? timeline(a, chat) : timeline(a, chat, realNow);
+  const out = [];
+  for (const p of posts) {
+    const at = tl.at.get(p.id);
+    if (!lotteryDue(at === void 0 ? void 0 : at - p.ago, tl.now.minutes)) continue;
+    out.push({ post: p.id, winners: drawLottery(p.id, p.author, [...p.reposts], p.lottery.count) });
+  }
+  return out;
+}
+function drawDueLotteries(a, ctx2, realNow) {
+  return dueLotteries(a, ctx2.chat, realNow).map((d) => pushEvent(a, ctx2, { type: "sq.draw", origin: "system", actor: "system", payload: { post: d.post, winners: d.winners } }));
+}
+
 // src/app/square.ts
+var lotterySweeping = false;
 var squareMethods = {
   square() {
     return squareState(this.state, chatView());
@@ -25305,6 +25400,23 @@ var squareMethods = {
       )
     );
   },
+  /** 抽奖帖发出去一天（剧情时间）后开奖；没有到点的什么都不做（不保存） */
+  async sweepLottery() {
+    const s = this.state;
+    if (!s || lotterySweeping || !s.events.some((e) => e.type === "sq.post" && /抽/.test(String(e.payload.text ?? "")))) return 0;
+    if (!dueLotteries(s, chatView()).length) return 0;
+    lotterySweeping = true;
+    try {
+      let n = 0;
+      await this.op((d, c) => {
+        n = drawDueLotteries(d, c).length;
+        return { ok: true, eventId: "lottery", duplicate: !n };
+      });
+      return n;
+    } finally {
+      lotterySweeping = false;
+    }
+  },
   sqBusyKey(mode, target = "") {
     return `sq:${mode}:${target}`;
   },
@@ -25320,7 +25432,7 @@ var squareMethods = {
     else this.emit();
     const { user, char } = names();
     const chat = ctx().chat ?? [];
-    const sqInput = { mode, charName: char, userName: user, lore: loreExcerpt(), memory: this.memory(), recentStory: recentStory(chat.length), foreign: this.settings.square.foreign, batch: this.settings.square.batch, platform: this.settings.square.platform ?? "auto", ...opts };
+    const sqInput = { mode, charName: char, userName: user, lore: loreExcerpt(), memory: this.memory(), recentStory: recentStory(chat.length), foreign: this.settings.square.foreign, batch: this.settings.square.batch, platform: this.settings.square.platform ?? "auto", ...this.settings.square.live === true ? { live: true } : {}, ...opts };
     const res = await this.coord.submit({
       input: { mode: "phone_reply", charName: char, userName: user, lore: "", recentStory: [] },
       source: { kind: mode === "react" || mode === "dm" ? "phone_reply" : "refresh", requestId: newId("rq"), anchor: opsAnchor() },
@@ -27959,6 +28071,7 @@ function init() {
   const clockTimer = setInterval(() => {
     syncTime();
     void app.sweepMoney();
+    void app.sweepLottery();
   }, 3e4);
   app.onChange(() => {
     syncTime();
@@ -27968,6 +28081,7 @@ function init() {
     if (app.state) setLoreNames(Object.values(app.state.people).map((p) => nameForms(p.name, p.aliases)));
     void app.checkLater();
     void app.sweepMoney();
+    void app.sweepLottery();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

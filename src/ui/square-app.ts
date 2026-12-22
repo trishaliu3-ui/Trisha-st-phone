@@ -7,6 +7,7 @@ import { appTitle } from './apps.ts';
 /** 广场 App：类似 Twitter / X 的公开平台 */
 import { chatTimeLabel, timeline } from '../core/clock.ts';
 import { followerCount, hiddenFor, LANGS, likeCount, repostCount, sqHandle, sqName, type SqAccount, type SqPost, type SquareState } from '../core/square.ts';
+import { chainText, liveThread, lotteryResultText, quoteChain } from '../core/square-live.ts';
 import type { Archive } from '../core/types.ts';
 import { chooseImage } from './library.ts';
 import { avatar, h, icon, onLongPress } from './dom.ts';
@@ -123,14 +124,31 @@ function richText(c: Ctx, text: string): HTMLElement {
 
 function quoteEmbed(c: Ctx, p: SqPost | undefined): HTMLElement {
   if (!p) return h('div', { class: 'sp-sq-quote sp-sq-gone' }, '这条帖子已不可见');
+  if (p.deleted) return h('div', { class: 'sp-sq-quote sp-sq-gone' }, '原帖已被作者删除');
+  // 引用的引用：微博式“//@A：……//@B：……”
+  const chain = quoteChain(c.st.posts, p.id, 3);
   return h(
     'button',
     { class: 'sp-sq-quote', onclick: (e: Event) => (e.stopPropagation(), push(c, postView(p.id))) },
     h('div', { class: 'sp-sq-head' }, aav(c, p.author, 18), h('b', null, sqName(c.s, c.st, p.author)), h('span', { class: 'sp-sq-handle' }, `@${sqHandle(c.s, c.st, p.author)} · ${c.when(p)}`)),
-    h('div', { class: 'sp-sq-text' }, p.text),
+    h('div', { class: 'sp-sq-text' }, p.text, chain.length ? h('span', { class: 'sp-sq-chain' }, chainText(chain.map(x => ({ name: sqName(c.s, c.st, x.author), text: x.deleted ? '（已删除）' : x.text })))) : null),
     p.trans ? h('div', { class: 'sp-sq-trans' }, p.trans) : null,
     p.image ? h('div', { class: 'sp-sq-img sp-sq-img-sm' }, icon('photo', 16), h('span', null, p.image)) : null,
   );
+}
+
+/** 抽奖帖、文字直播帖下面的那一条 */
+function badgeEl(c: Ctx, p: SqPost): HTMLElement | null {
+  if (p.lottery) {
+    const l = p.lottery;
+    const text = l.drawn ? lotteryResultText(l.drawn.map(id => sqName(c.s, c.st, id)), l.prize) : `抽奖 · 转发抽 ${l.count} 个 · 送${l.prize}${p.reposts.has('user') ? ' · 你已参与' : ' · 转发就能参与'}`;
+    return h('div', { class: `sp-sq-badge sp-sq-lottery${l.drawn?.includes('user') ? ' sp-on' : ''}` }, icon('gift', 14), h('span', null, text));
+  }
+  if (p.live) {
+    const n = liveThread(c.st.posts, p.id).length;
+    return h('div', { class: 'sp-sq-badge sp-sq-live' }, h('i', { class: 'sp-sq-livedot' }), h('span', null, n ? `文字直播 · 已更新 ${n} 条` : '文字直播'));
+  }
+  return null;
 }
 
 async function compose(c: Ctx, opts: { replyTo?: SqPost; quote?: SqPost } = {}): Promise<void> {
@@ -188,6 +206,7 @@ function mineSelector(phone: Phone, root: HTMLElement, rerender: () => void, hid
 
 /** 一条帖子 */
 function postEl(c: Ctx, p: SqPost, opts: { by?: string; big?: boolean; noReplyTag?: boolean; sel?: Selector } = {}): HTMLElement {
+  if (p.deleted) return h('article', { class: 'sp-sq-post sp-sq-deleted' }, h('div', { class: 'sp-sq-gone' }, '这条帖子已被作者删除'));
   const app = c.phone.app;
   const acc = c.st.accounts.get(p.author);
   const liked = p.likes.has('user');
@@ -265,6 +284,7 @@ function postEl(c: Ctx, p: SqPost, opts: { by?: string; big?: boolean; noReplyTa
         transBox,
         p.image ? h('div', { class: 'sp-sq-img' }, icon('photo', 22), h('span', null, p.image)) : null,
         p.quote ? quoteEmbed(c, c.st.posts.get(p.quote)) : null,
+        badgeEl(c, p),
         h(
           'div',
           { class: 'sp-sq-acts' },
@@ -662,7 +682,10 @@ export function postView(postId: string): ViewFactory {
         chain.unshift(cur);
         cur = cur.replyTo ? c.st.posts.get(cur.replyTo) : undefined;
       }
-      const replies = p.replies.map(r => c.st.posts.get(r)!).filter(r => r && !hiddenFor(c.s, r));
+      // 文字直播：作者自己接着发的按先后排成一串，放在评论前面
+      const live = p.live ? liveThread(c.st.posts, p.id) : [];
+      const liveIds = new Set(live.map(x => x.id));
+      const replies = p.replies.map(r => c.st.posts.get(r)!).filter(r => r && !hiddenFor(c.s, r) && !liveIds.has(r.id));
       const app = phone.app;
       const waiting = app.sqAwaiting.has(p.id);
       const busy = app.sqBusy.has(app.sqBusyKey('react', p.id));
@@ -670,6 +693,8 @@ export function postView(postId: string): ViewFactory {
         ...nn(...chain.map(x => h('div', { class: 'sp-sq-thread' }, postEl(c, x, { noReplyTag: true }))),
         postEl(c, p, { big: true }),
         h('div', { class: 'sp-sq-stats' }, h('span', null, h('b', null, compact(repostCount(p))), ' 转发'), h('span', null, h('b', null, String(p.quotes.length)), ' 引用'), h('span', null, h('b', null, compact(likeCount(p))), ' 喜欢')),
+        live.length ? h('div', { class: 'sp-sq-section' }, '直播进展') : null,
+        ...live.map(x => h('div', { class: 'sp-sq-liveitem' }, h('span', { class: 'sp-sq-livetime' }, c.when(x)), postEl(c, x, { noReplyTag: true }))),
         h('button', { class: 'sp-sq-replybar', onclick: () => void compose(c, { replyTo: p }) }, aav(c, 'user', 28), h('span', null, '发布你的回复')),
         waiting ? awaitRow(c, '还没人回应', () => void app.sqGenerate('react', { post: p.id })) : null,
         busy ? busyRow('有人在输入…') : null,
@@ -872,6 +897,7 @@ export function sqSettingsView(phone: Phone): View {
           ),
           '决定网友怎么说话、发什么样的帖子',
         ),
+        row('像真的社交平台', switchEl(pref.live === true, v => ((pref.live = v), save())), '网友吵架玩梗、发了又删、营销号、抽奖和文字直播，口吻立场前后一致；改的是给模型的提示词，先试试再决定要不要一直开'),
         row('外地 / 外国网友', select<'few' | 'some' | 'many'>([['few', '很少'], ['some', '适中'], ['many', '很多']], () => pref.foreign, v => ((pref.foreign = v), save()))),
         row('每次刷新', select<'small' | 'medium' | 'large'>([['small', '少一点（省额度）'], ['medium', '适中'], ['large', '多一点']], () => pref.batch, v => ((pref.batch = v), (phone.settings.budgetMode = 'custom'), save()))),
       ),

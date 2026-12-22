@@ -3,9 +3,13 @@ import { type OpResult } from '../core/apply.ts';
 import { newId } from '../core/archive.ts';
 import * as host from '../host/st.ts';
 import { userSqDm, userSqFollow, userSqPost, userSqToggle, squareState, type SquareState } from '../core/square.ts';
+import { dueLotteries, drawDueLotteries } from '../core/square-due.ts';
 import { buildSquarePrompt, type SquareMode } from '../core/square-prompt.ts';
 import type { SqMe } from '../core/types.ts';
 import type { PhoneApp } from '../app.ts';
+
+/** 正在开奖（op 里又触发 onChange 时不重复开） */
+let lotterySweeping = false;
 
 export const squareMethods = {
   square(this: PhoneApp): SquareState {
@@ -84,6 +88,24 @@ export const squareMethods = {
     );
   },
 
+  /** 抽奖帖发出去一天（剧情时间）后开奖；没有到点的什么都不做（不保存） */
+  async sweepLottery(this: PhoneApp): Promise<number> {
+    const s = this.state;
+    if (!s || lotterySweeping || !s.events.some(e => e.type === 'sq.post' && /抽/.test(String(e.payload.text ?? '')))) return 0;
+    if (!dueLotteries(s, host.chatView()).length) return 0;
+    lotterySweeping = true;
+    try {
+      let n = 0;
+      await this.op((d, c) => {
+        n = drawDueLotteries(d, c).length;
+        return { ok: true, eventId: 'lottery', duplicate: !n };
+      });
+      return n;
+    } finally {
+      lotterySweeping = false;
+    }
+  },
+
   sqBusyKey(this: PhoneApp, mode: SquareMode, target = ''): string {
     return `sq:${mode}:${target}`;
   },
@@ -100,7 +122,7 @@ export const squareMethods = {
     else this.emit();
     const { user, char } = host.names();
     const chat: any[] = host.ctx().chat ?? [];
-    const sqInput = { mode, charName: char, userName: user, lore: host.loreExcerpt(), memory: this.memory(), recentStory: host.recentStory(chat.length), foreign: this.settings.square.foreign, batch: this.settings.square.batch, platform: this.settings.square.platform ?? 'auto', ...opts };
+    const sqInput = { mode, charName: char, userName: user, lore: host.loreExcerpt(), memory: this.memory(), recentStory: host.recentStory(chat.length), foreign: this.settings.square.foreign, batch: this.settings.square.batch, platform: this.settings.square.platform ?? 'auto', ...(this.settings.square.live === true ? { live: true } : {}), ...opts };
     const res = await this.coord.submit({
       input: { mode: 'phone_reply', charName: char, userName: user, lore: '', recentStory: [] },
       source: { kind: mode === 'react' || mode === 'dm' ? 'phone_reply' : 'refresh', requestId: newId('rq'), anchor: host.opsAnchor() },

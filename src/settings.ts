@@ -362,6 +362,8 @@ export interface SquarePrefs {
   batch: 'small' | 'medium' | 'large';
   /** 平台氛围 */
   platform?: 'auto' | 'weibo' | 'xhs' | 'x' | 'tieba' | 'douban' | 'forum';
+  /** 广场像真的社交平台（4.5，改提示词，默认关） */
+  live?: boolean;
   /** 哪些通知要显示 */
   notify: { like: boolean; repost: boolean; reply: boolean; quote: boolean; follow: boolean; dm: boolean; draw?: boolean };
   /** 只显示我关注的人的通知 */
