@@ -167,7 +167,7 @@ function timelineRaw(a: Archive, chat: ChatView, real: number): Timeline {
       before.push([e.id, t]);
       continue;
     }
-    if (TICKS.has(e.type)) cur += e.actor === 'user' ? 1 : 1 + (hash(e.id) % 3);
+    if (TICKS.has(e.type) && !e.payload.auto) cur += e.actor === 'user' ? 1 : 1 + (hash(e.id) % 3);
     // 打电话也要花时间：按通话时长往前走
     else if (e.type === 'call.log' && !e.payload.summary) cur += Math.max(1, Math.round((Number(e.payload.secs) || 0) / 60));
     at.set(e.id, cur);

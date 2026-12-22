@@ -14,6 +14,8 @@ export interface Proposal {
   /** 红包：个数、玩法 normal | lucky */
   count?: number;
   mode?: 'normal' | 'lucky';
+  /** 群里的专属红包给谁（'user' 或人物 ID / 名字，4.4） */
+  for?: string;
   /** 被回应的红包 ID */
   packet?: string;
   /** 拍一拍的对象 */

@@ -204,11 +204,20 @@ export interface RedPacketState {
   group?: string;
   total: number;
   count: number;
-  mode: 'normal' | 'lucky';
+  /** exclusive：群里的专属红包，只有 for 那个人能领（4.4） */
+  mode: 'normal' | 'lucky' | 'exclusive';
+  /** 专属红包给谁（'user' 或人物 ID） */
+  for?: string;
   note: string;
   shares: number[];
   grabs: { actor: string; amount: number; seq: number; eventId: string }[];
   seq: number;
+  /** 超过 24 小时没领完，剩下的已退回（4.4） */
+  expired?: boolean;
+  /** 退回了多少（分） */
+  refunded?: number;
+  /** 退回那条事件 */
+  refundEventId?: string;
 }
 
 export const MAX_PACKET_COUNT = 50;
@@ -240,7 +249,7 @@ export function splitPacket(total: number, count: number, mode: 'normal' | 'luck
 export function redPacketStates(a: Archive, chat: ChatView): Map<string, RedPacketState> {
   const out = new Map<string, RedPacketState>();
   for (const e of a.events) {
-    if ((e.type !== 'redpacket.send' && e.type !== 'redpacket.grab') || !isEventEffective(a, e, chat)) continue;
+    if ((e.type !== 'redpacket.send' && e.type !== 'redpacket.grab' && e.type !== 'redpacket.refund') || !isEventEffective(a, e, chat)) continue;
     const id = String(e.payload.packet);
     if (e.type === 'redpacket.send') {
       out.set(id, {
@@ -251,7 +260,8 @@ export function redPacketStates(a: Archive, chat: ChatView): Map<string, RedPack
         ...(e.payload.group ? { group: String(e.payload.group) } : {}),
         total: Number(e.payload.amount),
         count: Number(e.payload.count ?? 1),
-        mode: e.payload.mode === 'lucky' ? 'lucky' : 'normal',
+        mode: e.payload.mode === 'lucky' ? 'lucky' : e.payload.mode === 'exclusive' && e.payload.for ? 'exclusive' : 'normal',
+        ...(e.payload.for ? { for: String(e.payload.for) } : {}),
         note: String(e.payload.note ?? ''),
         shares: ((e.payload.shares as number[]) ?? [Number(e.payload.amount)]).map(Number),
         grabs: [],
@@ -260,7 +270,17 @@ export function redPacketStates(a: Archive, chat: ChatView): Map<string, RedPack
       continue;
     }
     const p = out.get(id);
-    if (!p || p.grabs.length >= p.shares.length || p.grabs.some(g => g.actor === e.actor)) continue;
+    if (!p || p.expired) continue;
+    if (e.type === 'redpacket.refund') {
+      const left = p.total - p.grabs.reduce((n, g) => n + g.amount, 0);
+      if (left <= 0) continue;
+      p.expired = true;
+      p.refunded = left;
+      p.refundEventId = e.id;
+      continue;
+    }
+    if (p.grabs.length >= p.shares.length || p.grabs.some(g => g.actor === e.actor)) continue;
+    if (p.for && e.actor !== p.for) continue;
     p.grabs.push({ actor: e.actor, amount: p.shares[p.grabs.length]!, seq: e.seq, eventId: e.id });
   }
   return out;
@@ -271,6 +291,8 @@ export function grabBlocker(a: Archive, chat: ChatView, p: RedPacketState | unde
   if (!p) return '红包不存在';
   if (p.grabs.some(g => g.actor === actor)) return '已经领过了';
   if (p.grabs.length >= p.shares.length) return '红包已被领完';
+  if (p.expired) return '红包已过期（超过 24 小时）';
+  if (p.for && p.for !== actor) return '这是专属红包，只有指定的人能领';
   if (p.to) {
     if (p.to !== actor) return '这个红包不是发给你的';
   } else if (p.group) {
@@ -288,19 +310,22 @@ export function userSendRedPacket(
   where: { dm?: string; group?: string },
   amountText: string,
   count: number,
-  mode: 'normal' | 'lucky',
+  mode: 'normal' | 'lucky' | 'exclusive',
   note: string,
+  forId?: string,
 ): OpResult {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId]!, duplicate: true };
   const cents = parseAmount(amountText);
   if (cents === null) return { ok: false, reason: '金额要大于 0，最多两位小数' };
-  const n = where.group ? Math.floor(count) : 1;
+  const exclusive = !!where.group && mode === 'exclusive';
+  const n = where.group && !exclusive ? Math.floor(count) : 1;
   if (!(n >= 1 && n <= MAX_PACKET_COUNT)) return { ok: false, reason: `红包个数要在 1–${MAX_PACKET_COUNT} 之间` };
   if (cents < n) return { ok: false, reason: '每个红包至少 0.01' };
-  if (cents > 20_000 * n && !where.group) return { ok: false, reason: '单个红包最多 200.00' };
+  if (cents > 20_000 * n && (!where.group || exclusive)) return { ok: false, reason: '单个红包最多 200.00' };
   if (where.group) {
     const g = groupStates(a, ctx.chat).get(where.group);
     if (!g || !g.userIn) return { ok: false, reason: '你不在这个群里' };
+    if (exclusive && (!forId || !g.members.includes(forId))) return { ok: false, reason: '专属红包要选一个群成员' };
   } else {
     const c = a.contacts[where.dm ?? ''];
     if (!c || c.blocked) return { ok: false, reason: '对方不是可聊天的联系人' };
@@ -308,12 +333,13 @@ export function userSendRedPacket(
   const w = walletState(a, ctx.chat);
   if (!w.initialized) return { ok: false, reason: '先在钱包里设置初始余额' };
   if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
-  const shares = splitPacket(cents, n, where.group ? mode : 'normal');
+  const split = where.group && mode === 'lucky' ? 'lucky' : 'normal';
+  const shares = splitPacket(cents, n, split);
   const e = pushEvent(a, ctx, {
     type: 'redpacket.send',
     origin: 'user',
     actor: 'user',
-    payload: { packet: newId('rp'), ...(where.group ? { group: where.group } : { to: where.dm }), amount: cents, count: n, mode: where.group ? mode : 'normal', note: note.trim().slice(0, 30) || '恭喜发财，大吉大利', shares },
+    payload: { packet: newId('rp'), ...(where.group ? { group: where.group } : { to: where.dm }), amount: cents, count: n, mode: exclusive ? 'exclusive' : split, ...(exclusive ? { for: forId } : {}), note: note.trim().slice(0, 30) || '恭喜发财，大吉大利', shares },
     opId,
   });
   const conv = where.group ? ensureGroupConv(a, where.group) : ensureDmConv(a, where.dm!);
@@ -388,21 +414,28 @@ export function applyWechat(a: Archive, p: Proposal, ctx: ApplyContext, counters
       const gid = resolveGroup(p.group);
       if (fromStory && sameStoryMoney(a, ctx.chat, { type: 'redpacket.send', actor: pid, to: gid ?? 'user', amount: cents }, ctx.now)) return { outcome: 'noop', reason: '这个红包已经记过了' };
       let count = 1;
+      let forId: string | undefined;
       if (gid) {
         const g = groupStates(a, ctx.chat).get(gid);
         if (!g || !g.userIn || !g.members.includes(pid)) return { outcome: 'rejected', reason: '不在这个群里' };
-        count = Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
+        // 专属红包（4.4）：写了 for 就只给那一个人（{{user}} 或群里的人）
+        if (p.for !== undefined && p.for !== null && String(p.for).trim()) {
+          const f = p.for === 'user' ? 'user' : resolvePerson(String(p.for));
+          if (!f || f === 'failed' || f === pid || (f === 'user' ? !g.userIn : !g.members.includes(f))) return { outcome: 'rejected', reason: '专属红包要给群里的人' };
+          forId = f;
+        }
+        count = forId ? 1 : Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
       } else {
         const c = a.contacts[pid];
         if (!c || c.blocked) return { outcome: 'rejected', reason: '不是可聊天的联系人' };
       }
       if (cents < count) return { outcome: 'rejected', reason: '金额太小' };
-      const mode = gid && p.mode === 'lucky' ? 'lucky' : 'normal';
+      const mode = gid && !forId && p.mode === 'lucky' ? 'lucky' : 'normal';
       const e = pushEvent(a, ctx, {
         type: 'redpacket.send',
         origin,
         actor: pid,
-        payload: { packet: newId('rp'), ...(gid ? { group: gid } : { to: 'user' }), amount: cents, count, mode, note: String(p.note ?? '').slice(0, 30) || '恭喜发财，大吉大利', shares: splitPacket(cents, count, mode) },
+        payload: { packet: newId('rp'), ...(gid ? { group: gid } : { to: 'user' }), amount: cents, count, mode: forId ? 'exclusive' : mode, ...(forId ? { for: forId } : {}), note: String(p.note ?? '').slice(0, 30) || '恭喜发财，大吉大利', shares: splitPacket(cents, count, mode) },
       });
       (gid ? ensureGroupConv(a, gid) : ensureDmConv(a, pid)).hidden = false;
       counters.addMessage();

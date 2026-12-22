@@ -58,7 +58,9 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
     case 'transfer.accept':
       return `${who(a, e.actor)} 收下了一笔转账`;
     case 'transfer.return':
-      return `${who(a, e.actor)} 退还了一笔转账`;
+      return e.payload.auto ? `一笔转账超过 24 小时没收款，钱自动退回给了转账的人` : `${who(a, e.actor)} 退还了一笔转账`;
+    case 'redpacket.refund':
+      return `${who(a, e.actor)} 的红包超过 24 小时没领完，剩下的钱自动退回`;
     case 'moment.post':
       return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ''}${e.payload.visibility === 'private' ? '（仅自己可见）' : ''}`;
     case 'moment.comment':
@@ -93,7 +95,7 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `${who(a, e.actor)} ${where}拍了拍${t === e.actor ? '自己' : who(a, t)}`;
     }
     case 'redpacket.send': {
-      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === 'lucky' ? '拼手气' : '普通'}红包（${Number(e.payload.count ?? 1)} 个）` : `给 ${who(a, String(e.payload.to))} 发了红包`;
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」发了${e.payload.mode === 'exclusive' && e.payload.for ? `给 ${who(a, String(e.payload.for))} 的专属红包` : `${e.payload.mode === 'lucky' ? '拼手气' : '普通'}红包（${Number(e.payload.count ?? 1)} 个）`}` : `给 ${who(a, String(e.payload.to))} 发了红包`;
       return `${who(a, e.actor)} ${where}，共 ${formatMoney(Number(e.payload.amount))}「${String(e.payload.note ?? '')}」${unread}`;
     }
     case 'redpacket.grab':
@@ -192,7 +194,7 @@ export function buildInjection(a: Archive, chat: ChatView, opts: { festivals?: b
   const pending = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && !freshIds.has(t.eventId));
   history.push(...pending.map(t => `- 仍待领取的转账：${who(a, t.from)} → ${who(a, t.to)} ${formatMoney(t.amount)}`));
   for (const p of redPacketStates(a, chat).values()) {
-    if (p.grabs.length >= p.shares.length || freshIds.has(p.eventId)) continue;
+    if (p.grabs.length >= p.shares.length || p.expired || freshIds.has(p.eventId)) continue;
     history.push(`- 还没领完的红包：${who(a, p.from)} ${p.group ? `在群「${groupNames.get(p.group) ?? ''}」` : `给 ${who(a, p.to ?? '')}`}（已领 ${p.grabs.length}/${p.count}）`);
   }
   // 删掉的帖子：看过的人还记得（已经交给过正文的，作为背景留着）
@@ -435,7 +437,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const pendingToNpc = [...transferStates(a, chat).values()].filter(t => t.status === 'pending' && t.from === 'user');
   const pendingRequests = friendRequests(a, chat).filter(r => r.status === 'pending' && r.from === 'user');
   const wallet = walletState(a, chat);
-  const openPackets = [...redPacketStates(a, chat).values()].filter(p => p.grabs.length < p.shares.length && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
+  const openPackets = [...redPacketStates(a, chat).values()].filter(p => p.grabs.length < p.shares.length && !p.expired && (!narrow || p.group === input.scopeGroupId || p.to === input.scopePersonId || p.from === input.scopePersonId));
 
   const task =
     input.mode === 'reply' && input.extractOnly
@@ -480,7 +482,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (openPackets.length)
     sections.push(
       `【还没领完的红包】\n${openPackets
-        .map(p => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ''}」` : `发给 ${who(a, p.to ?? '')}`}｜${p.note}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map(g => who(a, g.actor)).join('、')}）` : ''}`)
+        .map(p => `红包 ${p.id}｜${who(a, p.from)} ${p.group ? `发在群「${groupNames.get(p.group) ?? ''}」` : `发给 ${who(a, p.to ?? '')}`}｜${p.note}${p.for ? `｜专属红包，只有 ${who(a, p.for)} 能领` : ''}｜已领 ${p.grabs.length}/${p.count}${p.grabs.length ? `（${p.grabs.map(g => who(a, g.actor)).join('、')}）` : ''}`)
         .join('\n')}`,
     );
   const gifts = shopState(a, chat).orders.filter(o => o.to !== 'user' && !o.refunded && (!narrow || o.to === input.scopePersonId)).slice(0, 6);

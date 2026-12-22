@@ -68,6 +68,8 @@ export type EventType =
   | 'pat'
   | 'redpacket.send'
   | 'redpacket.grab'
+  /** 红包超过 24 小时没领完，剩下的退回发红包的人（4.4，程序自动记） */
+  | 'redpacket.refund'
   /** 人设随剧情变化 */
   | 'person.evolve'
   /** 剧情时间、地点、天气 */

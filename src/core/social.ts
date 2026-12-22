@@ -109,6 +109,10 @@ export interface TransferState {
   note: string;
   status: TransferStatus;
   seq: number;
+  /** 超过 24 小时没收款，程序自动退回的（4.4） */
+  auto?: boolean;
+  /** 收下 / 退回那条事件 */
+  doneEventId?: string;
 }
 
 export function transferStates(a: Archive, chat: ChatView): Map<string, TransferState> {
@@ -123,6 +127,8 @@ export function transferStates(a: Archive, chat: ChatView): Map<string, Transfer
     // 每笔转账只能被领取或退还一次；之后的回应不生效
     if (!t || t.status !== 'pending') continue;
     t.status = e.type === 'transfer.accept' ? 'accepted' : 'returned';
+    t.doneEventId = e.id;
+    if (e.type === 'transfer.return' && e.payload.auto) t.auto = true;
   }
   return out;
 }
@@ -173,12 +179,15 @@ export function walletState(a: Archive, chat: ChatView): WalletState {
       const taken = p.grabs.filter(g => g.actor !== 'user').reduce((n, g) => n + g.amount, 0);
       const mineBack = p.grabs.filter(g => g.actor === 'user').reduce((n, g) => n + g.amount, 0);
       const left = p.total - taken - mineBack;
-      const where = p.to ? `给 ${name(p.to)}` : '群红包';
+      const where = p.to ? `给 ${name(p.to)}` : p.for ? `群里给 ${name(p.for)} 的专属红包` : '群红包';
       if (taken) {
         w.balance -= taken;
-        w.ledger.push({ seq: p.seq, label: `发红包（${where}，已领 ${p.grabs.length}/${p.count}）`, delta: -taken, status: 'done' });
+        w.ledger.push({ seq: p.seq, label: `发红包（${where}，已领 ${p.grabs.length}/${p.count}${p.expired ? `，${formatMoney(p.refunded ?? left, w.currency)} 过期退回` : ''}）`, delta: -taken, status: 'done' });
+      } else if (p.expired) {
+        // 一个都没人领、全退回了：账上不动，留一行说明
+        w.ledger.push({ seq: p.seq, label: `发红包（${where}，没人领，24 小时后已全部退回）`, delta: 0, status: 'done' });
       }
-      if (left) {
+      if (left && !p.expired) {
         w.frozen += left;
         w.ledger.push({ seq: p.seq, label: `发红包（${where}，未领完）`, delta: -left, status: 'frozen' });
       }

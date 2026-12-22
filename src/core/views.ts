@@ -4,6 +4,8 @@ import { groupStates, transferStates, type GroupState, type TransferState } from
 import type { Archive, Conversation, PhoneEvent, Person, ShareContent } from './types.ts';
 import { recalledMap, redPacketStates, richLabel, type RedPacketState } from './wechat.ts';
 import { strangerNumber, strangerThread } from './apply.ts';
+import { luckiest, packetDoneText, refundText, transferBackText } from './money-extra.ts';
+import { formatMoney } from './social.ts';
 
 /** 陌生人对话的标题：正文写了号码就显示号码（像没存的号码），否则显示 TA 自报的名字 */
 export function strangerTitle(a: Archive, chat: ChatView, personId: string): string {
@@ -121,6 +123,29 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
       if (!inConv || (e.actor !== 'user' && p.from !== 'user')) continue;
       const text = e.actor === 'user' ? (p.from === 'user' ? '你领取了自己发的红包' : `你领取了${name(p.from)}的红包`) : `${name(e.actor)}领取了你的红包`;
       out.push({ eventId: e.id, seq: e.seq, mine: false, actor: e.actor, status: e.status, kind: 'system', text });
+      // 你的红包被领完（群红包、多个的）：最后一个人领完时多一行（4.4）
+      const finished = p.grabs.length >= p.shares.length && p.grabs.at(-1)?.eventId === e.id;
+      if (finished && p.from === 'user' && (p.group || p.count > 1)) {
+        const best = luckiest(p.grabs, true, p.mode === 'lucky', p.count);
+        out.push({ eventId: `${e.id}:done`, seq: e.seq, mine: false, actor: 'system', status: e.status, kind: 'system', text: packetDoneText(p.count, !!p.group, best ? name(best.actor) : undefined) });
+      }
+      continue;
+    }
+    if (e.type === 'redpacket.refund') {
+      // 红包过期退回（4.4）：你发的显示退回多少；别人发给你、你没领的说一声
+      const p = packets.get(String(e.payload.packet));
+      if (!p || p.refundEventId !== e.id) continue;
+      const inConv = conv.kind === 'dm' ? !p.group && (p.from === key || p.to === key) : p.group === key;
+      if (!inConv || (p.from !== 'user' && (p.group || p.grabs.some(g => g.actor === 'user')))) continue;
+      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: 'system', status: e.status, kind: 'system', text: refundText(p.from === 'user', formatMoney(p.refunded ?? 0), name(p.from)) });
+      continue;
+    }
+    if (e.type === 'transfer.return' && e.payload.auto) {
+      // 转账 24 小时没收款自动退回（4.4）
+      const t = transfers.get(String(e.payload.transfer));
+      if (!t || t.doneEventId !== e.id || conv.kind !== 'dm' || (t.from !== key && t.to !== key)) continue;
+      const mine = t.from === 'user';
+      out.push({ eventId: e.id, seq: e.seq, mine: false, actor: 'system', status: e.status, kind: 'system', text: transferBackText(mine, formatMoney(t.amount), name(mine ? t.to : t.from)) });
       continue;
     }
     if (conv.kind === 'dm') {
