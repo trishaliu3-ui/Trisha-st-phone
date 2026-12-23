@@ -4300,6 +4300,14 @@ function readSlip(raw, opts) {
   if (opts.minuteOfDay === null || !lateNight(opts.minuteOfDay)) return null;
   return { kind, afterMs: slipDelayMs(kind, opts.seed) };
 }
+function regretDeleteAt(postedAt, sleep) {
+  const m = /(\d{1,2})[:：](\d{2})\s*[-~—–到至]+\s*(\d{1,2})[:：](\d{2})/.exec(sleep ?? "");
+  const wake = m ? Number(m[3]) % 24 * 60 + Number(m[4]) : 8 * 60;
+  const day = Math.floor(postedAt / 1440);
+  let at = day * 1440 + wake;
+  while (at <= postedAt || at - postedAt < 180) at += 1440;
+  return at;
+}
 function slipNote(kind) {
   return kind === "typo" ? "打错字了" : kind === "wrong" ? "发错地方了，本来不是发给这里的" : "深夜冲动发的，后来后悔了";
 }
@@ -6976,18 +6984,18 @@ function switchEl(on, onChange) {
   return b;
 }
 function onLongPress(el2, fn) {
-  let timer;
+  let timer2;
   let start2 = null;
   let fired = false;
   const cancel = () => {
-    clearTimeout(timer);
+    clearTimeout(timer2);
     start2 = null;
   };
   el2.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     fired = false;
     start2 = { x: e.clientX, y: e.clientY };
-    timer = setTimeout(() => {
+    timer2 = setTimeout(() => {
       fired = true;
       fn(el2);
     }, 450);
@@ -14031,6 +14039,7 @@ var HELP = [
     "正文里不在通讯录的人发来短信或消息，会放进“陌生人”（通讯录 → 新的朋友 里也有），可以直接回，也可以存为联系人。",
     "右上角 ⋯ → 查找聊天记录、导出聊天记录（存成能读的 .txt）、回复方式（自动 / 手动 / 跟正文一起）。",
     "建群：消息右上角 ＋ → 发起群聊，上面有按这个世界建议的群（班级群、宿舍群、球队、部门群……），点一个就填好群名、勾上像这个群的人。群聊信息里能“从这个群拉个小群”（老师、上司默认不勾）。",
+    "人物会手滑：设置 → 消息里打开后，人物偶尔会打错字马上撤回再发一遍、把给别人的话发错到你这里（几秒后撤回）、深夜发了又撤回（朋友圈第二天睡醒删掉），或者“对方正在输入…”半天最后没发。一次更新最多一次，看到过的内容 TA 记得你看到过。",
     "群像真的群：设置 → 消息里打开后，群里有人话多、有人潜水，管事的人会发通知、接龙、投票；群聊信息里能改每个人在群里的样子。群里的“接龙：……”“投票：……”会显示成卡片，点一下就能接上、投票。",
     "群功能：群聊信息里能发群公告（群主才能改）、设置你在本群的昵称、开消息免打扰（不弹横幅、不算未读，有人 @ 你照样提醒）；在群里打“@”会弹出群成员让你选。群里醒着的人都在上课上班时，会等有人下课再回。",
     "红包和转账：群里能发拼手气、普通、专属红包（专属的只有你选的那个人能领）；群里醒着的人会自己来抢，领完了会告诉你谁是手气最佳。红包没领完、转账没收款，过了 24 小时（剧情时间）自动退回，零钱里的冻结也跟着解开。"
@@ -14853,6 +14862,7 @@ function buildSettings(phone, scope, page) {
       row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
       row("来电铃声", toggle(() => s.ringtone !== false, (v) => s.ringtone = v), "有人打来时轻轻响两声，隔两秒一次"),
       row("群像真的群", toggle(() => s.groupLife === true, (v) => s.groupLife = v), "群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开"),
+      row("人物会手滑", toggle(() => s.humanSlips === true, (v) => s.humanSlips = v), "偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
         "对方什么时候回复",
@@ -21615,12 +21625,12 @@ function startRingtone() {
     ding(t + 0.22, 1175);
   };
   ring();
-  const timer = setInterval(ring, 2e3);
+  const timer2 = setInterval(ring, 2e3);
   let stopped = false;
   return () => {
     if (stopped) return;
     stopped = true;
-    clearInterval(timer);
+    clearInterval(timer2);
     void ctx2.close?.().catch?.(() => {
     });
   };
@@ -21775,11 +21785,11 @@ function installCallWatcher(phone) {
     callScreen(phone, { with: ringing.from, kind: ringing.kind, caller: ringing.from, ring: ringing });
   };
   const off = app.onChange(check);
-  const timer = setInterval(check, 5e3);
+  const timer2 = setInterval(check, 5e3);
   check();
   return () => {
     off();
-    clearInterval(timer);
+    clearInterval(timer2);
   };
 }
 function callScreen(phone, o) {
@@ -22473,9 +22483,9 @@ function noteEditor(id) {
     const title = h("input", { class: "sp-nt-title", placeholder: "标题", value: n?.title ?? "" });
     const text = h("textarea", { class: "sp-nt-text", placeholder: "写点什么…", value: n?.text ?? "" });
     const stamp = h("div", { class: "sp-nt-stamp" }, n ? `编辑于 ${fmtDate(n.updated)}` : "新备忘录");
-    let timer;
+    let timer2;
     const save2 = async () => {
-      clearTimeout(timer);
+      clearTimeout(timer2);
       if (!title.value.trim() && !text.value.trim()) return;
       const r = await app.saveNote({ ...noteId ? { id: noteId } : {}, title: title.value, text: text.value });
       if (r.ok) {
@@ -22484,8 +22494,8 @@ function noteEditor(id) {
       }
     };
     const later = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void save2(), 600);
+      clearTimeout(timer2);
+      timer2 = setTimeout(() => void save2(), 600);
     };
     title.addEventListener("input", later);
     text.addEventListener("input", later);
@@ -22685,10 +22695,10 @@ function searchApp(phone) {
   const input = h("input", { class: "sp-shop-search-in", placeholder: "搜索联系人、聊天、动态、商品、信件、通话、备忘录…", "aria-label": "搜索" });
   const body = h("div", { class: "sp-app-body sp-srch" });
   const el2 = h("div", { class: "sp-app-screen" }, nav(phone, appTitle("search")), h("div", { class: "sp-srch-bar" }, h("div", { class: "sp-shop-search" }, icon("search", 16), input)), body);
-  let timer;
+  let timer2;
   input.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => void render(), 200);
+    clearTimeout(timer2);
+    timer2 = setTimeout(() => void render(), 200);
   });
   const group = (title, rows) => rows.length ? h("section", { class: "sp-srch-group" }, h("div", { class: "sp-section-title" }, `${title}（${rows.length}）`), h("div", { class: "sp-set-group" }, rows.slice(0, 20))) : null;
   const row = (title, sub, run, glyph) => h("button", { class: "sp-srch-row", onclick: run }, h("span", { class: "sp-srch-ic" }, icon(glyph, 16)), h("span", { class: "sp-srch-main" }, h("b", null, title), h("small", null, ...sub)));
@@ -26421,6 +26431,127 @@ var moneyMethods = {
   }
 };
 
+// src/core/slips-due.ts
+function slipOfEvent(e) {
+  const s = e.payload.slip;
+  return s && typeof s === "object" && typeof s.kind === "string" ? s : null;
+}
+function openSlips(a, chat) {
+  const out = [];
+  let recalled;
+  let deleted;
+  for (const e of a.events) {
+    if (e.actor === "user" || !e.payload.slip) continue;
+    const slip = slipOfEvent(e);
+    if (!slip || !isEventEffective(a, e, chat)) continue;
+    if (e.type === "moment.post") {
+      deleted ??= storyDeletedIds(a, chat);
+      if (deleted.has(e.id)) continue;
+    } else if (e.type === "dm.send" || e.type === "group.send") {
+      recalled ??= recalledMap(a, chat);
+      if (recalled.has(e.id)) continue;
+    } else continue;
+    out.push({ event: e, slip });
+  }
+  return out;
+}
+function dueSlips(a, chat, nowMs = Date.now(), realNow) {
+  const open2 = openSlips(a, chat);
+  if (!open2.length) return [];
+  let tl;
+  return open2.filter(({ event: e, slip }) => {
+    if (e.type !== "moment.post") return nowMs - e.createdAt >= (slip.afterMs ?? 0);
+    tl ??= realNow === void 0 ? timeline(a, chat) : timeline(a, chat, realNow);
+    const at = tl.at.get(e.id);
+    if (at === void 0) return false;
+    return tl.now.minutes >= regretDeleteAt(at, a.people[e.actor]?.online?.sleep);
+  });
+}
+function nextSlipIn(a, chat, nowMs = Date.now()) {
+  let best = null;
+  for (const { event: e, slip } of openSlips(a, chat)) {
+    if (e.type === "moment.post") continue;
+    const left2 = Math.max(0, e.createdAt + (slip.afterMs ?? 0) - nowMs);
+    if (best === null || left2 < best) best = left2;
+  }
+  return best;
+}
+function settleSlips(a, ctx2, nowMs = Date.now(), realNow) {
+  const out = [];
+  for (const { event: e, slip } of dueSlips(a, ctx2.chat, nowMs, realNow)) {
+    if (e.type === "moment.post") {
+      const text = String(e.payload.text ?? e.payload.image ?? "").replace(/\s+/g, " ").slice(0, 80);
+      out.push(pushEvent(a, ctx2, { type: "post.delete", origin: "system", actor: e.actor, payload: { target: e.id, kind: "moment", text, auto: true, slip: slip.kind } }));
+      continue;
+    }
+    out.push(pushEvent(a, ctx2, { type: "msg.recall", origin: "system", actor: e.actor, payload: { target: e.id, auto: true, slip: slip.kind } }));
+    if (slip.fix) {
+      const where = e.type === "group.send" ? { group: e.payload.group } : { to: "user", ...e.payload.via ? { via: e.payload.via } : {}, ...e.payload.stranger ? { stranger: true } : {} };
+      out.push(pushEvent(a, ctx2, { type: e.type, origin: "system", actor: e.actor, payload: { ...where, text: slip.fix, fixOf: e.id } }));
+    }
+  }
+  return out;
+}
+
+// src/app/slips.ts
+var sweeping = false;
+var timer = null;
+var slipsMethods = {
+  /** 到点的手滑收尾（撤回、补发改好的那句、删深夜的朋友圈）。没有到点的什么都不做（不保存） */
+  async sweepSlips() {
+    const s = this.state;
+    if (!s || sweeping || !s.events.some((e) => e.payload.slip && e.actor !== "user")) return 0;
+    if (!dueSlips(s, chatView()).length) {
+      this.scheduleSlips();
+      return 0;
+    }
+    sweeping = true;
+    try {
+      let n = 0;
+      await this.op((d, c) => {
+        n = settleSlips(d, c).length;
+        return n ? { ok: true, eventId: "slip", duplicate: false } : { ok: true, eventId: "slip", duplicate: true };
+      });
+      return n;
+    } finally {
+      sweeping = false;
+      this.scheduleSlips();
+    }
+  },
+  /** 下一条该撤回的消息到点时再看一次（按秒算的；朋友圈跟着剧情时间，交给平时的定时检查） */
+  scheduleSlips() {
+    const s = this.state;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (!s) return;
+    const wait = nextSlipIn(s, chatView());
+    if (wait === null) return;
+    timer = setTimeout(() => {
+      timer = null;
+      void this.sweepSlips();
+    }, wait + 200);
+  },
+  /** 一次更新里有人“打了字又没发”：在那个聊天里显示一会儿“正在输入…”，然后消失 */
+  slipsAfterUpdate(results) {
+    const s = this.state;
+    if (!s) return;
+    for (const r of results) {
+      if (r.outcome !== "committed" || r.type !== "typing.abandon" || !r.eventId) continue;
+      const e = s.events.find((x) => x.id === r.eventId);
+      if (!e) continue;
+      const key = e.payload.group ? String(e.payload.group) : e.actor;
+      const ms = 3e3 + r.eventId.charCodeAt(r.eventId.length - 1) % 6 * 1e3;
+      this.typing.add(key);
+      this.emit();
+      setTimeout(() => {
+        if (!this.replyTimers.has(key)) this.typing.delete(key);
+        this.emit();
+      }, ms);
+    }
+    this.scheduleSlips();
+  }
+};
+
 // src/app/memo.ts
 var lastCheck = 0;
 var memoMethods = {
@@ -26615,7 +26746,7 @@ var PhoneApp = class _PhoneApp {
     }
     const store = new Store(chatKey(), res.archive, makePersister({ verify: () => this.settings.verifySave }), () => chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === "模型没有提出改动" ? "模型决定这次不回 / 没有新内容" : status, results);
     coord.onStart = (spec) => this.setStatus({ kind: "busy", text: spec.input.mode === "reply" && !spec.prompt ? "正在从正文更新手机…" : "手机更新中…" });
     coord.onBusyChange = (n) => this.setStatus(n > 0 ? this.status.kind === "busy" ? this.status : { kind: "busy", text: "手机更新中…" } : this.status.kind === "busy" ? { kind: "idle" } : this.status);
@@ -26792,7 +26923,10 @@ ${reply}`;
     return res.status === "failed" ? res.error : res.status === "empty" ? "这段正文里没找到手机上的动作" : null;
   }
   report(res, label) {
-    if (res.status === "done") this.grabsAfterUpdate(res.results);
+    if (res.status === "done") {
+      this.grabsAfterUpdate(res.results);
+      this.slipsAfterUpdate(res.results);
+    }
     if (res.status === "failed") this.setStatus({ kind: "error", text: `${label}失败：${res.error}` });
     else if (res.status === "stale") this.setStatus({ kind: "info", text: `${label}结果已过期，已丢弃` });
     else if (res.status === "empty") this.setStatus(label === "刷新" ? { kind: "info", text: "暂无新内容" } : { kind: "idle" });
@@ -27613,9 +27747,9 @@ ${story || "（无）"}`);
       if (!p || p.avatar) continue;
       try {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 12e3);
+        const timer2 = setTimeout(() => ctrl.abort(), 12e3);
         const r = await fetch(d.avatarUrl, { signal: ctrl.signal });
-        clearTimeout(timer);
+        clearTimeout(timer2);
         if (!r.ok) throw new Error(String(r.status));
         const blob = await r.blob();
         if (!/^image\//.test(blob.type) || blob.size < 200) throw new Error("不是图片");
@@ -27647,7 +27781,7 @@ ${story || "（无）"}`);
     return Object.values(this.store?.state.people ?? {});
   }
 };
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods);
 
 // src/ui/notice-center.ts
 function collect(phone, s) {
@@ -28192,6 +28326,7 @@ function init() {
     syncTime();
     void app.sweepMoney();
     void app.sweepLottery();
+    void app.sweepSlips();
   }, 3e4);
   app.onChange(() => {
     syncTime();
@@ -28202,6 +28337,7 @@ function init() {
     void app.checkLater();
     void app.sweepMoney();
     void app.sweepLottery();
+    void app.sweepSlips();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

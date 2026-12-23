@@ -230,6 +230,8 @@ export interface Settings {
   showAdvanced?: boolean;
   /** 群像真的群（4.2）：群里有人话多、有人潜水，公告、接龙、投票（默认关，改的是提示词） */
   groupLife?: boolean;
+  /** 人物会手滑（4.6）：打错字撤回再发、发错地方、深夜冲动撤回 / 第二天删、打了字没发（默认关，改的是提示词） */
+  humanSlips?: boolean;
   /** 记忆摘要自动更新（默认开） */
   autoMemo?: boolean;
   /** 飞行模式：暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复） */

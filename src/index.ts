@@ -338,6 +338,7 @@ function init(): void {
     // 没有剧情时间时按现实时间算 24 小时：隔一阵看一次有没有该退回的红包转账（4.4）
     void app.sweepMoney();
     void app.sweepLottery();
+    void app.sweepSlips();
   }, 30_000);
   app.onChange(() => {
     syncTime();
@@ -348,6 +349,7 @@ function init(): void {
     void app.checkLater();
     void app.sweepMoney();
     void app.sweepLottery();
+    void app.sweepSlips();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

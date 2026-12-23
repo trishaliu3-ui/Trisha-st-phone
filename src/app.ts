@@ -47,6 +47,7 @@ import { gamesMethods, type GamesMethods } from './app/games.ts';
 import { notesMethods, type NotesMethods } from './app/notes.ts';
 import { rhythmMethods, type RhythmMethods } from './app/rhythm.ts';
 import { moneyMethods, type MoneyMethods } from './app/money.ts';
+import { slipsMethods, type SlipsMethods } from './app/slips.ts';
 import { memoMethods } from './app/memo.ts';
 type MemoMethods = typeof memoMethods;
 
@@ -129,7 +130,7 @@ export type Status = { kind: 'idle' } | { kind: 'busy'; text: string } | { kind:
 
 // 各功能的方法拆在 src/app/ 里，这里合并回 PhoneApp
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods {}
+export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods, SlipsMethods {}
 
 export class PhoneApp {
   store: Store | null = null;
@@ -223,7 +224,7 @@ export class PhoneApp {
     }
     const store = new Store(host.chatKey(), res.archive, host.makePersister({ verify: () => this.settings.verifySave }), () => host.chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? 'split', groupLife: () => this.settings.groupLife === true, currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? 'split', groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === '模型没有提出改动' ? '模型决定这次不回 / 没有新内容' : status, results);
     // 正在跑的是正文后的更新：写明“正在从正文更新手机”，打开手机就知道还没好
     coord.onStart = spec => this.setStatus({ kind: 'busy', text: spec.input.mode === 'reply' && !spec.prompt ? '正在从正文更新手机…' : '手机更新中…' });
@@ -412,7 +413,10 @@ export class PhoneApp {
   }
 
   report(res: JobResult, label: string): void {
-    if (res.status === 'done') this.grabsAfterUpdate(res.results);
+    if (res.status === 'done') {
+      this.grabsAfterUpdate(res.results);
+      this.slipsAfterUpdate(res.results);
+    }
     if (res.status === 'failed') this.setStatus({ kind: 'error', text: `${label}失败：${res.error}` });
     else if (res.status === 'stale') this.setStatus({ kind: 'info', text: `${label}结果已过期，已丢弃` });
     // 后台自动检查没有新内容很正常，不弹提示；只有玩家点了刷新才告诉 TA
@@ -1399,4 +1403,4 @@ ${ONLINE_RULE_TEXT}
   }
 }
 
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods);
