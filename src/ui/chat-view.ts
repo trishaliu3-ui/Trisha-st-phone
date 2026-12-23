@@ -66,6 +66,8 @@ import { momentsView } from './social-views.ts';
 import { shopState } from '../core/shop.ts';
 import { squareState } from '../core/square.ts';
 import { findOne } from '../core/who.ts';
+import { nextWallIn } from '../core/wall-due.ts';
+import { WALL_LABEL } from '../core/wall.ts';
 
 export { onLongPress } from './dom.ts';
 import { onLongPress } from './dom.ts';
@@ -95,6 +97,8 @@ function convView(ref: ConvRef) {
     const note = h('div', { class: 'sp-blocked sp-hidden' });
     /** 陌生人对话：TA 不在你的通讯录里（可以回，也可以存为联系人） */
     const strangerBar = h('div', { class: 'sp-stranger-bar sp-hidden' });
+    /** 表白墙这类账号（4.7）：投稿匿名还是署名、什么时候发 */
+    const wallBar = h('div', { class: 'sp-stranger-bar sp-wall-bar sp-hidden' });
     /** “这是……”：陌生人其实是通讯录里的人（正文用了简称、外号），把消息并过去 */
     const thisIs = async () => {
       const s0 = app.state;
@@ -159,6 +163,7 @@ function convView(ref: ConvRef) {
       typing,
       replyInfo,
       strangerBar,
+      wallBar,
       note,
       replyBar,
       askBar,
@@ -1060,7 +1065,7 @@ function convView(ref: ConvRef) {
         const tl = timeline(s as Archive, app.chat());
         let lastThem: number | null = null;
         for (const e of s.events) if (e.actor === ref.id && !e.payload.group && (e.type === 'dm.send' || e.type === 'dm.read')) lastThem = tl.at.get(e.id) ?? lastThem;
-        const stText = personStatus(s as Archive, app.chat(), ref.id, tl.now.source === 'real' ? null : tl.now.minutes, lastThem);
+        const stText = s.people[ref.id]?.wall ? `公共账号 · ${WALL_LABEL[s.people[ref.id]!.wall!.kind]}` : personStatus(s as Archive, app.chat(), ref.id, tl.now.source === 'real' ? null : tl.now.minutes, lastThem);
         statusLine.textContent = stText;
         const stranger = !s.contacts[ref.id] && strangerThread(s as Archive, app.chat(), ref.id);
         title.replaceChildren(h('span', { class: 'sp-nav-name' }, stranger ? strangerTitle(s as Archive, app.chat(), ref.id) : displayName(s, ref.id)), stText ? statusLine : '');
@@ -1078,6 +1083,20 @@ function convView(ref: ConvRef) {
       note.classList.toggle('sp-hidden', !blockedText);
       input.disabled = !!blockedText;
       for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute('disabled', !!blockedText);
+      // 4.7：墙只收文字投稿
+      const wallP = isGroup ? undefined : s.people[ref.id]?.wall;
+      wallBar.classList.toggle('sp-hidden', !wallP || !!blockedText);
+      if (wallP) {
+        for (const b of [plusBtn, smileBtn, voiceBtn]) b.toggleAttribute('disabled', true);
+        input.placeholder = wallP.kind === 'confess' ? '写下想投的稿，发出去就是投稿' : wallP.kind === 'market' ? '出什么、求什么、多少钱' : '丢了 / 捡到什么、在哪儿';
+        const wait = nextWallIn(s as Archive, app.chat());
+        const seg = (signed: boolean, label: string) =>
+          h('button', { class: `sp-seg-btn${!!wallP.signed === signed ? ' sp-on' : ''}`, role: 'radio', 'aria-checked': String(!!wallP.signed === signed), onclick: async () => { await app.setWallSigned(ref.id, signed); update(); } }, label);
+        wallBar.replaceChildren(
+          h('span', null, `${WALL_LABEL[wallP.kind]} · 每天 12:00、21:00 统一发朋友圈${wait !== null ? `（你的投稿 ${wait < 60 ? `${wait} 分钟` : `${Math.round(wait / 60)} 小时`}后发）` : ''}`),
+          ...(wallP.kind === 'confess' ? [h('span', { class: 'sp-seg sp-seg-mini', role: 'radiogroup', 'aria-label': '投稿方式' }, seg(false, '匿名'), seg(true, '署名'))] : []),
+        );
+      }
       typing.classList.toggle('sp-hidden', !app.typing.has(ref.id));
       const waiting = app.awaiting.has(ref.id);
       const later = isGroup ? undefined : s.later?.find(x => x.scope.personId === ref.id);

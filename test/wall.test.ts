@@ -44,7 +44,7 @@ test('纯逻辑：认学校名、建议的墙、发墙时间、文字', () => {
   assert.equal(wallPostText('confess', ' 喜欢三班靠窗的那个男生 ', true, '小雨'), '【匿名投稿】喜欢三班靠窗的那个男生');
   assert.equal(wallPostText('confess', '谢谢那天借我伞的人', false, '小雨'), '【投稿】谢谢那天借我伞的人\n——小雨');
   assert.equal(wallPostText('lost', '捡到一张饭卡', true, ''), '【失物招领】捡到一张饭卡');
-  assert.equal(ackText('confess', d + 1260, d + 1250, true), '收到～匿名投稿已排进今天 21:00那一批，不会透露投稿人');
+  assert.equal(ackText('confess', d + 1260, d + 1250, true), '收到～匿名投稿已排进今天 21:00 那一批，不会透露投稿人');
   assert.match(ackText('market', d + 1440 + 720, d + 1250, true), /明天 12:00/);
 });
 
@@ -53,7 +53,7 @@ test('投稿：墙自动回复，到点发朋友圈，只发一次；撤回的�
   const r = userWallSubmit(a, ctx(), 'w1', wall.id, '喜欢三班靠窗的那个男生', true, '小雨');
   assert.ok(r.ok);
   const msgs = convMessages(a, chat, `dm_${wall.id}`);
-  assert.deepEqual(msgs.map(m => m.text), ['喜欢三班靠窗的那个男生', '收到～匿名投稿已排进今天 12:00那一批，不会透露投稿人']);
+  assert.deepEqual(msgs.map(m => m.text), ['喜欢三班靠窗的那个男生', '收到～匿名投稿已排进今天 12:00 那一批，不会透露投稿人']);
   assert.equal(submissions(a, chat).length, 1);
   assert.equal(nextWallIn(a, chat), 119); // 你发的消息让剧情时间走了 1 分钟
   assert.equal(dueWall(a, chat).length, 0);

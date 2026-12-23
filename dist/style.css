@@ -1398,6 +1398,26 @@
   padding: 0;
   border-radius: 50%;
 }
+#stphone-root .sp-wall-bar .sp-seg-mini {
+  display: inline-flex;
+  width: auto;
+  padding: 2px;
+}
+#stphone-root .sp-wall-bar .sp-seg-mini .sp-seg-btn {
+  padding: 2px 10px;
+  font-size: 12px;
+  min-height: 0;
+}
+#stphone-root .sp-wall-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#stphone-root .sp-wall-add .sp-field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
 
 /* src/ui/styles/07-settings.css */
 #stphone-root .sp-settings {

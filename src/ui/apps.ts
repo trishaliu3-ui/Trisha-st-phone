@@ -9,6 +9,7 @@ import * as host from '../host/st.ts';
 import { DEFAULT_APP_NAMES, loreAppNames, suggestedName } from '../core/app-names.ts';
 import { guessWorld, type WorldKind } from '../core/world-style.ts';
 import { groupIdeas, guessSetting, type GroupIdea, type GroupSetting } from '../core/group-plan.ts';
+import { wallIdeas, wallSummary, WALL_LABEL, type WallIdea, type WallKind } from '../core/wall.ts';
 import type { PersonDraft } from '../app.ts';
 import { imageUrl } from './assets.ts';
 import { chooseImage } from './library.ts';
@@ -145,7 +146,7 @@ export const isFolder = (x: AppDef | FolderDef): x is FolderDef => 'folder' in x
 
 // ---------- App 叫法（0.50，任务 3.3） ----------
 /** 这个聊天的世界书里写到的 App 名字、世界观；换聊天后重新读 */
-let named: { key: string; lore: Record<string, string>; world: WorldKind; setting: GroupSetting; ideas: GroupIdea[] } | null = null;
+let named: { key: string; lore: Record<string, string>; world: WorldKind; setting: GroupSetting; ideas: GroupIdea[]; walls: WallIdea[] } | null = null;
 let naming: Promise<void> | null = null;
 /** 读世界书（异步），算出每个 App 的建议名字；同一个聊天只读一次 */
 export function refreshAppSuggestions(force = false): Promise<void> {
@@ -163,7 +164,7 @@ export function refreshAppSuggestions(force = false): Promise<void> {
     // 4.1：按世界观建议的群（设定、世界书里认出的班级宿舍球队……）
     const setText = `${host.personaText()}\n${cards}\n${lore.slice(0, 30_000)}`;
     const setting = guessSetting(setText, world);
-    named = { key, lore: loreAppNames(`${lore}\n${cards}`), world, setting, ideas: groupIdeas(setting, setText) };
+    named = { key, lore: loreAppNames(`${lore}\n${cards}`), world, setting, ideas: groupIdeas(setting, setText), walls: wallIdeas(setting, setText) };
   })().finally(() => (naming = null));
   return naming;
 }
@@ -171,6 +172,8 @@ export function refreshAppSuggestions(force = false): Promise<void> {
 export const appSuggestionsReady = (): boolean => named?.key === host.chatKey();
 /** 按世界观建议的群（还没读过世界书就是空的；先 await refreshAppSuggestions()） */
 export const groupPlan = (): { setting: GroupSetting; ideas: GroupIdea[] } | null => (named && named.key === host.chatKey() ? { setting: named.setting, ideas: named.ideas } : null);
+/** 按世界观建议的墙（4.7：表白墙、二手墙、失物招领） */
+export const wallPlan = (): WallIdea[] => (named && named.key === host.chatKey() ? named.walls : []);
 /** 读过的世界观（还没读过当作现代中文） */
 export const appWorld = (): WorldKind => named?.world ?? 'modern';
 /** 某个 App 的建议名字（世界书里写的优先，其次按世界观）；没有就是 null */
@@ -680,6 +683,41 @@ function shakeView(phone: Phone): View {
   return { el };
 }
 
+/** 4.7：加表白墙这类公共账号（按世界观给建议的名字，可以改） */
+function wallAddView(phone: Phone): View {
+  const pane = phone.creating;
+  const app = phone.app;
+  const body = h('div', { class: 'sp-app-body sp-form' });
+  const el = h('div', { class: 'sp-app-screen' }, h('header', { class: 'sp-nav' }, phone.backButton(pane), h('div', { class: 'sp-nav-title' }, '表白墙和二手墙'), h('div', { class: 'sp-nav-right' })), body);
+  const row = (kind: WallKind, name0: string, note: string) => {
+    const name = h('input', { class: 'sp-field', value: name0, maxlength: 40, 'aria-label': `${WALL_LABEL[kind]}的名字` }) as HTMLInputElement;
+    const have = () => Object.values(app.state?.people ?? {}).some(p => p.wall && p.name === name.value.trim());
+    const btn = h('button', { class: 'sp-mini-btn sp-solid' }, have() ? '已加' : '加上') as HTMLButtonElement;
+    btn.disabled = have();
+    btn.addEventListener('click', async () => {
+      const n = name.value.trim();
+      if (!n) return phone.toast('写个名字');
+      if (have()) return phone.toast('已经加过了');
+      const place = n.replace(/\s*(表白墙|二手墙|失物招领|Confessions|Buy & Sell|Lost & Found)$/i, '').trim();
+      const r = await app.addWall({ kind, name: n, summary: wallSummary(kind, place) });
+      phone.toast(r.ok ? `已加「${n}」，私聊它就是投稿` : r.reason);
+      if (r.ok) ((btn.textContent = '已加'), (btn.disabled = true));
+    });
+    return h('div', { class: 'sp-cells sp-grouped' }, h('div', { class: 'sp-section-title' }, WALL_LABEL[kind]), h('div', { class: 'sp-row sp-wall-add' }, name, btn), h('p', { class: 'sp-hint' }, note));
+  };
+  void refreshAppSuggestions().then(() => {
+    const ideas = wallPlan();
+    const fallback: WallIdea[] = (['confess', 'market', 'lost'] as const).map(k => ({ kind: k, name: `同城${WALL_LABEL[k]}`, summary: wallSummary(k, '同城'), note: '' }));
+    body.replaceChildren(
+      h('p', { class: 'sp-hint' }, '真的手机里，表白墙、二手墙是通讯录里的一个账号：私聊它就是投稿（表白墙可以选匿名或署名），每天中午 12 点、晚上 9 点统一发朋友圈，认识的人会在下面起哄、猜是谁。投稿是谁写的，只有你自己知道。'),
+      ...(ideas.length ? ideas : appWorld() === 'ancient' ? [] : fallback).map(x => row(x.kind, x.name, x.note)),
+      ...(appWorld() === 'ancient' ? [h('p', { class: 'sp-empty' }, '古代 / 架空的世界里没有这种账号。')] : []),
+    );
+  });
+  body.append(h('div', { class: 'sp-loading' }, h('span', { class: 'sp-spinner' }), '正在看这个世界里有什么墙…'));
+  return { el };
+}
+
 function addContactView(phone: Phone): View {
   const pane = phone.creating;
   const back = phone.backFn(pane);
@@ -744,7 +782,7 @@ function addContactView(phone: Phone): View {
     h(
       'div',
       { class: 'sp-app-body sp-form' },
-      h('div', { class: 'sp-cells sp-grouped sp-flush' }, cellRow('import', '从角色卡和世界书导入', () => pane.push(importView)), cellRow('sparkle', '生成新人物', () => pane.push(generateView))),
+      h('div', { class: 'sp-cells sp-grouped sp-flush' }, cellRow('import', '从角色卡和世界书导入', () => pane.push(importView)), cellRow('sparkle', '生成新人物', () => pane.push(generateView)), cellRow('heart', '加表白墙、二手墙、失物招领', () => pane.push(wallAddView))),
       h('div', { class: 'sp-section-title sp-row-between' }, h('span', null, '手动创建'), aiBtn),
       name,
       summary,

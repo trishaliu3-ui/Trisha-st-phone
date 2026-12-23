@@ -4318,6 +4318,84 @@ var SLIP_RULE = `人物会手滑（像真人用手机）：偶尔，在符合性
    - 打了字没发：{"type":"typing.abandon","actor":"<人物ID>"}（群里加 "group"），{{user}}只会看到一会儿“对方正在输入…”，然后什么都没有。适合犹豫、想说又不敢说、话到嘴边咽回去的时候。
    撤回、删掉以后，看到过的人会记得，被问起来 TA 可能解释、装傻或者转移话题，按性格来。这些只在人物醒着、有理由的时候发生，口吻和平时一致。`;
 
+// src/core/wall.ts
+var WALL_LABEL = { confess: "表白墙", market: "二手墙", lost: "失物招领" };
+var WALL_SLOTS = [12 * 60, 21 * 60];
+var MIN_GAP = 20;
+function tally(text, re, pick) {
+  const n = /* @__PURE__ */ new Map();
+  for (const m of text.matchAll(re)) {
+    const v = pick(m).trim();
+    if (v) n.set(v, (n.get(v) ?? 0) + 1);
+  }
+  return [...n.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+}
+var GENERIC = /^(这所|那所|一所|我们|他们|你们|本|该|某|哪所|什么|所在|这个|那个|整个|全|各|重点|普通|私立|公立|贵族|寄宿)/;
+function placeName(text, setting) {
+  const t = text.slice(0, 6e4);
+  if (setting === "school-west") {
+    return tally(t, /\b((?:[A-Z][a-z]+ ){0,2}[A-Z][a-z]+) (Academy|High School|Prep|School|College|University)\b/g, (m) => `${m[1]} ${m[2]}`.replace(/^(The|A|An|Our|My) /, ""));
+  }
+  if (setting === "office") {
+    const c = tally(t, /([\u4e00-\u9fa5A-Za-z]{2,8}?)(科技|集团|公司|传媒|资本|事务所|工作室)/g, (m) => `${m[1]}${m[2]}`);
+    return c && !GENERIC.test(c) ? c : null;
+  }
+  const s = tally(t, /([\u4e00-\u9fa5]{2,6}?)(第[一二三四五六七八九十]{1,2}中学|实验中学|外国语学校|[一二三四五六七八九十]中|中学|高中|大学|学院)/g, (m) => `${m[1].replace(/^.*[在去到的是读上和跟从于]/, "")}${m[2]}`);
+  if (!s || GENERIC.test(s) || s.length < 3) return null;
+  return s;
+}
+function wallSummary(kind, place) {
+  const where = place || "附近";
+  if (kind === "market") return `${where}大家都加的二手账号：收出闲置、求购的投稿，每天中午 12 点、晚上 9 点统一发朋友圈。墙主是谁没人知道。`;
+  if (kind === "lost") return `${where}的失物招领账号：收丢了东西、捡到东西的投稿，每天中午 12 点、晚上 9 点统一发朋友圈。墙主是谁没人知道。`;
+  return `${where}大家都加的表白墙账号：收匿名或署名的投稿（表白、吐槽、寻人），每天中午 12 点、晚上 9 点统一发朋友圈。墙主是谁没人知道。`;
+}
+function wallIdeas(setting, text) {
+  if (setting === "ancient") return [];
+  const place = placeName(text, setting);
+  if (setting === "school-west") {
+    const p3 = place ?? "School";
+    return [
+      { kind: "confess", name: `${p3} Confessions`, summary: wallSummary("confess", p3), note: "匿名表白、吐槽，大家都在下面猜是谁" },
+      { kind: "market", name: `${p3} Buy & Sell`, summary: wallSummary("market", p3), note: "出闲置、求购" },
+      { kind: "lost", name: `${p3} Lost & Found`, summary: wallSummary("lost", p3), note: "丢了东西、捡到东西" }
+    ];
+  }
+  const p = place ?? (setting === "office" ? "园区" : setting === "plain" ? "同城" : "校园");
+  return [
+    { kind: "confess", name: `${p}表白墙`, summary: wallSummary("confess", p), note: "匿名表白、吐槽，大家都在下面猜是谁" },
+    { kind: "market", name: `${p}二手墙`, summary: wallSummary("market", p), note: "出闲置、求购" },
+    { kind: "lost", name: `${p}失物招领`, summary: wallSummary("lost", p), note: "丢了东西、捡到东西" }
+  ];
+}
+function nextSlot(t) {
+  const day = Math.floor(t / 1440) * 1440;
+  for (let d = 0; d < 3; d++) for (const s of WALL_SLOTS) if (day + d * 1440 + s >= t + MIN_GAP) return day + d * 1440 + s;
+  return t + 1440;
+}
+function wallPostText(kind, text, anon, sign) {
+  const head2 = kind === "market" ? "【闲置】" : kind === "lost" ? "【失物招领】" : anon ? "【匿名投稿】" : "【投稿】";
+  const tail = anon || !sign.trim() ? "" : `
+——${sign.trim()}`;
+  return `${head2}${text.trim()}${tail}`;
+}
+function hhmm(m) {
+  const d = (m % 1440 + 1440) % 1440;
+  return `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
+}
+function ackText(kind, slot, now2, anon) {
+  const days = Math.floor(slot / 1440) - Math.floor(now2 / 1440);
+  const when = `${days <= 0 ? "今天" : days === 1 ? "明天" : "后天"} ${hhmm(slot)}`;
+  if (kind !== "confess") return `收到～会在${when} 那一批统一发出`;
+  return anon ? `收到～匿名投稿已排进${when} 那一批，不会透露投稿人` : `收到～署名投稿已排进${when} 那一批`;
+}
+function wallPostNote(payload) {
+  const w = payload.wall;
+  if (!w) return "（墙上的投稿，投稿人是谁没人知道，大家只能猜）";
+  return w.anon ? "（{{user}}的匿名投稿：只有{{user}}自己知道是 TA 投的，别人只能猜，猜的可能不对）" : "（{{user}}的署名投稿，大家都知道是 TA）";
+}
+var WALL_RULE = `表白墙、二手墙、失物招领：人物列表里标着“公共账号”的是学校或附近大家都加的墙，不是人物，只用 moment.post 发墙上的投稿（actor 写墙的 ID，一批最多一条，像真的投稿：表白、吐槽、寻人、出闲置、找东西，开头写【匿名投稿】【投稿】【闲置】【失物招领】这类标记）。{{user}}的投稿由程序定时发，墙的私聊回复也由程序发。墙上的动态发出来以后，加了这个墙的认识的人可以按性格在下面评论：起哄、@ 被表白的人、猜是谁写的、被猜中的人否认或者装没看见，大多数人只是看看。投稿人是谁，只有投稿人自己知道：署名的才算公开，匿名的别人只能猜。`;
+
 // src/core/context.ts
 var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
 var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek"];
@@ -4335,6 +4413,11 @@ function describeEvent(a, e, opts = {}) {
     case "dm.send": {
       const kind = e.payload.via === "sms" ? "短信" : "私聊";
       const strange = e.payload.stranger ? `（陌生人，不在{{user}}通讯录里${e.payload.number ? `，号码 ${String(e.payload.number)}` : ""}）` : "";
+      if (e.actor === "user" && e.payload.wall) {
+        const anon = e.payload.wall.anon !== false;
+        return `{{user}} 给「${who(a, String(e.payload.to))}」投了一条${anon ? "匿名" : "署名"}稿：${contentOf(e)}${anon ? "（只有{{user}}自己知道是 TA 投的）" : ""}`;
+      }
+      if (e.payload.wallAck) return `「${who(a, e.actor)}」自动回复：${contentOf(e)}`;
       return e.actor === "user" ? `${kind} {{user}} → ${who(a, String(e.payload.to))}${strange}：${contentOf(e)}` : `${kind} ${who(a, e.actor)}${strange} → {{user}}：${contentOf(e)}${unread}`;
     }
     case "post.delete":
@@ -4352,6 +4435,7 @@ function describeEvent(a, e, opts = {}) {
     case "redpacket.refund":
       return `${who(a, e.actor)} 的红包超过 24 小时没领完，剩下的钱自动退回`;
     case "moment.post":
+      if (a.people[e.actor]?.wall) return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${wallPostNote(e.payload)}`;
       return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}${e.payload.visibility === "private" ? "（仅自己可见）" : ""}`;
     case "moment.comment":
       return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? "")}`;
@@ -4520,6 +4604,7 @@ var UPDATE_RULES = [
   { need: ["group"], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ["group-life"], text: GROUP_LIFE_RULE },
   { need: ["slips"], text: SLIP_RULE },
+  { need: ["wall"], text: WALL_RULE },
   { need: ["moments"], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ["share-in"], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ["shareables"], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -4577,6 +4662,7 @@ function buildUpdatePrompt(a, chat, input) {
   const people = Object.values(a.people).map((p) => {
     const busy = nowForBusy.source === "real" ? "" : busyLine(a, chat, p.id, nowForBusy.minutes);
     const c = a.contacts[p.id];
+    if (p.wall) return `- ${p.id}｜${p.name}｜公共账号（${WALL_LABEL[p.wall.kind]}，不是人物；${a.contacts[p.id] ? "{{user}}加了这个账号" : "{{user}}没加"}）｜${p.summary}`;
     const rel = p.status ? p.status === "dead" ? "已故（不能有任何手机行为）" : "失踪/联系不上（不能有任何手机行为）" : c ? c.blocked ? "联系人（本 App 已拉黑）" : "联系人" : strangerThread(a, chat, p.id) ? "非联系人（在陌生人对话里给{{user}}发过消息，可以在那个对话里接着聊）" : "非联系人";
     return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join("、")}）` : ""}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ""}${busy ? `｜${busy}（课表 / 排班，回消息要考虑）` : ""}${personGuard(a, chat, p, { budget: guardBudget(p.id) })}`;
   });
@@ -4591,6 +4677,7 @@ function buildUpdatePrompt(a, chat, input) {
   const recentDm3 = [];
   for (const conv of Object.values(a.convs)) {
     if (conv.kind === "group" || !a.people[conv.personId]) continue;
+    if (a.people[conv.personId].wall) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall", "typing.abandon"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
@@ -4626,13 +4713,15 @@ function buildUpdatePrompt(a, chat, input) {
   if (!narrow || input.scopeMoments) {
     for (const m of momentStates(a, chat, { story: true }).slice(0, 6)) {
       if (m.actor !== "user" && (!a.contacts[m.actor] || a.contacts[m.actor].blocked)) continue;
-      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${m.image ? ` [图片：${m.image}]` : ""}${m.visibility === "private" ? "（仅自己可见，别人看不到）" : ""}`);
+      const wallNote = a.people[m.actor]?.wall ? wallPostNote(a.events.find((x) => x.id === m.id)?.payload ?? {}) : "";
+      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${wallNote}${m.image ? ` [图片：${m.image}]` : ""}${m.visibility === "private" ? "（仅自己可见，别人看不到）" : ""}`);
       if (m.likes.length) momentLines.push(`  赞：${m.likes.map((x) => who(a, x)).join("、")}`);
       for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
     }
   }
   const unanswered = [];
   for (const conv of Object.values(a.convs)) {
+    if (conv.kind !== "group" && a.people[conv.personId]?.wall) continue;
     const evs = a.events.filter((e) => isEventEffective(a, e, chat) && ["dm.send", "group.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && (conv.kind === "group" ? e.payload.group === conv.personId : !e.payload.group && (e.actor === conv.personId || e.payload.to === conv.personId)));
     const last = evs.at(-1);
     if (last?.actor === "user") unanswered.push(conv.kind === "group" ? `群「${groupNames.get(conv.personId) ?? ""}」` : `${displayName(a, conv.personId)}(${conv.personId})`);
@@ -4724,6 +4813,7 @@ ${input.replyText ?? ""}`)) need.add("reply-media");
   if (need.has("group") && input.groupLife && !input.extractOnly) need.add("group-life");
   if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add("slips");
   if (!narrow || input.scopeMoments) need.add("moments");
+  if (need.has("moments") && Object.values(a.people).some((p) => p.wall && a.contacts[p.id] && !a.contacts[p.id].blocked)) need.add("wall");
   if (!input.scopeGroupId && !input.scopeMoments) need.add("dm");
   if (pendingToNpc.length) need.add("transfer-in");
   if (openPackets.length) need.add("packets");
@@ -5076,6 +5166,7 @@ function applyProposals(a, proposals, ctx2) {
   let messages = 0;
   const perPerson = /* @__PURE__ */ new Map();
   let newPeople = 0;
+  let wallPosts = 0;
   const counters = { messages: () => messages, addMessage: () => void (messages += 1), posts: 0, interactions: 0 };
   const refGroups = /* @__PURE__ */ new Map();
   const evolved = /* @__PURE__ */ new Set();
@@ -5107,6 +5198,11 @@ function applyProposals(a, proposals, ctx2) {
     if (actorId && a.people[actorId]?.status && type !== "person.evolve") {
       done("rejected", { reason: `${a.people[actorId].name} ${a.people[actorId].status === "dead" ? "已故" : "已失踪"}，不能在手机上行动` });
       return;
+    }
+    if (actorId && a.people[actorId]?.wall && type !== "person.evolve") {
+      if (type !== "moment.post") return done("rejected", { reason: `「${a.people[actorId].name}」是公共账号，只发墙上的投稿` });
+      if (wallPosts >= 1) return done("rejected", { reason: "墙一批最多发一条" });
+      wallPosts += 1;
     }
     const targetId = typeof p.to === "string" && !p.to.startsWith("$") ? p.to : void 0;
     if (targetId && a.people[targetId]?.status && (type === "contact.add" || type === "dm.send" || type === "transfer.send")) {
@@ -5540,6 +5636,7 @@ function userCreatePerson(a, input) {
     ...input.signature?.trim() ? { signature: input.signature.trim().slice(0, 60) } : {},
     ...input.status ? { status: input.status } : {},
     ...input.speechStyle ? { speechStyle: input.speechStyle.trim().slice(0, 300) } : {},
+    ...input.wall ? { wall: input.wall } : {},
     anchor: null
   };
   a.people[person.id] = person;
@@ -8894,12 +8991,12 @@ function guessSetting(text, world) {
   return office >= 2 ? "office" : "plain";
 }
 function found(text, re, min = 1, pick = (m) => m[0]) {
-  const tally = /* @__PURE__ */ new Map();
+  const tally2 = /* @__PURE__ */ new Map();
   for (const m of text.matchAll(re)) {
     const v = pick(m).replace(/\s+/g, " ").trim();
-    if (v) tally.set(v, (tally.get(v) ?? 0) + 1);
+    if (v) tally2.set(v, (tally2.get(v) ?? 0) + 1);
   }
-  return [...tally.entries()].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]).map(([v]) => v);
+  return [...tally2.entries()].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]).map(([v]) => v);
 }
 var CN_NUM2 = "一二三四五六七八九十";
 function loreUnits(text) {
@@ -14042,6 +14139,7 @@ var HELP = [
     "人物会手滑：设置 → 消息里打开后，人物偶尔会打错字马上撤回再发一遍、把给别人的话发错到你这里（几秒后撤回）、深夜发了又撤回（朋友圈第二天睡醒删掉），或者“对方正在输入…”半天最后没发。一次更新最多一次，看到过的内容 TA 记得你看到过。",
     "群像真的群：设置 → 消息里打开后，群里有人话多、有人潜水，管事的人会发通知、接龙、投票；群聊信息里能改每个人在群里的样子。群里的“接龙：……”“投票：……”会显示成卡片，点一下就能接上、投票。",
     "群功能：群聊信息里能发群公告（群主才能改）、设置你在本群的昵称、开消息免打扰（不弹横幅、不算未读，有人 @ 你照样提醒）；在群里打“@”会弹出群成员让你选。群里醒着的人都在上课上班时，会等有人下课再回。",
+    "表白墙、二手墙、失物招领：通讯录右上角“＋”→“加表白墙、二手墙、失物招领”，按这个世界的学校、公司给建议的名字。私聊它就是投稿（表白墙可以选匿名或署名），墙会马上回“收到”，到了中午 12 点或晚上 9 点（剧情时间）统一发朋友圈，认识的人会在下面评论、猜是谁。匿名投稿是谁写的只有你知道；发出去之前撤回就不发。",
     "红包和转账：群里能发拼手气、普通、专属红包（专属的只有你选的那个人能领）；群里醒着的人会自己来抢，领完了会告诉你谁是手气最佳。红包没领完、转账没收款，过了 24 小时（剧情时间）自动退回，零钱里的冻结也跟着解开。"
   ]],
   ["人物资料", [
@@ -18808,6 +18906,69 @@ function bankView(phone) {
   return { el: el2 };
 }
 
+// src/core/wall-due.ts
+function submissions(a, chat, realNow) {
+  const tl = realNow === void 0 ? timeline(a, chat) : timeline(a, chat, realNow);
+  const recalled = recalledMap(a, chat);
+  const posted = /* @__PURE__ */ new Map();
+  for (const e of a.events) {
+    const ref = e.payload.wall?.ref;
+    if (e.type === "moment.post" && ref && isEventEffective(a, e, chat)) posted.set(ref, e.id);
+  }
+  const out = [];
+  for (const e of a.events) {
+    if (e.type !== "dm.send" || e.actor !== "user" || !e.payload.wall) continue;
+    const wall = String(e.payload.to);
+    const p = a.people[wall];
+    if (!p?.wall || !isEventEffective(a, e, chat)) continue;
+    const w = e.payload.wall;
+    const at = tl.at.get(e.id) ?? tl.now.minutes;
+    out.push({
+      event: e,
+      wall,
+      kind: p.wall.kind,
+      anon: w.anon !== false,
+      sign: String(w.sign ?? ""),
+      slot: nextSlot(at),
+      ...posted.has(e.id) ? { posted: posted.get(e.id) } : {},
+      ...recalled.has(e.id) ? { recalled: true } : {}
+    });
+  }
+  return out;
+}
+function dueWall(a, chat, realNow) {
+  const tl = realNow === void 0 ? timeline(a, chat) : timeline(a, chat, realNow);
+  return submissions(a, chat, realNow).filter((s) => !s.posted && !s.recalled && tl.now.minutes >= s.slot && a.contacts[s.wall] && !a.contacts[s.wall].blocked);
+}
+function publishWall(a, ctx2, realNow) {
+  return dueWall(a, ctx2.chat, realNow).map(
+    (s) => pushEvent(a, ctx2, {
+      type: "moment.post",
+      origin: "system",
+      actor: s.wall,
+      payload: { text: wallPostText(s.kind, String(s.event.payload.text ?? ""), s.anon, s.sign), visibility: "all", auto: true, wall: { ref: s.event.id, anon: s.anon } }
+    })
+  );
+}
+function userWallSubmit(a, ctx2, opId, wallId, text, anon, sign) {
+  const p = a.people[wallId];
+  if (!p?.wall) return { ok: false, reason: "这不是墙的账号" };
+  const r = userSendDm(a, ctx2, opId, wallId, text);
+  if (!r.ok || r.duplicate) return r;
+  const e = a.events.find((x) => x.id === r.eventId);
+  e.payload.wall = { anon, ...anon ? {} : { sign: sign.trim().slice(0, 20) } };
+  const tl = timeline(a, ctx2.chat);
+  const at = tl.at.get(e.id) ?? tl.now.minutes;
+  pushEvent(a, ctx2, { type: "dm.send", origin: "system", actor: wallId, payload: { to: "user", text: ackText(p.wall.kind, nextSlot(at), at, anon), auto: true, wallAck: e.id } });
+  return r;
+}
+function nextWallIn(a, chat) {
+  const tl = timeline(a, chat);
+  const open2 = submissions(a, chat).filter((s) => !s.posted && !s.recalled);
+  if (!open2.length) return null;
+  return Math.max(0, Math.min(...open2.map((s) => s.slot)) - tl.now.minutes);
+}
+
 // src/ui/chat-view.ts
 var draftKey = (key) => `stphone:draft:${chatKey()}:${key}`;
 function loadDraft(key) {
@@ -18852,6 +19013,7 @@ function convView(ref) {
     const voiceBtn = h("button", { class: "sp-round-btn", "aria-label": "语音", title: "切换语音消息（发送后显示为语音，内容作为转写）" }, icon("mic", 20));
     const note = h("div", { class: "sp-blocked sp-hidden" });
     const strangerBar = h("div", { class: "sp-stranger-bar sp-hidden" });
+    const wallBar = h("div", { class: "sp-stranger-bar sp-wall-bar sp-hidden" });
     const thisIs = async () => {
       const s0 = app.state;
       if (!s0) return;
@@ -18906,6 +19068,7 @@ function convView(ref) {
       typing,
       replyInfo,
       strangerBar,
+      wallBar,
       note,
       replyBar,
       askBar,
@@ -19125,9 +19288,9 @@ function convView(ref) {
       if (!p) return null;
       const s = app.state;
       const replies = convMessages(s, app.chat(), convId).filter((x) => x.seq > m.seq && x.kind === "text" && x.status === "committed").map((x) => ({ actor: x.actor, text: x.text }));
-      const tally = pollTally(p, replies);
-      const total = [...tally.values()].reduce((n, x) => n + x.length, 0);
-      const mine = [...tally].find(([, who3]) => who3.includes("user"))?.[0];
+      const tally2 = pollTally(p, replies);
+      const total = [...tally2.values()].reduce((n, x) => n + x.length, 0);
+      const mine = [...tally2].find(([, who3]) => who3.includes("user"))?.[0];
       return h(
         "div",
         { class: "sp-gcard sp-poll", tabindex: 0 },
@@ -19136,7 +19299,7 @@ function convView(ref) {
           "div",
           { class: "sp-poll-opts" },
           p.options.map((o) => {
-            const who3 = tally.get(o.key) ?? [];
+            const who3 = tally2.get(o.key) ?? [];
             const pct2 = total ? Math.round(who3.length / total * 100) : 0;
             return h(
               "button",
@@ -19727,7 +19890,7 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
         const tl = timeline(s, app.chat());
         let lastThem = null;
         for (const e of s.events) if (e.actor === ref.id && !e.payload.group && (e.type === "dm.send" || e.type === "dm.read")) lastThem = tl.at.get(e.id) ?? lastThem;
-        const stText = personStatus(s, app.chat(), ref.id, tl.now.source === "real" ? null : tl.now.minutes, lastThem);
+        const stText = s.people[ref.id]?.wall ? `公共账号 · ${WALL_LABEL[s.people[ref.id].wall.kind]}` : personStatus(s, app.chat(), ref.id, tl.now.source === "real" ? null : tl.now.minutes, lastThem);
         statusLine.textContent = stText;
         const stranger = !s.contacts[ref.id] && strangerThread(s, app.chat(), ref.id);
         title.replaceChildren(h("span", { class: "sp-nav-name" }, stranger ? strangerTitle(s, app.chat(), ref.id) : displayName(s, ref.id)), stText ? statusLine : "");
@@ -19750,6 +19913,21 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
       note.classList.toggle("sp-hidden", !blockedText);
       input.disabled = !!blockedText;
       for (const b of [sendBtn, plusBtn, smileBtn, voiceBtn]) b.toggleAttribute("disabled", !!blockedText);
+      const wallP = isGroup ? void 0 : s.people[ref.id]?.wall;
+      wallBar.classList.toggle("sp-hidden", !wallP || !!blockedText);
+      if (wallP) {
+        for (const b of [plusBtn, smileBtn, voiceBtn]) b.toggleAttribute("disabled", true);
+        input.placeholder = wallP.kind === "confess" ? "写下想投的稿，发出去就是投稿" : wallP.kind === "market" ? "出什么、求什么、多少钱" : "丢了 / 捡到什么、在哪儿";
+        const wait = nextWallIn(s, app.chat());
+        const seg = (signed, label) => h("button", { class: `sp-seg-btn${!!wallP.signed === signed ? " sp-on" : ""}`, role: "radio", "aria-checked": String(!!wallP.signed === signed), onclick: async () => {
+          await app.setWallSigned(ref.id, signed);
+          update();
+        } }, label);
+        wallBar.replaceChildren(
+          h("span", null, `${WALL_LABEL[wallP.kind]} · 每天 12:00、21:00 统一发朋友圈${wait !== null ? `（你的投稿 ${wait < 60 ? `${wait} 分钟` : `${Math.round(wait / 60)} 小时`}后发）` : ""}`),
+          ...wallP.kind === "confess" ? [h("span", { class: "sp-seg sp-seg-mini", role: "radiogroup", "aria-label": "投稿方式" }, seg(false, "匿名"), seg(true, "署名"))] : []
+        );
+      }
       typing.classList.toggle("sp-hidden", !app.typing.has(ref.id));
       const waiting = app.awaiting.has(ref.id);
       const later = isGroup ? void 0 : s.later?.find((x) => x.scope.personId === ref.id);
@@ -23360,12 +23538,13 @@ ${cards}
 ${lore.slice(0, 3e4)}`;
     const setting = guessSetting(setText, world);
     named = { key, lore: loreAppNames(`${lore}
-${cards}`), world, setting, ideas: groupIdeas(setting, setText) };
+${cards}`), world, setting, ideas: groupIdeas(setting, setText), walls: wallIdeas(setting, setText) };
   })().finally(() => naming = null);
   return naming;
 }
 var appSuggestionsReady = () => named?.key === chatKey();
 var groupPlan = () => named && named.key === chatKey() ? { setting: named.setting, ideas: named.ideas } : null;
+var wallPlan = () => named && named.key === chatKey() ? named.walls : [];
 var appWorld = () => named?.world ?? "modern";
 function appSuggestion(id) {
   const a = APPS.find((x) => x.id === id);
@@ -23829,6 +24008,39 @@ function shakeView(phone) {
   );
   return { el: el2 };
 }
+function wallAddView(phone) {
+  const pane = phone.creating;
+  const app = phone.app;
+  const body = h("div", { class: "sp-app-body sp-form" });
+  const el2 = h("div", { class: "sp-app-screen" }, h("header", { class: "sp-nav" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, "表白墙和二手墙"), h("div", { class: "sp-nav-right" })), body);
+  const row = (kind, name0, note) => {
+    const name = h("input", { class: "sp-field", value: name0, maxlength: 40, "aria-label": `${WALL_LABEL[kind]}的名字` });
+    const have = () => Object.values(app.state?.people ?? {}).some((p) => p.wall && p.name === name.value.trim());
+    const btn = h("button", { class: "sp-mini-btn sp-solid" }, have() ? "已加" : "加上");
+    btn.disabled = have();
+    btn.addEventListener("click", async () => {
+      const n = name.value.trim();
+      if (!n) return phone.toast("写个名字");
+      if (have()) return phone.toast("已经加过了");
+      const place = n.replace(/\s*(表白墙|二手墙|失物招领|Confessions|Buy & Sell|Lost & Found)$/i, "").trim();
+      const r = await app.addWall({ kind, name: n, summary: wallSummary(kind, place) });
+      phone.toast(r.ok ? `已加「${n}」，私聊它就是投稿` : r.reason);
+      if (r.ok) btn.textContent = "已加", btn.disabled = true;
+    });
+    return h("div", { class: "sp-cells sp-grouped" }, h("div", { class: "sp-section-title" }, WALL_LABEL[kind]), h("div", { class: "sp-row sp-wall-add" }, name, btn), h("p", { class: "sp-hint" }, note));
+  };
+  void refreshAppSuggestions().then(() => {
+    const ideas = wallPlan();
+    const fallback = ["confess", "market", "lost"].map((k) => ({ kind: k, name: `同城${WALL_LABEL[k]}`, summary: wallSummary(k, "同城"), note: "" }));
+    body.replaceChildren(
+      h("p", { class: "sp-hint" }, "真的手机里，表白墙、二手墙是通讯录里的一个账号：私聊它就是投稿（表白墙可以选匿名或署名），每天中午 12 点、晚上 9 点统一发朋友圈，认识的人会在下面起哄、猜是谁。投稿是谁写的，只有你自己知道。"),
+      ...(ideas.length ? ideas : appWorld() === "ancient" ? [] : fallback).map((x) => row(x.kind, x.name, x.note)),
+      ...appWorld() === "ancient" ? [h("p", { class: "sp-empty" }, "古代 / 架空的世界里没有这种账号。")] : []
+    );
+  });
+  body.append(h("div", { class: "sp-loading" }, h("span", { class: "sp-spinner" }), "正在看这个世界里有什么墙…"));
+  return { el: el2 };
+}
 function addContactView(phone) {
   const pane = phone.creating;
   const back = phone.backFn(pane);
@@ -23887,7 +24099,7 @@ function addContactView(phone) {
     h(
       "div",
       { class: "sp-app-body sp-form" },
-      h("div", { class: "sp-cells sp-grouped sp-flush" }, cellRow("import", "从角色卡和世界书导入", () => pane.push(importView)), cellRow("sparkle", "生成新人物", () => pane.push(generateView))),
+      h("div", { class: "sp-cells sp-grouped sp-flush" }, cellRow("import", "从角色卡和世界书导入", () => pane.push(importView)), cellRow("sparkle", "生成新人物", () => pane.push(generateView)), cellRow("heart", "加表白墙、二手墙、失物招领", () => pane.push(wallAddView))),
       h("div", { class: "sp-section-title sp-row-between" }, h("span", null, "手动创建"), aiBtn),
       name,
       summary,
@@ -26552,6 +26764,53 @@ var slipsMethods = {
   }
 };
 
+// src/app/wall.ts
+var wallMethods = {
+  /** 加一个墙（建账号并存进通讯录） */
+  addWall(idea2) {
+    return this.op((d, c) => {
+      const p = userCreatePerson(d, { name: idea2.name, summary: idea2.summary, wall: { kind: idea2.kind } });
+      if (typeof p === "string") return { ok: false, reason: p };
+      return userAddContact(d, c, newId("op"), p.id);
+    });
+  },
+  /** 投稿默认匿名还是署名（存在墙上） */
+  setWallSigned(wallId, signed) {
+    return this.op((d) => {
+      const p = d.people[wallId];
+      if (!p?.wall) return { ok: false, reason: "这不是墙的账号" };
+      p.wall = { ...p.wall, ...signed ? { signed: true } : {} };
+      if (!signed) delete p.wall.signed;
+      return { ok: true, eventId: wallId, duplicate: false };
+    });
+  },
+  /** 给墙投稿：墙马上自动回复，不调用模型 */
+  submitWall(wallId, text, opId) {
+    const p = this.state?.people[wallId];
+    const anon = !p?.wall?.signed;
+    const sign = this.state?.me?.nickname?.trim() || names().user;
+    return this.op((d, c) => userWallSubmit(d, c, opId, wallId, text, anon, sign));
+  },
+  /** 到点了的投稿发到墙上；发了以后请朋友圈里的人来看看（跟着回复方式走） */
+  async sweepWall() {
+    const s = this.state;
+    if (!s || this.wallSweeping) return 0;
+    if (!dueWall(s, chatView()).length) return 0;
+    this.wallSweeping = true;
+    try {
+      let n = 0;
+      await this.op((d, c) => {
+        n = publishWall(d, c).length;
+        return n ? { ok: true, eventId: "wall", duplicate: false } : { ok: true, eventId: "wall", duplicate: true };
+      });
+      if (n) this.scheduleReply({ moments: true });
+      return n;
+    } finally {
+      this.wallSweeping = false;
+    }
+  }
+};
+
 // src/app/memo.ts
 var lastCheck = 0;
 var memoMethods = {
@@ -26676,6 +26935,7 @@ var PhoneApp = class _PhoneApp {
   laterRunning = false;
   /** 正在退回到期的红包转账（4.4） */
   moneySweeping = false;
+  wallSweeping = false;
   memoRunning = /* @__PURE__ */ new Set();
   /** 你音乐里的歌（存在浏览器里；人物分享 / 收藏歌时按 ID 找） */
   shareCat = {};
@@ -26956,6 +27216,10 @@ ${reply}`;
     }
   }
   async send(personId, text, opId, kind = "text", opts = {}) {
+    if (this.state?.people[personId]?.wall) {
+      if (kind !== "text") return { ok: false, reason: "墙只收文字投稿" };
+      return this.submitWall(personId, text, opId);
+    }
     const r = await this.op((d, c) => userSendDm(d, c, opId, personId, text, kind, opts));
     if (r.ok && !r.duplicate) this.scheduleReply({ personId });
     return r;
@@ -27781,7 +28045,7 @@ ${story || "（无）"}`);
     return Object.values(this.store?.state.people ?? {});
   }
 };
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods, wallMethods);
 
 // src/ui/notice-center.ts
 function collect(phone, s) {
@@ -28327,6 +28591,7 @@ function init() {
     void app.sweepMoney();
     void app.sweepLottery();
     void app.sweepSlips();
+    void app.sweepWall();
   }, 3e4);
   app.onChange(() => {
     syncTime();
@@ -28338,6 +28603,7 @@ function init() {
     void app.sweepMoney();
     void app.sweepLottery();
     void app.sweepSlips();
+    void app.sweepWall();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

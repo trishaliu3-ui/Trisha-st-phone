@@ -93,3 +93,8 @@
 #stphone-root .sp-atme { font-style: normal; color: #e5484d; }
 #stphone-root .sp-row-mute { flex: none; display: inline-flex; align-items: center; color: var(--sp-sub); opacity: 0.8; margin-right: 4px; }
 #stphone-root .sp-unread.sp-unread-dot { min-width: 10px; width: 10px; height: 10px; padding: 0; border-radius: 50%; }
+/* 4.7 表白墙：投稿方式 */
+#stphone-root .sp-wall-bar .sp-seg-mini { display: inline-flex; width: auto; padding: 2px; }
+#stphone-root .sp-wall-bar .sp-seg-mini .sp-seg-btn { padding: 2px 10px; font-size: 12px; min-height: 0; }
+#stphone-root .sp-wall-add { display: flex; gap: 8px; align-items: center; }
+#stphone-root .sp-wall-add .sp-field { flex: 1; min-width: 0; margin: 0; }

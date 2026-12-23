@@ -112,8 +112,8 @@ function hhmm(m: number): string {
 export function ackText(kind: WallKind, slot: number, now: number, anon: boolean): string {
   const days = Math.floor(slot / 1440) - Math.floor(now / 1440);
   const when = `${days <= 0 ? '今天' : days === 1 ? '明天' : '后天'} ${hhmm(slot)}`;
-  if (kind !== 'confess') return `收到～会在${when}那一批统一发出`;
-  return anon ? `收到～匿名投稿已排进${when}那一批，不会透露投稿人` : `收到～署名投稿已排进${when}那一批`;
+  if (kind !== 'confess') return `收到～会在${when} 那一批统一发出`;
+  return anon ? `收到～匿名投稿已排进${when} 那一批，不会透露投稿人` : `收到～署名投稿已排进${when} 那一批`;
 }
 
 /** 给模型看的：这条墙上的动态是谁投的、谁知道 */

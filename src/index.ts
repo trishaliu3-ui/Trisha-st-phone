@@ -339,6 +339,7 @@ function init(): void {
     void app.sweepMoney();
     void app.sweepLottery();
     void app.sweepSlips();
+    void app.sweepWall();
   }, 30_000);
   app.onChange(() => {
     syncTime();
@@ -350,6 +351,7 @@ function init(): void {
     void app.sweepMoney();
     void app.sweepLottery();
     void app.sweepSlips();
+    void app.sweepWall();
     if (app.dayHint && app.dayHint.at !== lastDayHint) {
       lastDayHint = app.dayHint.at;
       const s0 = app.state;

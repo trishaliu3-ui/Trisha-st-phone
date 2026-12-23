@@ -48,6 +48,7 @@ import { notesMethods, type NotesMethods } from './app/notes.ts';
 import { rhythmMethods, type RhythmMethods } from './app/rhythm.ts';
 import { moneyMethods, type MoneyMethods } from './app/money.ts';
 import { slipsMethods, type SlipsMethods } from './app/slips.ts';
+import { wallMethods, type WallMethods } from './app/wall.ts';
 import { memoMethods } from './app/memo.ts';
 type MemoMethods = typeof memoMethods;
 
@@ -130,7 +131,7 @@ export type Status = { kind: 'idle' } | { kind: 'busy'; text: string } | { kind:
 
 // 各功能的方法拆在 src/app/ 里，这里合并回 PhoneApp
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods, SlipsMethods {}
+export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods, SlipsMethods, WallMethods {}
 
 export class PhoneApp {
   store: Store | null = null;
@@ -147,6 +148,7 @@ export class PhoneApp {
   laterRunning = false;
   /** 正在退回到期的红包转账（4.4） */
   moneySweeping = false;
+  wallSweeping = false;
   memoRunning = new Set<string>();
   /** 你音乐里的歌（存在浏览器里；人物分享 / 收藏歌时按 ID 找） */
   shareCat: ShareCatalog = {};
@@ -451,6 +453,11 @@ export class PhoneApp {
   }
 
   async send(personId: string, text: string, opId: string, kind: MsgKind = 'text', opts: SendOpts = {}): Promise<OpResult> {
+    // 4.7：给墙投稿（只收文字），墙由程序自动回复，不请模型回
+    if (this.state?.people[personId]?.wall) {
+      if (kind !== 'text') return { ok: false, reason: '墙只收文字投稿' };
+      return this.submitWall(personId, text, opId);
+    }
     const r = await this.op((d, c) => userSendDm(d, c, opId, personId, text, kind, opts));
     if (r.ok && !r.duplicate ) this.scheduleReply({ personId });
     return r;
@@ -1403,4 +1410,4 @@ ${ONLINE_RULE_TEXT}
   }
 }
 
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods, wallMethods);
