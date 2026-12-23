@@ -175,6 +175,8 @@ export interface Person {
   donts?: string[];
   /** 手机上的样子：话多话少、回复速度、打字习惯、线上线下差别、作息 */
   online?: import('./online.ts').OnlineStyle;
+  /** 表白墙、二手墙、失物招领这类公共账号（4.7）：不是人物，收投稿、定时发朋友圈；墙主是谁没人知道 */
+  wall?: import('./wall.ts').WallInfo;
   /** 导入时判断的：{{user}} 现在认不认识 TA */
   knows?: 'yes' | 'no' | 'unclear';
   /** 自动生成的人物所属的楼层；手动创建的人物为空，不随重新生成删除 */

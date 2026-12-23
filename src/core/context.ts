@@ -23,6 +23,7 @@ import { GROUP_LIFE_RULE, groupLifeLine } from './group-life.ts';
 import { awayLine, groupPace } from './rhythm.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
 import { SLIP_RULE, slipNote, type SlipKind } from './slips.ts';
+import { WALL_LABEL, WALL_RULE, wallPostNote } from './wall.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -46,6 +47,12 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
     case 'dm.send': {
       const kind = e.payload.via === 'sms' ? '短信' : '私聊';
       const strange = e.payload.stranger ? `（陌生人，不在{{user}}通讯录里${e.payload.number ? `，号码 ${String(e.payload.number)}` : ''}）` : '';
+      // 4.7：给墙投稿、墙的自动回复
+      if (e.actor === 'user' && e.payload.wall) {
+        const anon = (e.payload.wall as { anon?: boolean }).anon !== false;
+        return `{{user}} 给「${who(a, String(e.payload.to))}」投了一条${anon ? '匿名' : '署名'}稿：${contentOf(e)}${anon ? '（只有{{user}}自己知道是 TA 投的）' : ''}`;
+      }
+      if (e.payload.wallAck) return `「${who(a, e.actor)}」自动回复：${contentOf(e)}`;
       return e.actor === 'user' ? `${kind} {{user}} → ${who(a, String(e.payload.to))}${strange}：${contentOf(e)}` : `${kind} ${who(a, e.actor)}${strange} → {{user}}：${contentOf(e)}${unread}`;
     }
     case 'post.delete':
@@ -63,6 +70,7 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
     case 'redpacket.refund':
       return `${who(a, e.actor)} 的红包超过 24 小时没领完，剩下的钱自动退回`;
     case 'moment.post':
+      if (a.people[e.actor]?.wall) return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${wallPostNote(e.payload)}`;
       return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ''}${e.payload.visibility === 'private' ? '（仅自己可见）' : ''}`;
     case 'moment.comment':
       return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? '')}`;
@@ -317,6 +325,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: ['group'], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ['group-life'], text: GROUP_LIFE_RULE },
   { need: ['slips'], text: SLIP_RULE },
+  { need: ['wall'], text: WALL_RULE },
   { need: ['moments'], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ['share-in'], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ['shareables'], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -380,6 +389,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const people = Object.values(a.people).map(p => {
     const busy = nowForBusy.source === 'real' ? '' : busyLine(a, chat, p.id, nowForBusy.minutes);
     const c = a.contacts[p.id];
+    if (p.wall) return `- ${p.id}｜${p.name}｜公共账号（${WALL_LABEL[p.wall.kind]}，不是人物；${a.contacts[p.id] ? '{{user}}加了这个账号' : '{{user}}没加'}）｜${p.summary}`;
     const rel = p.status ? (p.status === 'dead' ? '已故（不能有任何手机行为）' : '失踪/联系不上（不能有任何手机行为）') : c ? (c.blocked ? '联系人（本 App 已拉黑）' : '联系人') : strangerThread(a, chat, p.id) ? '非联系人（在陌生人对话里给{{user}}发过消息，可以在那个对话里接着聊）' : '非联系人';
     return `- ${p.id}｜${p.name}${p.aliases.length ? `（别名：${p.aliases.join('、')}）` : ''}｜${rel}｜${p.summary}${p.speechStyle ? `｜说话风格：${p.speechStyle}` : ''}${busy ? `｜${busy}（课表 / 排班，回消息要考虑）` : ''}${personGuard(a, chat, p, { budget: guardBudget(p.id) })}`;
   });
@@ -395,6 +405,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   const recentDm: string[] = [];
   for (const conv of Object.values(a.convs)) {
     if (conv.kind === 'group' || !a.people[conv.personId]) continue;
+    // 墙的私聊（投稿和自动回复）由程序管，不给模型
+    if (a.people[conv.personId]!.wall) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events
       .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall', 'typing.abandon'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
@@ -436,7 +448,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (!narrow || input.scopeMoments) {
     for (const m of momentStates(a, chat, { story: true }).slice(0, 6)) {
       if (m.actor !== 'user' && (!a.contacts[m.actor] || a.contacts[m.actor]!.blocked)) continue;
-      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${m.image ? ` [图片：${m.image}]` : ''}${m.visibility === 'private' ? '（仅自己可见，别人看不到）' : ''}`);
+      const wallNote = a.people[m.actor]?.wall ? wallPostNote(a.events.find(x => x.id === m.id)?.payload ?? {}) : '';
+      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${wallNote}${m.image ? ` [图片：${m.image}]` : ''}${m.visibility === 'private' ? '（仅自己可见，别人看不到）' : ''}`);
       if (m.likes.length) momentLines.push(`  赞：${m.likes.map(x => who(a, x)).join('、')}`);
       for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
     }
@@ -445,6 +458,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   // 最后一条是 {{user}} 发的会话：等待对方回应
   const unanswered: string[] = [];
   for (const conv of Object.values(a.convs)) {
+    if (conv.kind !== 'group' && a.people[conv.personId]?.wall) continue;
     const evs = a.events.filter(e => isEventEffective(a, e, chat) && ['dm.send', 'group.send', 'transfer.send', 'redpacket.send', 'pat'].includes(e.type) && (conv.kind === 'group' ? e.payload.group === conv.personId : !e.payload.group && (e.actor === conv.personId || e.payload.to === conv.personId)));
     const last = evs.at(-1);
     if (last?.actor === 'user') unanswered.push(conv.kind === 'group' ? `群「${groupNames.get(conv.personId) ?? ''}」` : `${displayName(a, conv.personId)}(${conv.personId})`);
@@ -542,6 +556,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   // 4.6：人物会手滑（设置里开了才带；只看不动、只有朋友圈时不带）
   if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add('slips');
   if (!narrow || input.scopeMoments) need.add('moments');
+  // 4.7：加了墙才带墙的规则
+  if (need.has('moments') && Object.values(a.people).some(p => p.wall && a.contacts[p.id] && !a.contacts[p.id]!.blocked)) need.add('wall');
   if (!input.scopeGroupId && !input.scopeMoments) need.add('dm');
   if (pendingToNpc.length) need.add('transfer-in');
   if (openPackets.length) need.add('packets');

@@ -224,6 +224,8 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   let messages = 0;
   const perPerson = new Map<string, number>();
   let newPeople = 0;
+  /** 这一批里墙（4.7）发了几条 */
+  let wallPosts = 0;
   const counters = { messages: () => messages, addMessage: () => void (messages += 1), posts: 0, interactions: 0 };
   /** 本批内 ref → 新建群 ID */
   const refGroups = new Map<string, string>();
@@ -262,6 +264,12 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
     if (actorId && a.people[actorId]?.status && type !== 'person.evolve') {
       done('rejected', { reason: `${a.people[actorId]!.name} ${a.people[actorId]!.status === 'dead' ? '已故' : '已失踪'}，不能在手机上行动` });
       return;
+    }
+    // 表白墙这类公共账号（4.7）：只发墙上的投稿，一批最多一条；私聊回复由程序发
+    if (actorId && a.people[actorId]?.wall && type !== 'person.evolve') {
+      if (type !== 'moment.post') return done('rejected', { reason: `「${a.people[actorId]!.name}」是公共账号，只发墙上的投稿` });
+      if (wallPosts >= 1) return done('rejected', { reason: '墙一批最多发一条' });
+      wallPosts += 1;
     }
     const targetId = typeof p.to === 'string' && !p.to.startsWith('$') ? p.to : undefined;
     if (targetId && a.people[targetId]?.status && (type === 'contact.add' || type === 'dm.send' || type === 'transfer.send')) {
@@ -746,7 +754,7 @@ export function userAddContact(a: Archive, ctx: ApplyContext, opId: string, pers
 }
 
 /** 手动创建人物：属于玩家明确设定，不挂楼层，重新生成不会删除。 */
-export function userCreatePerson(a: Archive, input: { name: string; summary: string; speechStyle?: string; aliases?: string[]; source?: PersonSource; signature?: string; status?: 'dead' | 'missing' }): Person | string {
+export function userCreatePerson(a: Archive, input: { name: string; summary: string; speechStyle?: string; aliases?: string[]; source?: PersonSource; signature?: string; status?: 'dead' | 'missing'; wall?: Person['wall'] }): Person | string {
   const name = input.name.trim();
   if (!name || name.length > MAX_NAME) return '名称为空或过长';
   const person: Person = {
@@ -758,6 +766,7 @@ export function userCreatePerson(a: Archive, input: { name: string; summary: str
     ...(input.signature?.trim() ? { signature: input.signature.trim().slice(0, 60) } : {}),
     ...(input.status ? { status: input.status } : {}),
     ...(input.speechStyle ? { speechStyle: input.speechStyle.trim().slice(0, 300) } : {}),
+    ...(input.wall ? { wall: input.wall } : {}),
     anchor: null,
   };
   a.people[person.id] = person;
