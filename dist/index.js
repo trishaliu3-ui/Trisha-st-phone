@@ -6272,7 +6272,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.60.0" : "dev";
+var VERSION = true ? "0.61.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
