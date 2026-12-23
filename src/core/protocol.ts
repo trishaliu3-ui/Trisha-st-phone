@@ -58,6 +58,9 @@ export interface Proposal {
   /** 私聊：发的是短信（"sms"）还是聊天软件；陌生人发来时正文里写的号码 */
   via?: string;
   number?: string;
+  /** 人物手滑（4.6）：typo 打错字 / wrong 发错地方 / regret 深夜冲动；fix 是改好的那句或补的一句 */
+  slip?: string | { kind?: string; fix?: string };
+  fix?: string;
   /** 瞄到：看到的是谁发的（人物 ID / 名字 / "user"）、怎么看到的 */
   from?: string;
   how?: string;

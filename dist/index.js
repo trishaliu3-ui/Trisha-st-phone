@@ -1231,7 +1231,8 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
         actor = pid;
       }
       const replyTo = p.replyTo && a.events.some((e) => e.id === p.replyTo && e.type === "group.send" && e.payload.group === gid) ? p.replyTo : void 0;
-      const ev = pushEvent(a, ctx2, { type: "group.send", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, ...richPayload(rich2), ...replyTo ? { replyTo } : {} } });
+      const slip = actor !== "user" ? p.__slip : void 0;
+      const ev = pushEvent(a, ctx2, { type: "group.send", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, ...richPayload(rich2), ...replyTo ? { replyTo } : {}, ...slip ? { slip } : {} } });
       const nt = rich2.kind === "text" || !rich2.kind ? noticeText(text) : null;
       if (nt && (g.owner === actor || g.owner === null)) pushEvent(a, ctx2, { type: "group.notice", origin: actor === "user" ? "extracted" : origin, actor, payload: { group: gid, text: nt, via: ev.id } });
       const conv = ensureGroupConv(a, gid);
@@ -1288,7 +1289,8 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       if (sameMoment(a, ctx2, pid, text || image)) return { outcome: "noop", reason: "这条已经记过了" };
       if (counters.posts >= ctx2.limits.maxPosts + (origin === "extracted" ? 3 : 0)) return { outcome: "rejected", reason: "超过本轮动态上限" };
       counters.posts += 1;
-      const ev = pushEvent(a, ctx2, { type: "moment.post", origin, actor: pid, payload: { text, ...image ? { image } : {}, visibility: "all" } });
+      const slip = p.__slip;
+      const ev = pushEvent(a, ctx2, { type: "moment.post", origin, actor: pid, payload: { text, ...image ? { image } : {}, visibility: "all", ...slip ? { slip } : {} } });
       return { outcome: "committed", eventId: ev.id };
     }
     case "moment.like":
@@ -3167,6 +3169,7 @@ function storyDeletes(a, chat) {
 }
 function describeDelete(a, e, who3) {
   const kind = e.payload.kind ?? "moment";
+  if (e.actor !== "user") return `${who3(e.actor)} 删掉了自己的一条${DELETE_WORD[kind]}：「${String(e.payload.text ?? "")}」${e.payload.slip === "regret" ? "（深夜发的，第二天睡醒后悔了）" : ""}。删之前刷到过的人记得内容，{{user}}问起来 TA 可能解释、装傻或者转移话题，按性格来。`;
   const seen = (e.payload.seen ?? []).filter((x) => a.people[x]);
   const sq = kind === "square" ? `（广场网名「${a.sqMe?.name ?? ""}」${a.sqMe?.public ? "" : "，别人不知道是 {{user}}"}）` : "";
   return `{{user}} 删掉了自己的一条${DELETE_WORD[kind]}${sq}：「${String(e.payload.text ?? "")}」。从现在起别人看不到了；删之前看过的：${seen.length ? seen.map(who3).join("、") : "没人（至少没人互动过）"}——看过的人记得内容，可能会问“怎么删了”，也可能装没看见，按性格来；没看过的人不知道这条存在过。`;
@@ -4253,6 +4256,60 @@ function archiveGroupLife(a, chat, gid) {
   return { voices, heat };
 }
 
+// src/core/slips.ts
+var SLIP_KINDS = ["typo", "wrong", "regret"];
+var SLIPS_PER_BATCH = 1;
+var SLIP_COOLDOWN_EVENTS = 40;
+var FIX_MAX = 120;
+function hash3(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h2 ^= s.charCodeAt(i);
+    h2 = Math.imul(h2, 16777619);
+  }
+  return h2 >>> 0;
+}
+function lateNight(minuteOfDay) {
+  const m = (minuteOfDay % 1440 + 1440) % 1440;
+  return m >= 22 * 60 || m < 6 * 60;
+}
+function slipDelayMs(kind, seed) {
+  const r = hash3(seed) % 1e3 / 1e3;
+  const [lo, hi] = kind === "typo" ? [4, 12] : kind === "wrong" ? [6, 20] : [40, 110];
+  return Math.round((lo + (hi - lo) * r) * 1e3);
+}
+function readSlip(raw, opts) {
+  const k = typeof raw === "string" ? raw.trim().toLowerCase() : typeof raw === "object" && raw ? String(raw.kind ?? "").trim().toLowerCase() : "";
+  const kind = SLIP_KINDS.includes(k) ? k : null;
+  if (!kind) return null;
+  const fixRaw = opts.fix ?? (typeof raw === "object" && raw ? raw.fix : void 0);
+  const fix = typeof fixRaw === "string" ? fixRaw.replace(/\s+/g, " ").trim().slice(0, FIX_MAX) : "";
+  const textKind = !opts.msgKind || opts.msgKind === "text";
+  if (opts.where === "moment") {
+    if (kind !== "regret" || opts.minuteOfDay === null || !lateNight(opts.minuteOfDay)) return null;
+    return { kind };
+  }
+  if (kind === "typo") {
+    if (!textKind || !fix || fix === opts.text.trim()) return null;
+    return { kind, fix, afterMs: slipDelayMs(kind, opts.seed) };
+  }
+  if (kind === "wrong") {
+    if (!textKind) return null;
+    return { kind, ...fix ? { fix } : {}, afterMs: slipDelayMs(kind, opts.seed) };
+  }
+  if (opts.minuteOfDay === null || !lateNight(opts.minuteOfDay)) return null;
+  return { kind, afterMs: slipDelayMs(kind, opts.seed) };
+}
+function slipNote(kind) {
+  return kind === "typo" ? "打错字了" : kind === "wrong" ? "发错地方了，本来不是发给这里的" : "深夜冲动发的，后来后悔了";
+}
+var SLIP_RULE = `人物会手滑（像真人用手机）：偶尔，在符合性格和处境的时候，让人物出一点小差错，一批最多一次，大多数批次什么都不出。
+   - 打错字：dm.send / group.send 上加 "slip":"typo"，content.text 写打错的那句（错别字、拼音没选对、少字），"fix" 写改好的那句。程序会先显示打错的，几秒后撤回、再发改好的。适合打字快、着急、喝了点酒、半夜困的人。
+   - 发错地方：加 "slip":"wrong"，content.text 写本来要发给别人（或别的群）的话，可以带 "fix" 补一句（“发错了”“不好意思发错群了”，也可以不补）。程序几秒后替 TA 撤回。内容要贴合 TA 和那个“本来的对象”的关系，可以是吐槽、私事、工作，看到的人会有反应。
+   - 深夜冲动：22 点到 6 点之间，dm.send 加 "slip":"regret"，写一句冲动、真情流露或者丢人的话，程序一两分钟后撤回；moment.post 加 "slip":"regret"，TA 第二天睡醒会删掉。
+   - 打了字没发：{"type":"typing.abandon","actor":"<人物ID>"}（群里加 "group"），{{user}}只会看到一会儿“对方正在输入…”，然后什么都没有。适合犹豫、想说又不敢说、话到嘴边咽回去的时候。
+   撤回、删掉以后，看到过的人会记得，被问起来 TA 可能解释、装傻或者转移话题，按性格来。这些只在人物醒着、有理由的时候发生，口吻和平时一致。`;
+
 // src/core/context.ts
 var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
 var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek"];
@@ -4312,7 +4369,12 @@ function describeEvent(a, e, opts = {}) {
       return `{{user}} 和 ${who(a, String(e.payload.personId))} 成为了联系人`;
     case "msg.recall": {
       const t = a.events.find((x) => x.id === e.payload.target);
-      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}；对方可能已经看到）` : ""}`;
+      const why = e.payload.slip ? `，${slipNote(e.payload.slip)}` : "";
+      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}${why}；对方可能已经看到）` : ""}`;
+    }
+    case "typing.abandon": {
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : "";
+      return `${who(a, e.actor)} ${where}打了字又没发出去（{{user}}只看到一会儿“正在输入…”）`;
     }
     case "pat": {
       const t = String(e.payload.target);
@@ -4449,6 +4511,7 @@ var UPDATE_RULES = [
   { need: "always", text: `消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。真人发消息多半短；话多的时候会分几条连着发。真需要认真说一大段（吵架、解释、道歉、表白、深夜长谈）时，可以发一整段，在这条提议里加 "long": true，不要常用。` },
   { need: ["group"], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ["group-life"], text: GROUP_LIFE_RULE },
+  { need: ["slips"], text: SLIP_RULE },
   { need: ["moments"], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ["share-in"], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ["shareables"], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -4521,7 +4584,7 @@ function buildUpdatePrompt(a, chat, input) {
   for (const conv of Object.values(a.convs)) {
     if (conv.kind === "group" || !a.people[conv.personId]) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
-    const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
+    const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall", "typing.abandon"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
     const num4 = strange ? strangerNumber(a, chat, conv.personId) : "";
@@ -4543,8 +4606,13 @@ function buildUpdatePrompt(a, chat, input) {
         if (line) groupLines.push(`  ${line}`);
       }
     }
-    const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
-    for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
+    const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat", "typing.abandon"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    const gRecalled = msgs.some((e) => e.type === "group.send") ? recalledMap(a, chat) : /* @__PURE__ */ new Map();
+    for (const e of msgs) {
+      const rc = e.type === "group.send" ? gRecalled.get(e.id) : void 0;
+      const tag = rc ? `（已撤回${rc.payload.slip ? `，${slipNote(rc.payload.slip)}` : ""}；群里的人可能看到过）` : "";
+      groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}${tag}` : describeEvent(a, e, { groupNames })}`);
+    }
   }
   const momentLines = [];
   if (!narrow || input.scopeMoments) {
@@ -4646,6 +4714,7 @@ ${datingLines.join("\n")}`);
 ${input.replyText ?? ""}`)) need.add("reply-media");
   if (!input.scopePersonId && [...groups.values()].some((g) => g.userIn)) need.add("group");
   if (need.has("group") && input.groupLife && !input.extractOnly) need.add("group-life");
+  if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add("slips");
   if (!narrow || input.scopeMoments) need.add("moments");
   if (!input.scopeGroupId && !input.scopeMoments) need.add("dm");
   if (pendingToNpc.length) need.add("transfer-in");
@@ -4905,6 +4974,10 @@ var STYLE_CHECKED = { "dm.send": "chat", "group.send": "chat", "moment.comment":
 var MAX_TEXT = 1e3;
 var MAX_NAME = 40;
 var DEFAULT_LIMITS = { maxMessages: 6, maxNewPeople: 1, maxPosts: 2, maxInteractions: 8, maxNpcTransfer: 1e5 };
+var SLIP_TYPES = /* @__PURE__ */ new Set(["dm.send", "group.send", "moment.post"]);
+function slippedLately(a, id) {
+  return a.events.slice(-SLIP_COOLDOWN_EVENTS).some((e) => e.actor === id && (!!e.payload.slip || e.type === "typing.abandon"));
+}
 var ONLINE_GATED = /* @__PURE__ */ new Set(["dm.send", "call.ring", "contact.request", "moment.post", "moment.like", "moment.comment"]);
 function onlineGate(a, ctx2, type, id, o) {
   if (!o) return "";
@@ -4933,7 +5006,7 @@ function onlineGate(a, ctx2, type, id, o) {
   }
   return "";
 }
-var ASLEEP_GATED = /* @__PURE__ */ new Set(["dm.send", "group.send", "moment.post", "moment.comment", "moment.like", "call.ring", "transfer.send", "redpacket.send", "pat", "sq.post", "sq.dm", "mail.send", "contact.request"]);
+var ASLEEP_GATED = /* @__PURE__ */ new Set(["typing.abandon", "dm.send", "group.send", "moment.post", "moment.comment", "moment.like", "call.ring", "transfer.send", "redpacket.send", "pat", "sq.post", "sq.dm", "mail.send", "contact.request"]);
 function dmConvId(personId) {
   return `dm_${personId}`;
 }
@@ -5003,6 +5076,7 @@ function applyProposals(a, proposals, ctx2) {
   const sqBatch = { refAccounts: /* @__PURE__ */ new Map(), counts: {} };
   const lifeCache = /* @__PURE__ */ new Map();
   const groupSaid = /* @__PURE__ */ new Map();
+  let slipsUsed = 0;
   const resolvePerson = (key) => {
     if (!key) return void 0;
     if (key.startsWith("$")) {
@@ -5077,6 +5151,27 @@ function applyProposals(a, proposals, ctx2) {
           return;
         }
       }
+    }
+    if (p.slip !== void 0) {
+      const sp = p;
+      const who3 = sp.actor && sp.actor !== "user" ? resolvePerson(sp.actor) : void 0;
+      const id = who3 && who3 !== "failed" ? who3 : "";
+      let slip = null;
+      if (ctx2.humanSlips && id && sp.origin !== "extracted" && !sp.__part && slipsUsed < SLIPS_PER_BATCH && SLIP_TYPES.has(type) && !slippedLately(a, id)) {
+        if (nowMin === void 0) {
+          const t = storyNow(a, ctx2.chat);
+          nowMin = t.source === "real" ? null : t.minutes;
+        }
+        const minute = nowMin ?? (() => {
+          const d = new Date(ctx2.now);
+          return d.getHours() * 60 + d.getMinutes();
+        })();
+        const msgKind = sp.content?.text ? "text" : "other";
+        slip = readSlip(sp.slip, { where: type === "moment.post" ? "moment" : type === "group.send" ? "group" : "dm", text: String(sp.content?.text ?? ""), msgKind, minuteOfDay: minute, fix: sp.fix, seed: `${id}|${String(sp.content?.text ?? "")}|${ctx2.now}` });
+      }
+      const { slip: _s, fix: _f, ...rest } = sp;
+      p = slip ? { ...rest, __slip: slip } : rest;
+      if (slip) slipsUsed += 1;
     }
     if (p.origin !== "extracted" && p.actor && p.actor !== "user" && STYLE_CHECKED[type]) {
       const text = String(p.content?.text ?? p.content?.voice ?? "");
@@ -5265,11 +5360,32 @@ function applyProposals(a, proposals, ctx2) {
             ...sms ? { via: "sms" } : {},
             ...fromStory ? { fromStory: true } : {},
             ...stranger ? { stranger: true } : {},
-            ...stranger && number && /\d{3,}/.test(number) ? { number } : {}
+            ...stranger && number && /\d{3,}/.test(number) ? { number } : {},
+            ...p.__slip ? { slip: p.__slip } : {}
           }
         });
         if (actor === "user") conv.readSeq = ev.seq;
         messages += 1;
+        return done("committed", { eventId: ev.id });
+      }
+      case "typing.abandon": {
+        if (!ctx2.humanSlips) return done("rejected", { reason: "没开“人物会手滑”" });
+        if (p.origin === "extracted") return done("rejected", { reason: "只用于人物在手机上的犹豫" });
+        const pid = resolvePerson(p.actor);
+        if (!pid || pid === "failed" || p.actor === "user") return done("rejected", { reason: "人物不存在" });
+        if (slipsUsed >= SLIPS_PER_BATCH || slippedLately(a, pid)) return done("rejected", { reason: "手滑太频繁了，这次不算" });
+        const gid = typeof p.group === "string" && p.group ? p.group : "";
+        if (gid) {
+          const g = groupStates(a, ctx2.chat).get(gid);
+          if (!g || !g.userIn || !g.members.includes(pid)) return done("rejected", { reason: "不在这个群里" });
+        } else {
+          const c = a.contacts[pid];
+          if (!c || c.blocked) return done("rejected", { reason: "不是可聊天的联系人" });
+          const conv = a.convs[dmConvId(pid)];
+          if (!conv || conv.hidden) return done("rejected", { reason: "还没在聊天，没处“正在输入”" });
+        }
+        slipsUsed += 1;
+        const ev = pushEvent(a, ctx2, { type: "typing.abandon", origin: "npc_initiative", actor: pid, payload: gid ? { group: gid } : { to: "user" } });
         return done("committed", { eventId: ev.id });
       }
       case "clock.set": {
@@ -25178,6 +25294,7 @@ var Coordinator = class _Coordinator {
     this.longMode = opts.longMode ?? (() => "split");
     this.currentStore = opts.currentStore ?? (() => null);
     this.groupLife = opts.groupLife ?? (() => false);
+    this.humanSlips = opts.humanSlips ?? (() => false);
   }
   store;
   gen;
@@ -25194,6 +25311,7 @@ var Coordinator = class _Coordinator {
   longMode;
   currentStore;
   groupLife;
+  humanSlips;
   busy = 0;
   /** 开始跑一个任务（界面显示“正在从正文更新手机…”） */
   onStart;
@@ -25254,7 +25372,7 @@ var Coordinator = class _Coordinator {
   }
   async runInner(spec, tag) {
     const ticket = this.store.ticket();
-    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
+    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, ...this.humanSlips() ? { humanSlips: true } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
     let raw;
     try {
       raw = await this.gen.generate({ ...prompt, feature: spec.feature ?? "update", tag });
@@ -25291,7 +25409,8 @@ ${repairInstruction(parsed.error)}`, feature: spec.feature ?? "update", tag, ret
         ...spec.input.scopePersonId ? { scopePerson: spec.input.scopePersonId } : {},
         ...spec.input.extractOnly ? { extractOnly: true } : {},
         ...spec.input.wake ? { wakeAll: true } : {},
-        ...this.groupLife() ? { groupLife: true } : {}
+        ...this.groupLife() ? { groupLife: true } : {},
+        ...this.humanSlips() ? { humanSlips: true } : {}
       });
       const changed = r.some((x) => x.outcome === "committed" || x.outcome === "needs_info");
       return { changed, value: r };

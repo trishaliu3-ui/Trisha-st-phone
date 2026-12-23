@@ -418,7 +418,8 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
         actor = pid;
       }
       const replyTo = p.replyTo && a.events.some(e => e.id === p.replyTo && e.type === 'group.send' && e.payload.group === gid) ? p.replyTo : undefined;
-      const ev = pushEvent(a, ctx, { type: 'group.send', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, ...richPayload(rich), ...(replyTo ? { replyTo } : {}) } });
+      const slip = actor !== 'user' ? (p as { __slip?: unknown }).__slip : undefined;
+      const ev = pushEvent(a, ctx, { type: 'group.send', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, ...richPayload(rich), ...(replyTo ? { replyTo } : {}), ...(slip ? { slip } : {}) } });
       // 4.3：群主（或没有群主的群里任何人）发“群公告：……”，同时改掉群公告
       const nt = rich.kind === 'text' || !rich.kind ? noticeText(text) : null;
       if (nt && (g.owner === actor || g.owner === null)) pushEvent(a, ctx, { type: 'group.notice', origin: actor === 'user' ? 'extracted' : origin, actor, payload: { group: gid, text: nt, via: ev.id } });
@@ -484,7 +485,8 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       if (sameMoment(a, ctx, pid, text || image)) return { outcome: 'noop', reason: '这条已经记过了' };
       if (counters.posts >= ctx.limits.maxPosts + (origin === 'extracted' ? 3 : 0)) return { outcome: 'rejected', reason: '超过本轮动态上限' };
       counters.posts += 1;
-      const ev = pushEvent(a, ctx, { type: 'moment.post', origin, actor: pid, payload: { text, ...(image ? { image } : {}), visibility: 'all' } });
+      const slip = (p as { __slip?: unknown }).__slip;
+      const ev = pushEvent(a, ctx, { type: 'moment.post', origin, actor: pid, payload: { text, ...(image ? { image } : {}), visibility: 'all', ...(slip ? { slip } : {}) } });
       return { outcome: 'committed', eventId: ev.id };
     }
 

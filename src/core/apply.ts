@@ -19,6 +19,7 @@ import { applyStoryGame } from './story-media.ts';
 import { recentTexts, styleAllowance, styleProblem } from './style.ts';
 import { applyPeek } from './knowing.ts';
 import { groupCap, mentions, overCapReason, type Voice } from './group-life.ts';
+import { readSlip, SLIP_COOLDOWN_EVENTS, SLIPS_PER_BATCH, type Slip } from './slips.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
 
 const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter', 'call.ring': 'chat' };
@@ -64,6 +65,16 @@ export interface ApplyContext {
   extractOnly?: boolean;
   /** 群像真的群（4.2）：潜水的人一批里最多冒一句 */
   groupLife?: boolean;
+  /** 人物会手滑（4.6）：开着才收 slip 和 typing.abandon */
+  humanSlips?: boolean;
+}
+
+/** 4.6：能带 slip 的提议 */
+const SLIP_TYPES = new Set(['dm.send', 'group.send', 'moment.post']);
+
+/** 这个人最近手滑过（打错字、发错、深夜冲动、打了字没发）：频率克制，这次不再手滑 */
+function slippedLately(a: Archive, id: string): boolean {
+  return a.events.slice(-SLIP_COOLDOWN_EVENTS).some(e => e.actor === id && (!!e.payload.slip || e.type === 'typing.abandon'));
 }
 
 const ONLINE_GATED = new Set(['dm.send', 'call.ring', 'contact.request', 'moment.post', 'moment.like', 'moment.comment']);
@@ -99,7 +110,7 @@ function onlineGate(a: Archive, ctx: ApplyContext, type: string, id: string, o: 
 }
 
 /** 在睡觉时不会主动做的事 */
-const ASLEEP_GATED = new Set(['dm.send', 'group.send', 'moment.post', 'moment.comment', 'moment.like', 'call.ring', 'transfer.send', 'redpacket.send', 'pat', 'sq.post', 'sq.dm', 'mail.send', 'contact.request']);
+const ASLEEP_GATED = new Set(['typing.abandon', 'dm.send', 'group.send', 'moment.post', 'moment.comment', 'moment.like', 'call.ring', 'transfer.send', 'redpacket.send', 'pat', 'sq.post', 'sq.dm', 'mail.send', 'contact.request']);
 
 export type Outcome = 'committed' | 'needs_info' | 'rejected' | 'referenced' | 'noop';
 
@@ -223,6 +234,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   /** 群像真的群：每个群里每个人的样子（按需算一次）、这一批说了几条 */
   const lifeCache = new Map<string, Map<string, Voice> | null>();
   const groupSaid = new Map<string, number>();
+  let slipsUsed = 0;
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
     if (!key) return undefined;
@@ -308,6 +320,26 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
           return;
         }
       }
+    }
+
+    // 4.6 人物会手滑：开关开着、人物主动做的、一批最多一次、同一个人最近没手滑过，才留下 slip；不合规矩只是去掉 slip，消息照发
+    if ((p as { slip?: unknown }).slip !== undefined) {
+      const sp = p as Proposal & { slip?: unknown; fix?: unknown; __part?: number };
+      const who = sp.actor && sp.actor !== 'user' ? resolvePerson(sp.actor) : undefined;
+      const id = who && who !== 'failed' ? who : '';
+      let slip: Slip | null = null;
+      if (ctx.humanSlips && id && sp.origin !== 'extracted' && !sp.__part && slipsUsed < SLIPS_PER_BATCH && SLIP_TYPES.has(type) && !slippedLately(a, id)) {
+        if (nowMin === undefined) {
+          const t = storyNow(a, ctx.chat);
+          nowMin = t.source === 'real' ? null : t.minutes;
+        }
+        const minute = nowMin ?? (() => { const d = new Date(ctx.now); return d.getHours() * 60 + d.getMinutes(); })();
+        const msgKind = sp.content?.text ? 'text' : 'other';
+        slip = readSlip(sp.slip, { where: type === 'moment.post' ? 'moment' : type === 'group.send' ? 'group' : 'dm', text: String(sp.content?.text ?? ''), msgKind, minuteOfDay: minute, fix: sp.fix, seed: `${id}|${String(sp.content?.text ?? '')}|${ctx.now}` });
+      }
+      const { slip: _s, fix: _f, ...rest } = sp;
+      p = (slip ? { ...rest, __slip: slip } : rest) as Proposal;
+      if (slip) slipsUsed += 1;
     }
 
     // 风格检查：人物主动发的内容不能有动作描写、太长、表情太多或和自己最近说的话几乎一样
@@ -519,10 +551,33 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
             ...(fromStory ? { fromStory: true } : {}),
             ...(stranger ? { stranger: true } : {}),
             ...(stranger && number && /\d{3,}/.test(number) ? { number } : {}),
+            ...((p as { __slip?: Slip }).__slip ? { slip: (p as { __slip?: Slip }).__slip } : {}),
           },
         });
         if (actor === 'user') conv.readSeq = ev.seq;
         messages += 1;
+        return done('committed', { eventId: ev.id });
+      }
+
+      case 'typing.abandon': {
+        // 4.6：打了字又没发。开关开着才收；一批最多一次；只能在已是联系人的私聊、或自己在的群里
+        if (!ctx.humanSlips) return done('rejected', { reason: '没开“人物会手滑”' });
+        if (p.origin === 'extracted') return done('rejected', { reason: '只用于人物在手机上的犹豫' });
+        const pid = resolvePerson(p.actor);
+        if (!pid || pid === 'failed' || p.actor === 'user') return done('rejected', { reason: '人物不存在' });
+        if (slipsUsed >= SLIPS_PER_BATCH || slippedLately(a, pid)) return done('rejected', { reason: '手滑太频繁了，这次不算' });
+        const gid = typeof p.group === 'string' && p.group ? p.group : '';
+        if (gid) {
+          const g = groupStates(a, ctx.chat).get(gid);
+          if (!g || !g.userIn || !g.members.includes(pid)) return done('rejected', { reason: '不在这个群里' });
+        } else {
+          const c = a.contacts[pid];
+          if (!c || c.blocked) return done('rejected', { reason: '不是可聊天的联系人' });
+          const conv = a.convs[dmConvId(pid)];
+          if (!conv || conv.hidden) return done('rejected', { reason: '还没在聊天，没处“正在输入”' });
+        }
+        slipsUsed += 1;
+        const ev = pushEvent(a, ctx, { type: 'typing.abandon', origin: 'npc_initiative', actor: pid, payload: gid ? { group: gid } : { to: 'user' } });
         return done('committed', { eventId: ev.id });
       }
 

@@ -44,6 +44,8 @@ export interface CoordinatorOptions {
   longMode?: () => 'split' | 'keep' | 'reject';
   /** 群像真的群（4.2，设置里开了才有） */
   groupLife?: () => boolean;
+  /** 人物会手滑（4.6，设置里开了才有） */
+  humanSlips?: () => boolean;
   /** 现在这个聊天的存档（重新载入聊天后是新的一个）：正文后的结果“过期”了，但那一楼没被重新生成时，交给它 */
   currentStore?: () => Store | null;
 }
@@ -65,6 +67,7 @@ export class Coordinator {
   private readonly longMode: () => 'split' | 'keep' | 'reject';
   private readonly currentStore: () => Store | null;
   private readonly groupLife: () => boolean;
+  private readonly humanSlips: () => boolean;
   busy = 0;
   /** 开始跑一个任务（界面显示“正在从正文更新手机…”） */
   onStart?: (spec: JobSpec) => void;
@@ -88,6 +91,7 @@ export class Coordinator {
     this.longMode = opts.longMode ?? (() => 'split');
     this.currentStore = opts.currentStore ?? (() => null);
     this.groupLife = opts.groupLife ?? (() => false);
+    this.humanSlips = opts.humanSlips ?? (() => false);
   }
 
   static scopeOf(input: { scopePersonId?: string; scopeGroupId?: string; scopeMoments?: boolean }): string {
@@ -153,7 +157,7 @@ export class Coordinator {
     const ticket = this.store.ticket();
     const prompt = spec.prompt
       ? spec.prompt(projectArchive(this.store.state as Archive, this.chat()), this.chat())
-      : buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), { ...spec.input, ...(this.groupLife() ? { groupLife: true } : {}), stickers: spec.input.stickers ?? [...new Set(this.stickers().map(s => s.meaning))], shareCatalog: this.shareCatalog() });
+      : buildUpdatePrompt(projectArchive(this.store.state as Archive, this.chat()), this.chat(), { ...spec.input, ...(this.groupLife() ? { groupLife: true } : {}), ...(this.humanSlips() ? { humanSlips: true } : {}), stickers: spec.input.stickers ?? [...new Set(this.stickers().map(s => s.meaning))], shareCatalog: this.shareCatalog() });
     let raw: string;
     try {
       raw = await this.gen.generate({ ...prompt, feature: spec.feature ?? 'update', tag });
@@ -192,6 +196,7 @@ export class Coordinator {
           ...(spec.input.extractOnly ? { extractOnly: true } : {}),
           ...(spec.input.wake ? { wakeAll: true } : {}),
           ...(this.groupLife() ? { groupLife: true } : {}),
+          ...(this.humanSlips() ? { humanSlips: true } : {}),
         });
         const changed = r.some(x => x.outcome === 'committed' || x.outcome === 'needs_info');
         return { changed, value: r };

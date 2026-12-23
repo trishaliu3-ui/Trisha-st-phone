@@ -48,6 +48,8 @@ export type EventType =
   | 'group.rename'
   /** 群公告（4.3）：text 为空 = 清空公告 */
   | 'group.notice'
+  /** 人物打了字又没发（4.6）：你只看到一会儿“正在输入…”，聊天里不留东西 */
+  | 'typing.abandon'
   | 'contact.request'
   | 'contact.respond'
   | 'group.send'

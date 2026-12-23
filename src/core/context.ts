@@ -22,6 +22,7 @@ import { strangerNumber, strangerThread } from './apply.ts';
 import { GROUP_LIFE_RULE, groupLifeLine } from './group-life.ts';
 import { awayLine, groupPace } from './rhythm.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
+import { SLIP_RULE, slipNote, type SlipKind } from './slips.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -87,7 +88,12 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `{{user}} 和 ${who(a, String(e.payload.personId))} 成为了联系人`;
     case 'msg.recall': {
       const t = a.events.find(x => x.id === e.payload.target);
-      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}；对方可能已经看到）` : ''}`;
+      const why = e.payload.slip ? `，${slipNote(e.payload.slip as SlipKind)}` : '';
+      return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}${why}；对方可能已经看到）` : ''}`;
+    }
+    case 'typing.abandon': {
+      const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : '';
+      return `${who(a, e.actor)} ${where}打了字又没发出去（{{user}}只看到一会儿“正在输入…”）`;
     }
     case 'pat': {
       const t = String(e.payload.target);
@@ -282,6 +288,8 @@ export interface UpdateInput {
   callMissed?: string;
   /** 群像真的群（4.2，设置里开了才有）：每个群写一行“群里的样子” */
   groupLife?: boolean;
+  /** 人物会手滑（4.6，设置里开了才有）：打错字撤回、发错地方、深夜冲动、打了字没发 */
+  humanSlips?: boolean;
   /** {{user}} 写给 scopePersonId 的信刚送到 */
   mailArrived?: { id: string; style: 'email' | 'letter'; text: string };
 }
@@ -308,6 +316,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: 'always', text: `消息形式：除了 content.text，人物也可以发 content.voice（语音，写说的话）、content.location（位置，写地点名）、content.sticker（表情，只能写【可用表情】里列出的含义之一）、content.image（图片描述）。每条只用一种。私聊也可以用 replyTo 引用某条消息。真人发消息多半短；话多的时候会分几条连着发。真需要认真说一大段（吵架、解释、道歉、表白、深夜长谈）时，可以发一整段，在这条提议里加 "long": true，不要常用。` },
   { need: ['group'], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ['group-life'], text: GROUP_LIFE_RULE },
+  { need: ['slips'], text: SLIP_RULE },
   { need: ['moments'], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ['share-in'], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ['shareables'], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -388,7 +397,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     if (conv.kind === 'group' || !a.people[conv.personId]) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events
-      .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
+      .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall', 'typing.abandon'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
       .slice(-8);
     if (!msgs.length) continue;
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
@@ -413,8 +422,14 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
         if (line) groupLines.push(`  ${line}`);
       }
     }
-    const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
-    for (const e of msgs) groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}` : describeEvent(a, e, { groupNames })}`);
+    const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat', 'typing.abandon'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    // 4.6：撤回的群消息标出来（群里的人可能看到过）
+    const gRecalled = msgs.some(e => e.type === 'group.send') ? recalledMap(a, chat) : new Map<string, PhoneEvent>();
+    for (const e of msgs) {
+      const rc = e.type === 'group.send' ? gRecalled.get(e.id) : undefined;
+      const tag = rc ? `（已撤回${rc.payload.slip ? `，${slipNote(rc.payload.slip as SlipKind)}` : ''}；群里的人可能看到过）` : '';
+      groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}${tag}` : describeEvent(a, e, { groupNames })}`);
+    }
   }
 
   const momentLines: string[] = [];
@@ -524,6 +539,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (input.mode === 'reply' && mediaMentioned(`${input.userInput ?? ''}\n${input.replyText ?? ''}`)) need.add('reply-media');
   if (!input.scopePersonId && [...groups.values()].some(g => g.userIn)) need.add('group');
   if (need.has('group') && input.groupLife && !input.extractOnly) need.add('group-life');
+  // 4.6：人物会手滑（设置里开了才带；只看不动、只有朋友圈时不带）
+  if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add('slips');
   if (!narrow || input.scopeMoments) need.add('moments');
   if (!input.scopeGroupId && !input.scopeMoments) need.add('dm');
   if (pendingToNpc.length) need.add('transfer-in');

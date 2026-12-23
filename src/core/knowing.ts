@@ -126,6 +126,8 @@ export function storyDeletes(a: Archive, chat: ChatView): PhoneEvent[] {
 /** 给正文和人物看的一句：{{user}} 删了什么、删之前谁看过 */
 export function describeDelete(a: Archive, e: PhoneEvent, who: (id: string) => string): string {
   const kind = (e.payload.kind as DeleteKind) ?? 'moment';
+  // 人物自己删的（4.6 深夜冲动发的朋友圈，第二天睡醒删掉）
+  if (e.actor !== 'user') return `${who(e.actor)} 删掉了自己的一条${DELETE_WORD[kind]}：「${String(e.payload.text ?? '')}」${e.payload.slip === 'regret' ? '（深夜发的，第二天睡醒后悔了）' : ''}。删之前刷到过的人记得内容，{{user}}问起来 TA 可能解释、装傻或者转移话题，按性格来。`;
   const seen = ((e.payload.seen as string[]) ?? []).filter(x => a.people[x]);
   const sq = kind === 'square' ? `（广场网名「${a.sqMe?.name ?? ''}」${a.sqMe?.public ? '' : '，别人不知道是 {{user}}'}）` : '';
   return `{{user}} 删掉了自己的一条${DELETE_WORD[kind]}${sq}：「${String(e.payload.text ?? '')}」。从现在起别人看不到了；删之前看过的：${seen.length ? seen.map(who).join('、') : '没人（至少没人互动过）'}——看过的人记得内容，可能会问“怎么删了”，也可能装没看见，按性格来；没看过的人不知道这条存在过。`;
