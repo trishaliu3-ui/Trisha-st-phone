@@ -86,7 +86,41 @@ const out = process.argv[2] || './shots/';
     await shot('b1-range');
   }
 
-  // 3. 窄屏
+  // 3. 聊天“＋”→ 位置 → 勾上“共享实时位置”：卡片“共享中”、给模型的提示词里写着；点“结束共享”
+  await queue(upd([{ ref: 'c', type: 'clock.set', origin: 'extracted', date: '2026-03-09', time: '18:00', basis: '' }]));
+  await p.evaluate(async () => {
+    const es = window.SillyTavern.getContext().eventSource;
+    await es.emit('generation_started', 'normal', {}, false);
+    window.mock.chat.push({ name: '我', is_user: true, mes: '放学' });
+    window.mock.chat.push({ name: '旁白', is_user: false, swipe_id: 0, mes: '傍晚六点，放学了。' });
+    window.renderChat();
+    void es.emit('message_received', window.mock.chat.length - 1, 'normal');
+  });
+  await p.waitForTimeout(1500);
+  await home();
+  await p.click(L('.sp-dock [data-app="messages"]')); await p.waitForTimeout(300);
+  for (let i = 0; i < 4 && !(await p.locator(L('.sp-tab')).count()); i++) { await p.click(L('button[aria-label="返回"]')).catch(() => {}); await p.waitForTimeout(300); }
+  await p.click(L('.sp-tab:nth-child(2)')); await p.waitForTimeout(300);
+  await p.click(L('.sp-row >> text=林澈')); await p.waitForTimeout(400);
+  await p.click(L('.sp-prof-act >> text=发消息')); await p.waitForTimeout(400);
+  await p.click(L('.sp-plus')); await p.waitForTimeout(200);
+  await p.click(L('.sp-tool >> text=位置')); await p.waitForTimeout(300);
+  R.liveCheck = await p.locator('#stphone-root .sp-sheet .sp-check-row').innerText();
+  await p.fill('#stphone-root .sp-sheet input.sp-field', '学校东门');
+  await p.click('#stphone-root .sp-sheet .sp-check');
+  await p.click('#stphone-root .sp-sheet .sp-btn-primary'); await p.waitForTimeout(600);
+  R.liveCard = await p.locator(L('.sp-loc-live.sp-on .sp-loc-sub')).innerText().catch(() => '');
+  await shot('c1-live');
+  await p.waitForTimeout(3000);
+  const users2 = await p.evaluate(() => (window.prompts || []).join('\n'));
+  R.livePrompt = /正在和 林澈 共享实时位置.*学校东门/.test(users2);
+  await p.click(L('.sp-loc-stop')); await p.waitForTimeout(200);
+  await p.click('#stphone-root .sp-ask-ok'); await p.waitForTimeout(500);
+  R.liveEnded = await p.locator(L('.sp-loc-live .sp-loc-sub')).innerText().catch(() => '');
+  R.stopLine = (await p.locator(M).innerText()).includes('你结束了实时位置共享');
+  await shot('c2-live-ended');
+
+  // 4. 窄屏
   await p.setViewportSize({ width: 360, height: 640 }); await p.waitForTimeout(400);
   R.narrowOverflow = await p.evaluate(() => { const r = document.querySelector('#stphone-root .sp-phone, #stphone-root'); const b = r.getBoundingClientRect(); return b.right > window.innerWidth + 1; });
 
@@ -95,7 +129,8 @@ const out = process.argv[2] || './shots/';
     && R.payload && R.payload[0] === 'only' && R.payload[1] === 2 && R.payload[2] && R.payload[2][0] === lin
     && /部分可见：林澈、苏晚/.test(R.scopeText) && /提醒了 林澈/.test(R.scopeText)
     && R.promptScope && R.promptRemind && R.rule
-    && R.rangeCell && R.rangeVal === '最近三天' && R.rangeSaved === '3d' && !R.narrowOverflow;
+    && R.rangeCell && R.rangeVal === '最近三天' && R.rangeSaved === '3d'
+    && /共享实时位置/.test(R.liveCheck) && /实时位置共享中/.test(R.liveCard) && R.livePrompt && R.liveEnded === '实时位置共享已结束' && R.stopLine && !R.narrowOverflow;
   console.log(errs.length ? errs.join('\n') : '(no page errors)');
   console.log(ok && !errs.length ? 'V63 OK' : 'V63 FAIL');
   await b.close();

@@ -25,13 +25,14 @@ import { archiveGroupLife } from './group-life-archive.ts';
 import { SLIP_RULE, slipNote, type SlipKind } from './slips.ts';
 import { WALL_LABEL, WALL_RULE, wallPostNote } from './wall.ts';
 import { readScope, scopeNote, SCOPE_RULE } from './moment-scope.ts';
+import { activeShares, liveLine } from './live-loc.ts';
 import { momentOutOfRange } from './social.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
 const GAME_NAMES: Record<string, string> = { gomoku: '五子棋', truth: '真心话大冒险', guess: '你说我猜', soup: '海龟汤', chain: '接龙' };
 
-const INJECT_TYPES = ['music.like', 'game.result', 'call.log', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add', 'post.delete', 'peek'];
+const INJECT_TYPES = ['music.like', 'game.result', 'call.log', 'dm.send', 'group.send', 'transfer.send', 'transfer.accept', 'transfer.return', 'moment.post', 'moment.comment', 'moment.like', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice', 'contact.request', 'contact.respond', 'contact.add', 'msg.recall', 'pat', 'redpacket.send', 'redpacket.grab', 'dm.read', 'calendar.add', 'post.delete', 'peek', 'loc.stop'];
 
 function who(a: Archive, id: string): string {
   return id === 'user' ? '{{user}}' : displayName(a, id);
@@ -101,6 +102,8 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       const why = e.payload.slip ? `，${slipNote(e.payload.slip as SlipKind)}` : '';
       return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}${why}；对方可能已经看到）` : ''}`;
     }
+    case 'loc.stop':
+      return `${who(a, e.actor)} ${e.payload.group ? `在群「${gname(e.payload.group)}」里` : ''}结束了实时位置共享，对方从这时起看不到 TA 在哪儿了`;
     case 'typing.abandon': {
       const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : '';
       return `${who(a, e.actor)} ${where}打了字又没发出去（{{user}}只看到一会儿“正在输入…”）`;
@@ -412,7 +415,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     if (a.people[conv.personId]!.wall) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
     const msgs = a.events
-      .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall', 'typing.abandon'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
+      .filter(e => ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'msg.recall', 'typing.abandon', 'loc.stop'].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || (e.type === 'msg.recall' && e.actor === 'user')))
       .slice(-8);
     if (!msgs.length) continue;
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
@@ -437,7 +440,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
         if (line) groupLines.push(`  ${line}`);
       }
     }
-    const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat', 'typing.abandon'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    const msgs = a.events.filter(e => ['group.send', 'redpacket.send', 'pat', 'typing.abandon', 'loc.stop'].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     // 4.6：撤回的群消息标出来（群里的人可能看到过）
     const gRecalled = msgs.some(e => e.type === 'group.send') ? recalledMap(a, chat) : new Map<string, PhoneEvent>();
     for (const e of msgs) {
@@ -513,6 +516,9 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   ];
   if (groupLines.length) sections.push(`【群聊】\n${groupLines.join('\n')}`);
   if (momentLines.length) sections.push(`【朋友圈（最近）】\n${momentLines.join('\n')}`);
+  // 4.8：正在共享的实时位置（只有共享的双方 / 群里的人知道）
+  const lives = activeShares(a, chat).filter(sh => !narrow || (input.scopePersonId ? sh.to === input.scopePersonId : input.scopeGroupId ? sh.group === input.scopeGroupId : false));
+  if (lives.length) sections.push(`【正在共享的实时位置（只有共享的双方知道）】\n${lives.map(sh => liveLine(sh, id => who(a, id), gid => groupNames.get(gid) ?? '群聊')).join('\n')}`);
   if (pendingToNpc.length) sections.push(`【{{user}} 发出、对方尚未领取的转账】\n${pendingToNpc.map(t => `转账 ${t.id}｜给 ${displayName(a, t.to)}(${t.to})｜${formatMoney(t.amount, wallet.currency)}${t.note ? `｜备注：${t.note}` : ''}`).join('\n')}`);
   if (pendingRequests.length)
     sections.push(`【{{user}} 发出、对方尚未回应的好友申请】\n${pendingRequests.map(r => `给 ${displayName(a, r.to)}(${r.to})${r.greeting ? `｜附言：${r.greeting}` : ''}`).join('\n')}`);

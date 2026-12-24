@@ -12,6 +12,7 @@ import { formatMoney, groupConvId, groupStates, walletState } from '../core/soci
 import { convList, convMessages, displayName, isPlainMessage, strangerTitle, type DisplayMessage } from '../core/views.ts';
 import { grabBlocker, redPacketStates, SHARE_SOURCES } from '../core/wechat.ts';
 import { chatTimeLabel, dmReadState, timeline } from '../core/clock.ts';
+import { LIVE_MINUTES, liveLabel, liveShares, liveState } from '../core/live-loc.ts';
 import { personStatus } from '../core/rhythm.ts';
 import { chainAppend, parseChain, parsePoll, pollTally } from '../core/group-life.ts';
 import { insertMention, noticeShort } from '../core/group-extra.ts';
@@ -355,8 +356,23 @@ function convView(ref: ConvRef) {
       return h('div', { class: 'sp-voice-wrap' }, b, open ? h('div', { class: 'sp-voice-text' }, m.text) : null);
     };
 
-    const locationEl = (m: DisplayMessage) =>
-      h('div', { class: 'sp-loc' }, h('div', { class: 'sp-loc-head' }, h('div', { class: 'sp-loc-title' }, m.text), h('div', { class: 'sp-loc-sub' }, '位置')), h('div', { class: 'sp-loc-map' }, h('span', { class: 'sp-loc-pin' }, icon('location', 22))));
+    const locationEl = (m: DisplayMessage) => {
+      if (!m.live) return h('div', { class: 'sp-loc' }, h('div', { class: 'sp-loc-head' }, h('div', { class: 'sp-loc-title' }, m.text), h('div', { class: 'sp-loc-sub' }, '位置')), h('div', { class: 'sp-loc-map' }, h('span', { class: 'sp-loc-pin' }, icon('location', 22))));
+      // 4.8：共享实时位置
+      const st = app.state;
+      const sh = st ? liveShares(st, app.chat()).find(x => x.id === m.eventId) : undefined;
+      const now = st ? timeline(st, app.chat()).now.minutes : 0;
+      const on = !!sh && liveState(sh, now).on;
+      return h(
+        'div',
+        { class: `sp-loc sp-loc-live${on ? ' sp-on' : ''}` },
+        h('div', { class: 'sp-loc-head' }, h('div', { class: 'sp-loc-title' }, m.text), h('div', { class: 'sp-loc-sub' }, liveLabel(sh, now))),
+        h('div', { class: 'sp-loc-map' }, h('span', { class: 'sp-loc-pin' }, icon('location', 22)), on ? h('span', { class: 'sp-loc-pulse' }) : null),
+        on && m.mine
+          ? h('button', { class: 'sp-loc-stop', onclick: async (e: Event) => { e.stopPropagation(); if (!(await ask('结束共享实时位置？', { ok: '结束共享' }))) return; const r = await app.stopLive(m.eventId); if (!r.ok) phone.toast(r.reason); } }, '结束共享')
+          : null,
+      );
+    };
 
     const sameRun = (x?: DisplayMessage, y?: DisplayMessage) => !!x && !!y && x.kind !== 'system' && y.kind !== 'system' && x.actor === y.actor;
 
@@ -794,9 +810,9 @@ function convView(ref: ConvRef) {
     };
 
     // ---------- 发送 ----------
-    const sendRich = async (text: string, kind: MsgKind, sticker?: string) => {
+    const sendRich = async (text: string, kind: MsgKind, sticker?: string, live?: number) => {
       const opId = newId('op');
-      const opts = { ...(replyTo ? { replyTo } : {}), ...(sticker ? { sticker } : {}) };
+      const opts = { ...(replyTo ? { replyTo } : {}), ...(sticker ? { sticker } : {}), ...(live ? { live } : {}) };
       const r = isGroup ? await app.groupSend(ref.id, text, opId, kind, opts) : await app.send(ref.id, text, opId, kind, opts);
       if (r.ok) {
         setReply(null);
@@ -826,9 +842,9 @@ function convView(ref: ConvRef) {
     };
 
     const sendLocation = async () => {
-      const v = await sheet(phone, '发送位置', [{ label: '地点', placeholder: '例如：学校东门的便利店' }], '发送');
+      const v = await sheet(phone, '发送位置', [{ label: '地点', placeholder: '例如：学校东门的便利店' }], '发送', { label: `共享实时位置（${LIVE_MINUTES / 60} 小时内对方能看到你在哪儿，可以随时结束）`, key: 'live' });
       const place = v?.[0]?.trim();
-      if (place) await sendRich(place, 'location');
+      if (place) await sendRich(place, 'location', undefined, v?.[1] === 'live' ? LIVE_MINUTES : undefined);
     };
 
     const doPat = async (target: string) => {

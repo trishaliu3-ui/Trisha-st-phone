@@ -133,7 +133,7 @@ export function richLabel(payload: Record<string, unknown>, forModel = true): st
     case 'voice':
       return forModel ? `[语音 ${Number(payload.duration ?? voiceSeconds(t))}″：${t}]` : `[语音] ${Number(payload.duration ?? voiceSeconds(t))}″`;
     case 'location':
-      return `[位置：${t}]`;
+      return payload.live ? `[实时位置共享：${t}]` : `[位置：${t}]`;
     case 'sticker':
       return t ? `[表情：${t}]` : '[表情]';
     case 'share': {

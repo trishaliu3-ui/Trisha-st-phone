@@ -656,7 +656,7 @@ function richLabel(payload, forModel = true) {
     case "voice":
       return forModel ? `[语音 ${Number(payload.duration ?? voiceSeconds(t))}″：${t}]` : `[语音] ${Number(payload.duration ?? voiceSeconds(t))}″`;
     case "location":
-      return `[位置：${t}]`;
+      return payload.live ? `[实时位置共享：${t}]` : `[位置：${t}]`;
     case "sticker":
       return t ? `[表情：${t}]` : "[表情]";
     case "share": {
@@ -3068,9 +3068,9 @@ function convMessages(a, chat, convId, shared) {
       continue;
     }
     if (conv.kind === "dm") {
-      belongs = ["dm.send", "transfer.send", "redpacket.send", "pat"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
+      belongs = ["dm.send", "transfer.send", "redpacket.send", "pat", "loc.stop"].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
     } else {
-      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "redpacket.send", "pat"].includes(e.type) && e.payload.group === key;
+      belongs = ["group.send", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "redpacket.send", "pat", "loc.stop"].includes(e.type) && e.payload.group === key;
       if (e.type === "group.notice" && e.payload.via) belongs = false;
     }
     if (!belongs) continue;
@@ -3084,6 +3084,10 @@ function convMessages(a, chat, convId, shared) {
       const t = String(e.payload.target);
       const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
       out.push({ ...base2, mine: false, kind: "system", text });
+      continue;
+    }
+    if (e.type === "loc.stop") {
+      out.push({ ...base2, mine: false, kind: "system", text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}结束了实时位置共享` });
       continue;
     }
     if (e.type === "redpacket.send") {
@@ -3110,6 +3114,7 @@ function convMessages(a, chat, convId, shared) {
         text: String(e.payload.text ?? ""),
         ...e.payload.duration ? { duration: Number(e.payload.duration) } : {},
         ...e.payload.sticker ? { sticker: String(e.payload.sticker) } : {},
+        ...k === "location" && e.payload.live ? { live: Number(e.payload.live) } : {},
         ...e.payload.via === "sms" ? { sms: true } : {},
         ...e.payload.fromStory ? { fromStory: true } : {},
         ...r && !idSet(a.deletedEvents).has(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}
@@ -4486,9 +4491,71 @@ function wallPostNote(payload) {
 }
 var WALL_RULE = `表白墙、二手墙、失物招领：人物列表里标着“公共账号”的是学校或附近大家都加的墙，不是人物，只用 moment.post 发墙上的投稿（actor 写墙的 ID，一批最多一条，像真的投稿：表白、吐槽、寻人、出闲置、找东西，开头写【匿名投稿】【投稿】【闲置】【失物招领】这类标记）。{{user}}的投稿由程序定时发，墙的私聊回复也由程序发。墙上的动态发出来以后，加了这个墙的认识的人可以按性格在下面评论：起哄、@ 被表白的人、猜是谁写的、被猜中的人否认或者装没看见，大多数人只是看看。投稿人是谁，只有投稿人自己知道：署名的才算公开，匿名的别人只能猜。`;
 
+// src/core/live-loc.ts
+var LIVE_MINUTES = 60;
+function liveMinutes(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(480, Math.max(5, n)) : 0;
+}
+function liveShares(a, chat) {
+  const tl = timeline(a, chat);
+  const out = [];
+  const stops = /* @__PURE__ */ new Set();
+  for (const e of a.events) {
+    if (e.type !== "loc.stop" || !isEventEffective(a, e, chat)) continue;
+    stops.add(String(e.payload.live));
+  }
+  for (const e of a.events) {
+    if (e.type !== "dm.send" && e.type !== "group.send" || e.payload.kind !== "location" || !e.payload.live || !isEventEffective(a, e, chat)) continue;
+    const mins = liveMinutes(e.payload.live);
+    if (!mins) continue;
+    const start2 = tl.at.get(e.id);
+    const sh = {
+      id: e.id,
+      actor: e.actor,
+      ...e.payload.group ? { group: String(e.payload.group) } : { to: e.actor === "user" ? String(e.payload.to) : "user" },
+      place: String(e.payload.text ?? ""),
+      ...start2 !== void 0 ? { start: start2, end: start2 + mins } : {},
+      stopped: stops.has(e.id)
+    };
+    for (const old of out) if (!old.stopped && old.actor === sh.actor && old.to === sh.to && old.group === sh.group) old.stopped = true;
+    out.push(sh);
+  }
+  return out;
+}
+function liveState(sh, now2) {
+  if (sh.stopped || sh.end === void 0) return { on: false, left: 0 };
+  const left2 = sh.end - now2;
+  return left2 > 0 ? { on: true, left: left2 } : { on: false, left: 0 };
+}
+function activeShares(a, chat) {
+  const now2 = timeline(a, chat).now.minutes;
+  return liveShares(a, chat).filter((sh) => liveState(sh, now2).on);
+}
+function liveLabel(sh, now2) {
+  if (!sh) return "实时位置";
+  const st = liveState(sh, now2);
+  if (!st.on) return "实时位置共享已结束";
+  return st.left >= 60 ? `实时位置共享中 · 还剩 ${Math.floor(st.left / 60)} 小时${st.left % 60 ? ` ${st.left % 60} 分` : ""}` : `实时位置共享中 · 还剩 ${st.left} 分钟`;
+}
+function liveLine(sh, who3, groupName) {
+  const until = sh.end !== void 0 ? `，到 ${timeStr(parts(sh.end))} 为止` : "";
+  const with_ = sh.group ? `群「${groupName(sh.group)}」里的人` : who3(sh.to ?? "");
+  return `${who3(sh.actor)} 正在和 ${with_} 共享实时位置${until}：现在在「${sh.place}」，对方能随时看到 TA 在哪儿、往哪儿走。`;
+}
+function userStopLive(a, ctx2, opId, liveId) {
+  const existing = a.ops[opId];
+  if (existing) return { ok: true, eventId: existing, duplicate: true };
+  const sh = liveShares(a, ctx2.chat).find((x) => x.id === liveId);
+  if (!sh || sh.actor !== "user") return { ok: false, reason: "找不到这次共享" };
+  if (!liveState(sh, timeline(a, ctx2.chat).now.minutes).on) return { ok: false, reason: "共享已经结束了" };
+  const ev = pushEvent(a, ctx2, { type: "loc.stop", origin: "user", actor: "user", payload: { live: liveId, ...sh.group ? { group: sh.group } : { to: sh.to } }, opId });
+  return { ok: true, eventId: ev.id, duplicate: false };
+}
+
 // src/core/context.ts
 var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
-var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek"];
+var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek", "loc.stop"];
 function who(a, id) {
   return id === "user" ? "{{user}}" : displayName(a, id);
 }
@@ -4554,6 +4621,8 @@ function describeEvent(a, e, opts = {}) {
       const why = e.payload.slip ? `，${slipNote(e.payload.slip)}` : "";
       return `${who(a, e.actor)} 撤回了一条消息${t ? `（原内容：${contentOf(t)}${why}；对方可能已经看到）` : ""}`;
     }
+    case "loc.stop":
+      return `${who(a, e.actor)} ${e.payload.group ? `在群「${gname(e.payload.group)}」里` : ""}结束了实时位置共享，对方从这时起看不到 TA 在哪儿了`;
     case "typing.abandon": {
       const where = e.payload.group ? `在群「${gname(e.payload.group)}」里` : "";
       return `${who(a, e.actor)} ${where}打了字又没发出去（{{user}}只看到一会儿“正在输入…”）`;
@@ -4770,7 +4839,7 @@ function buildUpdatePrompt(a, chat, input) {
     if (conv.kind === "group" || !a.people[conv.personId]) continue;
     if (a.people[conv.personId].wall) continue;
     if (narrow && conv.personId !== input.scopePersonId) continue;
-    const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall", "typing.abandon"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
+    const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall", "typing.abandon", "loc.stop"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
     const num4 = strange ? strangerNumber(a, chat, conv.personId) : "";
@@ -4792,7 +4861,7 @@ function buildUpdatePrompt(a, chat, input) {
         if (line) groupLines.push(`  ${line}`);
       }
     }
-    const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat", "typing.abandon"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
+    const msgs = a.events.filter((e) => ["group.send", "redpacket.send", "pat", "typing.abandon", "loc.stop"].includes(e.type) && e.payload.group === g.id && isEventEffective(a, e, chat)).slice(-10);
     const gRecalled = msgs.some((e) => e.type === "group.send") ? recalledMap(a, chat) : /* @__PURE__ */ new Map();
     for (const e of msgs) {
       const rc = e.type === "group.send" ? gRecalled.get(e.id) : void 0;
@@ -4851,6 +4920,9 @@ ${recentDm3.length ? recentDm3.join("\n") : "（暂无）"}`
 ${groupLines.join("\n")}`);
   if (momentLines.length) sections.push(`【朋友圈（最近）】
 ${momentLines.join("\n")}`);
+  const lives = activeShares(a, chat).filter((sh) => !narrow || (input.scopePersonId ? sh.to === input.scopePersonId : input.scopeGroupId ? sh.group === input.scopeGroupId : false));
+  if (lives.length) sections.push(`【正在共享的实时位置（只有共享的双方知道）】
+${lives.map((sh) => liveLine(sh, (id) => who(a, id), (gid) => groupNames.get(gid) ?? "群聊")).join("\n")}`);
   if (pendingToNpc.length) sections.push(`【{{user}} 发出、对方尚未领取的转账】
 ${pendingToNpc.map((t) => `转账 ${t.id}｜给 ${displayName(a, t.to)}(${t.to})｜${formatMoney(t.amount, wallet.currency)}${t.note ? `｜备注：${t.note}` : ""}`).join("\n")}`);
   if (pendingRequests.length)
@@ -5673,6 +5745,7 @@ function sendPayload(text, kind, opts = {}) {
     ...kind === "voice" ? { duration: voiceSeconds(text) } : {},
     ...kind === "sticker" && opts.sticker ? { sticker: opts.sticker } : {},
     ...kind === "share" && opts.share ? { share: cleanShare(opts.share) } : {},
+    ...kind === "location" && opts.live ? { live: Math.min(480, Math.max(5, Math.round(opts.live))) } : {},
     ...opts.replyTo ? { replyTo: opts.replyTo } : {}
   };
 }
@@ -14229,6 +14302,7 @@ var HELP = [
     "灰字“TA 看了消息，没回”是人设如此；红色 ! 是请求出了问题，点一下看原因、重试。",
     "想马上要回复：点输入框上面的“让 TA 回复”（在睡觉的会先问要不要叫醒）。",
     "长按一条消息：引用、收藏、撤回、删除、“不像 TA”（记进注意事项）、“被人看到”（谁瞄到了这条，TA 以后只知道这几个字）。",
+    "聊天“＋”→ 位置，勾上“共享实时位置”：一小时内（剧情时间）对方能看到你在哪儿、怎么走，卡片上能随时“结束共享”；再发一次就换成新的位置。",
     "正文里不在通讯录的人发来短信或消息，会放进“陌生人”（通讯录 → 新的朋友 里也有），可以直接回，也可以存为联系人。",
     "右上角 ⋯ → 查找聊天记录、导出聊天记录（存成能读的 .txt）、回复方式（自动 / 手动 / 跟正文一起）。",
     "建群：消息右上角 ＋ → 发起群聊，上面有按这个世界建议的群（班级群、宿舍群、球队、部门群……），点一个就填好群名、勾上像这个群的人。群聊信息里能“从这个群拉个小群”（老师、上司默认不勾）。",
@@ -19327,7 +19401,25 @@ function convView(ref) {
       });
       return h("div", { class: "sp-voice-wrap" }, b, open2 ? h("div", { class: "sp-voice-text" }, m.text) : null);
     };
-    const locationEl = (m) => h("div", { class: "sp-loc" }, h("div", { class: "sp-loc-head" }, h("div", { class: "sp-loc-title" }, m.text), h("div", { class: "sp-loc-sub" }, "位置")), h("div", { class: "sp-loc-map" }, h("span", { class: "sp-loc-pin" }, icon("location", 22))));
+    const locationEl = (m) => {
+      if (!m.live) return h("div", { class: "sp-loc" }, h("div", { class: "sp-loc-head" }, h("div", { class: "sp-loc-title" }, m.text), h("div", { class: "sp-loc-sub" }, "位置")), h("div", { class: "sp-loc-map" }, h("span", { class: "sp-loc-pin" }, icon("location", 22))));
+      const st = app.state;
+      const sh = st ? liveShares(st, app.chat()).find((x) => x.id === m.eventId) : void 0;
+      const now2 = st ? timeline(st, app.chat()).now.minutes : 0;
+      const on = !!sh && liveState(sh, now2).on;
+      return h(
+        "div",
+        { class: `sp-loc sp-loc-live${on ? " sp-on" : ""}` },
+        h("div", { class: "sp-loc-head" }, h("div", { class: "sp-loc-title" }, m.text), h("div", { class: "sp-loc-sub" }, liveLabel(sh, now2))),
+        h("div", { class: "sp-loc-map" }, h("span", { class: "sp-loc-pin" }, icon("location", 22)), on ? h("span", { class: "sp-loc-pulse" }) : null),
+        on && m.mine ? h("button", { class: "sp-loc-stop", onclick: async (e) => {
+          e.stopPropagation();
+          if (!await ask("结束共享实时位置？", { ok: "结束共享" })) return;
+          const r = await app.stopLive(m.eventId);
+          if (!r.ok) phone.toast(r.reason);
+        } }, "结束共享") : null
+      );
+    };
     const sameRun = (x, y) => !!x && !!y && x.kind !== "system" && y.kind !== "system" && x.actor === y.actor;
     const avatarBtn = (s, actor) => {
       const b = h("button", { class: "sp-msg-avbtn", "aria-label": `${displayName(s, actor)}的资料（双击拍一拍）` }, pav(s, actor, 38));
@@ -19740,9 +19832,9 @@ function convView(ref) {
       if (wait > 0) return phone.toast(`刷新冷却中，${Math.ceil(wait / 1e3)} 秒后再试`);
       void app.refresh(scope);
     };
-    const sendRich = async (text, kind, sticker) => {
+    const sendRich = async (text, kind, sticker, live) => {
       const opId = newId("op");
-      const opts = { ...replyTo ? { replyTo } : {}, ...sticker ? { sticker } : {} };
+      const opts = { ...replyTo ? { replyTo } : {}, ...sticker ? { sticker } : {}, ...live ? { live } : {} };
       const r = isGroup ? await app.groupSend(ref.id, text, opId, kind, opts) : await app.send(ref.id, text, opId, kind, opts);
       if (r.ok) {
         setReply(null);
@@ -19768,9 +19860,9 @@ function convView(ref) {
       if (desc) await sendRich(desc, "image");
     };
     const sendLocation = async () => {
-      const v = await sheet(phone, "发送位置", [{ label: "地点", placeholder: "例如：学校东门的便利店" }], "发送");
+      const v = await sheet(phone, "发送位置", [{ label: "地点", placeholder: "例如：学校东门的便利店" }], "发送", { label: `共享实时位置（${LIVE_MINUTES / 60} 小时内对方能看到你在哪儿，可以随时结束）`, key: "live" });
       const place = v?.[0]?.trim();
-      if (place) await sendRich(place, "location");
+      if (place) await sendRich(place, "location", void 0, v?.[1] === "live" ? LIVE_MINUTES : void 0);
     };
     const doPat = async (target) => {
       const r = await app.pat(where, target);
@@ -27548,6 +27640,10 @@ ${reply}`;
     const r = await this.op((d, c) => userGroupSend(d, c, opId, groupId, text, kind, opts));
     if (r.ok && !r.duplicate) this.scheduleReply({ groupId });
     return r;
+  }
+  /** 结束实时位置共享（4.8） */
+  stopLive(liveId) {
+    return this.op((d, c) => userStopLive(d, c, newId("op"), liveId));
   }
   inviteToGroup(groupId, members) {
     return this.op((d, c) => userInviteToGroup(d, c, newId("op"), groupId, members));

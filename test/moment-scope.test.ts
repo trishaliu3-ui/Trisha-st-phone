@@ -1,8 +1,10 @@
-// 任务 4.8：朋友圈谁可以看（部分可见、不给谁看）、提醒谁看、朋友查看范围（三天可见）
+// 任务 4.8：朋友圈谁可以看（部分可见、不给谁看）、提醒谁看、朋友查看范围（三天可见）；共享实时位置
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArchive, type ChatView } from '../src/core/archive.ts';
-import { applyProposals, DEFAULT_LIMITS, userAddContact, userCreatePerson, type ApplyContext } from '../src/core/apply.ts';
+import { applyProposals, DEFAULT_LIMITS, userAddContact, userCreatePerson, userSendDm, type ApplyContext } from '../src/core/apply.ts';
+import { activeShares, liveLabel, liveShares, liveState, userStopLive } from '../src/core/live-loc.ts';
+import { convMessages } from '../src/core/views.ts';
 import { setClock, toMinutes } from '../src/core/clock.ts';
 import { buildUpdatePrompt } from '../src/core/context.ts';
 import { memoEvents } from '../src/core/memo.ts';
@@ -102,4 +104,43 @@ test('朋友查看范围“最近三天”：按剧情时间，过了三天人�
   // 改回“全部”又看得到
   a.me = {};
   assert.equal(applyProposals(a, [like(lin.id, m.id)], ctx(repSrc))[0]!.outcome, 'committed');
+});
+
+// ---------- 共享实时位置 ----------
+
+test('共享实时位置：按剧情时间到点结束、可以提前结束、再发一次换成新的；提示词里写着', () => {
+  const { a, lin } = setup();
+  setClock(a, ctx(), { minutes: at('2026-03-09', '18:00'), source: 'story' });
+  const r = userSendDm(a, ctx(), 'l1', lin.id, '学校东门', 'location', { live: 60 });
+  assert.ok(r.ok);
+  const sh = liveShares(a, chat)[0]!;
+  assert.equal(sh.to, lin.id);
+  assert.equal(sh.end! - sh.start!, 60);
+  const now = sh.start!;
+  assert.equal(liveState(sh, now + 30).on, true);
+  assert.equal(liveLabel(sh, now + 30), '实时位置共享中 · 还剩 30 分钟');
+  assert.equal(liveState(sh, now + 61).on, false);
+  const p = prompt(a);
+  assert.match(p, /小雨 正在和 林澈 共享实时位置，到 19:0\d 为止：现在在「学校东门」/);
+  assert.ok(p.includes('[实时位置共享：学校东门]'));
+  // 提前结束
+  assert.ok(userStopLive(a, ctx(), 's1', sh.id).ok);
+  assert.equal(activeShares(a, chat).length, 0);
+  assert.equal(userStopLive(a, ctx(), 's2', sh.id).ok, false, '已经结束的不能再结束');
+  const conv = Object.values(a.convs).find(c => c.personId === lin.id)!;
+  assert.ok(convMessages(a, chat, conv.id).some(m => m.kind === 'system' && m.text === '你结束了实时位置共享'));
+  assert.ok(prompt(a).includes('结束了实时位置共享'));
+  assert.ok(!prompt(a).includes('正在和 林澈 共享实时位置'));
+  // 再发两次：前一次自动结束
+  userSendDm(a, ctx(), 'l2', lin.id, '便利店', 'location', { live: 60 });
+  userSendDm(a, ctx(), 'l3', lin.id, '公交站', 'location', { live: 60 });
+  const act = activeShares(a, chat);
+  assert.equal(act.length, 1);
+  assert.equal(act[0]!.place, '公交站');
+  // 普通位置不算共享
+  userSendDm(a, ctx(), 'l4', lin.id, '图书馆', 'location');
+  assert.equal(liveShares(a, chat).length, 3);
+  // 剧情时间过了两小时：自动结束
+  setClock(a, ctx(), { minutes: at('2026-03-09', '21:00'), source: 'story' });
+  assert.equal(activeShares(a, chat).length, 0);
 });

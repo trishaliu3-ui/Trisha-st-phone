@@ -50,6 +50,8 @@ export type EventType =
   | 'group.notice'
   /** 人物打了字又没发（4.6）：你只看到一会儿“正在输入…”，聊天里不留东西 */
   | 'typing.abandon'
+  /** 你结束了实时位置共享（4.8）：payload.live 是那条位置消息的事件 ID */
+  | 'loc.stop'
   | 'contact.request'
   | 'contact.respond'
   | 'group.send'

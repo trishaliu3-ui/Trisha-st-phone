@@ -532,3 +532,10 @@
 #stphone-root .sp-poll-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #stphone-root .sp-poll-n { flex: none; font-size: 11.5px; color: var(--sp-sub); }
 #stphone-root .sp-voice-row .sp-cell-val { font-size: 12.5px; }
+
+/* ---------- 共享实时位置（4.8） ---------- */
+#stphone-root .sp-loc-live.sp-on .sp-loc-sub { color: #16a34a; }
+#stphone-root .sp-loc-pulse { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(34, 197, 94, 0.28); animation: sp-loc-pulse 1.8s ease-out infinite; pointer-events: none; }
+@keyframes sp-loc-pulse { from { transform: scale(0.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #stphone-root .sp-loc-pulse { animation: none; } }
+#stphone-root .sp-loc-stop { display: block; width: 100%; padding: 8px 0; border-top: 0.5px solid var(--sp-line); font-size: 13px; color: #dc2626; text-align: center; }

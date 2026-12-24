@@ -689,6 +689,8 @@ export interface SendOpts {
   replyTo?: string;
   sticker?: string;
   share?: ShareContent;
+  /** 共享实时位置多少分钟（只对位置消息有效，4.8） */
+  live?: number;
 }
 
 export function sendPayload(text: string, kind: MsgKind, opts: SendOpts = {}): Record<string, unknown> {
@@ -698,6 +700,7 @@ export function sendPayload(text: string, kind: MsgKind, opts: SendOpts = {}): R
     ...(kind === 'voice' ? { duration: voiceSeconds(text) } : {}),
     ...(kind === 'sticker' && opts.sticker ? { sticker: opts.sticker } : {}),
     ...(kind === 'share' && opts.share ? { share: cleanShare(opts.share) } : {}),
+    ...(kind === 'location' && opts.live ? { live: Math.min(480, Math.max(5, Math.round(opts.live))) } : {}),
     ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
   };
 }

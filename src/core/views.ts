@@ -27,6 +27,8 @@ export interface DisplayMessage {
   recalledText?: string;
   duration?: number;
   sticker?: string;
+  /** 共享实时位置（分钟，4.8） */
+  live?: number;
   packet?: RedPacketState;
   status: PhoneEvent['status'];
   reason?: string;
@@ -149,9 +151,9 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
       continue;
     }
     if (conv.kind === 'dm') {
-      belongs = ['dm.send', 'transfer.send', 'redpacket.send', 'pat'].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
+      belongs = ['dm.send', 'transfer.send', 'redpacket.send', 'pat', 'loc.stop'].includes(e.type) && !e.payload.group && (e.actor === key || e.payload.to === key);
     } else {
-      belongs = ['group.send', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice', 'redpacket.send', 'pat'].includes(e.type) && e.payload.group === key;
+      belongs = ['group.send', 'group.create', 'group.invite', 'group.leave', 'group.kick', 'group.rename', 'group.notice', 'redpacket.send', 'pat', 'loc.stop'].includes(e.type) && e.payload.group === key;
       // 群里发的“群公告：……”本身就是一条消息，不再多一行系统提示
       if (e.type === 'group.notice' && e.payload.via) belongs = false;
     }
@@ -166,6 +168,10 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
       const t = String(e.payload.target);
       const text = `${e.actor === 'user' ? '我' : `“${name(e.actor)}”`}拍了拍${t === e.actor ? '自己' : t === 'user' ? '我' : `“${name(t)}”`}`;
       out.push({ ...base, mine: false, kind: 'system', text });
+      continue;
+    }
+    if (e.type === 'loc.stop') {
+      out.push({ ...base, mine: false, kind: 'system', text: `${e.actor === 'user' ? '你' : `“${name(e.actor)}”`}结束了实时位置共享` });
       continue;
     }
     if (e.type === 'redpacket.send') {
@@ -205,6 +211,7 @@ export function convMessages(a: Archive, chat: ChatView, convId: string, shared?
         text: String(e.payload.text ?? ''),
         ...(e.payload.duration ? { duration: Number(e.payload.duration) } : {}),
         ...(e.payload.sticker ? { sticker: String(e.payload.sticker) } : {}),
+        ...(k === 'location' && e.payload.live ? { live: Number(e.payload.live) } : {}),
         ...(e.payload.via === 'sms' ? { sms: true } : {}),
         ...(e.payload.fromStory ? { fromStory: true } : {}),
         ...(r && !idSet(a.deletedEvents).has(r.id) && !recalled.has(r.id) ? { replyTo: { actor: r.actor, text: richLabel(r.payload, false) } } : {}),

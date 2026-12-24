@@ -37,6 +37,7 @@ import type { SendOpts } from './core/apply.ts';
 import { memoryInfo } from './host/memory.ts';
 import { swipe } from './core/dating.ts';
 import { readRange, type MomentVis } from './core/moment-scope.ts';
+import { userStopLive } from './core/live-loc.ts';
 import { userAdjustWallet, userComment, userConfirmTransfer, userCreateGroup, userGroupSend, userInitWallet, userInviteToGroup, userKickFromGroup, userLeaveGroup, userRenameGroup, userSetGroupNotice, groupConvId, userRespondFriendRequest, userSendFriendRequest, userPostMoment, userRespondTransfer, userSendTransfer, userToggleLike } from './core/social.ts';
 import { cleanNick } from './core/group-extra.ts';
 import { squareMethods, type SquareMethods } from './app/square.ts';
@@ -613,6 +614,11 @@ export class PhoneApp {
     const r = await this.op((d, c) => userGroupSend(d, c, opId, groupId, text, kind, opts));
     if (r.ok && !r.duplicate ) this.scheduleReply({ groupId });
     return r;
+  }
+
+  /** 结束实时位置共享（4.8） */
+  stopLive(liveId: string) {
+    return this.op((d, c) => userStopLive(d, c, newId('op'), liveId));
   }
 
   inviteToGroup(groupId: string, members: string[]) {
