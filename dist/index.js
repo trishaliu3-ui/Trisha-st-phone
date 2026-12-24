@@ -951,6 +951,8 @@ function countedUnread(unread, muted, mentioned) {
 
 // src/core/moment-scope.ts
 var RANGE_DAYS = { all: 0, "180d": 180, "30d": 30, "3d": 3 };
+var RANGE_LABEL = { all: "全部", "180d": "最近半年", "30d": "最近一个月", "3d": "最近三天" };
+var VIS_LABEL = { all: "公开", private: "私密", only: "部分可见", except: "不给谁看" };
 var MAX_SCOPE = 30;
 var MAX_REMIND = 10;
 var ids = (v, max) => Array.isArray(v) ? [...new Set(v.map((x) => String(x)).filter(Boolean))].slice(0, max) : [];
@@ -986,6 +988,15 @@ function cleanScope(vis, people, remind, isContact) {
 }
 function scopePayload(s) {
   return { visibility: s.vis, ...s.people.length ? { scope: s.people } : {}, ...s.remind.length ? { remind: s.remind } : {} };
+}
+function scopeLabel(s, name) {
+  const list2 = (xs) => xs.length > 3 ? `${xs.slice(0, 3).map(name).join("、")}等 ${xs.length} 人` : xs.map(name).join("、");
+  const parts2 = [];
+  if (s.vis === "private") parts2.push("仅自己可见");
+  else if (s.vis === "only") parts2.push(`部分可见：${list2(s.people)}`);
+  else if (s.vis === "except") parts2.push(`不给谁看：${list2(s.people)}`);
+  if (s.remind.length) parts2.push(`提醒了 ${list2(s.remind)}`);
+  return parts2.join(" · ");
 }
 function scopeNote(s, name, outOfRange = false) {
   const parts2 = [];
@@ -14241,6 +14252,7 @@ var HELP = [
   ]],
   ["朋友圈、广场", [
     "朋友圈只有联系人看得到；广场是公开平台，路人不知道你是谁。",
+    "发朋友圈时可以选“谁可以看”（公开、私密、部分可见、不给谁看）和“提醒谁看”：看不到的人不会点赞评论、也不知道这条；被提醒的人会很快来看。我 → 个人资料 →“朋友查看范围”可以设成最近三天，按剧情时间算，更早的动态人物就看不到了。",
     "广场上认识的人可能有实名号也可能有小号。",
     "在广场发的东西，认识你的人只有知道你账号时才会认出来。",
     "广场上“转发抽 N 个”的抽奖帖，转发就算参与，剧情时间过一天自动开奖；“【文字直播】”的帖子点进去能按先后看直播进展。想让网友更像真的（吵架玩梗、发了又删、口吻前后一致），在广场设置里开“像真的社交平台”。"
@@ -21035,7 +21047,7 @@ function momentsBody(phone, rootEl) {
         h(
           "div",
           { class: "sp-moment-meta" },
-          h("span", null, m.visibility === "private" ? "仅自己可见" : ""),
+          h("span", { class: "sp-moment-scope" }, m.actor === "user" ? [scopeLabel(m.scope, name), app.state && momentOutOfRange(app.state, app.chat(), m) ? "超出朋友查看范围" : ""].filter(Boolean).join(" · ") : ""),
           h("button", { class: "sp-moment-more", "aria-label": "点赞或评论", onclick: () => actionMenu.classList.toggle("sp-hidden") }, "··"),
           actionMenu
         ),
@@ -21105,18 +21117,9 @@ function momentsBody(phone, rootEl) {
     feed.replaceChildren(...pend, ...list2.length ? list2.map(post) : [h("div", { class: "sp-empty" }, "还没有动态。点右上角相机发一条吧。")]);
   };
   const compose3 = async () => {
-    const v = await sheet(
-      phone,
-      "发朋友圈",
-      [
-        { label: "这一刻的想法", multiline: true },
-        { label: "配图（可选，用文字描述）", placeholder: "拍了什么" }
-      ],
-      "发表",
-      { label: "仅自己可见", key: "private" }
-    );
+    const v = await momentComposer(phone);
     if (!v) return;
-    const r = await app.postMoment(v[0] ?? "", v[1] ?? "", v[2] === "private" ? "private" : "all");
+    const r = await app.postMoment(v.text, v.image, v.vis, v.people, v.remind);
     if (!r.ok) phone.toast(r.reason);
   };
   const refresh = () => {
@@ -21126,6 +21129,78 @@ function momentsBody(phone, rootEl) {
   };
   update();
   return { el: el2, update, compose: compose3, refresh };
+}
+function momentComposer(phone) {
+  return new Promise((resolve) => {
+    const pane = phone.activePane;
+    const s = phone.app.state;
+    const people = s ? Object.values(s.people).filter((p) => !p.status && !p.wall && s.contacts[p.id] && !s.contacts[p.id].blocked).map((p) => p.id) : [];
+    const text = h("textarea", { class: "sp-field", rows: 3, placeholder: "" });
+    const image = h("input", { class: "sp-field", placeholder: "拍了什么" });
+    let vis = "all";
+    const scope = /* @__PURE__ */ new Set();
+    const remind = /* @__PURE__ */ new Set();
+    const seg = h("div", { class: "sp-seg", role: "radiogroup", "aria-label": "谁可以看" });
+    const scopeBox = h("div", { class: "sp-mscope-list" });
+    const remindBox = h("div", { class: "sp-mscope-list sp-hidden", dataset: { hint: "TA 们会收到“提醒你看”，很快来看" } });
+    const remindBtn = h("button", { class: "sp-cell sp-cell-row sp-mscope-toggle", onclick: () => remindBox.classList.toggle("sp-hidden") });
+    const nm = (pid) => s ? displayName(s, pid) : pid;
+    const checks = (box, set, ok3, onChange) => box.replaceChildren(
+      ...people.length ? people.filter(ok3).map(
+        (pid) => h(
+          "label",
+          { class: "sp-check-row sp-mscope-row" },
+          h("input", { type: "checkbox", class: "sp-check", checked: set.has(pid), onchange: (e) => (e.target.checked ? set.add(pid) : set.delete(pid), onChange()) }),
+          s ? pav(s, pid, 24) : null,
+          h("span", null, nm(pid))
+        )
+      ) : [h("div", { class: "sp-hint" }, "先在通讯录添加联系人")]
+    );
+    const current = () => cleanScope(vis, [...scope], [...remind], (pid) => people.includes(pid));
+    const renderRemind = () => {
+      const sc = current();
+      remindBtn.classList.toggle("sp-hidden", vis === "private");
+      if (vis === "private") remindBox.classList.add("sp-hidden");
+      remindBtn.replaceChildren(h("span", { class: "sp-cell-text" }, "提醒谁看"), h("span", { class: "sp-cell-val" }, sc.remind.length ? sc.remind.map(nm).join("、") : "不提醒"), h("span", { class: "sp-chev" }, icon("chevron", 15)));
+      const can = (pid) => vis === "all" || (vis === "only" ? scope.has(pid) : !scope.has(pid));
+      for (const pid of [...remind]) if (!can(pid)) remind.delete(pid);
+      checks(remindBox, remind, can, renderRemind);
+    };
+    const renderSeg = () => {
+      seg.replaceChildren(
+        ...["all", "private", "only", "except"].map((v) => h("button", { class: `sp-seg-btn${vis === v ? " sp-on" : ""}`, role: "radio", "aria-checked": String(vis === v), onclick: () => (vis = v, renderSeg()) }, VIS_LABEL[v]))
+      );
+      scopeBox.classList.toggle("sp-hidden", vis !== "only" && vis !== "except");
+      scopeBox.dataset.hint = vis === "only" ? "选中的人能看" : "选中的人看不到";
+      checks(scopeBox, scope, () => true, renderRemind);
+      renderRemind();
+    };
+    const close = (ok3) => {
+      mask.remove();
+      if (!ok3) return resolve(null);
+      const sc = current();
+      resolve({ text: text.value, image: image.value, vis: sc.vis, people: sc.people, remind: sc.remind });
+    };
+    const mask = h(
+      "div",
+      { class: "sp-sheet-mask", onclick: (e) => e.target === mask && close(false) },
+      h(
+        "div",
+        { class: "sp-sheet sp-mscope-sheet", role: "dialog", "aria-label": "发朋友圈" },
+        h("div", { class: "sp-sheet-title" }, "发朋友圈"),
+        h("label", { class: "sp-label" }, "这一刻的想法", text),
+        h("label", { class: "sp-label" }, "配图（可选，用文字描述）", image),
+        h("div", { class: "sp-label" }, "谁可以看", seg),
+        scopeBox,
+        h("div", { class: "sp-cells sp-grouped sp-mscope-remind" }, remindBtn),
+        remindBox,
+        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(false) }, "取消"), h("button", { class: "sp-btn-primary", onclick: () => close(true) }, "发表"))
+      )
+    );
+    renderSeg();
+    pane.el.append(mask);
+    text.focus();
+  });
 }
 var seenKey = () => `stphone:moments-seen:${chatKey()}`;
 function newMomentsCount(a, chat) {
@@ -24609,7 +24684,22 @@ function meView(phone) {
           me.cover ? cover2 : h("span", { class: "sp-cell-val" }, "未设置"),
           h("span", { class: "sp-chev" }, icon("chevron", 15))
         ),
-        me.cover ? h("button", { class: "sp-cell sp-cell-row sp-danger", onclick: async () => (await app.setMe({ cover: void 0 }), render()) }, h("span", { class: "sp-cell-text" }, "移除封面")) : null
+        me.cover ? h("button", { class: "sp-cell sp-cell-row sp-danger", onclick: async () => (await app.setMe({ cover: void 0 }), render()) }, h("span", { class: "sp-cell-text" }, "移除封面")) : null,
+        h(
+          "button",
+          {
+            class: "sp-cell sp-cell-row sp-me-range",
+            onclick: async () => {
+              const v = await choose("允许朋友查看朋友圈的范围", Object.keys(RANGE_LABEL).map((k) => ({ label: RANGE_LABEL[k], value: k })), "按剧情时间算。超出范围的动态人物看不到、也不会再来点赞评论；你自己照样看得到。");
+              if (!v) return;
+              await app.setMe({ momentRange: v });
+              render();
+            }
+          },
+          h("span", { class: "sp-cell-text" }, "朋友查看范围"),
+          h("span", { class: "sp-cell-val" }, RANGE_LABEL[readRange(me.momentRange)]),
+          h("span", { class: "sp-chev" }, icon("chevron", 15))
+        )
       ),
       h("div", { class: "sp-pad" }, h("button", { class: "sp-btn-primary", onclick: async () => (phone.toast((/^\d{2}-\d{2}$/.test(bday.value.trim()) || !bday.value.trim()) && (await app.setMe({ nickname: nick.value, signature: sign.value, birthday: bday.value.trim() })).ok ? "已保存" : "保存失败"), render()) }, "保存")),
       h("p", { class: "sp-hint sp-pad" }, "头像和封面图片只保存在这台设备的浏览器里，不会发给模型。昵称为空时使用酒馆里的用户名。")

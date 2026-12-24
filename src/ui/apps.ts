@@ -1,4 +1,5 @@
-import { ask } from './confirm.ts';
+import { RANGE_LABEL, readRange, type MomentRange } from '../core/moment-scope.ts';
+import { ask, choose } from './confirm.ts';
 import { saveImage } from './assets.ts';
 import { likedSongs } from '../core/share-ref.ts';
 import { MEMO_EVERY, memoBacklog, memoFor } from '../core/memo.ts';
@@ -1216,6 +1217,21 @@ function meView(phone: Phone): View {
           h('span', { class: 'sp-chev' }, icon('chevron', 15)),
         ),
         me.cover ? h('button', { class: 'sp-cell sp-cell-row sp-danger', onclick: async () => (await app.setMe({ cover: undefined }), render()) }, h('span', { class: 'sp-cell-text' }, '移除封面')) : null,
+        h(
+          'button',
+          {
+            class: 'sp-cell sp-cell-row sp-me-range',
+            onclick: async () => {
+              const v = await choose('允许朋友查看朋友圈的范围', (Object.keys(RANGE_LABEL) as MomentRange[]).map(k => ({ label: RANGE_LABEL[k], value: k })), '按剧情时间算。超出范围的动态人物看不到、也不会再来点赞评论；你自己照样看得到。');
+              if (!v) return;
+              await app.setMe({ momentRange: v });
+              render();
+            },
+          },
+          h('span', { class: 'sp-cell-text' }, '朋友查看范围'),
+          h('span', { class: 'sp-cell-val' }, RANGE_LABEL[readRange(me.momentRange)]),
+          h('span', { class: 'sp-chev' }, icon('chevron', 15)),
+        ),
       ),
       h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: async () => (phone.toast((/^\d{2}-\d{2}$/.test(bday.value.trim()) || !bday.value.trim()) && (await app.setMe({ nickname: nick.value, signature: sign.value, birthday: bday.value.trim() })).ok ? '已保存' : '保存失败'), render()) }, '保存')),
       h('p', { class: 'sp-hint sp-pad' }, '头像和封面图片只保存在这台设备的浏览器里，不会发给模型。昵称为空时使用酒馆里的用户名。'),

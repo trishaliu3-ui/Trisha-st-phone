@@ -3617,6 +3617,53 @@
   color: inherit;
   background: rgba(255, 255, 255, 0.22);
 }
+#stphone-root .sp-mscope-sheet {
+  max-height: 88%;
+  overflow-y: auto;
+}
+#stphone-root .sp-mscope-sheet .sp-seg {
+  margin-top: 6px;
+}
+#stphone-root .sp-mscope-list {
+  max-height: 168px;
+  overflow-y: auto;
+  margin: 6px 0 4px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--sp-bg2);
+}
+#stphone-root .sp-mscope-list[data-hint]::before {
+  content: attr(data-hint);
+  display: block;
+  padding: 4px 0 2px;
+  font-size: 12px;
+  color: var(--sp-sub);
+}
+#stphone-root .sp-mscope-row {
+  margin-top: 6px;
+  min-height: 32px;
+}
+#stphone-root .sp-mscope-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#stphone-root .sp-mscope-remind {
+  margin-top: 10px;
+}
+#stphone-root .sp-mscope-toggle .sp-cell-val {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#stphone-root .sp-moment-scope {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 8px;
+}
 
 /* src/ui/styles/11-host-isolation.css */
 #stphone-root input,
