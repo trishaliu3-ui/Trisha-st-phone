@@ -6538,7 +6538,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.62.0" : "dev";
+var VERSION = true ? "0.63.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
