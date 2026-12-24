@@ -12411,6 +12411,34 @@
   opacity: 0.5;
   pointer-events: none;
 }
+#stphone-root .sp-call-min {
+  position: absolute;
+  top: 44px;
+  left: 12px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+#stphone-root .sp-call-min svg {
+  transform: rotate(90deg);
+}
+#stphone-root .sp-call[data-phase=incoming] .sp-call-min,
+#stphone-root .sp-call[data-phase=ended] .sp-call-min {
+  display: none;
+}
+#stphone-root .sp-call.sp-call-hidden {
+  display: none;
+}
+#stphone-root.sp-mobile .sp-call-min {
+  top: 46px;
+}
 
 /* src/ui/styles/23-music-dating.css */
 #stphone-root .sp-mu-master {
@@ -13778,6 +13806,179 @@
   font-size: 11.5px;
   color: var(--sp-sub);
   font-variant-numeric: tabular-nums;
+}
+#stphone-root .sp-dyn {
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  min-width: 84px;
+  max-width: min(46%, 168px);
+  padding: 0 10px 0 8px;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 15px;
+  background: #000;
+  color: #fff;
+  font:
+    600 12px/1 -apple-system,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  animation: sp-dyn-in 0.32s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+#stphone-root .sp-dyn[hidden] {
+  display: none;
+}
+#stphone-root .sp-dyn:focus-visible {
+  outline: 2px solid var(--sp-accent, #0a84ff);
+  outline-offset: 2px;
+}
+@keyframes sp-dyn-in {
+  from {
+    transform: translateX(-50%) scaleX(0.35);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(-50%);
+    opacity: 1;
+  }
+}
+#stphone-root .sp-statusbar.sp-dyn-on .sp-island {
+  visibility: hidden;
+}
+#stphone-root .sp-dyn-ic {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+#stphone-root .sp-dyn-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#stphone-root .sp-dyn-wave,
+#stphone-root .sp-dyn-extra {
+  display: none;
+}
+#stphone-root .sp-dyn[data-mode=call] .sp-dyn-ic {
+  background: #30d158;
+  box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.25);
+}
+#stphone-root .sp-dyn[data-mode=call] .sp-dyn-label {
+  color: #30d158;
+}
+#stphone-root .sp-dyn[data-mode=busy] .sp-dyn-ic {
+  border: 2px solid rgba(255, 214, 10, 0.3);
+  border-top-color: #ffd60a;
+  animation: sp-dyn-spin 0.9s linear infinite;
+}
+#stphone-root .sp-dyn[data-mode=busy] .sp-dyn-label {
+  color: #ffd60a;
+}
+#stphone-root .sp-dyn[data-mode=music] .sp-dyn-ic {
+  border-radius: 4px;
+  background:
+    linear-gradient(
+      135deg,
+      #ff6b81,
+      #e8364f);
+}
+#stphone-root .sp-dyn[data-wave="1"] .sp-dyn-wave {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+#stphone-root .sp-dyn-wave b {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: #ff6b81;
+  transform-origin: center;
+  animation: sp-dyn-bar 0.9s ease-in-out infinite;
+}
+#stphone-root .sp-dyn-wave b:nth-child(2) {
+  animation-delay: -0.3s;
+}
+#stphone-root .sp-dyn-wave b:nth-child(3) {
+  animation-delay: -0.6s;
+}
+#stphone-root .sp-dyn-wave b:nth-child(4) {
+  animation-delay: -0.15s;
+}
+@keyframes sp-dyn-bar {
+  0%, 100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes sp-dyn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+#stphone-root .sp-dyn:not([data-extra=""]) .sp-dyn-extra {
+  display: block;
+  position: absolute;
+  right: -16px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #000;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+#stphone-root .sp-dyn-extra::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #888;
+}
+#stphone-root .sp-dyn[data-extra=call] .sp-dyn-extra::after {
+  background: #30d158;
+}
+#stphone-root .sp-dyn[data-extra=busy] .sp-dyn-extra::after {
+  background: #ffd60a;
+}
+#stphone-root .sp-dyn[data-extra=music] .sp-dyn-extra::after {
+  background: #ff6b81;
+}
+#stphone-root.sp-mobile .sp-dyn {
+  top: 7px;
+  height: 24px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #stphone-root .sp-dyn,
+  #stphone-root .sp-dyn-wave b,
+  #stphone-root .sp-dyn[data-mode=busy] .sp-dyn-ic {
+    animation: none;
+  }
+  #stphone-root .sp-dyn-wave b {
+    transform: scaleY(0.6);
+  }
+}
+#stphone-root.sp-mobile .sp-dyn {
+  left: calc(50% - 46px);
+  max-width: 112px;
+  min-width: 72px;
 }
 
 /* src/ui/styles/25-v028-folders-genlog-store.css */

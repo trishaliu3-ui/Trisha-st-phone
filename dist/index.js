@@ -10820,6 +10820,46 @@ function quickActions(i) {
   return out;
 }
 
+// src/core/island.ts
+function callClock(secs) {
+  const s = Math.max(0, Math.floor(secs));
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor(s % 3600 / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return hh ? `${hh}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+}
+function islandModes(i) {
+  const here = i.here ?? [];
+  const out = [];
+  if (i.call && !i.call.shown) out.push("call");
+  if (i.busy) out.push("busy");
+  if (i.music && i.music.title && i.music.playing && !here.includes("music")) out.push("music");
+  return out;
+}
+function islandFace(i) {
+  const modes = islandModes(i);
+  const mode = modes[0];
+  if (!mode) return null;
+  const extra = modes[1] ?? "";
+  const also = extra ? `；同时${MODE_WORD[extra]}` : "";
+  if (mode === "call") {
+    const c = i.call;
+    const kind = c.video ? "视频" : "语音";
+    const label = c.since ? callClock((i.now - c.since) / 1e3) : "呼叫中";
+    const doing = c.since ? `${kind}通话中 ${label}` : `正在${kind}呼叫`;
+    return { mode, label, title: `和${c.name}${doing}${also} · 点一下回到通话`, wave: false, extra };
+  }
+  if (mode === "busy") {
+    const text = i.busy.replace(/[…\.]+$/, "");
+    return { mode, label: "更新中", title: `${text}${also} · 点一下看进度`, wave: false, extra };
+  }
+  const m = i.music;
+  const ascii = /^[\x00-\x7f]*$/.test(m.title);
+  const who3 = m.artist ? ` - ${m.artist}` : "";
+  return { mode, label: clip(m.title, ascii ? 10 : 5), title: `正在播放：${m.title}${who3}${also} · 点一下打开音乐`, wave: true, extra };
+}
+var MODE_WORD = { call: "在通话", busy: "在更新手机", music: "在放歌" };
+
 // src/core/launcher-spot.ts
 var GAP = 6;
 function hit(a, b, gap = GAP) {
@@ -11166,6 +11206,15 @@ var Phone = class {
       h("span", { class: "sp-island" }),
       h("span", { class: "sp-sys" }, h("i", { class: "sp-dnd-ic", title: "勿扰：人物暂停主动找你" }, "☾"), h("i", { class: "sp-silent-ic", title: "静音：来电不响铃" }, icon("bell", 11)), h("i", { class: "sp-plane", title: "飞行模式：暂停所有自动调用" }, "✈"), h("i", { class: "sp-signal" }), h("i", { class: "sp-wifi" }), h("i", { class: "sp-battery" }))
     );
+    this.dynEl = h(
+      "button",
+      { class: "sp-dyn", hidden: true, onclick: (e) => (e.stopPropagation(), this.islandTap()), onpointerdown: (e) => e.stopPropagation() },
+      h("i", { class: "sp-dyn-ic", "aria-hidden": "true" }),
+      h("span", { class: "sp-dyn-label" }),
+      h("i", { class: "sp-dyn-wave", "aria-hidden": "true" }, h("b"), h("b"), h("b"), h("b")),
+      h("i", { class: "sp-dyn-extra", "aria-hidden": "true" })
+    );
+    this.statusBar.append(this.dynEl);
     this.toastEl = h("div", { class: "sp-toast", role: "status", "aria-live": "polite" });
     this.bannerEl = h("button", { class: "sp-banner", "aria-live": "polite" });
     this.lockEl = h("div", { class: "sp-lock sp-hidden" });
@@ -11369,6 +11418,11 @@ var Phone = class {
   coverFlash = null;
   coverFlashTimer;
   coverMusic = null;
+  /** 灵动岛（4b.1）：顶部的小胶囊；正在进行的通话（calls-app.ts 报告） */
+  dynEl;
+  callLive = null;
+  dynTimer;
+  dynFace = null;
   /** 长按合上的小折叠屏弹出的快捷操作（3.7c，index.ts 提供） */
   quickItems = null;
   quickEl = null;
@@ -11790,6 +11844,7 @@ var Phone = class {
   /** 按当前形态把各个 App 放到主窗口、侧边小窗或后台 */
   syncSlots() {
     this.ensureHome();
+    queueMicrotask(() => this.refreshIsland());
     for (const p of [...this.tasks.values()]) {
       const slot = p === this.mainPane ? "main" : this.unfolded && p === this.sidePane ? "side" : "bg";
       p.el.dataset.slot = slot;
@@ -11911,6 +11966,48 @@ var Phone = class {
   syncChrome() {
     const top = this.mainPane?.top;
     this.statusBar.classList.toggle("sp-light", !!top?.dark);
+    this.refreshIsland();
+  }
+  // ---------- 灵动岛（4b.1） ----------
+  /** 通话开始、接通、收起、回来、结束时 calls-app.ts 报告一下 */
+  setCallLive(c) {
+    this.callLive = c;
+    this.refreshIsland();
+  }
+  /** 看一眼现在有什么正在进行：通话（界面收起时）、正在从正文更新、正在放歌 */
+  refreshIsland() {
+    if (!this.dynEl) return;
+    const here = [this.mainPane?.appId, this.unfolded ? this.sidePane?.appId : void 0].filter((x) => !!x);
+    const st = this.app.status;
+    const face2 = islandFace({ now: Date.now(), call: this.callLive, ...st?.kind === "busy" ? { busy: st.text } : {}, music: this.coverMusic, here });
+    this.dynFace = face2;
+    const el2 = this.dynEl;
+    el2.hidden = !face2;
+    this.statusBar.classList.toggle("sp-dyn-on", !!face2);
+    const ticking = face2?.mode === "call" && !!this.callLive?.since;
+    if (ticking && !this.dynTimer) this.dynTimer = setInterval(() => this.refreshIsland(), 1e3);
+    if (!ticking && this.dynTimer) clearInterval(this.dynTimer), this.dynTimer = void 0;
+    if (!face2) return;
+    if (el2.dataset.mode !== face2.mode) el2.dataset.mode = face2.mode;
+    el2.dataset.extra = face2.extra;
+    el2.dataset.wave = face2.wave ? "1" : "0";
+    const label = el2.querySelector(".sp-dyn-label");
+    if (label.textContent !== face2.label) label.textContent = face2.label;
+    if (el2.title !== face2.title) el2.title = face2.title, el2.setAttribute("aria-label", face2.title);
+  }
+  /** 点胶囊：回到通话 / 打开音乐 / 说一下正在更新到哪了 */
+  islandTap() {
+    const face2 = this.dynFace;
+    if (!face2) return;
+    if (face2.mode === "call") return void this.callLive?.restore();
+    if (face2.mode === "music") {
+      if (this.locked) this.unlock();
+      const root = this.appRoot?.("music");
+      if (root) this.openApp("music", root);
+      return;
+    }
+    const st = this.app.status;
+    this.toast(st.kind === "busy" ? `${st.text}好了会告诉你` : "更新好了", 3e3);
   }
   // ---------- 外观 ----------
   formTimer;
@@ -12527,7 +12624,7 @@ var Phone = class {
   setCoverMusic(m) {
     const same2 = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
     this.coverMusic = m ?? null;
-    if (!same2) this.refreshLauncher();
+    if (!same2) this.refreshLauncher(), this.refreshIsland();
   }
   /** 收起时的横幅正在显示（别的横幅别盖掉它） */
   get outerBannerOn() {
@@ -12692,6 +12789,7 @@ var Phone = class {
   update() {
     for (const p of this.tasks.values()) for (const v of p.stack) v.update?.();
     if (this.mainPane) this.renderRail();
+    this.refreshIsland();
   }
   /** 状态栏时间（剧情时间） */
   setTime(text) {
@@ -22266,6 +22364,21 @@ function callScreen(phone, o) {
   const selfTile = el2.querySelector(".sp-call-self");
   active = { el: el2, ...o.ring ? { ringId: o.ring.ringId } : {} };
   phone.overlay(el2);
+  const minimized = () => el2.classList.contains("sp-call-hidden");
+  const report = () => {
+    const live = !closed && (phase === "dialing" || phase === "connected" || phase === "noanswer");
+    phone.setCallLive(live ? { name, video: o.kind === "video", since: phase === "connected" ? startedAt : null, shown: !minimized(), restore: () => restore2() } : null);
+  };
+  const restore2 = () => {
+    el2.classList.remove("sp-call-hidden");
+    if (!phone.visible) phone.show();
+    report();
+  };
+  const minimize = () => {
+    el2.classList.add("sp-call-hidden");
+    report();
+  };
+  el2.prepend(h("button", { class: "sp-call-min", title: "收起通话：通话不挂断，点顶上的小胶囊回来", "aria-label": "收起通话", onclick: minimize }, icon("chevron", 18)));
   let stopRing = () => {
   };
   let closeCard = () => {
@@ -22281,7 +22394,12 @@ function callScreen(phone, o) {
     phase = p;
     el2.dataset.phase = p;
     if (p !== "incoming") quiet();
+    if (p === "ended" && minimized()) {
+      el2.classList.remove("sp-call-hidden");
+      phone.toast(`和${name}的通话结束了`);
+    }
     draw();
+    report();
   };
   const tick = setInterval(() => {
     if (phase === "connected") {
@@ -22298,6 +22416,7 @@ function callScreen(phone, o) {
       el2.classList.add("sp-call-out");
       setTimeout(() => el2.remove(), 260);
       active = null;
+      report();
     });
   };
   const addLine = (l) => {
@@ -22336,6 +22455,7 @@ function callScreen(phone, o) {
   };
   const connect = (first, j = {}) => {
     startedAt = Date.now();
+    el2.classList.remove("sp-call-hidden");
     setPhase("connected");
     status.textContent = "00:00";
     takeExtras(j);
@@ -22421,6 +22541,7 @@ function callScreen(phone, o) {
     );
   }
   draw();
+  report();
   if (o.ring) {
     phone.setRinging({ name, video: o.kind === "video" });
     if (phone.settings.ringtone !== false && !phone.settings.silent) stopRing = startRingtone();

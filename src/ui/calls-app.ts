@@ -246,6 +246,23 @@ function callScreen(phone: Phone, o: CallOpts): void {
   active = { el, ...(o.ring ? { ringId: o.ring.ringId } : {}) };
   phone.overlay(el);
 
+  // 灵动岛（4b.1）：通话界面可以收起来，顶部胶囊显示通话时长，点一下回来
+  const minimized = () => el.classList.contains('sp-call-hidden');
+  const report = () => {
+    const live = !closed && (phase === 'dialing' || phase === 'connected' || phase === 'noanswer');
+    phone.setCallLive(live ? { name, video: o.kind === 'video', since: phase === 'connected' ? startedAt : null, shown: !minimized(), restore: () => restore() } : null);
+  };
+  const restore = () => {
+    el.classList.remove('sp-call-hidden');
+    if (!phone.visible) phone.show();
+    report();
+  };
+  const minimize = () => {
+    el.classList.add('sp-call-hidden');
+    report();
+  };
+  el.prepend(h('button', { class: 'sp-call-min', title: '收起通话：通话不挂断，点顶上的小胶囊回来', 'aria-label': '收起通话', onclick: minimize }, icon('chevron', 18)));
+
   // 打进来时：响铃、小图标跟着响；收起着就弹来电卡片，能直接接、挂
   let stopRing: () => void = () => {};
   let closeCard: () => void = () => {};
@@ -259,7 +276,13 @@ function callScreen(phone: Phone, o: CallOpts): void {
     phase = p;
     el.dataset.phase = p;
     if (p !== 'incoming') quiet();
+    // 通话结束时界面在收起状态：拿回来给你看结果
+    if (p === 'ended' && minimized()) {
+      el.classList.remove('sp-call-hidden');
+      phone.toast(`和${name}的通话结束了`);
+    }
     draw();
+    report();
   };
   const tick = setInterval(() => {
     if (phase === 'connected') {
@@ -277,6 +300,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
       el.classList.add('sp-call-out');
       setTimeout(() => el.remove(), 260);
       active = null;
+      report();
     });
   };
 
@@ -319,6 +343,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
 
   const connect = (first: string[], j: Record<string, unknown> = {}) => {
     startedAt = Date.now();
+    el.classList.remove('sp-call-hidden');
     setPhase('connected');
     status.textContent = '00:00';
     takeExtras(j);
@@ -410,6 +435,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
     );
   }
   draw();
+  report();
 
   // ---------- 打进来：响一阵，没接就算未接 ----------
   if (o.ring) {

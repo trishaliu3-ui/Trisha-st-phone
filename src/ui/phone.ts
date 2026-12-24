@@ -6,6 +6,7 @@ import { patternTile } from '../core/pattern-tile.ts';
 import { unreadableCount, type FormSample } from '../core/form-guard.ts';
 import type { PendingSpot, Ringing } from '../core/collapsed.ts';
 import { coverFace, coverSize, coverTitle, type CoverInput } from '../core/cover.ts';
+import { islandFace, type IslandFace, type IslandInput } from '../core/island.ts';
 import { launcherSpot, looksLikeFloatingButton, type Box as SpotBox } from '../core/launcher-spot.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
@@ -351,6 +352,11 @@ export class Phone {
   private coverFlash: (NonNullable<CoverInput['flash']> & { until: number }) | null = null;
   private coverFlashTimer: ReturnType<typeof setTimeout> | undefined;
   private coverMusic: CoverInput['music'] = null;
+  /** 灵动岛（4b.1）：顶部的小胶囊；正在进行的通话（calls-app.ts 报告） */
+  private readonly dynEl: HTMLButtonElement;
+  private callLive: (NonNullable<IslandInput['call']> & { restore: () => void }) | null = null;
+  private dynTimer: ReturnType<typeof setInterval> | undefined;
+  private dynFace: IslandFace | null = null;
   /** 长按合上的小折叠屏弹出的快捷操作（3.7c，index.ts 提供） */
   quickItems: (() => QuickItem[]) | null = null;
   private quickEl: HTMLElement | null = null;
@@ -397,6 +403,15 @@ export class Phone {
       h('span', { class: 'sp-island' }),
       h('span', { class: 'sp-sys' }, h('i', { class: 'sp-dnd-ic', title: '勿扰：人物暂停主动找你' }, '☾'), h('i', { class: 'sp-silent-ic', title: '静音：来电不响铃' }, icon('bell', 11)), h('i', { class: 'sp-plane', title: '飞行模式：暂停所有自动调用' }, '✈'), h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
     );
+    this.dynEl = h(
+      'button',
+      { class: 'sp-dyn', hidden: true, onclick: (e: Event) => (e.stopPropagation(), this.islandTap()), onpointerdown: (e: Event) => e.stopPropagation() },
+      h('i', { class: 'sp-dyn-ic', 'aria-hidden': 'true' }),
+      h('span', { class: 'sp-dyn-label' }),
+      h('i', { class: 'sp-dyn-wave', 'aria-hidden': 'true' }, h('b'), h('b'), h('b'), h('b')),
+      h('i', { class: 'sp-dyn-extra', 'aria-hidden': 'true' }),
+    ) as HTMLButtonElement;
+    this.statusBar.append(this.dynEl);
     this.toastEl = h('div', { class: 'sp-toast', role: 'status', 'aria-live': 'polite' });
     this.bannerEl = h('button', { class: 'sp-banner', 'aria-live': 'polite' });
     this.lockEl = h('div', { class: 'sp-lock sp-hidden' });
@@ -1015,6 +1030,7 @@ export class Phone {
   /** 按当前形态把各个 App 放到主窗口、侧边小窗或后台 */
   private syncSlots(): void {
     this.ensureHome();
+    queueMicrotask(() => this.refreshIsland());
     for (const p of [...this.tasks.values()]) {
       const slot = p === this.mainPane ? 'main' : this.unfolded && p === this.sidePane ? 'side' : 'bg';
       p.el.dataset.slot = slot;
@@ -1147,6 +1163,52 @@ export class Phone {
   syncChrome(): void {
     const top = this.mainPane?.top;
     this.statusBar.classList.toggle('sp-light', !!top?.dark);
+    this.refreshIsland();
+  }
+
+  // ---------- 灵动岛（4b.1） ----------
+  /** 通话开始、接通、收起、回来、结束时 calls-app.ts 报告一下 */
+  setCallLive(c: (NonNullable<IslandInput['call']> & { restore: () => void }) | null): void {
+    this.callLive = c;
+    this.refreshIsland();
+  }
+
+  /** 看一眼现在有什么正在进行：通话（界面收起时）、正在从正文更新、正在放歌 */
+  refreshIsland(): void {
+    if (!this.dynEl) return;
+    const here = [this.mainPane?.appId, this.unfolded ? this.sidePane?.appId : undefined].filter((x): x is string => !!x);
+    const st = this.app.status;
+    const face = islandFace({ now: Date.now(), call: this.callLive, ...(st?.kind === 'busy' ? { busy: st.text } : {}), music: this.coverMusic, here });
+    this.dynFace = face;
+    const el = this.dynEl;
+    el.hidden = !face;
+    this.statusBar.classList.toggle('sp-dyn-on', !!face);
+    // 通话时长每秒走一次；没有通话就不用定时器
+    const ticking = face?.mode === 'call' && !!this.callLive?.since;
+    if (ticking && !this.dynTimer) this.dynTimer = setInterval(() => this.refreshIsland(), 1000);
+    if (!ticking && this.dynTimer) (clearInterval(this.dynTimer), (this.dynTimer = undefined));
+    if (!face) return;
+    if (el.dataset.mode !== face.mode) el.dataset.mode = face.mode;
+    el.dataset.extra = face.extra;
+    el.dataset.wave = face.wave ? '1' : '0';
+    const label = el.querySelector('.sp-dyn-label')!;
+    if (label.textContent !== face.label) label.textContent = face.label;
+    if (el.title !== face.title) (el.title = face.title), el.setAttribute('aria-label', face.title);
+  }
+
+  /** 点胶囊：回到通话 / 打开音乐 / 说一下正在更新到哪了 */
+  private islandTap(): void {
+    const face = this.dynFace;
+    if (!face) return;
+    if (face.mode === 'call') return void this.callLive?.restore();
+    if (face.mode === 'music') {
+      if (this.locked) this.unlock();
+      const root = this.appRoot?.('music');
+      if (root) this.openApp('music', root);
+      return;
+    }
+    const st = this.app.status;
+    this.toast(st.kind === 'busy' ? `${st.text}好了会告诉你` : '更新好了', 3000);
   }
 
   // ---------- 外观 ----------
@@ -1817,7 +1879,7 @@ export class Phone {
   setCoverMusic(m: CoverInput['music']): void {
     const same = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
     this.coverMusic = m ?? null;
-    if (!same) this.refreshLauncher();
+    if (!same) (this.refreshLauncher(), this.refreshIsland());
   }
 
   /** 收起时的横幅正在显示（别的横幅别盖掉它） */
@@ -1997,6 +2059,7 @@ export class Phone {
   update(): void {
     for (const p of this.tasks.values()) for (const v of p.stack) v.update?.();
     if (this.mainPane) this.renderRail();
+    this.refreshIsland();
   }
 
   /** 状态栏时间（剧情时间） */

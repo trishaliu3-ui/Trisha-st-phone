@@ -106,3 +106,50 @@
 #stphone-root .sp-cc-slabel { flex: none; font-size: 12.5px; }
 #stphone-root .sp-cc-range { flex: 1; min-width: 0; margin: 0; accent-color: var(--sp-accent); cursor: pointer; }
 #stphone-root .sp-cc-val { flex: none; width: 36px; text-align: right; font-size: 11.5px; color: var(--sp-sub); font-variant-numeric: tabular-nums; }
+
+/* 0.64 灵动岛（4b.1）：摄像头那里长出的小胶囊——通话中（界面收起时）、正在从正文更新、正在放歌；点一下回到对应页面 */
+#stphone-root .sp-dyn {
+  position: absolute; left: 50%; top: 9px; z-index: 2;
+  display: flex; align-items: center; gap: 6px;
+  height: 26px; min-width: 84px; max-width: min(46%, 168px); padding: 0 10px 0 8px;
+  transform: translateX(-50%);
+  border: 0; border-radius: 15px; background: #000; color: #fff;
+  font: 600 12px/1 -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; text-shadow: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); cursor: pointer;
+  animation: sp-dyn-in 0.32s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+#stphone-root .sp-dyn[hidden] { display: none; }
+#stphone-root .sp-dyn:focus-visible { outline: 2px solid var(--sp-accent, #0a84ff); outline-offset: 2px; }
+@keyframes sp-dyn-in { from { transform: translateX(-50%) scaleX(0.35); opacity: 0.4; } to { transform: translateX(-50%); opacity: 1; } }
+/* 胶囊出来时盖住摄像头开孔 */
+#stphone-root .sp-statusbar.sp-dyn-on .sp-island { visibility: hidden; }
+#stphone-root .sp-dyn-ic { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+#stphone-root .sp-dyn-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; font-variant-numeric: tabular-nums; }
+#stphone-root .sp-dyn-wave, #stphone-root .sp-dyn-extra { display: none; }
+/* 通话：绿色电话点；更新：转圈；放歌：粉色封面点 + 音浪 */
+#stphone-root .sp-dyn[data-mode='call'] .sp-dyn-ic { background: #30d158; box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.25); }
+#stphone-root .sp-dyn[data-mode='call'] .sp-dyn-label { color: #30d158; }
+#stphone-root .sp-dyn[data-mode='busy'] .sp-dyn-ic { border: 2px solid rgba(255, 214, 10, 0.3); border-top-color: #ffd60a; animation: sp-dyn-spin 0.9s linear infinite; }
+#stphone-root .sp-dyn[data-mode='busy'] .sp-dyn-label { color: #ffd60a; }
+#stphone-root .sp-dyn[data-mode='music'] .sp-dyn-ic { border-radius: 4px; background: linear-gradient(135deg, #ff6b81, #e8364f); }
+#stphone-root .sp-dyn[data-wave='1'] .sp-dyn-wave { display: flex; flex: none; align-items: center; gap: 2px; height: 12px; }
+#stphone-root .sp-dyn-wave b { width: 2px; height: 100%; border-radius: 1px; background: #ff6b81; transform-origin: center; animation: sp-dyn-bar 0.9s ease-in-out infinite; }
+#stphone-root .sp-dyn-wave b:nth-child(2) { animation-delay: -0.3s; }
+#stphone-root .sp-dyn-wave b:nth-child(3) { animation-delay: -0.6s; }
+#stphone-root .sp-dyn-wave b:nth-child(4) { animation-delay: -0.15s; }
+@keyframes sp-dyn-bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+@keyframes sp-dyn-spin { to { transform: rotate(360deg); } }
+/* 同时还有第二件事：右边一个小圆点 */
+#stphone-root .sp-dyn:not([data-extra='']) .sp-dyn-extra { display: block; position: absolute; right: -16px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #000; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); }
+#stphone-root .sp-dyn-extra::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #888; }
+#stphone-root .sp-dyn[data-extra='call'] .sp-dyn-extra::after { background: #30d158; }
+#stphone-root .sp-dyn[data-extra='busy'] .sp-dyn-extra::after { background: #ffd60a; }
+#stphone-root .sp-dyn[data-extra='music'] .sp-dyn-extra::after { background: #ff6b81; }
+/* 手机上铺满时没有摄像头开孔，胶囊贴着顶边 */
+#stphone-root.sp-mobile .sp-dyn { top: 7px; height: 24px; }
+@media (prefers-reduced-motion: reduce) {
+  #stphone-root .sp-dyn, #stphone-root .sp-dyn-wave b, #stphone-root .sp-dyn[data-mode='busy'] .sp-dyn-ic { animation: none; }
+  #stphone-root .sp-dyn-wave b { transform: scaleY(0.6); }
+}
+/* 手机上右边是控制按钮，状态栏的中间偏左：胶囊放在时间和信号图标之间，窄一点，免得压住电池 */
+#stphone-root.sp-mobile .sp-dyn { left: calc(50% - 46px); max-width: 112px; min-width: 72px; }

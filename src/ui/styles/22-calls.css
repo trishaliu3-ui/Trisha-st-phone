@@ -115,3 +115,10 @@
 #stphone-root .sp-home-main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-bottom: 118px; padding-top: 2px; scrollbar-width: none; }
 #stphone-root .sp-home-main::-webkit-scrollbar { display: none; }
 #stphone-root .sp-editing .sp-guide { opacity: 0.5; pointer-events: none; }
+
+/* 0.64 灵动岛（4b.1）：通话界面左上角“收起通话”，收起后通话不挂断，顶上胶囊点一下回来 */
+#stphone-root .sp-call-min { position: absolute; top: 44px; left: 12px; z-index: 3; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.16); color: #fff; cursor: pointer; }
+#stphone-root .sp-call-min svg { transform: rotate(90deg); }
+#stphone-root .sp-call[data-phase='incoming'] .sp-call-min, #stphone-root .sp-call[data-phase='ended'] .sp-call-min { display: none; }
+#stphone-root .sp-call.sp-call-hidden { display: none; }
+#stphone-root.sp-mobile .sp-call-min { top: 46px; }
