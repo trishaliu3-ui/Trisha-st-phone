@@ -13,6 +13,8 @@ import { sendPayload, type SendOpts } from './apply.ts';
 import { applyWechat, redPacketStates, richFromProposal, richPayload } from './wechat.ts';
 import { sameStoryMoney } from './story-money.ts';
 import { MAX_NOTICE, noticeText } from './group-extra.ts';
+import { cleanScope, inRange, inScope, readRange, readScope, scopePayload, type MomentScope, type MomentVis } from './moment-scope.ts';
+import { timeline } from './clock.ts';
 
 /** 账单分类（和 bills.ts 的 BILL_CATS 一致；放这里免得互相引用） */
 export const PAY_CATS = ['餐饮', '交通', '购物', '娱乐', '学习', '日用', '人情', '其他'];
@@ -254,7 +256,9 @@ export interface Moment {
   actor: string;
   text: string;
   image?: string;
-  visibility: 'all' | 'private';
+  visibility: MomentVis;
+  /** 谁可以看、提醒了谁（4.8；人物的动态都是公开） */
+  scope: MomentScope;
   seq: number;
   likes: string[];
   comments: MomentComment[];
@@ -279,7 +283,10 @@ export function momentStates(a: Archive, chat: ChatView, opts: { story?: boolean
         actor: e.actor,
         text: String(e.payload.text ?? ''),
         ...(e.payload.image ? { image: String(e.payload.image) } : {}),
-        visibility: e.payload.visibility === 'private' ? 'private' : 'all',
+        ...(() => {
+          const sc = e.actor === 'user' ? readScope(e.payload) : { vis: 'all' as const, people: [], remind: [] };
+          return { visibility: sc.vis, scope: sc };
+        })(),
         seq: e.seq,
         likes: [],
         comments: [],
@@ -500,8 +507,8 @@ export function applySocial(a: Archive, p: Proposal, ctx: ApplyContext, counters
       if (!pid || (!asUser && !visibleContact(pid))) return { outcome: 'rejected', reason: '不是可见的联系人' };
       const post = momentStates(a, ctx.chat, { story: true }).find(m => m.id === p.post);
       if (!post) return { outcome: 'rejected', reason: storyDeletedIds(a, ctx.chat).has(String(p.post)) ? '这条已经被删了，看不到了' : '动态不存在' };
-      // 只能看到玩家的公开动态，或其他联系人的公开动态
-      if (post.visibility === 'private' || (post.actor !== 'user' && !visibleContact(post.actor))) return { outcome: 'rejected', reason: '对方看不到这条动态' };
+      // 只能看到玩家给 TA 看的动态（谁可以看、朋友查看范围），或其他联系人的公开动态
+      if (post.actor === 'user' ? !asUser && !momentSeenBy(a, ctx.chat, post, pid) : !visibleContact(post.actor)) return { outcome: 'rejected', reason: '对方看不到这条动态' };
       const extracted = origin === 'extracted';
       if (counters.interactions >= ctx.limits.maxInteractions + (extracted ? 5 : 0)) return { outcome: 'rejected', reason: '超过本轮互动上限' };
       if (type === 'moment.like') {
@@ -662,13 +669,37 @@ export function userLeaveGroup(a: Archive, ctx: ApplyContext, opId: string, grou
   return ok(pushEvent(a, ctx, { type: 'group.leave', origin: 'user', actor: 'user', payload: { group: groupId }, opId }));
 }
 
-export function userPostMoment(a: Archive, ctx: ApplyContext, opId: string, text: string, image: string, visibility: 'all' | 'private'): OpResult {
+export function userPostMoment(a: Archive, ctx: ApplyContext, opId: string, text: string, image: string, visibility: MomentVis, people: string[] = [], remind: string[] = []): OpResult {
   const d = dup(a, opId);
   if (d) return d;
   const t = text.trim().slice(0, MAX_TEXT);
   const img = image.trim().slice(0, 300);
   if (!t && !img) return { ok: false, reason: '写点什么再发吧' };
-  return ok(pushEvent(a, ctx, { type: 'moment.post', origin: 'user', actor: 'user', payload: { text: t, ...(img ? { image: img } : {}), visibility }, opId }));
+  const sc = cleanScope(visibility, people, remind, pid => !!a.contacts[pid] && !a.contacts[pid]!.blocked && !!a.people[pid] && !a.people[pid]!.status && !a.people[pid]!.wall);
+  return ok(pushEvent(a, ctx, { type: 'moment.post', origin: 'user', actor: 'user', payload: { text: t, ...(img ? { image: img } : {}), ...scopePayload(sc) }, opId }));
+}
+
+/** 你的朋友查看范围（三天可见那种） */
+export function momentRange(a: Archive) {
+  return readRange(a.me?.momentRange);
+}
+
+/** 这条你发的动态在“朋友查看范围”外了（按剧情时间；还没有剧情时间时不算） */
+export function momentOutOfRange(a: Archive, chat: ChatView, post: { id: string; actor: string }): boolean {
+  const range = momentRange(a);
+  if (post.actor !== 'user' || range === 'all') return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === 'real') return false;
+  return !inRange(tl.at.get(post.id), tl.now.minutes, range);
+}
+
+/** 人物看不看得到这条动态：你发的按“谁可以看”和朋友查看范围；人物发的按是不是联系人 */
+export function momentSeenBy(a: Archive, chat: ChatView, post: Pick<Moment, 'id' | 'actor' | 'scope'>, pid: string): boolean {
+  if (pid === post.actor) return true;
+  const c = a.contacts[pid];
+  if (!c || c.blocked || !a.people[pid] || a.people[pid]!.status) return false;
+  if (post.actor !== 'user') return true;
+  return inScope(post.scope, pid) && !momentOutOfRange(a, chat, post);
 }
 
 export function userToggleLike(a: Archive, ctx: ApplyContext, opId: string, postId: string): OpResult {
@@ -819,12 +850,13 @@ export function userRespondFriendRequest(a: Archive, ctx: ApplyContext, opId: st
  * 谁看过 {{user}} 的这条动态（只给 {{user}} 自己看）：设了“只看不互动”的联系人，发出半小时以后大多会看到。
  * 不调用模型，不进剧情；只是让“TA 在默默看”这件事能被察觉。
  */
-export function momentViewers(a: Archive, post: { id: string; actor: string; likes: string[]; comments: { actor: string }[] }, postedAt: number | undefined, now: number | null): string[] {
+export function momentViewers(a: Archive, post: { id: string; actor: string; likes: string[]; comments: { actor: string }[]; scope?: MomentScope }, postedAt: number | undefined, now: number | null): string[] {
   if (post.actor !== 'user' || postedAt === undefined || now === null || now - postedAt < 30) return [];
   const touched = new Set([...post.likes, ...post.comments.map(c => c.actor)]);
   const out: string[] = [];
   for (const p of Object.values(a.people)) {
     if (p.status || !a.contacts[p.id] || a.contacts[p.id]!.blocked || touched.has(p.id) || p.online?.social !== 'lurk') continue;
+    if (post.scope && !inScope(post.scope, p.id)) continue;
     let h = 0;
     for (const ch of `${post.id}|${p.id}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     if (h % 10 < 8) out.push(p.id);

@@ -36,6 +36,7 @@ import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
 import type { SendOpts } from './core/apply.ts';
 import { memoryInfo } from './host/memory.ts';
 import { swipe } from './core/dating.ts';
+import { readRange, type MomentVis } from './core/moment-scope.ts';
 import { userAdjustWallet, userComment, userConfirmTransfer, userCreateGroup, userGroupSend, userInitWallet, userInviteToGroup, userKickFromGroup, userLeaveGroup, userRenameGroup, userSetGroupNotice, groupConvId, userRespondFriendRequest, userSendFriendRequest, userPostMoment, userRespondTransfer, userSendTransfer, userToggleLike } from './core/social.ts';
 import { cleanNick } from './core/group-extra.ts';
 import { squareMethods, type SquareMethods } from './app/square.ts';
@@ -684,9 +685,9 @@ export class PhoneApp {
   }
 
   // ---------- 朋友圈 ----------
-  async postMoment(text: string, image: string, visibility: 'all' | 'private'): Promise<OpResult> {
-    const r = await this.op((d, c) => userPostMoment(d, c, newId('op'), text, image, visibility));
-    if (r.ok && visibility === 'all' ) this.scheduleReply({ moments: true });
+  async postMoment(text: string, image: string, visibility: MomentVis, people: string[] = [], remind: string[] = []): Promise<OpResult> {
+    const r = await this.op((d, c) => userPostMoment(d, c, newId('op'), text, image, visibility, people, remind));
+    if (r.ok && visibility !== 'private') this.scheduleReply({ moments: true });
     return r;
   }
 
@@ -1244,7 +1245,11 @@ ${ONLINE_RULE_TEXT}
     return this.op(d => {
       const me: MeProfile = { ...(d.me ?? {}) };
       for (const [k, v] of Object.entries(patch) as [keyof MeProfile, string | undefined][]) {
-        if (v) me[k] = k === 'signature' ? v.trim().slice(0, 60) : k === 'nickname' ? v.trim().slice(0, 40) : v;
+        if (k === 'momentRange') {
+          const r = readRange(v);
+          if (r === 'all') delete me.momentRange;
+          else me.momentRange = r;
+        } else if (v) me[k] = k === 'signature' ? v.trim().slice(0, 60) : k === 'nickname' ? v.trim().slice(0, 40) : v;
         else delete me[k];
       }
       d.me = me;

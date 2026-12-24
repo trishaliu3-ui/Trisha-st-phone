@@ -24,6 +24,8 @@ import { awayLine, groupPace } from './rhythm.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
 import { SLIP_RULE, slipNote, type SlipKind } from './slips.ts';
 import { WALL_LABEL, WALL_RULE, wallPostNote } from './wall.ts';
+import { readScope, scopeNote, SCOPE_RULE } from './moment-scope.ts';
+import { momentOutOfRange } from './social.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -71,7 +73,7 @@ export function describeEvent(a: Archive, e: PhoneEvent, opts: { read?: boolean;
       return `${who(a, e.actor)} 的红包超过 24 小时没领完，剩下的钱自动退回`;
     case 'moment.post':
       if (a.people[e.actor]?.wall) return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${wallPostNote(e.payload)}`;
-      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ''}${e.payload.visibility === 'private' ? '（仅自己可见）' : ''}`;
+      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? '')}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ''}${e.actor === 'user' ? scopeNote(readScope(e.payload), id => who(a, id)) : ''}`;
     case 'moment.comment':
       return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? '')}`;
     case 'moment.like':
@@ -326,6 +328,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: ['group-life'], text: GROUP_LIFE_RULE },
   { need: ['slips'], text: SLIP_RULE },
   { need: ['wall'], text: WALL_RULE },
+  { need: ['mscope'], text: SCOPE_RULE },
   { need: ['moments'], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ['share-in'], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ['shareables'], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -445,11 +448,16 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   }
 
   const momentLines: string[] = [];
+  /** 有你设了谁可以看、提醒了谁、或超出查看范围的动态（4.8：才带那条规则） */
+  let scoped = false;
   if (!narrow || input.scopeMoments) {
     for (const m of momentStates(a, chat, { story: true }).slice(0, 6)) {
       if (m.actor !== 'user' && (!a.contacts[m.actor] || a.contacts[m.actor]!.blocked)) continue;
       const wallNote = a.people[m.actor]?.wall ? wallPostNote(a.events.find(x => x.id === m.id)?.payload ?? {}) : '';
-      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${wallNote}${m.image ? ` [图片：${m.image}]` : ''}${m.visibility === 'private' ? '（仅自己可见，别人看不到）' : ''}`);
+      const out = m.actor === 'user' && momentOutOfRange(a, chat, m);
+      const sNote = m.actor === 'user' ? scopeNote(m.scope, id => who(a, id), out) : '';
+      if (sNote && m.visibility !== 'private') scoped = true;
+      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${wallNote}${m.image ? ` [图片：${m.image}]` : ''}${sNote}`);
       if (m.likes.length) momentLines.push(`  赞：${m.likes.map(x => who(a, x)).join('、')}`);
       for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
     }
@@ -558,6 +566,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (!narrow || input.scopeMoments) need.add('moments');
   // 4.7：加了墙才带墙的规则
   if (need.has('moments') && Object.values(a.people).some(p => p.wall && a.contacts[p.id] && !a.contacts[p.id]!.blocked)) need.add('wall');
+  if (need.has('moments') && scoped) need.add('mscope');
   if (!input.scopeGroupId && !input.scopeMoments) need.add('dm');
   if (pendingToNpc.length) need.add('transfer-in');
   if (openPackets.length) need.add('packets');

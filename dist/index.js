@@ -949,6 +949,55 @@ function countedUnread(unread, muted, mentioned) {
   return mentioned ? 1 : 0;
 }
 
+// src/core/moment-scope.ts
+var RANGE_DAYS = { all: 0, "180d": 180, "30d": 30, "3d": 3 };
+var MAX_SCOPE = 30;
+var MAX_REMIND = 10;
+var ids = (v, max) => Array.isArray(v) ? [...new Set(v.map((x) => String(x)).filter(Boolean))].slice(0, max) : [];
+function readRange(v) {
+  return v === "180d" || v === "30d" || v === "3d" ? v : "all";
+}
+function readScope(payload) {
+  const v = payload.visibility;
+  const vis = v === "private" || v === "only" || v === "except" ? v : "all";
+  const people = vis === "only" || vis === "except" ? ids(payload.scope, MAX_SCOPE) : [];
+  const remind = vis === "private" ? [] : ids(payload.remind, MAX_REMIND);
+  return { vis, people, remind };
+}
+function inScope(s, pid) {
+  if (s.vis === "private") return false;
+  if (s.vis === "only") return s.people.includes(pid);
+  if (s.vis === "except") return !s.people.includes(pid);
+  return true;
+}
+function inRange(postedAt, now2, range) {
+  const days = RANGE_DAYS[range];
+  if (!days || postedAt === void 0 || now2 === void 0) return true;
+  return now2 - postedAt <= days * 24 * 60;
+}
+function cleanScope(vis, people, remind, isContact) {
+  const ppl = [...new Set(people)].filter(isContact).slice(0, MAX_SCOPE);
+  let v = vis;
+  if (v === "only" && !ppl.length) v = "private";
+  if (v === "except" && !ppl.length) v = "all";
+  const kept = v === "only" || v === "except" ? ppl : [];
+  const rem = v === "private" ? [] : [...new Set(remind)].filter((p) => isContact(p) && inScope({ vis: v, people: kept }, p)).slice(0, MAX_REMIND);
+  return { vis: v, people: kept, remind: rem };
+}
+function scopePayload(s) {
+  return { visibility: s.vis, ...s.people.length ? { scope: s.people } : {}, ...s.remind.length ? { remind: s.remind } : {} };
+}
+function scopeNote(s, name, outOfRange = false) {
+  const parts2 = [];
+  if (s.vis === "private") parts2.push("仅自己可见，别人看不到");
+  else if (s.vis === "only") parts2.push(`只有 ${s.people.map(name).join("、")} 看得到`);
+  else if (s.vis === "except") parts2.push(`${s.people.map(name).join("、")} 看不到这条`);
+  if (outOfRange) parts2.push("超过{{user}}设的朋友查看范围，现在别人都看不到了");
+  else if (s.remind.length) parts2.push(`{{user}}提醒了 ${s.remind.map(name).join("、")} 来看`);
+  return parts2.length ? `（${parts2.join("；")}）` : "";
+}
+var SCOPE_RULE = `朋友圈的“谁可以看”：动态后面写了只有谁看得到、谁看不到的，只让看得到的人点赞、评论、提起它；被{{user}}提醒来看的人，像收到提醒一样很快来看，按性格和关系决定点赞、评论还是私聊说一句。`;
+
 // src/core/social.ts
 var PAY_CATS = ["餐饮", "交通", "购物", "娱乐", "学习", "日用", "人情", "其他"];
 var BILL_CAT_SET = new Set(PAY_CATS);
@@ -1118,7 +1167,10 @@ function momentStates(a, chat, opts = {}) {
         actor: e.actor,
         text: String(e.payload.text ?? ""),
         ...e.payload.image ? { image: String(e.payload.image) } : {},
-        visibility: e.payload.visibility === "private" ? "private" : "all",
+        ...(() => {
+          const sc = e.actor === "user" ? readScope(e.payload) : { vis: "all", people: [], remind: [] };
+          return { visibility: sc.vis, scope: sc };
+        })(),
         seq: e.seq,
         likes: [],
         comments: [],
@@ -1302,7 +1354,7 @@ function applySocial(a, p, ctx2, counters, resolvePerson, refGroups, ref) {
       if (!pid || !asUser && !visibleContact(pid)) return { outcome: "rejected", reason: "不是可见的联系人" };
       const post = momentStates(a, ctx2.chat, { story: true }).find((m) => m.id === p.post);
       if (!post) return { outcome: "rejected", reason: storyDeletedIds(a, ctx2.chat).has(String(p.post)) ? "这条已经被删了，看不到了" : "动态不存在" };
-      if (post.visibility === "private" || post.actor !== "user" && !visibleContact(post.actor)) return { outcome: "rejected", reason: "对方看不到这条动态" };
+      if (post.actor === "user" ? !asUser && !momentSeenBy(a, ctx2.chat, post, pid) : !visibleContact(post.actor)) return { outcome: "rejected", reason: "对方看不到这条动态" };
       const extracted = origin === "extracted";
       if (counters.interactions >= ctx2.limits.maxInteractions + (extracted ? 5 : 0)) return { outcome: "rejected", reason: "超过本轮互动上限" };
       if (type === "moment.like") {
@@ -1444,13 +1496,31 @@ function userLeaveGroup(a, ctx2, opId, groupId) {
   if (!g || !g.userIn) return { ok: false, reason: "你不在这个群里" };
   return ok(pushEvent(a, ctx2, { type: "group.leave", origin: "user", actor: "user", payload: { group: groupId }, opId }));
 }
-function userPostMoment(a, ctx2, opId, text, image, visibility) {
+function userPostMoment(a, ctx2, opId, text, image, visibility, people = [], remind = []) {
   const d = dup(a, opId);
   if (d) return d;
   const t = text.trim().slice(0, MAX_TEXT);
   const img = image.trim().slice(0, 300);
   if (!t && !img) return { ok: false, reason: "写点什么再发吧" };
-  return ok(pushEvent(a, ctx2, { type: "moment.post", origin: "user", actor: "user", payload: { text: t, ...img ? { image: img } : {}, visibility }, opId }));
+  const sc = cleanScope(visibility, people, remind, (pid) => !!a.contacts[pid] && !a.contacts[pid].blocked && !!a.people[pid] && !a.people[pid].status && !a.people[pid].wall);
+  return ok(pushEvent(a, ctx2, { type: "moment.post", origin: "user", actor: "user", payload: { text: t, ...img ? { image: img } : {}, ...scopePayload(sc) }, opId }));
+}
+function momentRange(a) {
+  return readRange(a.me?.momentRange);
+}
+function momentOutOfRange(a, chat, post) {
+  const range = momentRange(a);
+  if (post.actor !== "user" || range === "all") return false;
+  const tl = timeline(a, chat);
+  if (tl.now.source === "real") return false;
+  return !inRange(tl.at.get(post.id), tl.now.minutes, range);
+}
+function momentSeenBy(a, chat, post, pid) {
+  if (pid === post.actor) return true;
+  const c = a.contacts[pid];
+  if (!c || c.blocked || !a.people[pid] || a.people[pid].status) return false;
+  if (post.actor !== "user") return true;
+  return inScope(post.scope, pid) && !momentOutOfRange(a, chat, post);
 }
 function userToggleLike(a, ctx2, opId, postId) {
   const d = dup(a, opId);
@@ -1583,6 +1653,7 @@ function momentViewers(a, post, postedAt, now2) {
   const out = [];
   for (const p of Object.values(a.people)) {
     if (p.status || !a.contacts[p.id] || a.contacts[p.id].blocked || touched.has(p.id) || p.online?.social !== "lurk") continue;
+    if (post.scope && !inScope(post.scope, p.id)) continue;
     let h2 = 0;
     for (const ch of `${post.id}|${p.id}`) h2 = h2 * 31 + ch.charCodeAt(0) >>> 0;
     if (h2 % 10 < 8) out.push(p.id);
@@ -2729,7 +2800,13 @@ function memoEvents(a, chat, pid, sinceSeq = 0) {
   return a.events.filter((e) => {
     if (e.seq <= sinceSeq || !TYPES.includes(e.type) || !isEventEffective(a, e, chat)) return false;
     if (e.payload.group) return inGroup(e.payload.group);
-    if (e.type.startsWith("moment.")) return e.actor === pid || e.actor === "user" && e.payload.visibility !== "private";
+    if (e.type === "moment.post") return e.actor === pid || e.actor === "user" && inScope(readScope(e.payload), pid);
+    if (e.type.startsWith("moment.")) {
+      if (e.actor === pid) return true;
+      if (e.actor !== "user") return false;
+      const post = a.events.find((x) => x.id === String(e.payload.post));
+      return !post || post.actor !== "user" || inScope(readScope(post.payload), pid);
+    }
     if (e.actor === pid) return e.payload.to === void 0 || e.payload.to === "user";
     if (e.actor === "user") return e.payload.to === pid || e.payload.with === pid;
     return false;
@@ -3115,7 +3192,9 @@ function seenBeforeDelete(a, chat, e, kind) {
       if (kind === "moment") {
         for (const x of post.likes) sure.add(x);
         for (const c of post.comments) sure.add(c.actor);
-        if (post.visibility === "all") for (const pid of Object.keys(a.contacts)) pool.add(pid);
+        if (post.visibility !== "private") {
+          for (const pid of Object.keys(a.contacts)) if (post.actor !== "user" || inScope(post.scope, pid)) pool.add(pid);
+        }
       } else {
         sure.add(post.actor);
         const replyTo = post.comments.find((c) => c.eventId === e.payload.replyTo);
@@ -4436,7 +4515,7 @@ function describeEvent(a, e, opts = {}) {
       return `${who(a, e.actor)} 的红包超过 24 小时没领完，剩下的钱自动退回`;
     case "moment.post":
       if (a.people[e.actor]?.wall) return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${wallPostNote(e.payload)}`;
-      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}${e.payload.visibility === "private" ? "（仅自己可见）" : ""}`;
+      return `朋友圈 ${who(a, e.actor)} 发布：${String(e.payload.text ?? "")}${e.payload.image ? ` [图片：${String(e.payload.image)}]` : ""}${e.actor === "user" ? scopeNote(readScope(e.payload), (id) => who(a, id)) : ""}`;
     case "moment.comment":
       return `朋友圈 ${who(a, e.actor)} 评论：${String(e.payload.text ?? "")}`;
     case "moment.like":
@@ -4508,14 +4587,14 @@ function describeNow(t, a, chat) {
   return `${t.label ? `${t.label}（约 ` : ""}${p.y}年${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}${t.label ? "）" : ""}${l ? ` 农历${l.month}${l.day}` : ""} ${timeStr(p)}${t.city && !(t.place ?? "").includes(t.city) ? `，城市：${t.city}` : ""}${t.place ? `，地点：${t.place}` : ""}${wl ? `
 天气（${t.weather ? "正文写的" : "手机上的天气预报，正文没写时就是这样"}）：${wl}` : t.weather ? `，天气：${t.weather}` : ""}`;
 }
-function upcomingLines(a, chat, now2, days, real, ids = false) {
+function upcomingLines(a, chat, now2, days, real, ids2 = false) {
   if (now2.source === "real") return [];
   return upcoming(a, chat, now2.minutes, days, { real }).map((u) => {
     const p = parts(u.minutes);
     const when = u.inDays === 0 ? "今天" : u.inDays === 1 ? "明天" : `${p.m}月${p.d}日（${WEEKDAYS[p.wd]}）`;
     const it = u.item;
     const with_ = it.people?.length ? `，和 ${it.people.map((x) => displayName(a, x)).join("、")}` : "";
-    return `${ids && it.from === "story" ? `[${it.id}] ` : ""}${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.repeat && it.repeat !== "none" ? `（${it.repeat === "weekly" ? "每周" : it.repeat === "monthly" ? "每月" : "每年"}重复）` : "（一次性）"}${it.from === "user" ? "（{{user}} 自己记的，只有 {{user}} 知道，除非告诉过别人）" : ""}${it.note ? `（${it.note}）` : ""}`;
+    return `${ids2 && it.from === "story" ? `[${it.id}] ` : ""}${when}：${it.title}${it.time ? ` ${it.time}${it.end ? `–${it.end}` : ""}` : ""}${it.place ? ` @${it.place}` : ""}${with_}${it.repeat && it.repeat !== "none" ? `（${it.repeat === "weekly" ? "每周" : it.repeat === "monthly" ? "每月" : "每年"}重复）` : "（一次性）"}${it.from === "user" ? "（{{user}} 自己记的，只有 {{user}} 知道，除非告诉过别人）" : ""}${it.note ? `（${it.note}）` : ""}`;
   });
 }
 var PRIVACY_LINE = "隐私：手机里的内容默认只有当事人知道。私聊只有双方知道，群聊只有群成员知道；{{user}} 自己的购物、账单、日历、听歌、相册、备忘录、匿名账号和约会软件只有 {{user}} 知道。除非 {{user}} 分享过、当面说过或让人看到了手机，其他人物不会知道。别人瞄到屏幕、偷看手机、看到弹出的通知、听到电话的片段，只知道看到、听到的那几个字，不知道前因后果、是谁的完整对话、之前聊了什么；可以按性格猜、试探、问或者误会，但猜的不一定对，不能说出没看到的内容。";
@@ -4605,6 +4684,7 @@ var UPDATE_RULES = [
   { need: ["group-life"], text: GROUP_LIFE_RULE },
   { need: ["slips"], text: SLIP_RULE },
   { need: ["wall"], text: WALL_RULE },
+  { need: ["mscope"], text: SCOPE_RULE },
   { need: ["moments"], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
   { need: ["share-in"], text: `分享：{{user}}分享来的文章、链接、动态、聊天记录，人物要真的“看了内容”再回应：怎么回由这个人的性格、兴趣和与{{user}}的关系决定（同一个人前后要一致，不感兴趣也可以只回一句或不回），不要每次都用同一种反应；群里不同的人看法可以不同、互相接话。` },
   { need: ["shareables"], text: `人物也可以用 content.share 分享东西：清单里有的写 source 和 ref（商品、广场帖子、自己的朋友圈、{{user}} 分享过的歌），点开就是实物；清单外的写 title、desc 当链接。`, ex: [`{"ref":"z2","type":"dm.send","kind":"new","origin":"npc_initiative","actor":"<人物ID>","to":"user","content":{"share":{"title":"标题","desc":"内容摘要"}}}`] },
@@ -4710,11 +4790,15 @@ function buildUpdatePrompt(a, chat, input) {
     }
   }
   const momentLines = [];
+  let scoped = false;
   if (!narrow || input.scopeMoments) {
     for (const m of momentStates(a, chat, { story: true }).slice(0, 6)) {
       if (m.actor !== "user" && (!a.contacts[m.actor] || a.contacts[m.actor].blocked)) continue;
       const wallNote = a.people[m.actor]?.wall ? wallPostNote(a.events.find((x) => x.id === m.id)?.payload ?? {}) : "";
-      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${wallNote}${m.image ? ` [图片：${m.image}]` : ""}${m.visibility === "private" ? "（仅自己可见，别人看不到）" : ""}`);
+      const out = m.actor === "user" && momentOutOfRange(a, chat, m);
+      const sNote = m.actor === "user" ? scopeNote(m.scope, (id) => who(a, id), out) : "";
+      if (sNote && m.visibility !== "private") scoped = true;
+      momentLines.push(`动态 ${m.id}｜${who(a, m.actor)}：${m.text}${wallNote}${m.image ? ` [图片：${m.image}]` : ""}${sNote}`);
       if (m.likes.length) momentLines.push(`  赞：${m.likes.map((x) => who(a, x)).join("、")}`);
       for (const c of m.comments.slice(-6)) momentLines.push(`  评论 [${c.eventId}] ${who(a, c.actor)}：${c.text}`);
     }
@@ -4814,6 +4898,7 @@ ${input.replyText ?? ""}`)) need.add("reply-media");
   if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add("slips");
   if (!narrow || input.scopeMoments) need.add("moments");
   if (need.has("moments") && Object.values(a.people).some((p) => p.wall && a.contacts[p.id] && !a.contacts[p.id].blocked)) need.add("wall");
+  if (need.has("moments") && scoped) need.add("mscope");
   if (!input.scopeGroupId && !input.scopeMoments) need.add("dm");
   if (pendingToNpc.length) need.add("transfer-in");
   if (openPackets.length) need.add("packets");
@@ -7329,17 +7414,17 @@ function pickImages(kind, multiple = true) {
     input.multiple = multiple;
     input.onchange = async () => {
       const files = [...input.files ?? []];
-      const ids = [];
+      const ids2 = [];
       let err = null;
       for (const f of files) {
         try {
-          ids.push(await saveImage(f, kind));
+          ids2.push(await saveImage(f, kind));
         } catch (e) {
           err = e;
         }
       }
-      if (!ids.length && err) reject(err);
-      else resolve(ids);
+      if (!ids2.length && err) reject(err);
+      else resolve(ids2);
     };
     input.click();
   });
@@ -7395,11 +7480,11 @@ function blobToDataUrl(b) {
     r.readAsDataURL(b);
   });
 }
-async function exportImages(ids) {
+async function exportImages(ids2) {
   const all = await tx2("readonly", (s) => s.getAll()) ?? [];
   const out = [];
   for (const r of all) {
-    if (ids && !ids.includes(r.id)) continue;
+    if (ids2 && !ids2.includes(r.id)) continue;
     out.push({ id: r.id, name: r.name, kind: r.kind ?? "other", ...r.meaning ? { meaning: r.meaning } : {}, data: await blobToDataUrl(r.blob) });
   }
   return out;
@@ -9280,8 +9365,8 @@ async function deleteManyChooser(phone, specs, after) {
   } else if (how === "story") {
     for (const s of use) (await s.story.run()).ok ? done++ : failed++;
   } else {
-    const ids = use.map((s) => s.eventId);
-    const r = await phone.app.revokeMany(ids);
+    const ids2 = use.map((s) => s.eventId);
+    const r = await phone.app.revokeMany(ids2);
     done = r.revoked.length;
     let kept = 0;
     const n = r.needsRollback.length;
@@ -9293,7 +9378,7 @@ async function deleteManyChooser(phone, specs, after) {
         done += (await phone.app.revokeMany(r.needsRollback, true)).revoked.length;
       } else kept = n;
     }
-    failed = Math.max(0, ids.length - done - kept);
+    failed = Math.max(0, ids2.length - done - kept);
     phone.toast(batchToast(how, done, skipped + kept, failed, storyLabel));
     if (done) after?.(how);
     return done;
@@ -9329,8 +9414,8 @@ function createSelector(o) {
   };
   const del = async () => {
     if (!sel?.size) return;
-    const ids = o.order().filter((id) => sel.has(id));
-    const specs = ids.map(o.specOf).filter((x) => !!x);
+    const ids2 = o.order().filter((id) => sel.has(id));
+    const specs = ids2.map(o.specOf).filter((x) => !!x);
     if (!specs.length) return o.phone.toast("选中的这些不能删除");
     const n = await deleteManyChooser(o.phone, specs.map((s) => ({ ...s, after: void 0 })));
     if (n) api.exit();
@@ -10119,14 +10204,14 @@ function fmtBytes(n) {
 }
 var PLAIN = /* @__PURE__ */ new Set(["text", "sticker", "voice", "image", "location"]);
 function compactPlan(a, chat) {
-  const ids = /* @__PURE__ */ new Set();
+  const ids2 = /* @__PURE__ */ new Set();
   const byConv = {};
   const needMemo = {};
   const revokedSet2 = new Set(a.revokedEvents);
   let revoked = 0;
   for (const e of a.events) {
     if (revokedSet2.has(e.id)) {
-      ids.add(e.id);
+      ids2.add(e.id);
       revoked++;
     }
   }
@@ -10134,7 +10219,7 @@ function compactPlan(a, chat) {
   const covered = (pid, seq2) => (memoFor(a, chat, pid)?.upToSeq ?? 0) >= seq2;
   const convMsgs = /* @__PURE__ */ new Map();
   for (const e of a.events) {
-    if (ids.has(e.id) || !isEventEffective(a, e, chat)) continue;
+    if (ids2.has(e.id) || !isEventEffective(a, e, chat)) continue;
     if (!PLAIN.has(String(e.payload.kind ?? "text"))) continue;
     if (e.type === "dm.send" && !e.payload.group) {
       const pid = e.actor === "user" ? String(e.payload.to ?? "") : e.actor;
@@ -10158,13 +10243,13 @@ function compactPlan(a, chat) {
         for (const pid of missing) needMemo[pid] = (needMemo[pid] ?? 0) + 1;
         continue;
       }
-      ids.add(m.id);
+      ids2.add(m.id);
       const b = byConv[conv] ??= { count: 0, until: 0 };
       b.count++;
       b.until = Math.max(b.until, m.seq);
     }
   }
-  return { ids, byConv, revoked, needMemo };
+  return { ids: ids2, byConv, revoked, needMemo };
 }
 function applyCompact(a, plan) {
   if (!plan.ids.size) return 0;
@@ -10265,14 +10350,14 @@ function scan(a, chat) {
     items.push({ level: level2, text });
     if (f) fix.push(f);
   };
-  const ids = /* @__PURE__ */ new Set();
+  const ids2 = /* @__PURE__ */ new Set();
   let dup4 = 0;
   let maxSeq = 0;
   let outOfOrder = 0;
   let prev = -Infinity;
   for (const e of a.events) {
-    if (ids.has(e.id)) dup4++;
-    ids.add(e.id);
+    if (ids2.has(e.id)) dup4++;
+    ids2.add(e.id);
     maxSeq = Math.max(maxSeq, e.seq);
     if (e.seq < prev) outOfOrder++;
     prev = e.seq;
@@ -10308,16 +10393,16 @@ function scan(a, chat) {
       d.later = (d.later ?? []).filter((x) => !strayLater.includes(x));
       d.games = (d.games ?? []).filter((g) => !strayGames.includes(g));
     });
-  const deadRefs = a.deletedEvents.filter((id) => !ids.has(id)).length + a.revokedEvents.filter((id) => !ids.has(id)).length;
+  const deadRefs = a.deletedEvents.filter((id) => !ids2.has(id)).length + a.revokedEvents.filter((id) => !ids2.has(id)).length;
   if (deadRefs)
     add("fix", `${deadRefs} 条“已删除 / 已撤销”标记指向的记录已经不在了`, (d) => {
-      d.deletedEvents = d.deletedEvents.filter((id) => ids.has(id));
-      d.revokedEvents = d.revokedEvents.filter((id) => ids.has(id));
+      d.deletedEvents = d.deletedEvents.filter((id) => ids2.has(id));
+      d.revokedEvents = d.revokedEvents.filter((id) => ids2.has(id));
     });
-  const deadOps = Object.entries(a.ops).filter(([, id]) => !ids.has(id) && id.startsWith("ev_")).length;
+  const deadOps = Object.entries(a.ops).filter(([, id]) => !ids2.has(id) && id.startsWith("ev_")).length;
   if (deadOps > 50)
     add("fix", `${deadOps} 条防重复记录已经没用了（占地方）`, (d) => {
-      for (const [k, id] of Object.entries(d.ops)) if (!ids.has(id) && id.startsWith("ev_")) delete d.ops[k];
+      for (const [k, id] of Object.entries(d.ops)) if (!ids2.has(id) && id.startsWith("ev_")) delete d.ops[k];
     });
   const dt = a.dating;
   if (dt) {
@@ -14415,7 +14500,7 @@ function buildSettings(phone, scope, page) {
     h("div", { class: "sp-msg sp-mine" }, h("div", { class: "sp-bubble" }, "收到～你也是"))
   );
   const systemPreview = () => {
-    const icons = (ids) => ids.map((id) => phone.appMeta(id)?.iconEl()).filter((x) => !!x);
+    const icons = (ids2) => ids2.map((id) => phone.appMeta(id)?.iconEl()).filter((x) => !!x);
     const mini = h(
       "div",
       { class: "sp-mini-home", "aria-hidden": "true" },
@@ -17158,12 +17243,12 @@ function listView2(key) {
     const render = () => {
       const c = ctxOf2(phone);
       if (!c) return;
-      const ids = c.s.sqMe?.[key] ?? [];
+      const ids2 = c.s.sqMe?.[key] ?? [];
       body.replaceChildren(
-        ids.length ? h(
+        ids2.length ? h(
           "ul",
           { class: "sp-list" },
-          ids.map(
+          ids2.map(
             (id) => h(
               "li",
               null,
@@ -17705,7 +17790,7 @@ function musicApp(phone) {
     let list2 = all.filter((t) => !low || `${t.title} ${t.artist} ${t.album} ${t.lyrics}`.toLowerCase().includes(low));
     if (tab === "fav") list2 = list2.filter((t) => t.fav);
     if (tab === "recent") list2 = list2.filter((t) => t.played).sort((a, b) => b.played - a.played).slice(0, 30);
-    const ids = list2.map((t) => t.id);
+    const ids2 = list2.map((t) => t.id);
     body.replaceChildren(
       list2.length ? h(
         "ul",
@@ -17719,7 +17804,7 @@ function musicApp(phone) {
               {
                 class: `sp-mu-row${player.current?.id === t.id ? " sp-on" : ""}`,
                 onclick: async () => {
-                  const err = await player.play(t.id, ids);
+                  const err = await player.play(t.id, ids2);
                   if (err) phone.toast(err);
                   openPlayer();
                 }
@@ -20338,9 +20423,9 @@ function createGroupWith(preset) {
     const picks = /* @__PURE__ */ new Set();
     const people = s ? Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked) : [];
     const boxes = /* @__PURE__ */ new Map();
-    const setPicks = (ids) => {
+    const setPicks = (ids2) => {
       picks.clear();
-      for (const id of ids) if (boxes.has(id)) picks.add(id);
+      for (const id of ids2) if (boxes.has(id)) picks.add(id);
       for (const [id, b] of boxes) b.checked = picks.has(id);
     };
     const note = h("p", { class: "sp-hint sp-group-idea-note", hidden: true });
@@ -20443,10 +20528,10 @@ function groupInfoView(groupId) {
       const isOwner = g.owner === "user";
       const others = Object.values(s.people).filter((p) => s.contacts[p.id] && !s.contacts[p.id].blocked && !g.members.includes(p.id));
       const member = (id, label, ownerTag) => h("button", { class: "sp-member", onclick: () => id === "user" ? phone.meViewFactory && phone.creating.push(phone.meViewFactory) : phone.personViewFactory && phone.creating.push(phone.personViewFactory(id)) }, pav(s, id, 48), h("span", null, label), ownerTag ? h("em", { class: "sp-owner" }, "群主") : null);
-      const pickList = (ids) => h(
+      const pickList = (ids2) => h(
         "ul",
         { class: "sp-list sp-rounded" },
-        ids.map(
+        ids2.map(
           (id) => h(
             "li",
             null,
@@ -21176,25 +21261,25 @@ function usedIds(phone) {
   const text = JSON.stringify(phone.settings) + JSON.stringify({ ...phone.app.state ?? {}, events: [] });
   return new Set(text.match(/img_[a-z0-9]+/g) ?? []);
 }
-function scrub(obj, ids) {
+function scrub(obj, ids2) {
   if (!obj || typeof obj !== "object") return;
   if (Array.isArray(obj)) {
     for (let i = obj.length - 1; i >= 0; i--) {
       const v = obj[i];
-      if (typeof v === "string" && ids.has(v) || v && typeof v === "object" && typeof v.id === "string" && ids.has(v.id)) obj.splice(i, 1);
-      else scrub(v, ids);
+      if (typeof v === "string" && ids2.has(v) || v && typeof v === "object" && typeof v.id === "string" && ids2.has(v.id)) obj.splice(i, 1);
+      else scrub(v, ids2);
     }
     return;
   }
   for (const [k, v] of Object.entries(obj)) {
     if (k === "events") continue;
-    if (typeof v === "string" && ids.has(v)) delete obj[k];
-    else scrub(v, ids);
+    if (typeof v === "string" && ids2.has(v)) delete obj[k];
+    else scrub(v, ids2);
   }
 }
-async function deleteAssets(phone, ids) {
-  const set = new Set(ids);
-  for (const id of ids) await trashImage(id);
+async function deleteAssets(phone, ids2) {
+  const set = new Set(ids2);
+  for (const id of ids2) await trashImage(id);
   scrub(phone.settings, set);
   saveSettings();
   if (phone.app.state)
@@ -21247,8 +21332,8 @@ function chooseImage(phone, kind, title = `选择${kindLabel(kind)}`, current) {
           {
             class: "sp-lib-tile sp-lib-add",
             onclick: async () => {
-              const ids = await uploadAssets(phone, kind);
-              if (ids.length === 1) return close(ids[0]);
+              const ids2 = await uploadAssets(phone, kind);
+              if (ids2.length === 1) return close(ids2[0]);
               void render();
             }
           },
@@ -21304,12 +21389,12 @@ function libraryView(phone) {
         h("button", { class: "sp-mini-btn", onclick: () => (picking = new Set(list2.filter((a) => !used.has(a.id)).map((a) => a.id)), void render()) }, "选没在用的"),
         h("button", { class: "sp-mini-btn", onclick: () => (picking = new Set(list2.map((a) => a.id)), void render()) }, "全选"),
         h("button", { class: "sp-mini-btn sp-danger", disabled: !picking.size, onclick: async () => {
-          const ids = [...picking];
-          const inUse = ids.filter((i) => used.has(i)).length;
-          if (!await ask(`删除 ${ids.length} 张图片？${inUse ? `其中 ${inUse} 张正在用，删除后那些地方会恢复默认。` : ""}`)) return;
-          await deleteAssets(phone, ids);
+          const ids2 = [...picking];
+          const inUse = ids2.filter((i) => used.has(i)).length;
+          if (!await ask(`删除 ${ids2.length} 张图片？${inUse ? `其中 ${inUse} 张正在用，删除后那些地方会恢复默认。` : ""}`)) return;
+          await deleteAssets(phone, ids2);
           picking = /* @__PURE__ */ new Set();
-          phone.toast(`删除了 ${ids.length} 张`);
+          phone.toast(`删除了 ${ids2.length} 张`);
           void render();
         } }, "删除")
       ] : []
@@ -21328,8 +21413,8 @@ function libraryView(phone) {
                 if (!v) return;
                 k = ASSET_KINDS.find((x) => x.label === v[0]?.trim())?.id ?? "other";
               }
-              const ids = await uploadAssets(phone, k);
-              if (ids.length) phone.toast(`已保存 ${ids.length} 张`);
+              const ids2 = await uploadAssets(phone, k);
+              if (ids2.length) phone.toast(`已保存 ${ids2.length} 张`);
               void render();
             }
           },
@@ -21464,9 +21549,9 @@ function askMeaning(phone, id, current = "") {
   });
 }
 async function addStickers(phone) {
-  const ids = await uploadAssets(phone, "sticker");
+  const ids2 = await uploadAssets(phone, "sticker");
   let n = 0;
-  for (const id of ids) {
+  for (const id of ids2) {
     const meaning = await askMeaning(phone, id);
     if (meaning) {
       await updateImage(id, { meaning });
@@ -21475,7 +21560,7 @@ async function addStickers(phone) {
     }
   }
   saveSettings();
-  return ids.length;
+  return ids2.length;
 }
 async function editMeaning(phone, id, current = "") {
   const meaning = await askMeaning(phone, id, current);
@@ -22793,8 +22878,8 @@ function photosApp(phone) {
   let tab = "全部";
   const body = h("div", { class: "sp-app-body sp-ph" });
   const upload = async () => {
-    const ids = await uploadAssets(phone, "photo", true);
-    if (ids.length) phone.toast(`已存入 ${ids.length} 张`);
+    const ids2 = await uploadAssets(phone, "photo", true);
+    if (ids2.length) phone.toast(`已存入 ${ids2.length} 张`);
     void render();
   };
   const el2 = h("div", { class: "sp-app-screen" }, nav(phone, appTitle("photos"), h("button", { class: "sp-nav-btn", "aria-label": "添加照片", title: "添加照片", onclick: () => void upload() }, icon("plus"))), body);
@@ -22960,10 +23045,10 @@ function homeView(phone) {
   };
   const BADGED = ["messages", "square", "mail", "phone", "dating"];
   const folderIcon = (f) => {
-    const ids = f.apps.map((a) => a.id).filter((id) => BADGED.includes(id));
+    const ids2 = f.apps.map((a) => a.id).filter((id) => BADGED.includes(id));
     const badge = h("span", { class: "sp-app-badge sp-hidden" });
-    if (ids.length) {
-      badge.dataset.for = ids.join(",");
+    if (ids2.length) {
+      badge.dataset.for = ids2.join(",");
       badges.push(badge);
     }
     const mini = h("span", { class: "sp-app-icon sp-folder-icon" }, ...f.apps.slice(0, 9).map((a) => appIconEl(a, 9)), badge);
@@ -23064,10 +23149,10 @@ function homeView(phone) {
     renderGuide();
   };
   const saveOrder = () => {
-    const ids = (box) => [...box.querySelectorAll(".sp-app")].map((b) => b.dataset.app);
+    const ids2 = (box) => [...box.querySelectorAll(".sp-app")].map((b) => b.dataset.app);
     const home = phone.settings.home;
-    home.grid = ids(grid2);
-    home.dock = ids(dock);
+    home.grid = ids2(grid2);
+    home.dock = ids2(dock);
     saveSettings();
     renderIcons(true);
     phone.app.emit();
@@ -23217,9 +23302,9 @@ function homeView(phone) {
   const mergeInto = (appId, targetId) => {
     mergedAt = Date.now();
     const home = phone.settings.home;
-    const ids = (box) => [...box.querySelectorAll(":scope > .sp-app")].map((b) => b.dataset.app);
-    home.grid = ids(grid2);
-    home.dock = ids(dock).filter((x) => x !== appId);
+    const ids2 = (box) => [...box.querySelectorAll(":scope > .sp-app")].map((b) => b.dataset.app);
+    home.grid = ids2(grid2);
+    home.dock = ids2(dock).filter((x) => x !== appId);
     home.folders ??= {};
     let fid = targetId;
     if (home.folders[targetId]) home.folders[targetId].apps.push(appId);
@@ -24959,7 +25044,7 @@ function calendarView(phone) {
     const sl = lunarOf(sel);
     const dayItems = itemsOn(s, chat, sel, opts);
     const editable = new Set(calendarItems(s, chat).map((i) => i.id));
-    const who3 = (ids) => ids?.length ? `和 ${ids.map((x) => s.contacts[x]?.remark || s.people[x]?.name || "").filter(Boolean).join("、")}` : "";
+    const who3 = (ids2) => ids2?.length ? `和 ${ids2.map((x) => s.contacts[x]?.remark || s.people[x]?.name || "").filter(Boolean).join("、")}` : "";
     const itemRow = (it, when) => h(
       "li",
       null,
@@ -26165,9 +26250,9 @@ var mailMethods = {
     });
   },
   /** 全部标成已读 */
-  markAllMailRead(ids) {
+  markAllMailRead(ids2) {
     return this.op((d) => {
-      d.mailRead = [.../* @__PURE__ */ new Set([...d.mailRead ?? [], ...ids])].slice(-1e3);
+      d.mailRead = [.../* @__PURE__ */ new Set([...d.mailRead ?? [], ...ids2])].slice(-1e3);
       return { ok: true, eventId: "mail", duplicate: false };
     });
   }
@@ -26231,9 +26316,9 @@ var callsMethods = {
     });
   },
   /** 最近通话里删掉 / 清空（只是不显示） */
-  hideCalls(ids) {
+  hideCalls(ids2) {
     return this.op((d) => {
-      d.callHidden = [.../* @__PURE__ */ new Set([...d.callHidden ?? [], ...ids])].slice(-2e3);
+      d.callHidden = [.../* @__PURE__ */ new Set([...d.callHidden ?? [], ...ids2])].slice(-2e3);
       return { ok: true, eventId: "calls", duplicate: false };
     });
   }
@@ -27438,9 +27523,9 @@ ${seed}`;
     return this.op((d, c) => userLeaveGroup(d, c, newId("op"), groupId));
   }
   // ---------- 朋友圈 ----------
-  async postMoment(text, image, visibility) {
-    const r = await this.op((d, c) => userPostMoment(d, c, newId("op"), text, image, visibility));
-    if (r.ok && visibility === "all") this.scheduleReply({ moments: true });
+  async postMoment(text, image, visibility, people = [], remind = []) {
+    const r = await this.op((d, c) => userPostMoment(d, c, newId("op"), text, image, visibility, people, remind));
+    if (r.ok && visibility !== "private") this.scheduleReply({ moments: true });
     return r;
   }
   toggleLike(postId) {
@@ -27632,9 +27717,9 @@ ${lore}`);
     this.readPending.add(convId);
     clearTimeout(this.readTimer);
     this.readTimer = setTimeout(() => {
-      const ids = [...this.readPending];
+      const ids2 = [...this.readPending];
       this.readPending.clear();
-      void this.store?.commit((d) => ({ changed: ids.map((id) => markConvRead(d, id)).some(Boolean), value: null }), void 0, { light: true }).catch(() => void 0);
+      void this.store?.commit((d) => ({ changed: ids2.map((id) => markConvRead(d, id)).some(Boolean), value: null }), void 0, { light: true }).catch(() => void 0);
     }, 1e3);
   }
   /** 从回收站恢复删除的消息 / 信 / 评论 / 动态 */
@@ -27642,9 +27727,9 @@ ${lore}`);
     return this.op((d) => userRestoreDeleted(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: "已经恢复过了" });
   }
   /** 回收站里彻底删除（不再能恢复） */
-  forgetDeleted(ids) {
+  forgetDeleted(ids2) {
     return this.op((d) => {
-      d.trash = (d.trash ?? []).filter((x) => !ids.includes(x.id));
+      d.trash = (d.trash ?? []).filter((x) => !ids2.includes(x.id));
       return { ok: true, eventId: "trash", duplicate: false };
     });
   }
@@ -27882,7 +27967,11 @@ ${p.name}：${p.summary}`;
     return this.op((d) => {
       const me = { ...d.me ?? {} };
       for (const [k, v] of Object.entries(patch)) {
-        if (v) me[k] = k === "signature" ? v.trim().slice(0, 60) : k === "nickname" ? v.trim().slice(0, 40) : v;
+        if (k === "momentRange") {
+          const r = readRange(v);
+          if (r === "all") delete me.momentRange;
+          else me.momentRange = r;
+        } else if (v) me[k] = k === "signature" ? v.trim().slice(0, 60) : k === "nickname" ? v.trim().slice(0, 40) : v;
         else delete me[k];
       }
       d.me = me;

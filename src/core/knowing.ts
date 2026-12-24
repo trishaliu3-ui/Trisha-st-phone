@@ -4,6 +4,7 @@
  * - 瞄到一眼：别人瞄到屏幕、偷看手机、看到通知、听到电话片段，只知道那几个字。
  * 都不调用模型；“看过没有”由程序按互动和过了多久判断，结果记在事件里，之后不会变。
  */
+import { inScope } from './moment-scope.ts';
 import { isEventEffective, storyDeletedIds, type ChatView } from './archive.ts';
 import { pushEvent, type ApplyContext, type OpResult } from './apply.ts';
 import { timeline } from './clock.ts';
@@ -65,7 +66,7 @@ export function seenBeforeDelete(a: Archive, chat: ChatView, e: PhoneEvent, kind
       if (kind === 'moment') {
         for (const x of post.likes) sure.add(x);
         for (const c of post.comments) sure.add(c.actor);
-        if (post.visibility === 'all') for (const pid of Object.keys(a.contacts)) pool.add(pid);
+        if (post.visibility !== 'private') for (const pid of Object.keys(a.contacts)) if (post.actor !== 'user' || inScope(post.scope, pid)) pool.add(pid);
       } else {
         // 评论：动态的主人会收到通知；被回复的人也会；其他在这条动态下互动过的人可能看到
         sure.add(post.actor);

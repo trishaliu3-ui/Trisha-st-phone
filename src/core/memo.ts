@@ -5,6 +5,7 @@
  * - 新记录攒够一批（MEMO_EVERY 条）再更新，旧摘要和新记录合并重写，字数有上限。
  * - 你可以手动改；改过的内容下次更新时会保留（作为旧摘要的一部分）。
  */
+import { inScope, readScope } from './moment-scope.ts';
 import { isEventEffective, type ChatView } from './archive.ts';
 import { describeEvent } from './context.ts';
 import { groupStates } from './social.ts';
@@ -67,7 +68,14 @@ export function memoEvents(a: Archive, chat: ChatView, pid: string, sinceSeq = 0
   return a.events.filter(e => {
     if (e.seq <= sinceSeq || !TYPES.includes(e.type) || !isEventEffective(a, e, chat)) return false;
     if (e.payload.group) return inGroup(e.payload.group);
-    if (e.type.startsWith('moment.')) return e.actor === pid || (e.actor === 'user' && e.payload.visibility !== 'private');
+    if (e.type === 'moment.post') return e.actor === pid || (e.actor === 'user' && inScope(readScope(e.payload), pid));
+    if (e.type.startsWith('moment.')) {
+      if (e.actor === pid) return true;
+      if (e.actor !== 'user') return false;
+      // 你的评论：评论在你自己的动态下，按那条动态的范围
+      const post = a.events.find(x => x.id === String(e.payload.post));
+      return !post || post.actor !== 'user' || inScope(readScope(post.payload), pid);
+    }
     if (e.actor === pid) return e.payload.to === undefined || e.payload.to === 'user';
     if (e.actor === 'user') return e.payload.to === pid || e.payload.with === pid;
     return false;

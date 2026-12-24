@@ -357,6 +357,8 @@ export interface MeProfile {
   /** 我的邮箱地址和签名 */
   email?: string;
   mailSign?: string;
+  /** 朋友查看朋友圈的范围（4.8）：all（默认）/ 180d / 30d / 3d */
+  momentRange?: 'all' | '180d' | '30d' | '3d';
 }
 
 export type GameKind = 'gomoku' | 'truth' | 'guess' | 'soup' | 'chain';
