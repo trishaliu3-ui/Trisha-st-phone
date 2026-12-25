@@ -7,6 +7,7 @@ import { unreadableCount, type FormSample } from '../core/form-guard.ts';
 import type { PendingSpot, Ringing } from '../core/collapsed.ts';
 import { coverFace, coverSize, coverTitle, type CoverInput } from '../core/cover.ts';
 import { islandFace, type IslandFace, type IslandInput } from '../core/island.ts';
+import { backFace, type BackFace, type BackInput } from '../core/back-screen.ts';
 import { fxMode, noteDue, noteGap, noteLook } from '../core/music-fx.ts';
 import { launcherSpot, looksLikeFloatingButton, type Box as SpotBox } from '../core/launcher-spot.ts';
 import { imageUrl } from './assets.ts';
@@ -358,6 +359,15 @@ export class Phone {
   private callLive: (NonNullable<IslandInput['call']> & { restore: () => void }) | null = null;
   private dynTimer: ReturnType<typeof setInterval> | undefined;
   private dynFace: IslandFace | null = null;
+  /** 背面副屏（4b.3）：摄像头平台里的小屏；刚来的消息（带点了打开哪条） */
+  private backSub: { el: HTMLButtonElement; glyph: HTMLElement; big: HTMLElement; small: HTMLElement; pend: HTMLElement; next: HTMLButtonElement } | null = null;
+  private backFlash: (NonNullable<BackInput['flash']> & { until: number; onOpen: () => void }) | null = null;
+  private backFlashTimer: ReturnType<typeof setTimeout> | undefined;
+  private backTick: ReturnType<typeof setInterval> | undefined;
+  private backLast: BackFace | null = null;
+  private backInput: Omit<BackInput, 'flash' | 'call' | 'music'> | null = null;
+  /** 背面副屏上暂停 / 下一首（index.ts 接到播放器）；canToggle 导入的文件才能暂停 */
+  musicCtl: { toggle: () => void; next: () => void; can: () => { canToggle: boolean; canNext: boolean } } | null = null;
   /** 长按合上的小折叠屏弹出的快捷操作（3.7c，index.ts 提供） */
   quickItems: (() => QuickItem[]) | null = null;
   private quickEl: HTMLElement | null = null;
@@ -465,7 +475,7 @@ export class Phone {
       h('span', { class: 'sp-hinge sp-hinge-top' }),
       h('span', { class: 'sp-hinge sp-hinge-bottom' }),
       h('div', { class: 'sp-device' }, this.screen),
-      (this.backEl = h('div', { class: 'sp-back', 'aria-hidden': 'true' })),
+      (this.backEl = h('div', { class: 'sp-back' })),
     );
     this.resizeEl = h('div', { class: 'sp-resize', title: '拖动调整大小；双击恢复自动大小', 'aria-label': '调整大小' }, icon('resize', 14));
     this.root = h('div', { id: 'stphone-root', class: 'stphone', role: 'dialog', 'aria-label': 'SillyPhone Duo' }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
@@ -973,6 +983,7 @@ export class Phone {
     this.flipTimer = setTimeout(() => {
       this.root.classList.toggle('sp-show-back', toBack);
       this.root.classList.remove('sp-flip-out');
+      this.refreshBack();
       done?.();
     }, 170);
   }
@@ -980,12 +991,14 @@ export class Phone {
   /** 背面：机身玻璃 + 相机平台（左上角横向黑色平台，两颗镜头、闪光灯、麦克风）；装了壳就是壳的背面和开孔，公仔壳画出公仔 */
   private renderBack(): void {
     const t = this.settings.theme;
+    const sub = this.buildBackSub();
     const cam = h(
       'div',
-      { class: 'sp-cam' },
-      h('i', { class: 'sp-lens' }),
-      h('i', { class: 'sp-lens' }),
-      h('span', { class: 'sp-cam-side' }, h('i', { class: 'sp-flash' }), h('i', { class: 'sp-mic' })),
+      { class: 'sp-cam sp-cam-sub' },
+      h('i', { class: 'sp-lens', 'aria-hidden': 'true' }),
+      h('i', { class: 'sp-lens', 'aria-hidden': 'true' }),
+      t.backImage ? null : sub,
+      h('span', { class: 'sp-cam-side', 'aria-hidden': 'true' }, h('i', { class: 'sp-flash' }), h('i', { class: 'sp-mic' })),
     );
     const ch = t.caseStyle !== 'none' ? (t.caseCharacter ?? 'none') : 'none';
     const face =
@@ -1009,8 +1022,9 @@ export class Phone {
           );
     this.backEl.replaceChildren(
       h('div', { class: 'sp-back-cover' }, h('span', { class: 'sp-back-time' })),
-      h('div', { class: 'sp-back-half' }, t.backImage ? h('div', { class: 'sp-back-img' }) : null, t.backImage ? null : face, t.backImage ? null : cam),
+      h('div', { class: 'sp-back-half' }, t.backImage ? h('div', { class: 'sp-back-img' }) : null, t.backImage ? null : face, t.backImage ? null : cam, t.backImage ? (sub.classList.add('sp-sub-solo'), sub) : null),
     );
+    this.backLast = null;
     this.backEl.dataset.case = t.caseStyle;
     this.backEl.classList.toggle('sp-has-char', ch !== 'none');
     if (t.backImage)
@@ -1019,6 +1033,114 @@ export class Phone {
         if (u && el) el.style.backgroundImage = `url("${u}")`;
       });
     this.syncBackTime();
+    this.refreshBack();
+  }
+
+  // ---------- 背面副屏（4b.3） ----------
+  /** 副屏：头像字、大字、小字、音浪、黄点、“下一首”。整块是一个按钮，点了做什么看 backFace 的 tap */
+  private buildBackSub(): HTMLButtonElement {
+    const glyph = h('span', { class: 'sp-sub-glyph', 'aria-hidden': 'true' });
+    const big = h('b', { class: 'sp-sub-big' });
+    const small = h('small', { class: 'sp-sub-small' });
+    const pend = h('span', { class: 'sp-sub-pend', 'aria-hidden': 'true' });
+    const wave = h('span', { class: 'sp-sub-wave', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+    const next = h('button', { class: 'sp-sub-next', type: 'button', title: '下一首', 'aria-label': '下一首' }, icon('next', 12)) as HTMLButtonElement;
+    next.addEventListener('click', e => {
+      e.stopPropagation();
+      this.musicCtl?.next();
+    });
+    const el = h('button', { class: 'sp-sub', type: 'button', dataset: { mode: 'idle' } }, glyph, h('span', { class: 'sp-sub-text' }, big, small), wave, pend, next) as HTMLButtonElement;
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      this.backTap();
+    });
+    // 摆件时整只手机按下就开始拖：副屏上的按下别传上去
+    el.addEventListener('pointerdown', e => e.stopPropagation());
+    this.backSub = { el, glyph, big, small, pend, next };
+    return el;
+  }
+
+  /** 看一眼副屏该显示什么（只在看得到背面时动手） */
+  refreshBack(): void {
+    const sub = this.backSub;
+    if (!sub || !this.showingBack || !this.backInput) {
+      if (this.backTick) (clearInterval(this.backTick), (this.backTick = undefined));
+      return;
+    }
+    if (this.backFlash && this.backFlash.until <= Date.now()) this.backFlash = null;
+    const m = this.coverMusic;
+    const can = this.musicCtl?.can() ?? { canToggle: false, canNext: false };
+    const call = this.callLive ? { name: this.callLive.name, ...(this.callLive.video ? { video: true } : {}), since: this.callLive.since ?? null } : null;
+    const face = backFace({
+      ...this.backInput,
+      now: Date.now(),
+      flash: this.backFlash ? { who: this.backFlash.who, text: this.backFlash.text, ...(this.backFlash.app ? { app: this.backFlash.app } : {}) } : null,
+      call,
+      music: m && m.title ? { ...m, ...can } : null,
+    });
+    const last = this.backLast;
+    this.backLast = face;
+    if (sub.big.textContent !== face.big) sub.big.textContent = face.big;
+    if (sub.small.textContent !== face.small) sub.small.textContent = face.small;
+    if (sub.glyph.textContent !== face.glyph) sub.glyph.textContent = face.glyph;
+    if (sub.pend.textContent !== face.pend) sub.pend.textContent = face.pend;
+    sub.pend.hidden = !face.pend;
+    sub.next.hidden = !face.next;
+    sub.el.dataset.playing = face.playing ? '1' : '0';
+    if (sub.el.dataset.mode !== face.mode) {
+      sub.el.dataset.mode = face.mode;
+      // 来消息、来电时副屏亮一下
+      if (face.mode === 'flash' || face.mode === 'ring') (sub.el.classList.remove('sp-sub-lit'), void sub.el.offsetWidth, sub.el.classList.add('sp-sub-lit'));
+    }
+    if (!last || last.label !== face.label) (sub.el.title = face.label), sub.el.setAttribute('aria-label', face.label);
+    // 通话时长每秒走一次
+    const ticking = face.mode === 'call' && !!this.callLive?.since;
+    if (ticking && !this.backTick) this.backTick = setInterval(() => this.refreshBack(), 1000);
+    if (!ticking && this.backTick) (clearInterval(this.backTick), (this.backTick = undefined));
+  }
+
+  /** 翻回正面（摆件时就是打开手机），再做 then */
+  private toFront(then?: () => void): void {
+    if (this.decor) {
+      this.show();
+      this.unlock();
+      return void then?.();
+    }
+    this.flip(false, then);
+  }
+
+  /** 点副屏 */
+  private backTap(): void {
+    const face = this.backLast;
+    if (!face) return;
+    switch (face.tap) {
+      case 'toggle':
+        this.musicCtl?.toggle();
+        return;
+      case 'open': {
+        const open = this.backFlash?.onOpen;
+        this.backFlash = null;
+        return this.toFront(() => {
+          if (this.locked) this.unlock();
+          open?.();
+        });
+      }
+      case 'pending':
+        return this.toFront(() => {
+          if (this.locked) this.unlock();
+          this.onPendingOpen?.();
+        });
+      default:
+        return this.toFront();
+    }
+  }
+
+  /** 看着背面时来了消息：副屏亮一下，点了翻回正面打开那条（6 秒后回到平常） */
+  private flashBack(who: string, text: string, app: string, onOpen: () => void): void {
+    this.backFlash = { who, text, app, until: Date.now() + 6000, onOpen };
+    clearTimeout(this.backFlashTimer);
+    this.backFlashTimer = setTimeout(() => this.refreshBack(), 6050);
+    this.refreshBack();
   }
 
   /** 展开时背面的外屏显示时间（像息屏显示） */
@@ -1172,6 +1294,7 @@ export class Phone {
   setCallLive(c: (NonNullable<IslandInput['call']> & { restore: () => void }) | null): void {
     this.callLive = c;
     this.refreshIsland();
+    this.refreshBack();
   }
 
   /** 看一眼现在有什么正在进行：通话（界面收起时）、正在从正文更新、正在放歌 */
@@ -1544,7 +1667,7 @@ export class Phone {
     const isHandle = (t: EventTarget | null) => {
       const el = t as HTMLElement | null;
       if (!el) return false;
-      if (this.decor) return !el.closest('.sp-resize'); // 摆件：整只手机都可以拖，点一下打开
+      if (this.decor) return !el.closest('.sp-resize, .sp-sub'); // 摆件：整只手机都可以拖，点一下打开
       if (this.mobile) return false; // 手机上铺满屏幕，不拖
       if (el.closest('button, input, textarea, select, a, [contenteditable], .sp-lock')) return false;
       return el === this.caseEl || el.classList.contains('sp-device') || el.classList.contains('sp-side') || !!el.closest('.sp-ears') || !!el.closest('.sp-statusbar, .sp-charm, .sp-back');
@@ -1658,7 +1781,7 @@ export class Phone {
   private setupLauncher(): void {
     // 外屏的时间：收起着（看得见合上的小折叠屏）时每 20 秒看一下
     const tick = setInterval(() => {
-      if (!this.launcher.classList.contains('sp-hidden')) this.refreshLauncher();
+      if (!this.launcher.classList.contains('sp-hidden') || this.showingBack) (this.refreshLauncher(), this.syncBackTime());
     }, 20_000);
     this.cleanups.push(() => clearInterval(tick));
     let start: { px: number; py: number; x: number; y: number; moved: boolean; pend: boolean; long: boolean } | null = null;
@@ -1850,6 +1973,8 @@ export class Phone {
       /* 存档还没读好：外屏先不显示时间 */
     }
     const face = coverFace({ ...clock, unread, pending, ringing: this.collapsed.ringing, flash: this.coverFlash, music: this.coverMusic, ...(st.kind === 'busy' ? { busy: st.text } : {}) });
+    this.backInput = { ...clock, unread, pending, ringing: this.collapsed.ringing, ...(st.kind === 'busy' ? { busy: st.text } : {}) };
+    this.refreshBack();
     this.badge.textContent = face.badge;
     this.badge.classList.toggle('sp-hidden', !face.badge);
     this.pendEl.textContent = face.pend;
@@ -2008,6 +2133,8 @@ export class Phone {
     }
     // 合上的小折叠屏（3.7）：外屏亮一下。待确认不用亮（黄色数字一直挂着，外屏小字也写着）
     if (!this.visible && appName !== '待确认') this.flashCover(title, text, appName);
+    // 背面副屏（4b.3）：看着背面（翻过来了、或者摆件显示背面）时亮一下，点了翻回正面打开那条
+    if (this.showingBack && appName !== '待确认') this.flashBack(title, text, appName, onOpen);
     if (this.decor) this.lock();
   }
 

@@ -92,7 +92,7 @@ export function backFace(i: BackInput): BackFace {
       label: `${m.playing ? '正在播放' : '已暂停'}：${m.title}，${toggle ? `点一下${m.playing ? '暂停' : '接着放'}` : '点一下翻到正面'}`,
     };
   }
-  const small = i.pending ? `${pend} 条待确认` : i.unread ? `${count(i.unread)} 条未读` : clip(i.date ?? '', 8);
+  const small = i.pending ? `${pend} 条待确认` : i.unread ? `${count(i.unread)} 条未读` : clip(i.date ?? '', 10);
   const label = i.pending ? `${i.time}，${pend} 条待确认，点一下去确认` : `${i.time}${i.unread ? `，${count(i.unread)} 条未读` : ''}，点一下翻到正面`;
   return { ...base, mode: 'idle', big: i.time, small, tap: i.pending ? 'pending' : 'front', label };
 }

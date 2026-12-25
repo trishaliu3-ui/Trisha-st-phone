@@ -321,6 +321,12 @@ function init(): void {
   loadCatalog();
   const offCatalog = onMusic(loadCatalog);
   // 合上的小折叠屏（3.7）：外屏显示正在放的歌、剧情时间（和锁屏一样）
+  // 背面副屏（4b.3）：暂停 / 接着放、下一首
+  phone.musicCtl = {
+    toggle: () => player.toggle(),
+    next: () => void player.next(),
+    can: () => ({ canToggle: player.current?.kind === 'file', canNext: player.queue.length > 1 }),
+  };
   const offCover = onMusic(() => phone.setCoverMusic(player.current ? { title: player.current.title, artist: player.current.artist, playing: player.playing } : null));
   phone.coverClock = () => {
     const s = app.state;
