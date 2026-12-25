@@ -706,17 +706,17 @@ function userPat(a, ctx2, opId, where, target) {
   return { ok: true, eventId: e.id, duplicate: false };
 }
 var MAX_PACKET_COUNT = 50;
-function splitPacket(total, count3, mode, rand = Math.random) {
-  if (count3 <= 1) return [total];
+function splitPacket(total, count4, mode, rand = Math.random) {
+  if (count4 <= 1) return [total];
   if (mode === "normal") {
-    const base2 = Math.floor(total / count3);
-    const out2 = Array.from({ length: count3 }, () => base2);
-    out2[0] += total - base2 * count3;
+    const base2 = Math.floor(total / count4);
+    const out2 = Array.from({ length: count4 }, () => base2);
+    out2[0] += total - base2 * count4;
     return out2;
   }
   const out = [];
   let left2 = total;
-  for (let i = count3; i > 1; i--) {
+  for (let i = count4; i > 1; i--) {
     const max = Math.floor(left2 / i * 2) - 1;
     const v = Math.max(1, Math.min(left2 - (i - 1), Math.floor(rand() * max) + 1));
     out.push(v);
@@ -779,12 +779,12 @@ function grabBlocker(a, chat, p, actor) {
   }
   return null;
 }
-function userSendRedPacket(a, ctx2, opId, where, amountText, count3, mode, note, forId) {
+function userSendRedPacket(a, ctx2, opId, where, amountText, count4, mode, note, forId) {
   if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
   const cents = parseAmount(amountText);
   if (cents === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
   const exclusive = !!where.group && mode === "exclusive";
-  const n = where.group && !exclusive ? Math.floor(count3) : 1;
+  const n = where.group && !exclusive ? Math.floor(count4) : 1;
   if (!(n >= 1 && n <= MAX_PACKET_COUNT)) return { ok: false, reason: `红包个数要在 1–${MAX_PACKET_COUNT} 之间` };
   if (cents < n) return { ok: false, reason: "每个红包至少 0.01" };
   if (cents > 2e4 * n && (!where.group || exclusive)) return { ok: false, reason: "单个红包最多 200.00" };
@@ -871,7 +871,7 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
       if (counters.messages() >= ctx2.limits.maxMessages + (fromStory ? 2 : 0)) return { outcome: "rejected", reason: "超过本轮消息上限" };
       const gid = resolveGroup(p.group);
       if (fromStory && sameStoryMoney(a, ctx2.chat, { type: "redpacket.send", actor: pid, to: gid ?? "user", amount: cents }, ctx2.now)) return { outcome: "noop", reason: "这个红包已经记过了" };
-      let count3 = 1;
+      let count4 = 1;
       let forId;
       if (gid) {
         const g = groupStates(a, ctx2.chat).get(gid);
@@ -881,18 +881,18 @@ function applyWechat(a, p, ctx2, counters, resolvePerson, resolveGroup) {
           if (!f || f === "failed" || f === pid || (f === "user" ? !g.userIn : !g.members.includes(f))) return { outcome: "rejected", reason: "专属红包要给群里的人" };
           forId = f;
         }
-        count3 = forId ? 1 : Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
+        count4 = forId ? 1 : Math.max(1, Math.min(MAX_PACKET_COUNT, Math.floor(Number(p.count ?? g.members.length + 1)) || 1));
       } else {
         const c = a.contacts[pid];
         if (!c || c.blocked) return { outcome: "rejected", reason: "不是可聊天的联系人" };
       }
-      if (cents < count3) return { outcome: "rejected", reason: "金额太小" };
+      if (cents < count4) return { outcome: "rejected", reason: "金额太小" };
       const mode = gid && !forId && p.mode === "lucky" ? "lucky" : "normal";
       const e = pushEvent(a, ctx2, {
         type: "redpacket.send",
         origin,
         actor: pid,
-        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count3, mode: forId ? "exclusive" : mode, ...forId ? { for: forId } : {}, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count3, mode) }
+        payload: { packet: newId("rp"), ...gid ? { group: gid } : { to: "user" }, amount: cents, count: count4, mode: forId ? "exclusive" : mode, ...forId ? { for: forId } : {}, note: String(p.note ?? "").slice(0, 30) || "恭喜发财，大吉大利", shares: splitPacket(cents, count4, mode) }
       });
       (gid ? ensureGroupConv(a, gid) : ensureDmConv(a, pid)).hidden = false;
       counters.addMessage();
@@ -1685,10 +1685,10 @@ function parseLottery(text, tags = []) {
     const prize = t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1];
     return { count: 1, prize: (prize ?? "").trim() || "小礼物" };
   }
-  const count3 = toNum(m[1]);
-  if (count3 < 1 || count3 > 20) return null;
+  const count4 = toNum(m[1]);
+  if (count4 < 1 || count4 > 20) return null;
   if (!hasTag && !/转|关注|评/.test(m[0])) return null;
-  return { count: count3, prize: (m[2] ?? t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1] ?? "").trim() || "小礼物" };
+  return { count: count4, prize: (m[2] ?? t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1] ?? "").trim() || "小礼物" };
 }
 function lotteryDue(postedAt, now2) {
   return postedAt !== void 0 && Number.isFinite(postedAt) && now2 - postedAt >= LOTTERY_DAY;
@@ -1698,7 +1698,7 @@ function seedOf(s) {
   for (let i = 0; i < s.length; i++) h2 = Math.imul(h2 ^ s.charCodeAt(i), 16777619);
   return h2 >>> 0;
 }
-function drawLottery(postId, author, entrants, count3) {
+function drawLottery(postId, author, entrants, count4) {
   const pool = [...new Set(entrants)].filter((x) => x !== author);
   let s = seedOf(postId) || 1;
   const rnd = () => {
@@ -1711,7 +1711,7 @@ function drawLottery(postId, author, entrants, count3) {
     const j = Math.floor(rnd() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  return pool.slice(0, Math.max(0, count3));
+  return pool.slice(0, Math.max(0, count4));
 }
 function lotteryResultText(names2, prize) {
   if (!names2.length) return `抽奖已结束：没有人转发，${prize}没送出去`;
@@ -2978,13 +2978,13 @@ function grabPlan(members, p, rnd = Math.random) {
   for (let i = 1; i < out.length; i++) if (out[i].delaySec <= out[i - 1].delaySec) out[i].delaySec = out[i - 1].delaySec + 1;
   return out.slice(0, left2);
 }
-function luckiest(grabs, finished, lucky, count3) {
-  if (!finished || !lucky || count3 <= 1 || !grabs.length) return void 0;
+function luckiest(grabs, finished, lucky, count4) {
+  if (!finished || !lucky || count4 <= 1 || !grabs.length) return void 0;
   return grabs.reduce((x, y) => y.amount > x.amount ? y : x, grabs[0]);
 }
-function packetDoneText(count3, inGroup, bestName) {
-  if (!inGroup || count3 <= 1) return "你的红包已被领完";
-  return `你发的 ${count3} 个红包已被领完${bestName ? `，${bestName}是手气最佳` : ""}`;
+function packetDoneText(count4, inGroup, bestName) {
+  if (!inGroup || count4 <= 1) return "你的红包已被领完";
+  return `你发的 ${count4} 个红包已被领完${bestName ? `，${bestName}是手气最佳` : ""}`;
 }
 function refundText(mine, left2, fromName) {
   return mine ? `红包超过 24 小时没领完，剩下的 ${left2} 已退回零钱` : `${fromName}的红包超过 24 小时没领，已退回给${fromName}`;
@@ -3406,14 +3406,14 @@ function styleProblem(text, recent, kind = "chat", chatMax = 160, persona) {
   return null;
 }
 function overused(recent) {
-  const count3 = /* @__PURE__ */ new Map();
+  const count4 = /* @__PURE__ */ new Map();
   for (const r of recent.slice(0, 12)) {
     const t = r.replace(/[\s\p{P}\p{S}]/gu, "");
     const seen = /* @__PURE__ */ new Set();
     for (const n of [4, 3]) for (let i = 0; i + n <= t.length; i++) seen.add(t.slice(i, i + n));
-    for (const g of seen) count3.set(g, (count3.get(g) ?? 0) + 1);
+    for (const g of seen) count4.set(g, (count4.get(g) ?? 0) + 1);
   }
-  const hot = [...count3].filter(([, n]) => n >= 3).sort((a, b) => b[0].length - a[0].length || b[1] - a[1]).map(([g]) => g);
+  const hot = [...count4].filter(([, n]) => n >= 3).sort((a, b) => b[0].length - a[0].length || b[1] - a[1]).map(([g]) => g);
   return hot.filter((g, i) => !hot.slice(0, i).some((x) => x.includes(g))).slice(0, 5);
 }
 var loreOf = () => "";
@@ -8786,11 +8786,11 @@ function setStoryBrief(on) {
 function isStoryBrief() {
   return storyBrief;
 }
-function recentStory(beforeIndex, count3 = 6, perMessage = 600) {
+function recentStory(beforeIndex, count4 = 6, perMessage = 600) {
   if (storyBrief) return [{ speaker: "（说明）", text: "正文原文没有交给手机。只按剧情时间、地点、人物资料和手机里已有的记录来判断。" }];
   const chat = ctx().chat ?? [];
   const out = [];
-  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count3; i--) {
+  for (let i = Math.min(beforeIndex, chat.length) - 1; i >= 0 && out.length < count4; i--) {
     const m = chat[i];
     if (!m || m.is_system) continue;
     const raw = String(m.mes ?? "");
@@ -9063,9 +9063,9 @@ var WORLD_NAMES = {
 };
 var WORLD_LABEL = { modern: "现代中文", western: "欧美", ancient: "古代 / 架空" };
 function guessWorld(text) {
-  const count3 = (re) => (text.match(re) ?? []).length;
-  const western = count3(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count3(/[A-Za-z]{4,}/g) / 40;
-  const ancient = count3(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
+  const count4 = (re) => (text.match(re) ?? []).length;
+  const western = count4(/美国|英国|伦敦|纽约|洛杉矶|加州|欧洲|寄宿学校|学院|Instagram|Snapchat|iMessage|推特|Twitter|ins\b|Facebook|WhatsApp|Mr\.|Ms\.|darling|honey/gi) + count4(/[A-Za-z]{4,}/g) / 40;
+  const ancient = count4(/朝廷|皇上|陛下|殿下|王爷|江湖|宗门|修仙|仙尊|府邸|丫鬟|侍卫|公子|小姐|本宫|朕|京城|驿站|銀两|银两/g);
   if (ancient >= 3 && ancient >= western) return "ancient";
   if (western >= 3) return "western";
   return "modern";
@@ -9407,8 +9407,8 @@ function keepVisible(order, current) {
 function batchHows(items) {
   const total = items.length;
   if (!total) return [];
-  const count3 = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
-  return ["local", "story", "forget"].map((how) => ({ how, count: count3(how), total })).filter((o) => o.count > 0);
+  const count4 = (how) => items.filter((f) => how === "story" ? !!f.story : f[how] !== false).length;
+  return ["local", "story", "forget"].map((how) => ({ how, count: count4(how), total })).filter((o) => o.count > 0);
 }
 function partNote(o) {
   return o.count < o.total ? `选中的 ${o.total} 条里有 ${o.count} 条能这样删，其余 ${o.total - o.count} 条不动。` : "";
@@ -9716,7 +9716,7 @@ function exportConv(a, chat, convId, opts = {}) {
   let lastDay = null;
   let first = null;
   let last = null;
-  let count3 = 0;
+  let count4 = 0;
   for (const m of msgs) {
     const t = tl.at.get(m.eventId);
     if (t !== void 0) {
@@ -9734,7 +9734,7 @@ function exportConv(a, chat, convId, opts = {}) {
       lines.push(`${hm2}〔${m.text}〕`);
       continue;
     }
-    count3++;
+    count4++;
     const marks = [m.sms ? "短信" : "", m.fromStory ? "正文里" : "", m.status === "needs_info" ? "待确认" : ""].filter(Boolean);
     const quote = m.replyTo ? `
       ↳ 回复 ${nameOf(m.replyTo.actor)}：${m.replyTo.text}` : "";
@@ -9748,14 +9748,14 @@ function exportConv(a, chat, convId, opts = {}) {
     head2.push(`对方：${a.people[conv.personId].name}`);
   }
   const range = first !== null && last !== null ? dateStr(parts(first)) === dateStr(parts(last)) ? dayLabel(first) : `${dayLabel(first)} 至 ${dayLabel(last)}` : "";
-  head2.push(`共 ${count3} 条消息${range ? ` · 剧情时间 ${range}` : ""}`);
+  head2.push(`共 ${count4} 条消息${range ? ` · 剧情时间 ${range}` : ""}`);
   const packed = a.compacted?.[convId];
   if (packed?.count) head2.push(`更早的 ${packed.count} 条已经整理进记忆，不在这份记录里`);
   if (conv.clearedSeq > 0) head2.push("你删除过这个会话，删除之前的消息不在这份记录里");
   if (opts.now) head2.push(`导出于 ${realStamp(opts.now)}${opts.version ? `（SillyPhone Duo ${opts.version}）` : ""}`);
   head2.push("────────────────");
   const body = lines.length ? lines : ["（还没有消息）"];
-  return { convId, title, count: count3, text: `${head2.join("\n")}
+  return { convId, title, count: count4, text: `${head2.join("\n")}
 
 ${body.join("\n")}
 ` };
@@ -9861,11 +9861,11 @@ async function readZip(buf) {
     }
   }
   if (eocd < 0) throw new Error("不是有效的 zip 文件");
-  const count3 = dv.getUint16(eocd + 10, true);
+  const count4 = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const dec2 = new TextDecoder();
   const out = /* @__PURE__ */ new Map();
-  for (let i = 0; i < count3; i++) {
+  for (let i = 0; i < count4; i++) {
     if (dv.getUint32(p, true) !== 33639248) break;
     const method = dv.getUint16(p + 10, true);
     const size = dv.getUint32(p + 20, true);
@@ -10909,6 +10909,47 @@ function islandFace(i) {
 }
 var MODE_WORD = { call: "在通话", busy: "在更新手机", music: "在放歌" };
 
+// src/core/back-screen.ts
+var count3 = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
+var fit = (s, cjk = 5) => clip(s, /^[\x00-\x7f]*$/.test(s) ? cjk * 2 : cjk);
+function backFace(i) {
+  const pend = count3(i.pending);
+  const base2 = { glyph: "", playing: false, pend, next: false };
+  if (i.ringing) {
+    const what = i.ringing.video ? "视频通话" : "来电";
+    return { ...base2, mode: "ring", big: fit(i.ringing.name), small: what, glyph: initial(i.ringing.name), tap: "front", label: `${i.ringing.name}${i.ringing.video ? "邀请你视频通话" : "来电"}，点一下翻到正面接听` };
+  }
+  if (i.flash && (i.flash.who || i.flash.text)) {
+    const who3 = i.flash.who || i.flash.app || "新消息";
+    return { ...base2, mode: "flash", big: fit(who3), small: clip(i.flash.text, 8), glyph: initial(who3), tap: "open", label: `${who3}：${i.flash.text}，点一下翻到正面打开` };
+  }
+  if (i.call) {
+    const t = i.call.since ? callClock(((i.now ?? Date.now()) - i.call.since) / 1e3) : "呼叫中";
+    return { ...base2, mode: "call", big: t, small: fit(i.call.name), glyph: initial(i.call.name), tap: "front", label: `和${i.call.name}${i.call.video ? "视频" : "语音"}通话中 ${t}，点一下翻到正面回到通话` };
+  }
+  if (i.busy) {
+    const what = clip(i.busy.replace(/^正在/, "").replace(/[…\.]+$/, ""), 8) || "更新中";
+    return { ...base2, mode: "busy", big: i.time, small: what, tap: "front", label: `正在${what}，点一下翻到正面` };
+  }
+  if (i.music && i.music.title) {
+    const m = i.music;
+    const toggle = m.canToggle !== false;
+    return {
+      ...base2,
+      mode: "music",
+      big: fit(m.title, 6),
+      small: clip(m.artist || (m.playing ? "正在播放" : "已暂停"), 8),
+      playing: m.playing,
+      next: !!m.canNext,
+      tap: toggle ? "toggle" : "front",
+      label: `${m.playing ? "正在播放" : "已暂停"}：${m.title}，${toggle ? `点一下${m.playing ? "暂停" : "接着放"}` : "点一下翻到正面"}`
+    };
+  }
+  const small = i.pending ? `${pend} 条待确认` : i.unread ? `${count3(i.unread)} 条未读` : clip(i.date ?? "", 10);
+  const label = i.pending ? `${i.time}，${pend} 条待确认，点一下去确认` : `${i.time}${i.unread ? `，${count3(i.unread)} 条未读` : ""}，点一下翻到正面`;
+  return { ...base2, mode: "idle", big: i.time, small, tap: i.pending ? "pending" : "front", label };
+}
+
 // src/core/music-fx.ts
 function fxMode(o) {
   return o.lessMotion || o.systemReduce ? "still" : "full";
@@ -10982,13 +11023,13 @@ function lineProgress(lines, idx, sec) {
   const end = next && next.t > cur2.t ? next.t : cur2.t + 4;
   return clamp01((sec - cur2.t) / (end - cur2.t));
 }
-function noteGap(count3, seed = "") {
-  return Math.round(8e3 + seedOf2(`${seed}~${count3}`) * 6e3);
+function noteGap(count4, seed = "") {
+  return Math.round(8e3 + seedOf2(`${seed}~${count4}`) * 6e3);
 }
-function noteLook(count3, seed = "") {
+function noteLook(count4, seed = "") {
   const glyphs = ["♪", "♫", "♩", "♬"];
-  const r = seedOf2(`${seed}@${count3}`);
-  const r2 = seedOf2(`${seed}%${count3}`);
+  const r = seedOf2(`${seed}@${count4}`);
+  const r2 = seedOf2(`${seed}%${count4}`);
   return { glyph: glyphs[Math.floor(r * glyphs.length)], at: 0.15 + r2 * 0.7, drift: r < 0.5 ? -1 : 1, size: 14 + Math.round(r2 * 8) };
 }
 function noteDue(o) {
@@ -11401,7 +11442,7 @@ var Phone = class {
       h("span", { class: "sp-hinge sp-hinge-top" }),
       h("span", { class: "sp-hinge sp-hinge-bottom" }),
       h("div", { class: "sp-device" }, this.screen),
-      this.backEl = h("div", { class: "sp-back", "aria-hidden": "true" })
+      this.backEl = h("div", { class: "sp-back" })
     );
     this.resizeEl = h("div", { class: "sp-resize", title: "拖动调整大小；双击恢复自动大小", "aria-label": "调整大小" }, icon("resize", 14));
     this.root = h("div", { id: "stphone-root", class: "stphone", role: "dialog", "aria-label": "SillyPhone Duo" }, this.charmEl, this.earsEl, this.caseEl, this.pawsEl, controls, this.resizeEl);
@@ -11558,6 +11599,15 @@ var Phone = class {
   callLive = null;
   dynTimer;
   dynFace = null;
+  /** 背面副屏（4b.3）：摄像头平台里的小屏；刚来的消息（带点了打开哪条） */
+  backSub = null;
+  backFlash = null;
+  backFlashTimer;
+  backTick;
+  backLast = null;
+  backInput = null;
+  /** 背面副屏上暂停 / 下一首（index.ts 接到播放器）；canToggle 导入的文件才能暂停 */
+  musicCtl = null;
   /** 长按合上的小折叠屏弹出的快捷操作（3.7c，index.ts 提供） */
   quickItems = null;
   quickEl = null;
@@ -11624,8 +11674,8 @@ var Phone = class {
     if (m === "on") return true;
     const short = Math.min(window.screen?.width || window.innerWidth, window.screen?.height || window.innerHeight);
     if (short <= 900 && !!window.matchMedia?.("(pointer: coarse)").matches) return true;
-    const fit = Math.min(window.innerHeight * 0.96 / (SCREEN_H + 40), (window.innerWidth - 16) / (OUTER_W + 40));
-    return fit < 0.6;
+    const fit2 = Math.min(window.innerHeight * 0.96 / (SCREEN_H + 40), (window.innerWidth - 16) / (OUTER_W + 40));
+    return fit2 < 0.6;
   }
   /** 收起后作为摆件：缩小显示锁屏，带壳和挂饰（手机上只留小图标） */
   get decor() {
@@ -11927,18 +11977,21 @@ var Phone = class {
     this.flipTimer = setTimeout(() => {
       this.root.classList.toggle("sp-show-back", toBack);
       this.root.classList.remove("sp-flip-out");
+      this.refreshBack();
       done?.();
     }, 170);
   }
   /** 背面：机身玻璃 + 相机平台（左上角横向黑色平台，两颗镜头、闪光灯、麦克风）；装了壳就是壳的背面和开孔，公仔壳画出公仔 */
   renderBack() {
     const t = this.settings.theme;
+    const sub = this.buildBackSub();
     const cam = h(
       "div",
-      { class: "sp-cam" },
-      h("i", { class: "sp-lens" }),
-      h("i", { class: "sp-lens" }),
-      h("span", { class: "sp-cam-side" }, h("i", { class: "sp-flash" }), h("i", { class: "sp-mic" }))
+      { class: "sp-cam sp-cam-sub" },
+      h("i", { class: "sp-lens", "aria-hidden": "true" }),
+      h("i", { class: "sp-lens", "aria-hidden": "true" }),
+      t.backImage ? null : sub,
+      h("span", { class: "sp-cam-side", "aria-hidden": "true" }, h("i", { class: "sp-flash" }), h("i", { class: "sp-mic" }))
     );
     const ch = t.caseStyle !== "none" ? t.caseCharacter ?? "none" : "none";
     const face2 = ch === "none" ? null : h(
@@ -11959,8 +12012,9 @@ var Phone = class {
     );
     this.backEl.replaceChildren(
       h("div", { class: "sp-back-cover" }, h("span", { class: "sp-back-time" })),
-      h("div", { class: "sp-back-half" }, t.backImage ? h("div", { class: "sp-back-img" }) : null, t.backImage ? null : face2, t.backImage ? null : cam)
+      h("div", { class: "sp-back-half" }, t.backImage ? h("div", { class: "sp-back-img" }) : null, t.backImage ? null : face2, t.backImage ? null : cam, t.backImage ? (sub.classList.add("sp-sub-solo"), sub) : null)
     );
+    this.backLast = null;
     this.backEl.dataset.case = t.caseStyle;
     this.backEl.classList.toggle("sp-has-char", ch !== "none");
     if (t.backImage)
@@ -11969,6 +12023,106 @@ var Phone = class {
         if (u && el2) el2.style.backgroundImage = `url("${u}")`;
       });
     this.syncBackTime();
+    this.refreshBack();
+  }
+  // ---------- 背面副屏（4b.3） ----------
+  /** 副屏：头像字、大字、小字、音浪、黄点、“下一首”。整块是一个按钮，点了做什么看 backFace 的 tap */
+  buildBackSub() {
+    const glyph = h("span", { class: "sp-sub-glyph", "aria-hidden": "true" });
+    const big = h("b", { class: "sp-sub-big" });
+    const small = h("small", { class: "sp-sub-small" });
+    const pend = h("span", { class: "sp-sub-pend", "aria-hidden": "true" });
+    const wave = h("span", { class: "sp-sub-wave", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i"));
+    const next = h("button", { class: "sp-sub-next", type: "button", title: "下一首", "aria-label": "下一首" }, icon("next", 12));
+    next.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.musicCtl?.next();
+    });
+    const el2 = h("button", { class: "sp-sub", type: "button", dataset: { mode: "idle" } }, glyph, h("span", { class: "sp-sub-text" }, big, small), wave, pend, next);
+    el2.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.backTap();
+    });
+    el2.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.backSub = { el: el2, glyph, big, small, pend, next };
+    return el2;
+  }
+  /** 看一眼副屏该显示什么（只在看得到背面时动手） */
+  refreshBack() {
+    const sub = this.backSub;
+    if (!sub || !this.showingBack || !this.backInput) {
+      if (this.backTick) clearInterval(this.backTick), this.backTick = void 0;
+      return;
+    }
+    if (this.backFlash && this.backFlash.until <= Date.now()) this.backFlash = null;
+    const m = this.coverMusic;
+    const can = this.musicCtl?.can() ?? { canToggle: false, canNext: false };
+    const call = this.callLive ? { name: this.callLive.name, ...this.callLive.video ? { video: true } : {}, since: this.callLive.since ?? null } : null;
+    const face2 = backFace({
+      ...this.backInput,
+      now: Date.now(),
+      flash: this.backFlash ? { who: this.backFlash.who, text: this.backFlash.text, ...this.backFlash.app ? { app: this.backFlash.app } : {} } : null,
+      call,
+      music: m && m.title ? { ...m, ...can } : null
+    });
+    const last = this.backLast;
+    this.backLast = face2;
+    if (sub.big.textContent !== face2.big) sub.big.textContent = face2.big;
+    if (sub.small.textContent !== face2.small) sub.small.textContent = face2.small;
+    if (sub.glyph.textContent !== face2.glyph) sub.glyph.textContent = face2.glyph;
+    if (sub.pend.textContent !== face2.pend) sub.pend.textContent = face2.pend;
+    sub.pend.hidden = !face2.pend;
+    sub.next.hidden = !face2.next;
+    sub.el.dataset.playing = face2.playing ? "1" : "0";
+    if (sub.el.dataset.mode !== face2.mode) {
+      sub.el.dataset.mode = face2.mode;
+      if (face2.mode === "flash" || face2.mode === "ring") sub.el.classList.remove("sp-sub-lit"), void sub.el.offsetWidth, sub.el.classList.add("sp-sub-lit");
+    }
+    if (!last || last.label !== face2.label) sub.el.title = face2.label, sub.el.setAttribute("aria-label", face2.label);
+    const ticking = face2.mode === "call" && !!this.callLive?.since;
+    if (ticking && !this.backTick) this.backTick = setInterval(() => this.refreshBack(), 1e3);
+    if (!ticking && this.backTick) clearInterval(this.backTick), this.backTick = void 0;
+  }
+  /** 翻回正面（摆件时就是打开手机），再做 then */
+  toFront(then) {
+    if (this.decor) {
+      this.show();
+      this.unlock();
+      return void then?.();
+    }
+    this.flip(false, then);
+  }
+  /** 点副屏 */
+  backTap() {
+    const face2 = this.backLast;
+    if (!face2) return;
+    switch (face2.tap) {
+      case "toggle":
+        this.musicCtl?.toggle();
+        return;
+      case "open": {
+        const open2 = this.backFlash?.onOpen;
+        this.backFlash = null;
+        return this.toFront(() => {
+          if (this.locked) this.unlock();
+          open2?.();
+        });
+      }
+      case "pending":
+        return this.toFront(() => {
+          if (this.locked) this.unlock();
+          this.onPendingOpen?.();
+        });
+      default:
+        return this.toFront();
+    }
+  }
+  /** 看着背面时来了消息：副屏亮一下，点了翻回正面打开那条（6 秒后回到平常） */
+  flashBack(who3, text, app, onOpen) {
+    this.backFlash = { who: who3, text, app, until: Date.now() + 6e3, onOpen };
+    clearTimeout(this.backFlashTimer);
+    this.backFlashTimer = setTimeout(() => this.refreshBack(), 6050);
+    this.refreshBack();
   }
   /** 展开时背面的外屏显示时间（像息屏显示） */
   syncBackTime(text) {
@@ -12108,6 +12262,7 @@ var Phone = class {
   setCallLive(c) {
     this.callLive = c;
     this.refreshIsland();
+    this.refreshBack();
   }
   /** 看一眼现在有什么正在进行：通话（界面收起时）、正在从正文更新、正在放歌 */
   refreshIsland() {
@@ -12368,9 +12523,9 @@ var Phone = class {
   scale() {
     if (this.mobile && !this.decor) return this.mobileBox().scale;
     const { h: nh, w: nw } = this.fitSize();
-    const fit = Math.min(window.innerHeight * AUTO_HEIGHT / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
+    const fit2 = Math.min(window.innerHeight * AUTO_HEIGHT / nh, (window.innerWidth - 2 * MARGIN) / nw, 1);
     if (this.decor) return clamp(this.settings.decorScale || 0.32, 0.18, 0.8);
-    const s = this.settings.scale > 0 ? this.settings.scale : fit;
+    const s = this.settings.scale > 0 ? this.settings.scale : fit2;
     return clamp(s, 0.35, 1.2);
   }
   /** 把手机限制在窗口内；窗口比手机还小时保证左上角（拖动区域）可见。 */
@@ -12449,7 +12604,7 @@ var Phone = class {
     const isHandle = (t) => {
       const el2 = t;
       if (!el2) return false;
-      if (this.decor) return !el2.closest(".sp-resize");
+      if (this.decor) return !el2.closest(".sp-resize, .sp-sub");
       if (this.mobile) return false;
       if (el2.closest("button, input, textarea, select, a, [contenteditable], .sp-lock")) return false;
       return el2 === this.caseEl || el2.classList.contains("sp-device") || el2.classList.contains("sp-side") || !!el2.closest(".sp-ears") || !!el2.closest(".sp-statusbar, .sp-charm, .sp-back");
@@ -12556,7 +12711,7 @@ var Phone = class {
   // ---------- 收起时的小按钮 ----------
   setupLauncher() {
     const tick = setInterval(() => {
-      if (!this.launcher.classList.contains("sp-hidden")) this.refreshLauncher();
+      if (!this.launcher.classList.contains("sp-hidden") || this.showingBack) this.refreshLauncher(), this.syncBackTime();
     }, 2e4);
     this.cleanups.push(() => clearInterval(tick));
     let start2 = null;
@@ -12733,6 +12888,8 @@ var Phone = class {
     } catch {
     }
     const face2 = coverFace({ ...clock, unread, pending, ringing: this.collapsed.ringing, flash: this.coverFlash, music: this.coverMusic, ...st.kind === "busy" ? { busy: st.text } : {} });
+    this.backInput = { ...clock, unread, pending, ringing: this.collapsed.ringing, ...st.kind === "busy" ? { busy: st.text } : {} };
+    this.refreshBack();
     this.badge.textContent = face2.badge;
     this.badge.classList.toggle("sp-hidden", !face2.badge);
     this.pendEl.textContent = face2.pend;
@@ -12875,6 +13032,7 @@ var Phone = class {
       this.lock();
     }
     if (!this.visible && appName2 !== "待确认") this.flashCover(title, text, appName2);
+    if (this.showingBack && appName2 !== "待确认") this.flashBack(title, text, appName2, onOpen);
     if (this.decor) this.lock();
   }
   // ---------- 视图 ----------
@@ -13085,11 +13243,11 @@ function readZip2(buf) {
     }
   }
   if (eocd < 0) throw new Error("不是有效的 epub（zip）文件");
-  const count3 = dv.getUint16(eocd + 10, true);
+  const count4 = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const out = /* @__PURE__ */ new Map();
   const dec2 = new TextDecoder();
-  for (let i = 0; i < count3; i++) {
+  for (let i = 0; i < count4; i++) {
     if (dv.getUint32(p, true) !== 33639248) break;
     const method = dv.getUint16(p + 10, true);
     const compSize = dv.getUint32(p + 20, true);
@@ -19365,7 +19523,7 @@ function bankView(phone) {
       );
     };
     const section = (title, ...kids) => h("div", { class: "sp-set-section" }, h("div", { class: "sp-set-title" }, title), ...kids.filter(Boolean));
-    const count3 = (a, mine) => h("p", { class: "sp-set-note" }, `内置 ${a} 条${mine ? `，你加的 ${mine} 条` : ""}`);
+    const count4 = (a, mine) => h("p", { class: "sp-set-note" }, `内置 ${a} 条${mine ? `，你加的 ${mine} 条` : ""}`);
     const clear = (what, fn) => h("button", { class: "sp-mini-btn sp-danger", onclick: async () => await ask(`清空你加的${what}？内置的不受影响`) && (fn(), save2()) }, "清空我加的");
     const tierBox = (kind) => Object.keys(TIER_LABEL).map(
       (t) => h(
@@ -19387,7 +19545,7 @@ function bankView(phone) {
       section("大冒险", ...tierBox("dare")),
       section(
         "你说我猜的词",
-        count3(Object.values(WORDS).flat().length, b.words.length),
+        count4(Object.values(WORDS).flat().length, b.words.length),
         importBox("加进去", "一行一个词", (txt) => {
           const add = parseLines(txt, 12).filter((x) => !b.words.includes(x));
           b.words = [...b.words, ...add].slice(-1e3);
@@ -19397,7 +19555,7 @@ function bankView(phone) {
       ),
       section(
         "海龟汤",
-        count3(SOUPS.length, mySoups.length),
+        count4(SOUPS.length, mySoups.length),
         importBox("加进去", "每碗之间空一行：\n标题：可以不写\n汤面：……\n汤底：……\n关键点：……；……（可以不写）\n红汤：是（可以不写）", (txt) => {
           const add = parseSoups(txt);
           b.soups = [...b.soups, ...add].slice(-300);
@@ -20671,18 +20829,18 @@ function redPacketComposeView(where) {
     let mode = "lucky";
     let forId = null;
     const amount = h("input", { class: "sp-rp-input", inputmode: "decimal", placeholder: "0.00", "aria-label": "金额" });
-    const count3 = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
+    const count4 = h("input", { class: "sp-rp-input", inputmode: "numeric", placeholder: "填写个数", value: g ? String(Math.max(1, g.members.length)) : "1", "aria-label": "红包个数" });
     const noteInput = h("input", { class: "sp-rp-note", placeholder: "恭喜发财，大吉大利", maxlength: 30 });
     const total = h("div", { class: "sp-rp-total" });
     const modeLabel = h("span", { class: "sp-rp-label" });
     const modeBtn = h("button", { class: "sp-link sp-rp-mode" });
     const forBtn = h("button", { class: "sp-link sp-rp-mode sp-rp-for" });
-    const countRow = h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count3, h("span", { class: "sp-rp-unit" }, "个"));
+    const countRow = h("label", { class: "sp-rp-row" }, h("span", { class: "sp-rp-label" }, "红包个数"), count4, h("span", { class: "sp-rp-unit" }, "个"));
     const opId = newId("op");
     const cur2 = w?.currency ?? "¥";
     const calc = () => {
       const a = Number(amount.value) || 0;
-      const n = isGroup && mode !== "exclusive" ? Math.max(1, Math.floor(Number(count3.value) || 1)) : 1;
+      const n = isGroup && mode !== "exclusive" ? Math.max(1, Math.floor(Number(count4.value) || 1)) : 1;
       const sum = isGroup && mode === "normal" ? a * n : a;
       total.textContent = `${cur2}${sum.toFixed(2)}`;
       modeLabel.textContent = isGroup ? mode === "lucky" ? "总金额" : mode === "exclusive" ? "金额" : "单个金额" : "金额";
@@ -20705,7 +20863,7 @@ function redPacketComposeView(where) {
       calc();
     });
     amount.addEventListener("input", calc);
-    count3.addEventListener("input", calc);
+    count4.addEventListener("input", calc);
     calc();
     const submit = h("button", { class: "sp-btn-primary sp-btn-packet" }, "塞钱进红包");
     submit.addEventListener("click", async () => {
@@ -24528,9 +24686,9 @@ function generateView(phone) {
   const back = phone.backFn(pane);
   const app = phone.app;
   const hint = h("textarea", { class: "sp-field", rows: 3, placeholder: "想要什么样的人？例如：同社团的学妹，活泼，有点粘人；或者：楼下便利店的夜班店员" });
-  let count3 = 1;
+  let count4 = 1;
   const seg = h("div", { class: "sp-seg" });
-  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map((n) => h("button", { class: `sp-seg-btn${count3 === n ? " sp-on" : ""}`, onclick: () => (count3 = n, renderSeg()) }, `${n} 人`)));
+  const renderSeg = () => seg.replaceChildren(...[1, 3, 5].map((n) => h("button", { class: `sp-seg-btn${count4 === n ? " sp-on" : ""}`, onclick: () => (count4 = n, renderSeg()) }, `${n} 人`)));
   renderSeg();
   const results = h("div");
   let drafts = [];
@@ -24539,7 +24697,7 @@ function generateView(phone) {
   gen.addEventListener("click", async () => {
     gen.disabled = true;
     gen.textContent = "生成中…";
-    const r = await app.generatePeople(hint.value, count3);
+    const r = await app.generatePeople(hint.value, count4);
     gen.disabled = false;
     gen.textContent = "重新生成";
     if (typeof r === "string") return phone.toast(r);
@@ -28368,8 +28526,8 @@ ${lore}`);
     if (r.ok && !r.duplicate && target !== "user") this.scheduleReply(where.group ? { groupId: where.group } : { personId: where.dm });
     return r;
   }
-  async sendRedPacket(where, amount, count3, mode, note, opId, forId) {
-    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count3, mode, note, forId));
+  async sendRedPacket(where, amount, count4, mode, note, opId, forId) {
+    const r = await this.op((d, c) => userSendRedPacket(d, c, opId, where, amount, count4, mode, note, forId));
     if (r.ok && !r.duplicate) {
       const p = where.group && this.state ? [...redPacketStates(this.state, chatView()).values()].find((x) => x.eventId === r.eventId) : void 0;
       if (p) this.scheduleGrabs(p.id);
@@ -28603,9 +28761,9 @@ ${personaText()}`.replaceAll("{{user}}", user) : ""
     return { list: list2, books: new Set(entries.map((e) => e.book)).size };
   }
   /** 按提示生成符合世界观的新人物（不写成与 {{user}} 已有的关系） */
-  async generatePeople(hint, count3 = 1) {
+  async generatePeople(hint, count4 = 1) {
     const { user } = names();
-    const n = Math.max(1, Math.min(5, count3));
+    const n = Math.max(1, Math.min(5, count4));
     const system = `你在为角色扮演生成${n}个新的配角（NPC），会出现在{{user}}的手机通讯录里。
 要求：符合下面的世界观和时代背景；名字自然、不与已有人物重名（已有：${this.knownNames()}）；不要编造与{{user}}的共同经历或确定关系。新人物的性格和说话方式要和已有人物明显不同，也不要套“温柔 / 高冷 / 毒舌 / 霸道”这类模板；写得像真人，不用网文腔，不写占有欲、控制欲强的设定（除非玩家要求）。
 只输出 JSON 数组：[{"name":"姓名","summary":"身份与性格（不超过60字）","speechStyle":"说话习惯（不超过30字）","signature":"个性签名（不超过20字，像真人随手填的，可以空）"}]`.replaceAll("{{user}}", user);
@@ -29209,6 +29367,11 @@ function init() {
   };
   loadCatalog();
   const offCatalog = onMusic(loadCatalog);
+  phone.musicCtl = {
+    toggle: () => player.toggle(),
+    next: () => void player.next(),
+    can: () => ({ canToggle: player.current?.kind === "file", canNext: player.queue.length > 1 })
+  };
   const offCover = onMusic(() => phone.setCoverMusic(player.current ? { title: player.current.title, artist: player.current.artist, playing: player.playing } : null));
   phone.coverClock = () => {
     const s = app.state;
