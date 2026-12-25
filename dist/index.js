@@ -7023,6 +7023,55 @@ var Player = class {
     const i = this.queue.indexOf(this.current.id);
     await this.play(this.queue[(i - 1 + this.queue.length) % this.queue.length]);
   }
+  // ---------- 特效用的频谱（4b.2） ----------
+  fxCtx = null;
+  fxAn = null;
+  fxBuf = null;
+  fxTrying = false;
+  /**
+   * 接上频谱分析（只给导入的文件用，链接的歌读不到声音）。
+   * 一旦接上，声音会经过 AudioContext 再出来；所以先确认 AudioContext 真的在运行（浏览器允许出声）才接，
+   * 不然宁可不接、用循环动画，免得歌变成没声音。接过一次就一直用这一条。
+   */
+  async enableFx() {
+    if (this.fxAn) {
+      if (this.fxCtx && this.fxCtx.state !== "running") void this.fxCtx.resume().catch(() => {
+      });
+      return true;
+    }
+    if (this.fxTrying) return false;
+    const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+    if (!AC) return false;
+    this.fxTrying = true;
+    try {
+      const ctx2 = this.fxCtx ?? new AC();
+      this.fxCtx = ctx2;
+      if (ctx2.state !== "running") await Promise.race([ctx2.resume().catch(() => {
+      }), new Promise((r) => setTimeout(r, 400))]);
+      if (ctx2.state !== "running") return false;
+      const src = ctx2.createMediaElementSource(this.audio);
+      const an = ctx2.createAnalyser();
+      an.fftSize = 512;
+      an.smoothingTimeConstant = 0.7;
+      src.connect(an);
+      an.connect(ctx2.destination);
+      this.fxAn = an;
+      this.fxBuf = new Uint8Array(new ArrayBuffer(an.frequencyBinCount));
+      this.audio.addEventListener("play", () => void (ctx2.state !== "running" && ctx2.resume().catch(() => {
+      })));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.fxTrying = false;
+    }
+  }
+  /** 现在的频谱（0~255）；没接上、不是文件、暂停了都是 null */
+  spectrum() {
+    if (!this.fxAn || !this.fxBuf || this.current?.kind !== "file" || this.audio.paused) return null;
+    this.fxAn.getByteFrequencyData(this.fxBuf);
+    return this.fxBuf;
+  }
   stop() {
     this.audio.pause();
     this.current = null;
@@ -10860,6 +10909,92 @@ function islandFace(i) {
 }
 var MODE_WORD = { call: "在通话", busy: "在更新手机", music: "在放歌" };
 
+// src/core/music-fx.ts
+function fxMode(o) {
+  return o.lessMotion || o.systemReduce ? "still" : "full";
+}
+var clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : Number.isFinite(v) ? v : 0;
+function bandLevels(freq, bars) {
+  const n = Math.max(1, Math.floor(bars));
+  const len = Math.floor((freq?.length ?? 0) * 0.7);
+  if (len < n) return Array.from({ length: n }, () => 0);
+  const out = [];
+  for (let b = 0; b < n; b++) {
+    const lo = Math.max(0, Math.floor(Math.pow(len, b / n)) - 1);
+    const hi = Math.max(lo + 1, Math.min(len, Math.floor(Math.pow(len, (b + 1) / n))));
+    let s = 0;
+    for (let i = lo; i < hi; i++) s += freq[i] ?? 0;
+    const avg = s / (hi - lo) / 255;
+    out.push(clamp01(avg * (1 + b / n * 0.6)));
+  }
+  return out;
+}
+function smooth(prev, next, up = 0.6, down = 0.15) {
+  return next.map((v, i) => {
+    const p = prev[i] ?? 0;
+    return clamp01(p + (v - p) * (v > p ? up : down));
+  });
+}
+function pulseOf(levels) {
+  if (!levels.length) return 0;
+  const k = Math.max(1, Math.ceil(levels.length / 4));
+  let s = 0;
+  for (let i = 0; i < k; i++) s += levels[i] ?? 0;
+  return clamp01(s / k);
+}
+function kickOf(bass, avg) {
+  const a = Number.isFinite(avg) ? avg : bass;
+  return { kick: clamp01((bass - a) * 4), avg: a + (bass - a) * 0.06 };
+}
+function coverScale(pulse, mode) {
+  if (mode === "still") return 1;
+  return 1 + clamp01(pulse) * 0.04;
+}
+function seedOf2(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) h2 = Math.imul(h2 ^ s.charCodeAt(i), 16777619);
+  return (h2 >>> 0) % 10007 / 10007;
+}
+function tempoOf(bpm) {
+  let b = Number(bpm);
+  if (!Number.isFinite(b) || b <= 0) return 100;
+  while (b < 60) b *= 2;
+  while (b > 160) b /= 2;
+  return b;
+}
+function loopLevels(sec, bpm, bars, seed = "") {
+  const beat = 60 / tempoOf(bpm);
+  const base2 = seedOf2(seed);
+  const phase = sec % beat / beat;
+  const kick = Math.pow(1 - phase, 2.2);
+  const n = Math.max(1, Math.floor(bars));
+  return Array.from({ length: n }, (_, i) => {
+    const r = seedOf2(`${seed}#${i}`);
+    const wob = 0.5 + 0.5 * Math.sin(sec * (2.1 + r * 3.3) + (base2 + r) * Math.PI * 2);
+    const lowBias = 1 - i / n * 0.35;
+    return clamp01((0.18 + 0.5 * kick * lowBias + 0.32 * wob) * (0.75 + 0.25 * r));
+  });
+}
+function lineProgress(lines, idx, sec) {
+  const cur2 = lines[idx];
+  if (!cur2 || cur2.t < 0) return 0;
+  const next = lines[idx + 1];
+  const end = next && next.t > cur2.t ? next.t : cur2.t + 4;
+  return clamp01((sec - cur2.t) / (end - cur2.t));
+}
+function noteGap(count3, seed = "") {
+  return Math.round(8e3 + seedOf2(`${seed}~${count3}`) * 6e3);
+}
+function noteLook(count3, seed = "") {
+  const glyphs = ["♪", "♫", "♩", "♬"];
+  const r = seedOf2(`${seed}@${count3}`);
+  const r2 = seedOf2(`${seed}%${count3}`);
+  return { glyph: glyphs[Math.floor(r * glyphs.length)], at: 0.15 + r2 * 0.7, drift: r < 0.5 ? -1 : 1, size: 14 + Math.round(r2 * 8) };
+}
+function noteDue(o) {
+  return o.playing && o.mode === "full" && o.shown && o.now - o.last >= o.gap;
+}
+
 // src/core/launcher-spot.ts
 var GAP = 6;
 function hit(a, b, gap = GAP) {
@@ -12116,6 +12251,9 @@ var Phone = class {
     this.root.classList.toggle("sp-airplane", !!this.settings.airplane);
     this.root.classList.toggle("sp-dnd", !!this.settings.dnd);
     this.root.classList.toggle("sp-silent", !!this.settings.silent);
+    this.root.classList.toggle("sp-less-motion", this.settings.lessMotion === true);
+    this.launcher?.classList.toggle("sp-less-motion", this.settings.lessMotion === true);
+    this.scheduleNote();
     this.applyBrightness();
     this.root.dataset.family = t.family ?? "porcelain";
     this.launcher.dataset.family = t.family ?? "porcelain";
@@ -12624,7 +12762,47 @@ var Phone = class {
   setCoverMusic(m) {
     const same2 = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
     this.coverMusic = m ?? null;
-    if (!same2) this.refreshLauncher(), this.refreshIsland();
+    if (!same2) this.refreshLauncher(), this.refreshIsland(), this.scheduleNote();
+  }
+  // ---------- 放歌时飘音符（4b.2） ----------
+  noteTimer;
+  noteCount = 0;
+  noteLast = 0;
+  /** 特效全开还是静止（设置里的减少动效、系统的减少动态效果） */
+  fxMode() {
+    return fxMode({ lessMotion: this.settings.lessMotion === true, systemReduce: !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches });
+  }
+  /** 在放歌就排下一个音符；不放了就停 */
+  scheduleNote() {
+    const playing = !!this.coverMusic?.playing;
+    if (!playing || this.fxMode() === "still") {
+      clearTimeout(this.noteTimer);
+      this.noteTimer = void 0;
+      return;
+    }
+    if (this.noteTimer) return;
+    const seed = this.coverMusic?.title ?? "";
+    const gap = noteGap(this.noteCount, seed);
+    const wait = this.noteLast ? gap : 2e3;
+    this.noteTimer = setTimeout(() => {
+      this.noteTimer = void 0;
+      this.floatNote(this.noteLast ? gap : 0);
+      this.scheduleNote();
+    }, wait);
+  }
+  /** 飘一个音符：手机开着、或者是摆件，从手机右边飘；收起成小折叠屏时从小折叠屏上面飘 */
+  floatNote(gap) {
+    const host2 = this.visible || this.decor ? this.root : this.launcher.classList.contains("sp-hidden") ? null : this.launcher;
+    const now2 = Date.now();
+    if (!noteDue({ playing: !!this.coverMusic?.playing, mode: this.fxMode(), shown: !!host2 && !document.hidden, last: this.noteLast, now: now2, gap })) return;
+    this.noteLast = now2;
+    const look = noteLook(this.noteCount++, this.coverMusic?.title ?? "");
+    const n = h("span", { class: "sp-fx-note", "aria-hidden": "true", style: { top: `${Math.round(look.at * 100)}%`, fontSize: `${look.size}px`, "--sp-drift": String(look.drift) } }, look.glyph);
+    if (host2 === this.launcher) n.classList.add("sp-fx-note-out");
+    host2.append(n);
+    const done = () => n.remove();
+    n.addEventListener("animationend", done, { once: true });
+    setTimeout(done, 4e3);
   }
   /** 收起时的横幅正在显示（别的横幅别盖掉它） */
   get outerBannerOn() {
@@ -12821,6 +12999,7 @@ var Phone = class {
     this.toastEl.classList.remove("sp-show");
   }
   destroy() {
+    clearTimeout(this.noteTimer);
     for (const c of this.cleanups) c();
     this.root.remove();
     this.closeQuick();
@@ -15429,6 +15608,7 @@ function buildSettings(phone, scope, page) {
             ...s.idle === "decor" ? [row("摆件显示背面", toggle(() => s.decorBack, (v) => s.decorBack = v), "收起时露出手机背面和公仔壳，点一下翻过来打开")] : [],
             ...s.idle === "decor" ? [row("摆件大小", slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), (v) => s.decorScale = v / 100, "%"), "收起时也可以拖摆件右下角的小角")] : [],
             row("缩放", slider(35, 120, 1, () => Math.round(phone.scale() * 100), (v) => s.scale = v / 100, "%"), "也可以拖手机右下角的小角来调"),
+            row("减少动效", toggle(() => s.lessMotion === true, (v) => (s.lessMotion = v, phone.applyTheme(), phone.app.emit())), "放歌时的律动条、封面轻跳、飘出来的音符都停下，歌词只换高亮。系统开了“减少动态效果”时会自动这样"),
             h("button", { class: "sp-cell", onclick: () => phone.resetPosition() }, icon("reset", 18), " 复位位置和大小")
           )
         );
@@ -18022,6 +18202,10 @@ function musicApp(phone) {
     ...side ? { showDetail: (f) => side.open(f) } : {}
   };
 }
+var BARS = 16;
+function musicFxMode(phone) {
+  return fxMode({ lessMotion: phone.settings.lessMotion === true, systemReduce: !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches });
+}
 function playerView(phone) {
   const app = phone.app;
   const body = h("div", { class: "sp-app-body sp-mu-player" });
@@ -18039,6 +18223,50 @@ function playerView(phone) {
   const ctrls = h("div", { class: "sp-mu-ctrls" });
   const lyr = h("div", { class: "sp-mu-lyrics" });
   const acts = h("div", { class: "sp-mu-acts" });
+  const bars = Array.from({ length: BARS }, () => h("i"));
+  const viz = h("div", { class: "sp-mu-viz", "aria-hidden": "true" }, ...bars);
+  let levels = new Array(BARS).fill(0);
+  let raf = 0;
+  let alive = true;
+  let bassAvg = NaN;
+  let lyrKey = "";
+  let lyrLines = [];
+  const linesOf2 = (t) => lyrKey === `${t.id}
+${t.lyrics}` ? lyrLines : (lyrKey = `${t.id}
+${t.lyrics}`, lyrLines = parseLyrics(t.lyrics).lines);
+  const frame = () => {
+    raf = 0;
+    if (!alive || !el2.isConnected) return;
+    const t = player.current;
+    const mode = musicFxMode(phone);
+    const moving = !!t && player.playing && mode === "full" && phone.visible;
+    viz.dataset.state = !t ? "off" : moving ? "live" : "rest";
+    if (!t || !moving) {
+      levels = levels.map(() => 0);
+      bassAvg = NaN;
+      bars.forEach((b) => b.style.transform = "");
+      head2.style.removeProperty("--sp-mu-pulse");
+      return;
+    }
+    const spec = t.kind === "file" ? player.spectrum() : null;
+    viz.dataset.src = spec ? "real" : "loop";
+    const next = spec ? bandLevels(spec, BARS) : loopLevels(performance.now() / 1e3, t.feel?.bpm, BARS, t.id);
+    levels = smooth(levels, next);
+    bars.forEach((b, i) => b.style.transform = `scaleY(${(0.08 + levels[i] * 0.92).toFixed(3)})`);
+    const k = kickOf(pulseOf(next), bassAvg);
+    bassAvg = k.avg;
+    head2.style.setProperty("--sp-mu-pulse", coverScale(spec ? k.kick : pulseOf(levels) * 0.6, mode).toFixed(4));
+    if (lyr.dataset.synced === "true" && t.kind === "file") {
+      const on = lyr.querySelector(".sp-mu-line.sp-on");
+      if (on) on.style.setProperty("--sp-lp", `${Math.round(lineProgress(linesOf2(t), Number(on.dataset.i), player.audio.currentTime) * 100)}%`);
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  const kick = () => {
+    const t = player.current;
+    if (t?.kind === "file" && player.playing && musicFxMode(phone) === "full") void player.enableFx();
+    if (!raf && alive) raf = requestAnimationFrame(frame);
+  };
   let dragging = false;
   seek.addEventListener("input", () => dragging = true);
   seek.addEventListener("change", () => {
@@ -18047,7 +18275,7 @@ function playerView(phone) {
     if (Number.isFinite(d)) player.audio.currentTime = Number(seek.value) / 1e3 * d;
   });
   editBtn.onclick = () => player.current && phone.openDetail(phone.activePane, editView(player.current.id));
-  body.append(head2, embed, h("div", { class: "sp-mu-progress" }, seek, h("div", { class: "sp-mu-times" }, tNow, tAll)), ctrls, acts, lyr);
+  body.append(head2, viz, embed, h("div", { class: "sp-mu-progress" }, seek, h("div", { class: "sp-mu-times" }, tNow, tAll)), ctrls, acts, lyr);
   const drawLyrics = (t) => {
     const parsed = parseLyrics(t.lyrics);
     lyr.dataset.synced = String(parsed.synced);
@@ -18167,8 +18395,17 @@ function playerView(phone) {
     }
   };
   draw();
-  const off = onMusic(draw);
-  return { el: el2, update: draw, destroy: off };
+  kick();
+  const off = onMusic(() => (draw(), kick()));
+  return {
+    el: el2,
+    update: () => (draw(), kick()),
+    destroy: () => {
+      alive = false;
+      if (raf) cancelAnimationFrame(raf);
+      off();
+    }
+  };
 }
 function editView(id) {
   return (phone) => {
@@ -19424,8 +19661,8 @@ function convView(ref) {
     let rendered = /* @__PURE__ */ new Map();
     let atBottom = true;
     let composing = false;
-    const scrollBottom = (smooth = false) => {
-      list2.scrollTo({ top: list2.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    const scrollBottom = (smooth2 = false) => {
+      list2.scrollTo({ top: list2.scrollHeight, behavior: smooth2 ? "smooth" : "auto" });
       newPill.classList.add("sp-hidden");
     };
     list2.addEventListener("scroll", () => {

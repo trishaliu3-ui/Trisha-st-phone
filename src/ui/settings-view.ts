@@ -1051,6 +1051,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         ...(s.idle === 'decor' ? [row('摆件显示背面', toggle(() => s.decorBack, v => (s.decorBack = v)), '收起时露出手机背面和公仔壳，点一下翻过来打开')] : []),
         ...(s.idle === 'decor' ? [row('摆件大小', slider(18, 80, 1, () => Math.round((s.decorScale || 0.32) * 100), v => (s.decorScale = v / 100), '%'), '收起时也可以拖摆件右下角的小角')] : []),
         row('缩放', slider(35, 120, 1, () => Math.round(phone.scale() * 100), v => (s.scale = v / 100), '%'), '也可以拖手机右下角的小角来调'),
+        row('减少动效', toggle(() => s.lessMotion === true, v => ((s.lessMotion = v), phone.applyTheme(), phone.app.emit())), '放歌时的律动条、封面轻跳、飘出来的音符都停下，歌词只换高亮。系统开了“减少动态效果”时会自动这样'),
         h('button', { class: 'sp-cell', onclick: () => phone.resetPosition() }, icon('reset', 18), ' 复位位置和大小'),
       ),
         );

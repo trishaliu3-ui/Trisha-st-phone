@@ -54,6 +54,16 @@ export function pulseOf(levels: number[]): number {
   return clamp01(s / k);
 }
 
+/**
+ * 鼓点：这一刻的低音比最近的平均高出多少（0~1）。
+ * 只看绝对响度的话，低音一直很满的歌封面会一直鼓着不动；比平均高出来才算“跳一下”。
+ * 返回新的平均值（慢慢跟上），界面下一帧再传回来。
+ */
+export function kickOf(bass: number, avg: number): { kick: number; avg: number } {
+  const a = Number.isFinite(avg) ? avg : bass;
+  return { kick: clamp01((bass - a) * 4), avg: a + (bass - a) * 0.06 };
+}
+
 /** 封面放大多少：最多 4%，太大会晃眼 */
 export function coverScale(pulse: number, mode: FxMode): number {
   if (mode === 'still') return 1;

@@ -283,6 +283,56 @@ class Player {
     await this.play(this.queue[(i - 1 + this.queue.length) % this.queue.length]!);
   }
 
+  // ---------- 特效用的频谱（4b.2） ----------
+  private fxCtx: AudioContext | null = null;
+  private fxAn: AnalyserNode | null = null;
+  private fxBuf: Uint8Array<ArrayBuffer> | null = null;
+  private fxTrying = false;
+
+  /**
+   * 接上频谱分析（只给导入的文件用，链接的歌读不到声音）。
+   * 一旦接上，声音会经过 AudioContext 再出来；所以先确认 AudioContext 真的在运行（浏览器允许出声）才接，
+   * 不然宁可不接、用循环动画，免得歌变成没声音。接过一次就一直用这一条。
+   */
+  async enableFx(): Promise<boolean> {
+    if (this.fxAn) {
+      if (this.fxCtx && this.fxCtx.state !== 'running') void this.fxCtx.resume().catch(() => {});
+      return true;
+    }
+    if (this.fxTrying) return false;
+    const AC = (globalThis as any).AudioContext ?? (globalThis as any).webkitAudioContext;
+    if (!AC) return false;
+    this.fxTrying = true;
+    try {
+      const ctx: AudioContext = this.fxCtx ?? new AC();
+      this.fxCtx = ctx;
+      if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 400))]);
+      if (ctx.state !== 'running') return false;
+      const src = ctx.createMediaElementSource(this.audio);
+      const an = ctx.createAnalyser();
+      an.fftSize = 512;
+      an.smoothingTimeConstant = 0.7;
+      src.connect(an);
+      an.connect(ctx.destination);
+      this.fxAn = an;
+      this.fxBuf = new Uint8Array(new ArrayBuffer(an.frequencyBinCount));
+      // 手机上来电、切后台时 AudioContext 可能被暂停：再放的时候叫醒
+      this.audio.addEventListener('play', () => void (ctx.state !== 'running' && ctx.resume().catch(() => {})));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.fxTrying = false;
+    }
+  }
+
+  /** 现在的频谱（0~255）；没接上、不是文件、暂停了都是 null */
+  spectrum(): Uint8Array | null {
+    if (!this.fxAn || !this.fxBuf || this.current?.kind !== 'file' || this.audio.paused) return null;
+    this.fxAn.getByteFrequencyData(this.fxBuf);
+    return this.fxBuf;
+  }
+
   stop(): void {
     this.audio.pause();
     this.current = null;

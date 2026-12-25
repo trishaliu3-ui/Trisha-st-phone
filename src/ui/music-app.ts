@@ -2,6 +2,7 @@ import { ask } from './confirm.ts';
 import { appTitle } from './apps.ts';
 /** 音乐 App：本地音频 + 平台链接，同步歌词，分享歌和歌词给 TA，一起听 */
 import { describeFeel, lineAt, parseLyrics, songShareDesc } from '../core/music.ts';
+import { bandLevels, coverScale, fxMode, kickOf, lineProgress, loopLevels, pulseOf, smooth, type FxMode } from '../core/music-fx.ts';
 import { displayName } from '../core/views.ts';
 import { imageUrl } from './assets.ts';
 import { avatarColor, h, icon } from './dom.ts';
@@ -148,6 +149,13 @@ export function musicApp(phone: Phone): View {
 
 // ---------- 播放页 ----------
 
+const BARS = 16;
+
+/** 特效全开还是静止：设置里的“减少动效”或者系统的减少动态效果 */
+export function musicFxMode(phone: Phone): FxMode {
+  return fxMode({ lessMotion: phone.settings.lessMotion === true, systemReduce: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches });
+}
+
 function playerView(phone: Phone): View {
   const app = phone.app;
   const body = h('div', { class: 'sp-app-body sp-mu-player' });
@@ -165,6 +173,50 @@ function playerView(phone: Phone): View {
   const ctrls = h('div', { class: 'sp-mu-ctrls' });
   const lyr = h('div', { class: 'sp-mu-lyrics' });
   const acts = h('div', { class: 'sp-mu-acts' });
+  // 律动条：导入的文件跟着真实频谱跳，链接的歌按节奏循环
+  const bars = Array.from({ length: BARS }, () => h('i'));
+  const viz = h('div', { class: 'sp-mu-viz', 'aria-hidden': 'true' }, ...bars);
+  let levels: number[] = new Array(BARS).fill(0);
+  let raf = 0;
+  let alive = true;
+  let bassAvg = NaN;
+  let lyrKey = '';
+  let lyrLines: { t: number }[] = [];
+  const linesOf = (t: Track) => (lyrKey === `${t.id}\n${t.lyrics}` ? lyrLines : ((lyrKey = `${t.id}\n${t.lyrics}`), (lyrLines = parseLyrics(t.lyrics).lines)));
+  const frame = () => {
+    raf = 0;
+    if (!alive || !el.isConnected) return;
+    const t = player.current;
+    const mode = musicFxMode(phone);
+    const moving = !!t && player.playing && mode === 'full' && phone.visible;
+    viz.dataset.state = !t ? 'off' : moving ? 'live' : 'rest';
+    if (!t || !moving) {
+      levels = levels.map(() => 0);
+      bassAvg = NaN;
+      bars.forEach(b => (b.style.transform = ''));
+      head.style.removeProperty('--sp-mu-pulse');
+      return;
+    }
+    const spec = t.kind === 'file' ? player.spectrum() : null;
+    viz.dataset.src = spec ? 'real' : 'loop';
+    const next = spec ? bandLevels(spec, BARS) : loopLevels(performance.now() / 1000, t.feel?.bpm, BARS, t.id);
+    levels = smooth(levels, next);
+    bars.forEach((b, i) => (b.style.transform = `scaleY(${(0.08 + levels[i]! * 0.92).toFixed(3)})`));
+    const k = kickOf(pulseOf(next), bassAvg);
+    bassAvg = k.avg;
+    head.style.setProperty('--sp-mu-pulse', coverScale(spec ? k.kick : pulseOf(levels) * 0.6, mode).toFixed(4));
+    // 歌词这一句唱到哪：亮起的部分从左往右走
+    if (lyr.dataset.synced === 'true' && t.kind === 'file') {
+      const on = lyr.querySelector<HTMLElement>('.sp-mu-line.sp-on');
+      if (on) on.style.setProperty('--sp-lp', `${Math.round(lineProgress(linesOf(t), Number(on.dataset.i), player.audio.currentTime) * 100)}%`);
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  const kick = () => {
+    const t = player.current;
+    if (t?.kind === 'file' && player.playing && musicFxMode(phone) === 'full') void player.enableFx();
+    if (!raf && alive) raf = requestAnimationFrame(frame);
+  };
   let dragging = false;
   seek.addEventListener('input', () => (dragging = true));
   seek.addEventListener('change', () => {
@@ -173,7 +225,7 @@ function playerView(phone: Phone): View {
     if (Number.isFinite(d)) player.audio.currentTime = (Number(seek.value) / 1000) * d;
   });
   editBtn.onclick = () => player.current && phone.openDetail(phone.activePane, editView(player.current.id));
-  body.append(head, embed, h('div', { class: 'sp-mu-progress' }, seek, h('div', { class: 'sp-mu-times' }, tNow, tAll)), ctrls, acts, lyr);
+  body.append(head, viz, embed, h('div', { class: 'sp-mu-progress' }, seek, h('div', { class: 'sp-mu-times' }, tNow, tAll)), ctrls, acts, lyr);
 
   const drawLyrics = (t: Track) => {
     const parsed = parseLyrics(t.lyrics);
@@ -300,8 +352,17 @@ function playerView(phone: Phone): View {
     }
   };
   draw();
-  const off = onMusic(draw);
-  return { el, update: draw, destroy: off };
+  kick();
+  const off = onMusic(() => (draw(), kick()));
+  return {
+    el,
+    update: () => (draw(), kick()),
+    destroy: () => {
+      alive = false;
+      if (raf) cancelAnimationFrame(raf);
+      off();
+    },
+  };
 }
 
 // ---------- 编辑歌曲 ----------

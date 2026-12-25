@@ -7,6 +7,7 @@ import { unreadableCount, type FormSample } from '../core/form-guard.ts';
 import type { PendingSpot, Ringing } from '../core/collapsed.ts';
 import { coverFace, coverSize, coverTitle, type CoverInput } from '../core/cover.ts';
 import { islandFace, type IslandFace, type IslandInput } from '../core/island.ts';
+import { fxMode, noteDue, noteGap, noteLook } from '../core/music-fx.ts';
 import { launcherSpot, looksLikeFloatingButton, type Box as SpotBox } from '../core/launcher-spot.ts';
 import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
@@ -1326,6 +1327,9 @@ export class Phone {
     this.root.classList.toggle('sp-airplane', !!this.settings.airplane);
     this.root.classList.toggle('sp-dnd', !!this.settings.dnd);
     this.root.classList.toggle('sp-silent', !!this.settings.silent);
+    this.root.classList.toggle('sp-less-motion', this.settings.lessMotion === true);
+    this.launcher?.classList.toggle('sp-less-motion', this.settings.lessMotion === true);
+    this.scheduleNote();
     this.applyBrightness();
     this.root.dataset.family = t.family ?? 'porcelain';
     this.launcher.dataset.family = t.family ?? 'porcelain';
@@ -1879,7 +1883,52 @@ export class Phone {
   setCoverMusic(m: CoverInput['music']): void {
     const same = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
     this.coverMusic = m ?? null;
-    if (!same) (this.refreshLauncher(), this.refreshIsland());
+    if (!same) (this.refreshLauncher(), this.refreshIsland(), this.scheduleNote());
+  }
+
+  // ---------- 放歌时飘音符（4b.2） ----------
+  private noteTimer: ReturnType<typeof setTimeout> | undefined;
+  private noteCount = 0;
+  private noteLast = 0;
+
+  /** 特效全开还是静止（设置里的减少动效、系统的减少动态效果） */
+  fxMode(): 'full' | 'still' {
+    return fxMode({ lessMotion: this.settings.lessMotion === true, systemReduce: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches });
+  }
+
+  /** 在放歌就排下一个音符；不放了就停 */
+  private scheduleNote(): void {
+    const playing = !!this.coverMusic?.playing;
+    if (!playing || this.fxMode() === 'still') {
+      clearTimeout(this.noteTimer);
+      this.noteTimer = undefined;
+      return;
+    }
+    if (this.noteTimer) return;
+    const seed = this.coverMusic?.title ?? '';
+    const gap = noteGap(this.noteCount, seed);
+    // 第一次开始放歌：等 2 秒就飘一个，让人知道有这个效果
+    const wait = this.noteLast ? gap : 2000;
+    this.noteTimer = setTimeout(() => {
+      this.noteTimer = undefined;
+      this.floatNote(this.noteLast ? gap : 0);
+      this.scheduleNote();
+    }, wait);
+  }
+
+  /** 飘一个音符：手机开着、或者是摆件，从手机右边飘；收起成小折叠屏时从小折叠屏上面飘 */
+  private floatNote(gap: number): void {
+    const host = this.visible || this.decor ? this.root : this.launcher.classList.contains('sp-hidden') ? null : this.launcher;
+    const now = Date.now();
+    if (!noteDue({ playing: !!this.coverMusic?.playing, mode: this.fxMode(), shown: !!host && !document.hidden, last: this.noteLast, now, gap })) return;
+    this.noteLast = now;
+    const look = noteLook(this.noteCount++, this.coverMusic?.title ?? '');
+    const n = h('span', { class: 'sp-fx-note', 'aria-hidden': 'true', style: { top: `${Math.round(look.at * 100)}%`, fontSize: `${look.size}px`, '--sp-drift': String(look.drift) } as any }, look.glyph);
+    if (host === this.launcher) n.classList.add('sp-fx-note-out');
+    host!.append(n);
+    const done = () => n.remove();
+    n.addEventListener('animationend', done, { once: true });
+    setTimeout(done, 4000);
   }
 
   /** 收起时的横幅正在显示（别的横幅别盖掉它） */
@@ -2098,6 +2147,7 @@ export class Phone {
   }
 
   destroy(): void {
+    clearTimeout(this.noteTimer);
     for (const c of this.cleanups) c();
     this.root.remove();
     this.closeQuick();

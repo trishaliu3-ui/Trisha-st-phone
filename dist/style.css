@@ -13252,6 +13252,119 @@
 #stphone-root .sp-ex-sheet .sp-btn-primary:disabled {
   opacity: 0.5;
 }
+#stphone-root .sp-mu-viz {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 30px;
+  margin: -2px auto 2px;
+  width: min(240px, 80%);
+}
+#stphone-root .sp-mu-viz i {
+  flex: 1;
+  height: 100%;
+  border-radius: 3px 3px 1px 1px;
+  background:
+    linear-gradient(
+      to top,
+      var(--sp-accent, #6fd3ff),
+      color-mix(in srgb, var(--sp-accent, #6fd3ff) 45%, #fff));
+  transform: scaleY(0.08);
+  transform-origin: bottom;
+  opacity: 0.85;
+  will-change: transform;
+}
+#stphone-root .sp-mu-viz[data-state=rest] i {
+  transform: scaleY(0.08) !important;
+  opacity: 0.45;
+  transition: transform 0.4s ease-out;
+}
+#stphone-root .sp-mu-viz[data-state=off] {
+  visibility: hidden;
+}
+#stphone-root .sp-mu-head .sp-mu-cover {
+  transform: scale(var(--sp-mu-pulse, 1));
+  transition: transform 0.08s linear;
+  will-change: transform;
+}
+#stphone-root .sp-mu-lyrics[data-synced=true] .sp-mu-line.sp-on {
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-image:
+    linear-gradient(
+      to right,
+      var(--sp-accent, var(--sp-text)) var(--sp-lp, 0%),
+      var(--sp-text) var(--sp-lp, 0%));
+}
+#stphone-root .sp-mu-lyrics[data-synced=true] .sp-mu-line.sp-on.sp-picked {
+  color: var(--sp-text);
+  background-image: none;
+}
+#stphone-root .sp-fx-note,
+#stphone-launcher .sp-fx-note {
+  position: absolute;
+  right: -16px;
+  z-index: 5;
+  pointer-events: none;
+  color: var(--sp-accent, #6fd3ff);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  line-height: 1;
+  animation: sp-fx-note 2.8s ease-out forwards;
+}
+#stphone-root.sp-mobile .sp-fx-note {
+  right: 10px;
+}
+#stphone-launcher .sp-fx-note.sp-fx-note-out {
+  top: -6px !important;
+  right: 30%;
+  font-size: 13px !important;
+}
+@keyframes sp-fx-note {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.6);
+  }
+  15% {
+    opacity: 0.95;
+    transform: translate(calc(var(--sp-drift, 1) * 4px), -8px) rotate(calc(var(--sp-drift, 1) * 6deg)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--sp-drift, 1) * 14px), -46px) rotate(calc(var(--sp-drift, 1) * 18deg)) scale(0.9);
+  }
+}
+#stphone-root.sp-less-motion .sp-mu-viz i {
+  transform: scaleY(0.08) !important;
+}
+#stphone-root.sp-less-motion .sp-mu-head .sp-mu-cover {
+  transform: none;
+}
+#stphone-root.sp-less-motion .sp-fx-note,
+#stphone-launcher.sp-less-motion .sp-fx-note {
+  display: none;
+}
+#stphone-root.sp-less-motion .sp-mu-line,
+#stphone-root.sp-less-motion .sp-dyn-wave b {
+  transition: none;
+  animation: none !important;
+}
+#stphone-launcher.sp-less-motion .sp-fold-wave i {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #stphone-root .sp-mu-viz i {
+    transform: scaleY(0.08) !important;
+  }
+  #stphone-root .sp-mu-head .sp-mu-cover {
+    transform: none;
+  }
+  #stphone-root .sp-fx-note,
+  #stphone-launcher .sp-fx-note {
+    display: none;
+  }
+}
 
 /* src/ui/styles/24-notices-mobile.css */
 #stphone-root .sp-nc {

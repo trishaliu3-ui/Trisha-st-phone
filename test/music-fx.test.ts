@@ -1,7 +1,7 @@
 // 4b.2 音乐特效：律动条、封面轻跳、歌词逐行亮起、飘音符的纯计算
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bandLevels, coverScale, fxMode, lineProgress, loopLevels, noteDue, noteGap, noteLook, pulseOf, smooth, tempoOf } from '../src/core/music-fx.ts';
+import { bandLevels, coverScale, fxMode, kickOf, lineProgress, loopLevels, noteDue, noteGap, noteLook, pulseOf, smooth, tempoOf } from '../src/core/music-fx.ts';
 
 test('减少动效：设置或系统任一开了就静止', () => {
   assert.equal(fxMode({}), 'full');
@@ -78,4 +78,13 @@ test('飘音符：间隔 8~14 秒、只在放歌且特效开着且看得见时�
   assert.equal(noteDue({ ...base, playing: false }), false);
   assert.equal(noteDue({ ...base, mode: 'still' }), false);
   assert.equal(noteDue({ ...base, shown: false }), false);
+});
+
+test('鼓点：低音一直很满时封面不鼓着，比平均高出来才跳', () => {
+  let avg = NaN;
+  let k = 0;
+  for (let i = 0; i < 200; i++) ({ kick: k, avg } = kickOf(0.9, avg));
+  assert.ok(k < 0.01);
+  assert.ok(kickOf(1, 0.6).kick > 0.9);
+  assert.equal(kickOf(0.3, 0.6).kick, 0);
 });
