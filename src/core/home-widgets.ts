@@ -111,7 +111,7 @@ export function countdowns(a: Archive, chat: ChatView, today: number, max = 3): 
   const out: Countdown[] = [];
   for (const it of calendarItems(a, chat)) {
     if (it.kind !== 'anniversary') continue;
-    const c = countdownOf(it.id, it.title, 'anniversary', it.date, today);
+    const c = countdownOf(it.id, it.title, 'anniversary', it.start ?? it.date, today);
     if (c) out.push(c);
   }
   for (const p of Object.values(a.people)) {

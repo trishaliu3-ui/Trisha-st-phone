@@ -21,6 +21,8 @@ export interface CalItem {
   title: string;
   /** YYYY-MM-DD；每年重复的为 MM-DD */
   date: string;
+  /** 纪念日当初那天 YYYY-MM-DD（每年重复的 date 只留月日，年份记在这里，用来算第几天、几周年） */
+  start?: string;
   time?: string;
   /** 结束时间 HH:mm */
   end?: string;
@@ -141,6 +143,7 @@ export function calendarItems(a: Archive, chat: ChatView): CalItem[] {
       id,
       title: String(e.payload.title ?? ''),
       date: String(e.payload.date ?? ''),
+      ...(typeof e.payload.start === 'string' && DATE_FULL.test(e.payload.start) ? { start: e.payload.start } : {}),
       ...(e.payload.time ? { time: String(e.payload.time) } : {}),
       ...(e.payload.end ? { end: String(e.payload.end) } : {}),
       ...(e.payload.place ? { place: String(e.payload.place) } : {}),
@@ -230,6 +233,7 @@ function cleanItem(input: CalInput): Record<string, unknown> | string {
     item: input.item || newId('cal'),
     title,
     date: yearly && DATE_FULL.test(date) ? date.slice(5) : date,
+    ...(kind === 'anniversary' && yearly && DATE_FULL.test(date) ? { start: date } : {}),
     ...(time ? { time } : {}),
     ...(end ? { end } : {}),
     ...(input.place?.trim() ? { place: input.place.trim().slice(0, 40) } : {}),

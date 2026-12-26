@@ -317,7 +317,7 @@ function calEditView(itemId: string | null, date: number, preset: { kind?: CalKi
     const isSched = () => kind === 'class' || kind === 'shift';
     const people = new Set(it?.people ?? []);
     const dp = parts(date);
-    const fullDate = it ? (it.date.length === 5 ? `${dp.y}-${it.date}` : it.date) : dateStr(dp);
+    const fullDate = it ? (it.start ?? (it.date.length === 5 ? `${dp.y}-${it.date}` : it.date)) : dateStr(dp);
     const title = h('input', { class: 'sp-field sp-cal-title-in', placeholder: '标题，例如：和林澈去看比赛', value: it?.title ?? '' }) as HTMLInputElement;
     const dateIn = h('input', { class: 'sp-field', type: 'date', value: fullDate }) as HTMLInputElement;
     const allDay = !it?.time && !(preset.kind === 'class' || preset.kind === 'shift');

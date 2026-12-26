@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArchive, type ChatView } from '../src/core/archive.ts';
 import { DEFAULT_LIMITS, userAddContact, userCreatePerson, type ApplyContext } from '../src/core/apply.ts';
-import { userAddCalendar } from '../src/core/calendar.ts';
+import { calendarItems, userAddCalendar } from '../src/core/calendar.ts';
 import { toMinutes } from '../src/core/clock.ts';
 import { countdownBig, countdownOf, countdowns, countdownSay, countdownSub, nextYearly, recentChats } from '../src/core/home-widgets.ts';
 import type { ConvSummary } from '../src/core/views.ts';
@@ -63,6 +63,12 @@ test('倒数日：日历里的纪念日、通讯录里的人和我的生日；�
   assert.ok(userAddCalendar(a, ctx(), 'k2', { title: '看电影', date: '2026-12-27', kind: 'plan' }).ok);
   const list = countdowns(a, chat, day('2026-12-26'));
   assert.deepEqual(list.map(c => c.title), ['在一起', '林澈的生日', '我的生日']);
+  // 每年重复的纪念日 date 只留月日，当初那天记在 start 里，所以能算周年和第几天
+  const it = calendarItems(a, chat).find(x => x.title === '在一起')!;
+  assert.equal(it.date, '12-28');
+  assert.equal(it.start, '2025-12-28');
+  assert.equal(list[0]!.years, 1);
+  assert.equal(list[0]!.since, 364);
   assert.equal(list[1]!.inDays, 10);
   assert.equal(countdowns(a, chat, day('2026-12-26'), 1).length, 1);
   // 备注名优先

@@ -2358,6 +2358,7 @@ function calendarItems(a, chat) {
       id,
       title: String(e.payload.title ?? ""),
       date: String(e.payload.date ?? ""),
+      ...typeof e.payload.start === "string" && DATE_FULL.test(e.payload.start) ? { start: e.payload.start } : {},
       ...e.payload.time ? { time: String(e.payload.time) } : {},
       ...e.payload.end ? { end: String(e.payload.end) } : {},
       ...e.payload.place ? { place: String(e.payload.place) } : {},
@@ -2424,6 +2425,7 @@ function cleanItem(input) {
     item: input.item || newId("cal"),
     title,
     date: yearly && DATE_FULL.test(date) ? date.slice(5) : date,
+    ...kind === "anniversary" && yearly && DATE_FULL.test(date) ? { start: date } : {},
     ...time ? { time } : {},
     ...end ? { end } : {},
     ...input.place?.trim() ? { place: input.place.trim().slice(0, 40) } : {},
@@ -23895,7 +23897,7 @@ function countdowns(a, chat, today2, max = 3) {
   const out = [];
   for (const it of calendarItems(a, chat)) {
     if (it.kind !== "anniversary") continue;
-    const c = countdownOf(it.id, it.title, "anniversary", it.date, today2);
+    const c = countdownOf(it.id, it.title, "anniversary", it.start ?? it.date, today2);
     if (c) out.push(c);
   }
   for (const p of Object.values(a.people)) {
@@ -26067,7 +26069,7 @@ function calEditView(itemId, date, preset = {}) {
     const isSched = () => kind === "class" || kind === "shift";
     const people = new Set(it?.people ?? []);
     const dp = parts(date);
-    const fullDate = it ? it.date.length === 5 ? `${dp.y}-${it.date}` : it.date : dateStr(dp);
+    const fullDate = it ? it.start ?? (it.date.length === 5 ? `${dp.y}-${it.date}` : it.date) : dateStr(dp);
     const title = h("input", { class: "sp-field sp-cal-title-in", placeholder: "标题，例如：和林澈去看比赛", value: it?.title ?? "" });
     const dateIn = h("input", { class: "sp-field", type: "date", value: fullDate });
     const allDay = !it?.time && !(preset.kind === "class" || preset.kind === "shift");
