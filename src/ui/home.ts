@@ -1,5 +1,6 @@
 /** 主屏幕：图标格子、Dock、文件夹、小组件、编辑（拖动排序、建文件夹） */
-import { displayName, totalUnread } from '../core/views.ts';
+import { convList, displayName, totalUnread } from '../core/views.ts';
+import { countdownBig, countdowns, countdownSay, countdownSub, recentChats } from '../core/home-widgets.ts';
 import { h, icon } from './dom.ts';
 import { WIDE, type Phone, type View } from './phone.ts';
 import type { Archive } from '../core/types.ts';
@@ -13,7 +14,7 @@ import { squareState } from '../core/square.ts';
 import { mailState } from '../core/mail.ts';
 import { listBooks } from './books.ts';
 import { onMusic, player } from './music-store.ts';
-import { APPS, appEditView, appIconEl, appName, appRoot, appSuggestion, homeLayout, isFolder, refreshAppSuggestions, renameApp, type AppDef, type FolderDef } from './apps.ts';
+import { APPS, appEditView, appIconEl, appName, appRoot, appSuggestion, homeLayout, isFolder, openConversation, refreshAppSuggestions, renameApp, type AppDef, type FolderDef } from './apps.ts';
 import { popMenu, type MenuItem } from './menu.ts';
 import { askText } from './confirm.ts';
 
@@ -473,7 +474,10 @@ export function homeView(phone: Phone): View {
     const l = lunarOf(now.minutes);
     const soon = s ? upcoming(s, app.chat(), now.minutes, 7, { real: phone.settings.festivals }).slice(0, 4) : [];
     // 内容没变就不重画（每次存档变化都会走到这里，记录多时能省不少）
-    const wsig = JSON.stringify([now.minutes, now.label, now.city, w?.cond, w?.hi, soon.map(u => [u.inDays, u.item.title]), player.current?.id, player.audio.paused, player.together, !!s, Math.floor(Date.now() / 20000)]);
+    // 最近的消息、倒数日（4b.5）：没有内容时不出现
+    const recent = s ? recentChats(convList(s, app.chat()), 3) : [];
+    const counts = s && now.source !== 'real' ? countdowns(s, app.chat(), now.minutes, 2) : s ? countdowns(s, app.chat(), realMinutes(), 2) : [];
+    const wsig = JSON.stringify([now.minutes, now.label, now.city, w?.cond, w?.hi, soon.map(u => [u.inDays, u.item.title]), recent, counts, player.current?.id, player.audio.paused, player.together, !!s, Math.floor(Date.now() / 20000)]);
     if (wsig === widgetSig) return;
     widgetSig = wsig;
     const clock = h(
@@ -505,8 +509,39 @@ export function homeView(phone: Phone): View {
           t.kind === 'file' ? h('span', { class: 'sp-w-play', role: 'button', 'aria-label': player.audio.paused ? '播放' : '暂停', onclick: (e: Event) => (e.stopPropagation(), player.toggle()) }, icon(player.audio.paused ? 'play' : 'pause', 16)) : null,
         )
       : null;
+    const first = counts[0];
+    const count = first
+      ? h(
+          'button',
+          { class: 'sp-widget sp-w-count', 'aria-label': `倒数日：${counts.map(countdownSay).join('；')}`, onclick: () => phone.openApp('calendar', appRoot('calendar')!) },
+          h('div', { class: 'sp-w-title' }, icon('heart2', 14), '倒数日'),
+          h('div', { class: 'sp-w-book' }, first.title),
+          h('div', { class: `sp-w-big${first.inDays === 0 ? ' sp-today' : ''}` }, countdownBig(first)),
+          h('div', { class: 'sp-w-sub' }, countdownSub(first)),
+          counts[1] ? h('div', { class: 'sp-w-item' }, h('b', null, countdownBig(counts[1])), h('span', null, counts[1].title)) : null,
+        )
+      : null;
+    const msgs = recent.length
+      ? h(
+          'button',
+          { class: 'sp-widget sp-w-msgs', onclick: () => phone.openApp('messages', appRoot('messages')!) },
+          h('div', { class: 'sp-w-title' }, icon('chat', 14), '最近的消息'),
+          ...recent.map(r =>
+            h(
+              'span',
+              { class: 'sp-w-msg', role: 'button', 'aria-label': `${r.title}${r.unread ? `，${r.unread} 条未读` : ''}${r.atMe ? '，有人@我' : ''}：${r.text}`, onclick: (e: Event) => (e.stopPropagation(), openConversation(phone, r.key, r.group)) },
+              h('b', null, r.title),
+              h('span', null, `${r.atMe ? '[有人@我] ' : ''}${r.text}`),
+              r.unread ? h('i', null, String(Math.min(99, r.unread))) : null,
+            ),
+          ),
+        )
+      : null;
+    // 合上时第二页是两列：半宽的小组件是单数时，最后一块占满一行
+    const halves = ([clock, song, cal, count] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x);
+    if (halves.length % 2 === 1) halves.at(-1)!.classList.add('sp-w-span');
     widgets.classList.toggle('sp-has-music', !!song);
-    widgets.replaceChildren(...nn(clock, song, cal, read));
+    widgets.replaceChildren(...nn(clock, song, cal, count, msgs, read));
     void listBooks()
       .then(books => {
         const b = books.find(x => x.opened);

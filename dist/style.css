@@ -11215,6 +11215,76 @@
 #stphone-root .sp-set-add .sp-set-label {
   color: var(--sp-accent);
 }
+#stphone-root .sp-w-big {
+  font-size: 26px;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.3px;
+}
+#stphone-root .sp-w-big.sp-today {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--sp-accent);
+}
+#stphone-root .sp-w-count .sp-w-item {
+  margin-top: 4px;
+}
+#stphone-root .sp-w-msgs {
+  grid-column: 1 / span 2;
+  gap: 2px;
+}
+#stphone-root .sp-w-msg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 0;
+  font-size: 12.5px;
+  cursor: pointer;
+  border-top: 0.5px solid color-mix(in srgb, var(--sp-line) 70%, transparent);
+}
+#stphone-root .sp-w-msg:first-of-type {
+  border-top: 0;
+}
+#stphone-root .sp-w-msg b {
+  flex: none;
+  max-width: 40%;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stphone-root .sp-w-msg span {
+  flex: 1;
+  min-width: 0;
+  color: var(--sp-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stphone-root .sp-w-msg i {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-style: normal;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+  background: #ff3b30;
+}
+#stphone-root .sp-home-page2 .sp-w-span {
+  grid-column: 1 / span 2;
+}
+#stphone-root .sp-home-page2 .sp-widgets.sp-has-music .sp-w-cal {
+  display: flex;
+}
+#stphone-root .sp-home-wide .sp-w-msgs {
+  grid-column: auto;
+}
 
 /* src/ui/styles/20-home-edit-widgets.css */
 #stphone-root .sp-home-done {

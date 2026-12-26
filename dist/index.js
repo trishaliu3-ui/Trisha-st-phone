@@ -23841,6 +23841,89 @@ function searchApp(phone) {
   return { el: el2, update: () => void render() };
 }
 
+// src/core/home-widgets.ts
+function recentChats(list2, n = 3) {
+  return list2.filter((c) => c.last && c.last.text).sort((x, y) => (y.last?.seq ?? 0) - (x.last?.seq ?? 0)).slice(0, Math.max(0, n)).map((c) => ({
+    key: c.key,
+    group: !!c.group,
+    title: c.title,
+    text: `${c.last.mine && !c.group ? "我：" : ""}${c.last.text}`.replace(/\s+/g, " ").trim(),
+    unread: countedUnread(c.unread, !!c.muted, !!c.atMe),
+    atMe: !!c.atMe
+  }));
+}
+var pad4 = (n) => String(n).padStart(2, "0");
+function nextYearly(date, today2) {
+  const md = /^(?:\d{4}-)?(\d{2})-(\d{2})$/.exec(date.trim());
+  if (!md) return null;
+  const [m, d] = [Number(md[1]), Number(md[2])];
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const t = dayIndex(today2);
+  const y0 = parts(today2).y;
+  for (let y = y0; y <= y0 + 1; y++) {
+    let at = toMinutes(`${y}-${pad4(m)}-${pad4(d)}`);
+    if (at === null && m === 2 && d === 29) at = toMinutes(`${y}-02-28`);
+    if (at === null) return null;
+    const di = dayIndex(at) - t;
+    if (di >= 0) {
+      const p = parts(at);
+      return { inDays: di, next: `${p.y}-${pad4(p.m)}-${pad4(p.d)}` };
+    }
+  }
+  return null;
+}
+function countdownOf(id, title, kind, date, today2) {
+  const n = nextYearly(date, today2);
+  if (!n) return null;
+  const out = { id, title, kind, ...n };
+  if (/^\d{4}-/.test(date)) {
+    const start2 = toMinutes(date);
+    if (start2 !== null) {
+      const passed = dayIndex(today2) - dayIndex(start2);
+      if (passed >= 0) out.since = passed + 1;
+      const years = Number(n.next.slice(0, 4)) - Number(date.slice(0, 4));
+      if (years > 0) out.years = years;
+      if (passed < 0) return { id, title, kind, inDays: -passed, next: date };
+    }
+  }
+  return out;
+}
+function sortCountdowns(list2) {
+  return [...list2].sort((x, y) => x.inDays - y.inDays || (x.kind === y.kind ? 0 : x.kind === "anniversary" ? -1 : 1) || x.title.localeCompare(y.title));
+}
+function countdowns(a, chat, today2, max = 3) {
+  const out = [];
+  for (const it of calendarItems(a, chat)) {
+    if (it.kind !== "anniversary") continue;
+    const c = countdownOf(it.id, it.title, "anniversary", it.date, today2);
+    if (c) out.push(c);
+  }
+  for (const p of Object.values(a.people)) {
+    const ct = a.contacts[p.id];
+    if (!p.birthday || p.status || !ct || ct.blocked) continue;
+    const c = countdownOf(`bd:${p.id}`, `${ct.remark || p.name}的生日`, "birthday", p.birthday, today2);
+    if (c) out.push(c);
+  }
+  if (a.me?.birthday) {
+    const c = countdownOf("bd:user", "我的生日", "birthday", a.me.birthday, today2);
+    if (c) out.push(c);
+  }
+  return sortCountdowns(out.filter((c) => c.inDays <= 366)).slice(0, Math.max(0, max));
+}
+function countdownBig(c) {
+  return c.inDays === 0 ? "就是今天" : c.inDays === 1 ? "明天" : `${c.inDays} 天`;
+}
+function countdownSub(c) {
+  const bits = [];
+  if (c.years && c.kind === "anniversary") bits.push(`${c.inDays === 0 ? "" : "将满 "}${c.years} 周年`);
+  if (c.since && c.kind === "anniversary") bits.push(`今天是第 ${c.since} 天`);
+  if (!bits.length) bits.push(`${Number(c.next.slice(5, 7))}月${Number(c.next.slice(8))}日`);
+  return bits.join(" · ");
+}
+function countdownSay(c) {
+  return `${c.title}，${c.inDays === 0 ? "就是今天" : `还有 ${c.inDays} 天`}${c.years && c.kind === "anniversary" ? `，${c.years} 周年` : ""}`;
+}
+
 // src/ui/home.ts
 function ensureDefaultHome(phone) {
   const home = phone.settings.home;
@@ -24276,7 +24359,9 @@ function homeView(phone) {
     const w = s && now2.source !== "real" ? weatherHere(s, app.chat(), 1, now2).days[0] : null;
     const l = lunarOf(now2.minutes);
     const soon = s ? upcoming(s, app.chat(), now2.minutes, 7, { real: phone.settings.festivals }).slice(0, 4) : [];
-    const wsig = JSON.stringify([now2.minutes, now2.label, now2.city, w?.cond, w?.hi, soon.map((u) => [u.inDays, u.item.title]), player.current?.id, player.audio.paused, player.together, !!s, Math.floor(Date.now() / 2e4)]);
+    const recent = s ? recentChats(convList(s, app.chat()), 3) : [];
+    const counts = s && now2.source !== "real" ? countdowns(s, app.chat(), now2.minutes, 2) : s ? countdowns(s, app.chat(), realMinutes(), 2) : [];
+    const wsig = JSON.stringify([now2.minutes, now2.label, now2.city, w?.cond, w?.hi, soon.map((u) => [u.inDays, u.item.title]), recent, counts, player.current?.id, player.audio.paused, player.together, !!s, Math.floor(Date.now() / 2e4)]);
     if (wsig === widgetSig) return;
     widgetSig = wsig;
     const clock = h(
@@ -24303,8 +24388,34 @@ function homeView(phone) {
       h("div", { class: "sp-w-sub" }, t.artist || t.platform || ""),
       t.kind === "file" ? h("span", { class: "sp-w-play", role: "button", "aria-label": player.audio.paused ? "播放" : "暂停", onclick: (e) => (e.stopPropagation(), player.toggle()) }, icon(player.audio.paused ? "play" : "pause", 16)) : null
     ) : null;
+    const first = counts[0];
+    const count4 = first ? h(
+      "button",
+      { class: "sp-widget sp-w-count", "aria-label": `倒数日：${counts.map(countdownSay).join("；")}`, onclick: () => phone.openApp("calendar", appRoot("calendar")) },
+      h("div", { class: "sp-w-title" }, icon("heart2", 14), "倒数日"),
+      h("div", { class: "sp-w-book" }, first.title),
+      h("div", { class: `sp-w-big${first.inDays === 0 ? " sp-today" : ""}` }, countdownBig(first)),
+      h("div", { class: "sp-w-sub" }, countdownSub(first)),
+      counts[1] ? h("div", { class: "sp-w-item" }, h("b", null, countdownBig(counts[1])), h("span", null, counts[1].title)) : null
+    ) : null;
+    const msgs = recent.length ? h(
+      "button",
+      { class: "sp-widget sp-w-msgs", onclick: () => phone.openApp("messages", appRoot("messages")) },
+      h("div", { class: "sp-w-title" }, icon("chat", 14), "最近的消息"),
+      ...recent.map(
+        (r) => h(
+          "span",
+          { class: "sp-w-msg", role: "button", "aria-label": `${r.title}${r.unread ? `，${r.unread} 条未读` : ""}${r.atMe ? "，有人@我" : ""}：${r.text}`, onclick: (e) => (e.stopPropagation(), openConversation(phone, r.key, r.group)) },
+          h("b", null, r.title),
+          h("span", null, `${r.atMe ? "[有人@我] " : ""}${r.text}`),
+          r.unread ? h("i", null, String(Math.min(99, r.unread))) : null
+        )
+      )
+    ) : null;
+    const halves = [clock, song, cal, count4].filter((x) => !!x);
+    if (halves.length % 2 === 1) halves.at(-1).classList.add("sp-w-span");
     widgets.classList.toggle("sp-has-music", !!song);
-    widgets.replaceChildren(...nn(clock, song, cal, read));
+    widgets.replaceChildren(...nn(clock, song, cal, count4, msgs, read));
     void listBooks().then((books) => {
       const b = books.find((x) => x.opened);
       const sig2 = b ? `${b.id}|${b.progress.ch}` : "";
@@ -27257,8 +27368,8 @@ var datingMethods = {
     const prof = this.state?.dating?.profiles.find((x) => x.id === id);
     if (newMeet && mm?.meet?.t !== void 0 && prof) {
       const pt = parts(mm.meet.t);
-      const pad4 = (n) => String(n).padStart(2, "0");
-      await this.addCalendar({ title: `和「${prof.nick}」见面`, date: `${pt.y}-${pad4(pt.m)}-${pad4(pt.d)}`, time: `${pad4(pt.hh)}:${pad4(pt.mm)}`, place: mm.meet.where, note: "心动上约的（只有你知道）", kind: "date" });
+      const pad5 = (n) => String(n).padStart(2, "0");
+      await this.addCalendar({ title: `和「${prof.nick}」见面`, date: `${pt.y}-${pad5(pt.m)}-${pad5(pt.d)}`, time: `${pad5(pt.hh)}:${pad5(pt.mm)}`, place: mm.meet.where, note: "心动上约的（只有你知道）", kind: "date" });
     }
   },
   /**
