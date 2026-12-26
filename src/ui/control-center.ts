@@ -48,13 +48,13 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
         st.dnd = !st.dnd;
         saveSettings();
         phone.applyTheme();
-        phone.toast(st.dnd ? '勿扰：人物暂停主动找你，回复照常' : '已关闭勿扰');
+        phone.toast(st.dnd ? '勿扰：人物暂停主动找你，回复照常；不响铃、不响提示音，音乐照放' : '已关闭勿扰');
         break;
       case 'silent':
         st.silent = !st.silent;
         saveSettings();
         phone.applyTheme();
-        phone.toast(st.silent ? '静音：来电不响铃' : '已关闭静音');
+        phone.toast(st.silent ? '静音：来电和提示音都不响，音乐照放' : '已关闭静音');
         break;
       case 'dark':
         st.theme.dark = !st.theme.dark;

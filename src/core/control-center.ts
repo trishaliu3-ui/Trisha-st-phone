@@ -50,8 +50,8 @@ export interface CcInput {
 export function ccTiles(i: CcInput): Tile[] {
   const out: Tile[] = [
     { id: 'airplane', label: '飞行模式', on: i.airplane, sub: i.airplane ? '已暂停自动调用' : '关', hint: '暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）；你手动点的照常' },
-    { id: 'dnd', label: '勿扰', on: i.dnd, sub: i.airplane ? '飞行模式下都暂停了' : i.dnd ? '人物不主动找你' : '关', hint: '人物暂停主动找你（不主动发消息、发圈、打电话）；你发的消息照常回，正文里写了的手机上的事照常记' },
-    { id: 'silent', label: '静音', on: i.silent, sub: i.silent ? '来电不响铃' : '关', hint: '来电不响铃；音乐照放，横幅照常' },
+    { id: 'dnd', label: '勿扰', on: i.dnd, sub: i.airplane ? '飞行模式下都暂停了' : i.dnd ? '人物不主动找你' : '关', hint: '人物暂停主动找你（不主动发消息、发圈、打电话）；你发的消息照常回，正文里写了的手机上的事照常记；不响铃、不响提示音' },
+    { id: 'silent', label: '静音', on: i.silent, sub: i.silent ? '来电不响铃' : '关', hint: '来电和提示音都不响；音乐照放，横幅照常' },
     { id: 'dark', label: i.dark ? '深色' : '浅色', on: i.dark, sub: i.dark ? '点一下换浅色' : '点一下换深色', hint: '换手机的深色 / 浅色（只改深浅，主题和壁纸不变）' },
   ];
   if (i.folded !== null) out.push({ id: 'fold', label: i.folded ? '展开' : '合上', sub: i.folded ? '现在是外屏' : '现在是内屏', hint: '展开成两栏的内屏，或合上用外屏' });

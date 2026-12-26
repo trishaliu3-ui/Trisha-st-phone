@@ -192,6 +192,8 @@ export function pickLyricFile(): Promise<string | null> {
 
 // ---------- 播放器（整个插件只有一个，换 App 也不停） ----------
 
+import { DUCK_TOTAL, duckGain, duckRestart, holdForCall, noHold, releaseCall, userTouched } from '../core/audio-focus.ts';
+
 export type Mode = 'order' | 'one' | 'shuffle';
 
 const listeners = new Set<() => void>();
@@ -222,6 +224,7 @@ class Player {
   }
 
   async play(id: string, queue?: string[]): Promise<string | null> {
+    this.hold = userTouched(this.hold);
     if (queue) this.queue = queue;
     const t = await getTrack(id);
     if (!t) return '这首歌不在了';
@@ -249,13 +252,62 @@ class Player {
     return null;
   }
 
+  // ---------- 音量和打断（4b.4） ----------
+  /** 控制中心调的音量（0~1）；调小时在它上面乘倍数 */
+  private base = 1;
+  private hold = noHold();
+  private duckStart: number | null = null;
+  private duckTimer: ReturnType<typeof setInterval> | null = null;
+
   /** 音量 0–100（控制中心） */
   setVolume(v: number): void {
-    this.audio.volume = Math.min(1, Math.max(0, v / 100));
+    this.base = Math.min(1, Math.max(0, v / 100));
+    this.applyVolume();
+  }
+
+  private applyVolume(): void {
+    const g = this.duckStart === null ? 1 : duckGain(Date.now() - this.duckStart);
+    this.audio.volume = Math.min(1, Math.max(0, this.base * g));
+  }
+
+  /** 提示音响时音乐短暂调小，再慢慢回来；没在放就不管 */
+  duck(): void {
+    if (this.current?.kind !== 'file' || this.audio.paused) return;
+    this.duckStart = duckRestart(this.duckStart, Date.now());
+    this.applyVolume();
+    if (this.duckTimer) return;
+    this.duckTimer = setInterval(() => {
+      if (this.duckStart === null || Date.now() - this.duckStart >= DUCK_TOTAL) {
+        clearInterval(this.duckTimer!);
+        this.duckTimer = null;
+        this.duckStart = null;
+      }
+      this.applyVolume();
+    }, 40);
+  }
+
+  /** 正在调小（给测试和界面看） */
+  get ducked(): boolean {
+    return this.duckStart !== null;
+  }
+
+  /** 来电响铃、接通、打出去：停歌（导入的歌在放才停） */
+  holdForCall(): void {
+    const r = holdForCall(this.hold, { playing: this.current?.kind === 'file' && !this.audio.paused, track: this.current?.id ?? null });
+    this.hold = r.hold;
+    if (r.pause) this.audio.pause();
+  }
+
+  /** 电话结束：是电话停的、还是同一首、你中间没动过，就接着放 */
+  releaseCall(): void {
+    const r = releaseCall(this.hold, { paused: this.audio.paused, track: this.current?.id ?? null });
+    this.hold = r.hold;
+    if (r.resume) void this.audio.play().catch(() => {});
   }
 
   toggle(): void {
     if (!this.current || this.current.kind !== 'file') return;
+    this.hold = userTouched(this.hold);
     if (this.audio.paused) void this.audio.play().catch(() => {});
     else this.audio.pause();
   }
@@ -334,6 +386,7 @@ class Player {
   }
 
   stop(): void {
+    this.hold = userTouched(this.hold);
     this.audio.pause();
     this.current = null;
     if (this.url) URL.revokeObjectURL(this.url);

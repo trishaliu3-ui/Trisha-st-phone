@@ -841,7 +841,8 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
     const chatSection = section(
       '消息',
       row('新消息横幅', toggle(() => s.banners, v => (s.banners = v))),
-      row('来电铃声', toggle(() => s.ringtone !== false, v => (s.ringtone = v)), '有人打来时轻轻响两声，隔两秒一次'),
+      row('来电铃声', toggle(() => s.ringtone !== false, v => (s.ringtone = v)), '有人打来时轻轻响两声，隔两秒一次；响铃和通话时音乐先停，挂断后接着放'),
+      row('消息提示音', toggle(() => s.chime === true, v => (s.chime = v)), '来新消息时轻轻“叮”一声，音乐会短暂调小再恢复；勿扰、静音时不响'),
       row('群像真的群', toggle(() => s.groupLife === true, v => (s.groupLife = v)), '群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开'),
       row('人物会手滑', toggle(() => s.humanSlips === true, v => (s.humanSlips = v)), '偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次'),
       row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),

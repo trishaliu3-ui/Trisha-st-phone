@@ -6800,6 +6800,45 @@ ${lines.slice(0, 8).join("\n")}`);
   return parts2.join("\n");
 }
 
+// src/core/audio-focus.ts
+var noHold = () => ({ count: 0, paused: false, track: null });
+function holdForCall(h2, now2) {
+  if (h2.count > 0) return { hold: { ...h2, count: h2.count + 1 }, pause: false };
+  return now2.playing ? { hold: { count: 1, paused: true, track: now2.track }, pause: true } : { hold: { count: 1, paused: false, track: null }, pause: false };
+}
+function releaseCall(h2, now2) {
+  if (h2.count <= 0) return { hold: noHold(), resume: false };
+  if (h2.count > 1) return { hold: { ...h2, count: h2.count - 1 }, resume: false };
+  return { hold: noHold(), resume: h2.paused && !!h2.track && h2.track === now2.track && now2.paused };
+}
+function userTouched(h2) {
+  return h2.count > 0 ? { ...h2, paused: false, track: null } : h2;
+}
+function ringAllowed(s) {
+  return s.ringtone !== false && !s.silent && !s.dnd;
+}
+var CHIME_GAP = 1500;
+function chimeAllowed(s, appName2, last, now2) {
+  if (!s.chime || s.silent || s.dnd) return false;
+  if (appName2 === "待确认") return false;
+  return now2 - last >= CHIME_GAP;
+}
+var DUCK = { down: 120, hold: 1e3, up: 500, low: 0.35 };
+var DUCK_TOTAL = DUCK.down + DUCK.hold + DUCK.up;
+function duckGain(ms) {
+  if (!(ms >= 0) || ms >= DUCK_TOTAL) return 1;
+  if (ms < DUCK.down) return 1 - (1 - DUCK.low) * (ms / DUCK.down);
+  if (ms < DUCK.down + DUCK.hold) return DUCK.low;
+  return DUCK.low + (1 - DUCK.low) * ((ms - DUCK.down - DUCK.hold) / DUCK.up);
+}
+function duckRestart(start2, now2) {
+  if (start2 === null) return now2;
+  const ms = now2 - start2;
+  if (ms < 0 || ms >= DUCK_TOTAL) return now2;
+  if (ms < DUCK.down) return start2;
+  return now2 - DUCK.down;
+}
+
 // src/ui/music-store.ts
 var DB2 = "stphone-music";
 var META = "meta";
@@ -6965,6 +7004,7 @@ var Player = class {
     return !!this.current && (this.current.kind === "link" || !this.audio.paused);
   }
   async play(id, queue) {
+    this.hold = userTouched(this.hold);
     if (queue) this.queue = queue;
     const t = await getTrack(id);
     if (!t) return "这首歌不在了";
@@ -6991,12 +7031,56 @@ var Player = class {
     emit2();
     return null;
   }
+  // ---------- 音量和打断（4b.4） ----------
+  /** 控制中心调的音量（0~1）；调小时在它上面乘倍数 */
+  base = 1;
+  hold = noHold();
+  duckStart = null;
+  duckTimer = null;
   /** 音量 0–100（控制中心） */
   setVolume(v) {
-    this.audio.volume = Math.min(1, Math.max(0, v / 100));
+    this.base = Math.min(1, Math.max(0, v / 100));
+    this.applyVolume();
+  }
+  applyVolume() {
+    const g = this.duckStart === null ? 1 : duckGain(Date.now() - this.duckStart);
+    this.audio.volume = Math.min(1, Math.max(0, this.base * g));
+  }
+  /** 提示音响时音乐短暂调小，再慢慢回来；没在放就不管 */
+  duck() {
+    if (this.current?.kind !== "file" || this.audio.paused) return;
+    this.duckStart = duckRestart(this.duckStart, Date.now());
+    this.applyVolume();
+    if (this.duckTimer) return;
+    this.duckTimer = setInterval(() => {
+      if (this.duckStart === null || Date.now() - this.duckStart >= DUCK_TOTAL) {
+        clearInterval(this.duckTimer);
+        this.duckTimer = null;
+        this.duckStart = null;
+      }
+      this.applyVolume();
+    }, 40);
+  }
+  /** 正在调小（给测试和界面看） */
+  get ducked() {
+    return this.duckStart !== null;
+  }
+  /** 来电响铃、接通、打出去：停歌（导入的歌在放才停） */
+  holdForCall() {
+    const r = holdForCall(this.hold, { playing: this.current?.kind === "file" && !this.audio.paused, track: this.current?.id ?? null });
+    this.hold = r.hold;
+    if (r.pause) this.audio.pause();
+  }
+  /** 电话结束：是电话停的、还是同一首、你中间没动过，就接着放 */
+  releaseCall() {
+    const r = releaseCall(this.hold, { paused: this.audio.paused, track: this.current?.id ?? null });
+    this.hold = r.hold;
+    if (r.resume) void this.audio.play().catch(() => {
+    });
   }
   toggle() {
     if (!this.current || this.current.kind !== "file") return;
+    this.hold = userTouched(this.hold);
     if (this.audio.paused) void this.audio.play().catch(() => {
     });
     else this.audio.pause();
@@ -7073,6 +7157,7 @@ var Player = class {
     return this.fxBuf;
   }
   stop() {
+    this.hold = userTouched(this.hold);
     this.audio.pause();
     this.current = null;
     if (this.url) URL.revokeObjectURL(this.url);
@@ -7095,6 +7180,83 @@ async function restoreTrack(t, blob) {
   if (blob) await tx(FILES, "readwrite", (s) => void s.put({ id: t.id, blob }));
   await saveTrack(t);
   return true;
+}
+
+// src/ui/ringtone.ts
+function startRingtone() {
+  const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (!AC) return () => {
+  };
+  let ctx2;
+  try {
+    ctx2 = new AC();
+  } catch {
+    return () => {
+    };
+  }
+  void ctx2.resume?.().catch?.(() => {
+  });
+  const ding = (at, freq) => {
+    const o = ctx2.createOscillator();
+    const g = ctx2.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(0.07, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(8e-4, at + 0.38);
+    o.connect(g).connect(ctx2.destination);
+    o.start(at);
+    o.stop(at + 0.4);
+  };
+  const ring = () => {
+    if (ctx2.state !== "running") return;
+    const t = ctx2.currentTime + 0.02;
+    ding(t, 880);
+    ding(t + 0.22, 1175);
+  };
+  ring();
+  const timer2 = setInterval(ring, 2e3);
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer2);
+    void ctx2.close?.().catch?.(() => {
+    });
+  };
+}
+var chimeCtx = null;
+var chimeCount = 0;
+function playChime() {
+  const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (!AC) return;
+  try {
+    chimeCtx ??= new AC();
+  } catch {
+    return;
+  }
+  const ctx2 = chimeCtx;
+  chimeCount += 1;
+  globalThis.__spChimes = chimeCount;
+  const go2 = () => {
+    if (ctx2.state !== "running") return;
+    const at = ctx2.currentTime + 0.02;
+    for (const [freq, delay, peak] of [[1318.5, 0, 0.05], [1975.5, 0.06, 0.03]]) {
+      const o = ctx2.createOscillator();
+      const g = ctx2.createGain();
+      o.type = "sine";
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0, at + delay);
+      g.gain.linearRampToValueAtTime(peak, at + delay + 0.015);
+      g.gain.exponentialRampToValueAtTime(6e-4, at + delay + 0.3);
+      o.connect(g).connect(ctx2.destination);
+      o.start(at + delay);
+      o.stop(at + delay + 0.32);
+    }
+  };
+  if (ctx2.state === "running") go2();
+  else void ctx2.resume?.().then(go2, () => {
+  });
 }
 
 // src/ui/dom.ts
@@ -10639,8 +10801,8 @@ function statusZone(x, left2, width) {
 function ccTiles(i) {
   const out = [
     { id: "airplane", label: "飞行模式", on: i.airplane, sub: i.airplane ? "已暂停自动调用" : "关", hint: "暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复）；你手动点的照常" },
-    { id: "dnd", label: "勿扰", on: i.dnd, sub: i.airplane ? "飞行模式下都暂停了" : i.dnd ? "人物不主动找你" : "关", hint: "人物暂停主动找你（不主动发消息、发圈、打电话）；你发的消息照常回，正文里写了的手机上的事照常记" },
-    { id: "silent", label: "静音", on: i.silent, sub: i.silent ? "来电不响铃" : "关", hint: "来电不响铃；音乐照放，横幅照常" },
+    { id: "dnd", label: "勿扰", on: i.dnd, sub: i.airplane ? "飞行模式下都暂停了" : i.dnd ? "人物不主动找你" : "关", hint: "人物暂停主动找你（不主动发消息、发圈、打电话）；你发的消息照常回，正文里写了的手机上的事照常记；不响铃、不响提示音" },
+    { id: "silent", label: "静音", on: i.silent, sub: i.silent ? "来电不响铃" : "关", hint: "来电和提示音都不响；音乐照放，横幅照常" },
     { id: "dark", label: i.dark ? "深色" : "浅色", on: i.dark, sub: i.dark ? "点一下换浅色" : "点一下换深色", hint: "换手机的深色 / 浅色（只改深浅，主题和壁纸不变）" }
   ];
   if (i.folded !== null) out.push({ id: "fold", label: i.folded ? "展开" : "合上", sub: i.folded ? "现在是外屏" : "现在是内屏", hint: "展开成两栏的内屏，或合上用外屏" });
@@ -11380,7 +11542,7 @@ var Phone = class {
       { class: "sp-statusbar", title: "点左边看通知，点右边打开控制中心；按住拖动手机" },
       h("span", { class: "sp-time" }, "9:41"),
       h("span", { class: "sp-island" }),
-      h("span", { class: "sp-sys" }, h("i", { class: "sp-dnd-ic", title: "勿扰：人物暂停主动找你" }, "☾"), h("i", { class: "sp-silent-ic", title: "静音：来电不响铃" }, icon("bell", 11)), h("i", { class: "sp-plane", title: "飞行模式：暂停所有自动调用" }, "✈"), h("i", { class: "sp-signal" }), h("i", { class: "sp-wifi" }), h("i", { class: "sp-battery" }))
+      h("span", { class: "sp-sys" }, h("i", { class: "sp-dnd-ic", title: "勿扰：人物暂停主动找你" }, "☾"), h("i", { class: "sp-silent-ic", title: "静音：来电和提示音都不响" }, icon("bell", 11)), h("i", { class: "sp-plane", title: "飞行模式：暂停所有自动调用" }, "✈"), h("i", { class: "sp-signal" }), h("i", { class: "sp-wifi" }), h("i", { class: "sp-battery" }))
     );
     this.dynEl = h(
       "button",
@@ -11635,6 +11797,8 @@ var Phone = class {
   openAppearance;
   /** 点状态栏：左边通知中心，右边控制中心（3.8） */
   onStatusTap;
+  /** 来通知时（4b.4）：要不要响提示音、调小音乐由 index 决定 */
+  onChime;
   /** 打开设置首页（控制中心底下的“设置”） */
   openSettings;
   personViewFactory;
@@ -13006,6 +13170,7 @@ var Phone = class {
   // ---------- 通知横幅 ----------
   /** 新消息横幅：手机打开时显示在屏幕顶部，收起时显示在窗口右上角。点击打开对应会话。 */
   notify(title, text, onOpen, appName2 = "消息") {
+    this.onChime?.(appName2);
     const fill = (el2) => el2.replaceChildren(h("span", { class: "sp-banner-app" }, appName2), h("b", null, title), h("span", { class: "sp-banner-text" }, text));
     if (this.visible && !this.locked) {
       fill(this.bannerEl);
@@ -15567,7 +15732,8 @@ function buildSettings(phone, scope, page) {
     const chatSection = section(
       "消息",
       row("新消息横幅", toggle(() => s.banners, (v) => s.banners = v)),
-      row("来电铃声", toggle(() => s.ringtone !== false, (v) => s.ringtone = v), "有人打来时轻轻响两声，隔两秒一次"),
+      row("来电铃声", toggle(() => s.ringtone !== false, (v) => s.ringtone = v), "有人打来时轻轻响两声，隔两秒一次；响铃和通话时音乐先停，挂断后接着放"),
+      row("消息提示音", toggle(() => s.chime === true, (v) => s.chime = v), "来新消息时轻轻“叮”一声，音乐会短暂调小再恢复；勿扰、静音时不响"),
       row("群像真的群", toggle(() => s.groupLife === true, (v) => s.groupLife = v), "群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开"),
       row("人物会手滑", toggle(() => s.humanSlips === true, (v) => s.humanSlips = v), "偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
@@ -22518,50 +22684,6 @@ function mailMeView(phone) {
   return { el: el2 };
 }
 
-// src/ui/ringtone.ts
-function startRingtone() {
-  const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-  if (!AC) return () => {
-  };
-  let ctx2;
-  try {
-    ctx2 = new AC();
-  } catch {
-    return () => {
-    };
-  }
-  void ctx2.resume?.().catch?.(() => {
-  });
-  const ding = (at, freq) => {
-    const o = ctx2.createOscillator();
-    const g = ctx2.createGain();
-    o.type = "sine";
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(0.07, at + 0.02);
-    g.gain.exponentialRampToValueAtTime(8e-4, at + 0.38);
-    o.connect(g).connect(ctx2.destination);
-    o.start(at);
-    o.stop(at + 0.4);
-  };
-  const ring = () => {
-    if (ctx2.state !== "running") return;
-    const t = ctx2.currentTime + 0.02;
-    ding(t, 880);
-    ding(t + 0.22, 1175);
-  };
-  ring();
-  const timer2 = setInterval(ring, 2e3);
-  let stopped = false;
-  return () => {
-    if (stopped) return;
-    stopped = true;
-    clearInterval(timer2);
-    void ctx2.close?.().catch?.(() => {
-    });
-  };
-}
-
 // src/ui/calls-app.ts
 var RESULT_LABEL = { done: "", missed: "未接", declined: "已拒接", cancelled: "已取消", unreachable: "未打通" };
 function resultText(c) {
@@ -22788,10 +22910,23 @@ function callScreen(phone, o) {
     };
     phone.setRinging(null);
   };
+  let holding = false;
+  const grab = () => {
+    if (holding) return;
+    holding = true;
+    player.holdForCall();
+  };
+  const letGo = () => {
+    if (!holding) return;
+    holding = false;
+    player.releaseCall();
+  };
   const setPhase = (p) => {
     phase = p;
     el2.dataset.phase = p;
     if (p !== "incoming") quiet();
+    if (p === "dialing" || p === "connected") grab();
+    if (p === "ended") letGo();
     if (p === "ended" && minimized()) {
       el2.classList.remove("sp-call-hidden");
       phone.toast(`和${name}的通话结束了`);
@@ -22809,6 +22944,7 @@ function callScreen(phone, o) {
     if (phase !== "ended") setPhase("ended");
     later(ms, () => {
       closed = true;
+      letGo();
       clearInterval(tick);
       for (const t of timers) clearTimeout(t);
       el2.classList.add("sp-call-out");
@@ -22942,7 +23078,10 @@ function callScreen(phone, o) {
   report();
   if (o.ring) {
     phone.setRinging({ name, video: o.kind === "video" });
-    if (phone.settings.ringtone !== false && !phone.settings.silent) stopRing = startRingtone();
+    if (ringAllowed(phone.settings)) {
+      grab();
+      stopRing = startRingtone();
+    }
     closeCard = phone.outerCall({ name, video: o.kind === "video", avatar: pav(s, o.with, 40), onAccept: () => connect([o.ring.open]), onDecline: () => hangUp() });
     const left2 = Math.max(3e3, RING_MS - (Date.now() - o.ring.createdAt));
     later(left2, () => {
@@ -22954,6 +23093,7 @@ function callScreen(phone, o) {
     });
     return;
   }
+  grab();
   const block2 = app.callBlocker(o.with);
   if (block2) {
     status.textContent = block2;
@@ -28989,13 +29129,13 @@ function toggleControls(phone, opts = {}) {
         st.dnd = !st.dnd;
         saveSettings();
         phone.applyTheme();
-        phone.toast(st.dnd ? "勿扰：人物暂停主动找你，回复照常" : "已关闭勿扰");
+        phone.toast(st.dnd ? "勿扰：人物暂停主动找你，回复照常；不响铃、不响提示音，音乐照放" : "已关闭勿扰");
         break;
       case "silent":
         st.silent = !st.silent;
         saveSettings();
         phone.applyTheme();
-        phone.toast(st.silent ? "静音：来电不响铃" : "已关闭静音");
+        phone.toast(st.silent ? "静音：来电和提示音都不响，音乐照放" : "已关闭静音");
         break;
       case "dark":
         st.theme.dark = !st.theme.dark;
@@ -29368,6 +29508,14 @@ function init() {
   };
   loadCatalog();
   const offCatalog = onMusic(loadCatalog);
+  let lastChime = 0;
+  phone.onChime = (appName2) => {
+    const now2 = Date.now();
+    if (!chimeAllowed(phone.settings, appName2, lastChime, now2)) return;
+    lastChime = now2;
+    player.duck();
+    playChime();
+  };
   phone.musicCtl = {
     toggle: () => player.toggle(),
     next: () => void player.next(),

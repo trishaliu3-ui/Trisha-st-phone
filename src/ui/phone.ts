@@ -395,6 +395,8 @@ export class Phone {
   openAppearance?: () => void;
   /** 点状态栏：左边通知中心，右边控制中心（3.8） */
   onStatusTap?: (zone: StatusZone) => void;
+  /** 来通知时（4b.4）：要不要响提示音、调小音乐由 index 决定 */
+  onChime?: (appName: string) => void;
   /** 打开设置首页（控制中心底下的“设置”） */
   openSettings?: () => void;
   personViewFactory?: (personId: string) => ViewFactory;
@@ -412,7 +414,7 @@ export class Phone {
       { class: 'sp-statusbar', title: '点左边看通知，点右边打开控制中心；按住拖动手机' },
       h('span', { class: 'sp-time' }, '9:41'),
       h('span', { class: 'sp-island' }),
-      h('span', { class: 'sp-sys' }, h('i', { class: 'sp-dnd-ic', title: '勿扰：人物暂停主动找你' }, '☾'), h('i', { class: 'sp-silent-ic', title: '静音：来电不响铃' }, icon('bell', 11)), h('i', { class: 'sp-plane', title: '飞行模式：暂停所有自动调用' }, '✈'), h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
+      h('span', { class: 'sp-sys' }, h('i', { class: 'sp-dnd-ic', title: '勿扰：人物暂停主动找你' }, '☾'), h('i', { class: 'sp-silent-ic', title: '静音：来电和提示音都不响' }, icon('bell', 11)), h('i', { class: 'sp-plane', title: '飞行模式：暂停所有自动调用' }, '✈'), h('i', { class: 'sp-signal' }), h('i', { class: 'sp-wifi' }), h('i', { class: 'sp-battery' })),
     );
     this.dynEl = h(
       'button',
@@ -2104,6 +2106,7 @@ export class Phone {
   // ---------- 通知横幅 ----------
   /** 新消息横幅：手机打开时显示在屏幕顶部，收起时显示在窗口右上角。点击打开对应会话。 */
   notify(title: string, text: string, onOpen: () => void, appName = '消息'): void {
+    this.onChime?.(appName);
     const fill = (el: HTMLElement) =>
       el.replaceChildren(h('span', { class: 'sp-banner-app' }, appName), h('b', null, title), h('span', { class: 'sp-banner-text' }, text));
     if (this.visible && !this.locked) {

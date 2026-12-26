@@ -12,6 +12,8 @@ import { WIDE, type Phone, type View, type ViewFactory } from './phone.ts';
 import { nav, nn, pav } from './social-views.ts';
 import { split } from './split.ts';
 import { startRingtone } from './ringtone.ts';
+import { player } from './music-store.ts';
+import { ringAllowed } from '../core/audio-focus.ts';
 
 type Tab = 'recent' | 'contacts' | 'voicemail';
 
@@ -272,10 +274,24 @@ function callScreen(phone: Phone, o: CallOpts): void {
     stopRing = closeCard = () => {};
     phone.setRinging(null);
   };
+  // 音乐打断（4b.4）：响铃、接通、打出去时先停歌；电话结束后，是电话停的就接着放
+  let holding = false;
+  const grab = () => {
+    if (holding) return;
+    holding = true;
+    player.holdForCall();
+  };
+  const letGo = () => {
+    if (!holding) return;
+    holding = false;
+    player.releaseCall();
+  };
   const setPhase = (p: Phase) => {
     phase = p;
     el.dataset.phase = p;
     if (p !== 'incoming') quiet();
+    if (p === 'dialing' || p === 'connected') grab();
+    if (p === 'ended') letGo();
     // 通话结束时界面在收起状态：拿回来给你看结果
     if (p === 'ended' && minimized()) {
       el.classList.remove('sp-call-hidden');
@@ -295,6 +311,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
     if (phase !== 'ended') setPhase('ended');
     later(ms, () => {
       closed = true;
+      letGo();
       clearInterval(tick);
       for (const t of timers) clearTimeout(t);
       el.classList.add('sp-call-out');
@@ -440,7 +457,11 @@ function callScreen(phone: Phone, o: CallOpts): void {
   // ---------- 打进来：响一阵，没接就算未接 ----------
   if (o.ring) {
     phone.setRinging({ name, video: o.kind === 'video' });
-    if (phone.settings.ringtone !== false && !phone.settings.silent) stopRing = startRingtone();
+    // 勿扰、静音时不响铃，歌也照放（接起来才停）
+    if (ringAllowed(phone.settings)) {
+      grab();
+      stopRing = startRingtone();
+    }
     closeCard = phone.outerCall({ name, video: o.kind === 'video', avatar: pav(s, o.with, 40), onAccept: () => connect([o.ring!.open]), onDecline: () => hangUp() });
     const left = Math.max(3000, RING_MS - (Date.now() - o.ring.createdAt));
     later(left, () => {
@@ -454,6 +475,7 @@ function callScreen(phone: Phone, o: CallOpts): void {
   }
 
   // ---------- 打出去 ----------
+  grab();
   const block = app.callBlocker(o.with);
   if (block) {
     status.textContent = block;

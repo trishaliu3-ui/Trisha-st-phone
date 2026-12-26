@@ -5,6 +5,8 @@ import { savePrev } from './ui/prev-store.ts';
 import { logError } from './core/genlog.ts';
 import { setClimateText } from './core/climate.ts';
 import { listTracks, onMusic, player } from './ui/music-store.ts';
+import { playChime } from './ui/ringtone.ts';
+import { chimeAllowed } from './core/audio-focus.ts';
 import { clockSheet } from './ui/time-views.ts';
 import { PhoneApp } from './app.ts';
 import { myNames, setUserNames, totalUnread } from './core/views.ts';
@@ -322,6 +324,15 @@ function init(): void {
   const offCatalog = onMusic(loadCatalog);
   // 合上的小折叠屏（3.7）：外屏显示正在放的歌、剧情时间（和锁屏一样）
   // 背面副屏（4b.3）：暂停 / 接着放、下一首
+  // 提示音（4b.4）：开了才响；勿扰、静音不响；响的时候音乐短暂调小
+  let lastChime = 0;
+  phone.onChime = appName => {
+    const now = Date.now();
+    if (!chimeAllowed(phone.settings, appName, lastChime, now)) return;
+    lastChime = now;
+    player.duck();
+    playChime();
+  };
   phone.musicCtl = {
     toggle: () => player.toggle(),
     next: () => void player.next(),

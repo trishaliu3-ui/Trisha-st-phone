@@ -145,6 +145,8 @@ export interface Settings {
   banners: boolean;
   /** 来电时响铃（3.6） */
   ringtone: boolean;
+  /** 新消息提示音（4b.4，默认关）：响的时候音乐短暂调小；勿扰、静音时不响 */
+  chime?: boolean;
   pos: { x: number; y: number } | null;
   /** 收起后：decor = 缩小成锁屏摆件；icon = 合上的小折叠屏（3.7，原来是小图标） */
   idle: 'decor' | 'icon';
@@ -240,7 +242,7 @@ export interface Settings {
   airplane?: boolean;
   /** 勿扰（控制中心）：人物暂停主动找你，回复照常 */
   dnd?: boolean;
-  /** 静音（控制中心）：来电不响铃，音乐照放 */
+  /** 静音（控制中心）：来电不响铃、不响提示音，音乐照放 */
   silent?: boolean;
   /** 亮度（控制中心）：30–100，调暗手机画面，没设过是 100 */
   brightness?: number;
