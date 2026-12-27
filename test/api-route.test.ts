@@ -40,6 +40,8 @@ test('地址整理：贴整条接口地址、带不带版本号都行', () => {
   assert.equal(apiRoot('openai', 'https://x.com/v1/models'), 'https://x.com/v1');
   assert.equal(apiRoot('claude', 'https://api.anthropic.com/v1/messages'), 'https://api.anthropic.com/v1');
   assert.equal(apiRoot('claude', 'https://proxy.example.com'), 'https://proxy.example.com/v1');
+  assert.equal(apiRoot('claude', 'https://proxy.example.com/v1/chat/completions'), 'https://proxy.example.com/v1');
+  assert.equal(apiRoot('openai', 'https://proxy.example.com/v1/messages'), 'https://proxy.example.com/v1');
   assert.equal(apiRoot('gemini', 'https://generativelanguage.googleapis.com/v1beta/'), 'https://generativelanguage.googleapis.com');
   assert.equal(apiRoot('gemini', 'https://g.example.com/v1beta/models/gemini-x:generateContent'), 'https://g.example.com');
 });

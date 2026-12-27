@@ -443,7 +443,7 @@ function cnNum(s) {
 function parseStoryTime(raw, prev) {
   const s = raw.replace(/\s+/g, " ").trim();
   if (!s) return null;
-  const base2 = prev !== null ? parts(prev) : null;
+  const base = prev !== null ? parts(prev) : null;
   let y;
   let mo;
   let d;
@@ -472,11 +472,11 @@ function parseStoryTime(raw, prev) {
   }
   const hasDate = mo !== void 0 && d !== void 0;
   if (!hasDate && hh === void 0) return null;
-  const year = y ?? base2?.y ?? (/* @__PURE__ */ new Date()).getFullYear();
-  const month = mo ?? base2?.m ?? (/* @__PURE__ */ new Date()).getMonth() + 1;
-  const day = d ?? base2?.d ?? (/* @__PURE__ */ new Date()).getDate();
-  const hour = hh ?? (hasDate ? base2?.hh ?? 8 : 8);
-  const minute = hh === void 0 ? base2?.mm ?? 0 : mm;
+  const year = y ?? base?.y ?? (/* @__PURE__ */ new Date()).getFullYear();
+  const month = mo ?? base?.m ?? (/* @__PURE__ */ new Date()).getMonth() + 1;
+  const day = d ?? base?.d ?? (/* @__PURE__ */ new Date()).getDate();
+  const hour = hh ?? (hasDate ? base?.hh ?? 8 : 8);
+  const minute = hh === void 0 ? base?.mm ?? 0 : mm;
   let out = toMinutes(`${year}-${month}-${day}`, `${hour}:${pad(minute)}`);
   if (out === null) return null;
   if (!hasDate && prev !== null && out < prev) out += 1440;
@@ -709,9 +709,9 @@ var MAX_PACKET_COUNT = 50;
 function splitPacket(total, count4, mode, rand = Math.random) {
   if (count4 <= 1) return [total];
   if (mode === "normal") {
-    const base2 = Math.floor(total / count4);
-    const out2 = Array.from({ length: count4 }, () => base2);
-    out2[0] += total - base2 * count4;
+    const base = Math.floor(total / count4);
+    const out2 = Array.from({ length: count4 }, () => base);
+    out2[0] += total - base * count4;
     return out2;
   }
   const out = [];
@@ -1900,10 +1900,10 @@ function squareState(a, chat, opts = {}) {
           break;
         }
         const top = Math.max(st.trends[0]?.heat ?? 0, ...st.trends.map((x) => x.heat), 0);
-        const base2 = Math.max(top + 1, 1e5);
+        const base = Math.max(top + 1, 1e5);
         topics.forEach((t, i) => {
           const old = st.trends.findIndex((x) => normText(x.tag) === normText(t.tag));
-          const item = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old].heat : base2 + (topics.length - i)) };
+          const item = { ...t, story: true, fromStory: true, heat: t.heat || (old >= 0 ? st.trends[old].heat : base + (topics.length - i)) };
           if (old >= 0) st.trends.splice(old, 1);
           st.trends.push(item);
         });
@@ -2797,9 +2797,9 @@ function memoFor(a, chat, pid) {
 }
 function nextMemo(a, chat, pid, v) {
   const cur2 = a.memos?.[pid];
-  const base2 = memoFor(a, chat, pid);
-  const prev = base2 ? [{ text: base2.text, upToSeq: base2.upToSeq, at: base2.at, ...base2.edited ? { edited: true } : {}, ...base2.basis ? { basis: base2.basis } : {} }] : [];
-  const rest = (cur2?.history ?? []).filter((h2) => h2.at !== base2?.at);
+  const base = memoFor(a, chat, pid);
+  const prev = base ? [{ text: base.text, upToSeq: base.upToSeq, at: base.at, ...base.edited ? { edited: true } : {}, ...base.basis ? { basis: base.basis } : {} }] : [];
+  const rest = (cur2?.history ?? []).filter((h2) => h2.at !== base?.at);
   return { ...v, history: [...prev, ...rest].slice(0, 4) };
 }
 var MEMO_MAX = 400;
@@ -3076,41 +3076,41 @@ function convMessages(a, chat, convId, shared) {
       if (e.type === "group.notice" && e.payload.via) belongs = false;
     }
     if (!belongs) continue;
-    const base2 = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
+    const base = { eventId: e.id, seq: e.seq, mine: e.actor === "user", actor: e.actor, status: e.status, ...e.reason ? { reason: e.reason } : {} };
     const rc = recalled.get(e.id);
     if (rc) {
-      out.push({ ...base2, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
+      out.push({ ...base, kind: "system", recalled: true, text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}撤回了一条消息`, ...e.actor === "user" && !e.payload.kind ? { recalledText: String(e.payload.text ?? "") } : {} });
       continue;
     }
     if (e.type === "pat") {
       const t = String(e.payload.target);
       const text = `${e.actor === "user" ? "我" : `“${name(e.actor)}”`}拍了拍${t === e.actor ? "自己" : t === "user" ? "我" : `“${name(t)}”`}`;
-      out.push({ ...base2, mine: false, kind: "system", text });
+      out.push({ ...base, mine: false, kind: "system", text });
       continue;
     }
     if (e.type === "loc.stop") {
-      out.push({ ...base2, mine: false, kind: "system", text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}结束了实时位置共享` });
+      out.push({ ...base, mine: false, kind: "system", text: `${e.actor === "user" ? "你" : `“${name(e.actor)}”`}结束了实时位置共享` });
       continue;
     }
     if (e.type === "redpacket.send") {
       const p = packets.get(String(e.payload.packet));
-      out.push({ ...base2, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
+      out.push({ ...base, kind: "redpacket", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...p ? { packet: p } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
       continue;
     }
     if (e.type === "transfer.send") {
       const t = transfers.get(String(e.payload.transfer));
-      out.push({ ...base2, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
+      out.push({ ...base, kind: "transfer", text: String(e.payload.note ?? ""), amount: Number(e.payload.amount), ...t ? { transfer: t } : {}, ...e.origin === "extracted" ? { fromStory: true } : {} });
     } else if (e.type !== "group.send" && e.type.startsWith("group.")) {
       const who3 = e.actor === "user" ? "你" : e.actor === "system" ? "" : name(e.actor);
       const members = (e.payload.members ?? []).map(name).join("、");
       const text = e.type === "group.create" ? `${who3 ? `${who3}创建了群聊` : "群聊已建立"}，成员：${members}` : e.type === "group.invite" ? `${who3}邀请 ${members} 加入了群聊` : e.type === "group.kick" ? `${who3}将 ${members} 移出了群聊` : e.type === "group.rename" ? `${who3}将群名改为「${String(e.payload.name ?? "")}」` : e.type === "group.notice" ? String(e.payload.text ?? "").trim() ? `${who3 || "群主"}修改了群公告：${noticeShort(String(e.payload.text ?? ""), 30)}` : `${who3 || "群主"}清空了群公告` : `${who3}退出了群聊`;
-      out.push({ ...base2, mine: false, kind: "system", text });
+      out.push({ ...base, mine: false, kind: "system", text });
     } else {
       const rid = e.payload.replyTo ? String(e.payload.replyTo) : "";
       const r = rid ? byId.get(rid) : void 0;
       const k = String(e.payload.kind ?? "text");
       out.push({
-        ...base2,
+        ...base,
         kind: ["image", "voice", "location", "sticker", "share"].includes(k) ? k : "text",
         ...k === "share" && e.payload.share ? { share: e.payload.share } : {},
         text: String(e.payload.text ?? ""),
@@ -4256,8 +4256,8 @@ function replyPlan(a, chat, p, now2, baseDelaySec, rnd = Math.random) {
     const follow = rnd() < 0.5 && now2 !== null ? now2 + 60 + Math.round(rnd() * 180) : null;
     return { kind: "ghost", note: `${name}看了消息，没回`, followAt: follow };
   }
-  const base2 = Math.max(1, baseDelaySec);
-  const sec = o?.speed === "instant" ? 1.5 + rnd() * 1.5 : o?.speed === "slow" ? Math.min(45, base2 * (2.5 + rnd())) : base2 * (0.8 + rnd() * 0.4);
+  const base = Math.max(1, baseDelaySec);
+  const sec = o?.speed === "instant" ? 1.5 + rnd() * 1.5 : o?.speed === "slow" ? Math.min(45, base * (2.5 + rnd())) : base * (0.8 + rnd() * 0.4);
   return { kind: "now", delayMs: Math.round(sec * 1e3) };
 }
 function fmt2(m) {
@@ -4280,7 +4280,7 @@ function groupAsleep(a, chat, gid, now2) {
   return wake;
 }
 function groupPace(a, chat, gid, now2, baseDelaySec, heat = "normal", rnd = Math.random) {
-  const base2 = Math.max(1, baseDelaySec);
+  const base = Math.max(1, baseDelaySec);
   const g = groupStates(a, chat).get(gid);
   const members = g ? g.members.filter((m) => m !== "user" && a.people[m] && !a.people[m].status) : [];
   const away = [];
@@ -4314,7 +4314,7 @@ function groupPace(a, chat, gid, now2, baseDelaySec, heat = "normal", rnd = Math
   }
   const k = heat === "hot" ? 0.6 : heat === "cold" ? 1.5 : 1;
   const lone = free === 1 && members.length > 1 ? 1.3 : 1;
-  const sec = Math.min(45, base2 * k * lone * (0.8 + rnd() * 0.4));
+  const sec = Math.min(45, base * k * lone * (0.8 + rnd() * 0.4));
   return { kind: "now", delayMs: Math.round(sec * 1e3), away };
 }
 function awayLine(away, nameOf) {
@@ -6501,15 +6501,15 @@ function sliceFor(content, names2, others = []) {
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     if (!headingFor(lines[i], names2)) continue;
-    const base2 = indentOf(lines[i]);
+    const base = indentOf(lines[i]);
     const sec = [lines[i].trim()];
     for (let j = i + 1; j < lines.length; j++) {
       const l = lines[j];
       if (!l.trim()) continue;
       const ind = indentOf(l);
       if (headingFor(l, others)) break;
-      if (ind < base2 && looksHeading(l)) break;
-      if (ind === base2 && !isItem(l) && looksHeading(l)) break;
+      if (ind < base && looksHeading(l)) break;
+      if (ind === base && !isItem(l) && looksHeading(l)) break;
       sec.push(l.trim());
       i = j;
     }
@@ -6889,9 +6889,9 @@ async function trackBlob(id) {
   return r?.blob;
 }
 function guessName(file) {
-  const base2 = file.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
-  const m = /^(.+?)\s+-\s+(.+)$/.exec(base2);
-  return m ? { artist: m[1].trim(), title: m[2].trim() } : { title: base2, artist: "" };
+  const base = file.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
+  const m = /^(.+?)\s+-\s+(.+)$/.exec(base);
+  return m ? { artist: m[1].trim(), title: m[2].trim() } : { title: base, artist: "" };
 }
 async function importFiles(files) {
   const added = [];
@@ -6908,8 +6908,8 @@ async function importFiles(files) {
       failed.push(`${f.name}（超过 60 MB）`);
       continue;
     }
-    const base2 = f.name.replace(/\.[^.]+$/, "");
-    const lrc = lrcs.get(base2);
+    const base = f.name.replace(/\.[^.]+$/, "");
+    const lrc = lrcs.get(base);
     const t = { id: newId2(), ...guessName(f.name), album: "", kind: "file", mime: f.type || "audio/mpeg", size: f.size, lyrics: lrc ? await lrc.text() : "", added: Date.now(), played: 0, plays: 0 };
     await tx(FILES, "readwrite", (s) => void s.put({ id: t.id, blob: f }));
     await saveTrack(t);
@@ -7961,6 +7961,264 @@ ${parts2.join("\n\n")}
 （这一层只影响写法和内容。共用规则、功能规则和输出格式不能因此改变。）`;
 }
 
+// src/core/api-route.ts
+var FORMAT_LABEL = {
+  openai: "OpenAI 兼容",
+  claude: "Claude",
+  gemini: "Gemini"
+};
+var VIA_LABEL = {
+  tavern: "经过酒馆转发",
+  direct: "浏览器直连"
+};
+var URL_HINT = {
+  openai: "https://example.com/v1",
+  claude: "https://api.anthropic.com/v1",
+  gemini: "https://generativelanguage.googleapis.com"
+};
+var TAVERN_GENERATE = "/api/backends/chat-completions/generate";
+var TAVERN_STATUS = "/api/backends/chat-completions/status";
+var TEMPERATURE = 0.9;
+var MAX_TOKENS = 4096;
+function formatOf(p) {
+  return p.format === "claude" || p.format === "gemini" ? p.format : "openai";
+}
+function viaOf(p) {
+  return p.via === "tavern" ? "tavern" : "direct";
+}
+function guessFormat(url) {
+  const u = url.trim().toLowerCase();
+  if (!u) return null;
+  if (/anthropic\.com/.test(u) || /\/messages\/?$/.test(u)) return "claude";
+  if (/generativelanguage\.googleapis\.com/.test(u) || /:generatecontent\/?$/.test(u) || /\/v1beta(\/|$)/.test(u)) return "gemini";
+  return null;
+}
+var HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+function parseHeaders(text) {
+  const headers = {};
+  const bad = [];
+  for (const raw of String(text ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const i = line.indexOf(":");
+    const name = i > 0 ? line.slice(0, i).trim() : "";
+    if (!name || !HEADER_NAME.test(name)) {
+      bad.push(line);
+      continue;
+    }
+    headers[name] = line.slice(i + 1).trim();
+  }
+  return { headers, bad };
+}
+function hasHeader(h2, name) {
+  return Object.keys(h2).some((k) => k.toLowerCase() === name.toLowerCase());
+}
+function apiRoot(format, url) {
+  let u = url.trim().replace(/\/+$/, "");
+  if (format === "gemini") {
+    u = u.replace(/\/models(\/.*)?$/, "").replace(/\/v\d+[a-z0-9]*$/i, "");
+    return u.replace(/\/+$/, "");
+  }
+  u = u.replace(/\/(chat\/completions|completions|messages|models)$/, "").replace(/\/+$/, "");
+  return /\/v\d+[a-z]*$/.test(u) ? u : `${u}/v1`;
+}
+function geminiModel(model) {
+  return model.trim().replace(/^models\//, "");
+}
+function chatMessages(req) {
+  return [
+    { role: "system", content: req.system },
+    { role: "user", content: req.user }
+  ];
+}
+function directRequest(p, req) {
+  const format = formatOf(p);
+  const root = apiRoot(format, p.url);
+  const extra = parseHeaders(p.headers).headers;
+  const key = p.key.trim();
+  if (format === "claude") {
+    return {
+      url: `${root}/messages`,
+      init: {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "anthropic-version": "2023-06-01",
+          // Claude 官方接口要这一行才允许网页直接调用
+          "anthropic-dangerous-direct-browser-access": "true",
+          ...key ? { "x-api-key": key } : {},
+          ...extra
+        },
+        body: JSON.stringify({ model: p.model.trim(), max_tokens: MAX_TOKENS, temperature: TEMPERATURE, system: req.system, messages: [{ role: "user", content: req.user }] })
+      }
+    };
+  }
+  if (format === "gemini") {
+    return {
+      url: `${root}/v1beta/models/${encodeURIComponent(geminiModel(p.model))}:generateContent`,
+      init: {
+        method: "POST",
+        // 密钥放请求头，不放进地址，免得出现在浏览器记录里
+        headers: { "Content-Type": "application/json", ...key ? { "x-goog-api-key": key } : {}, ...extra },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: req.system }] },
+          contents: [{ role: "user", parts: [{ text: req.user }] }],
+          generationConfig: { temperature: TEMPERATURE }
+        })
+      }
+    };
+  }
+  return {
+    url: `${root}/chat/completions`,
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...key ? { Authorization: `Bearer ${key}` } : {}, ...extra },
+      body: JSON.stringify({ model: p.model.trim(), messages: chatMessages(req), temperature: TEMPERATURE })
+    }
+  };
+}
+function directModelsRequest(p) {
+  const format = formatOf(p);
+  const root = apiRoot(format, p.url);
+  const extra = parseHeaders(p.headers).headers;
+  const key = p.key.trim();
+  if (format === "claude") {
+    return {
+      url: `${root}/models`,
+      init: { method: "GET", headers: { "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true", ...key ? { "x-api-key": key } : {}, ...extra } }
+    };
+  }
+  if (format === "gemini") {
+    return { url: `${root}/v1beta/models`, init: { method: "GET", headers: { ...key ? { "x-goog-api-key": key } : {}, ...extra } } };
+  }
+  return { url: `${root}/models`, init: { method: "GET", headers: { ...key ? { Authorization: `Bearer ${key}` } : {}, ...extra } } };
+}
+function tavernGenerateBody(p, req) {
+  const format = formatOf(p);
+  const root = apiRoot(format, p.url);
+  const extra = parseHeaders(p.headers).headers;
+  const key = p.key.trim();
+  const common = { model: format === "gemini" ? geminiModel(p.model) : p.model.trim(), messages: chatMessages(req), temperature: TEMPERATURE, stream: false };
+  if (format === "openai") {
+    const headers = hasHeader(extra, "authorization") ? extra : { Authorization: key ? `Bearer ${key}` : "", ...extra };
+    return { ...common, chat_completion_source: "custom", custom_url: root, custom_include_headers: JSON.stringify(headers) };
+  }
+  return {
+    ...common,
+    chat_completion_source: format === "claude" ? "claude" : "makersuite",
+    reverse_proxy: root,
+    proxy_password: key,
+    max_tokens: MAX_TOKENS,
+    use_sysprompt: true,
+    ...Object.keys(extra).length ? { additional_parameters: { include_headers: JSON.stringify(extra) } } : {}
+  };
+}
+function tavernStatusBody(p) {
+  const format = formatOf(p);
+  const root = apiRoot(format, p.url);
+  const extra = parseHeaders(p.headers).headers;
+  const key = p.key.trim();
+  if (format === "openai") {
+    const headers = hasHeader(extra, "authorization") ? extra : { Authorization: key ? `Bearer ${key}` : "", ...extra };
+    return { chat_completion_source: "custom", custom_url: root, custom_include_headers: JSON.stringify(headers) };
+  }
+  if (format === "gemini") return { chat_completion_source: "makersuite", reverse_proxy: root, proxy_password: key };
+  return null;
+}
+function str(v) {
+  return typeof v === "string" ? v : "";
+}
+function readReply(json2) {
+  if (!json2 || typeof json2 !== "object" || Array.isArray(json2)) return { error: "" };
+  const j = json2;
+  const choices = j.choices;
+  if (Array.isArray(choices) && choices.length) {
+    const c = choices[0];
+    const content = c.message?.content;
+    if (typeof content === "string") return { text: content };
+    if (Array.isArray(content)) return { text: content.map((x) => str(x.text)).join("") };
+    if (typeof c.text === "string") return { text: c.text };
+  }
+  if (Array.isArray(j.content)) {
+    const text = j.content.filter((x) => !x.type || x.type === "text").map((x) => str(x.text)).join("");
+    if (text || j.type === "message") return { text };
+  }
+  const cand = j.candidates?.[0];
+  if (cand?.content?.parts) return { text: cand.content.parts.filter((x) => !x.thought).map((x) => str(x.text)).join("") };
+  const err = j.error;
+  if (err && typeof err === "object") {
+    const e = err;
+    return { error: [str(e.message), str(e.code), str(e.type)].filter(Boolean).join(" ") || "error" };
+  }
+  if (err === true) return { error: str(j.message) || "error" };
+  if (typeof err === "string") return { error: err };
+  const block2 = j.promptFeedback?.blockReason;
+  if (block2) return { error: `blocked ${str(block2)}` };
+  return { error: "" };
+}
+function readModels(json2) {
+  const j = json2;
+  const list2 = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : [];
+  const names2 = list2.map((m) => typeof m === "string" ? m : str(m?.id) || str(m?.name)).map((s) => s.replace(/^models\//, "").trim()).filter(Boolean);
+  return [...new Set(names2)].sort();
+}
+var KIND_TIP = {
+  setup: "",
+  cors: "可以把“怎么连”改成“经过酒馆转发”再试",
+  tavern: "看看酒馆是不是开着、网络通不通",
+  url: "检查地址（要能在电脑上打开的那种，带 https://）",
+  key: "检查密钥有没有复制全、有没有过期",
+  model: "换个模型名，或点“获取模型”从列表里选",
+  quota: "等一会儿再试，或换一个密钥",
+  server: "一般过一会儿就好",
+  format: "检查“接口格式”是不是选对了",
+  blocked: "这次的内容被对方拦下了，换个模型或改改人设和尺度设置",
+  unknown: ""
+};
+function has(text, re) {
+  return re.test(text);
+}
+function explainFailure(f) {
+  const raw = String(f.text ?? "").trim();
+  const t = raw.toLowerCase();
+  const tail = raw && raw !== "error" ? `（${raw.slice(0, 120)}）` : "";
+  const say = (kind, head2, withTail = true) => ({ kind, message: `${head2}${withTail ? tail : ""}${KIND_TIP[kind] ? `。${KIND_TIP[kind]}` : ""}` });
+  if (f.stage === "network") {
+    if (f.via === "direct") return say("cors", "连不上：浏览器直连被拦了（多半是这家服务不允许网页直接调用，也就是跨域限制），也可能是地址写错了");
+    return say("tavern", "连不上酒馆后台");
+  }
+  if (has(t, /custom_auth|reserved for the core key picker/)) return say("tavern", "酒馆新版的连接管理不接受这样转发", true);
+  if (has(t, /csrf|invalid csrf/)) return say("tavern", "酒馆后台拒绝了请求（页面可能过期了，刷新酒馆再试）");
+  if (has(t, /econnrefused|enotfound|eai_again|getaddrinfo|invalid url|fetch failed|certificate|self[- ]signed|etimedout|socket hang up/)) return say("url", "对方地址连不上");
+  if (has(t, /insufficient_quota|quota|rate.?limit|too many requests|resource_exhausted|余额|额度/)) return say("quota", "额度用完了或请求太频繁");
+  if (has(t, /invalid.{0,12}(api.?)?key|api.?key.{0,20}(invalid|not valid|missing)|unauthori[sz]ed|authentication|permission|forbidden|incorrect api key|permission_denied|unauthenticated/)) return say("key", "密钥不对或没有权限");
+  if (has(t, /model.{0,40}(not.?found|does not exist|not exist|not supported|unknown|invalid|无效|不存在)|no such model|unknown model|invalid model|模型.{0,6}(不存在|无效)/)) return say("model", "模型名不对");
+  if (has(t, /blocked|safety|content.?filter|content_policy/)) return say("blocked", "对方因为内容拦下了这次请求");
+  const s = f.status ?? 0;
+  if (s === 401 || s === 403) return say("key", "密钥不对或没有权限");
+  if (s === 404) return say("url", f.via === "tavern" ? "地址或模型名不对（也可能酒馆版本太旧，没有这个转发接口）" : "地址或模型名不对");
+  if (s === 429) return say("quota", "额度用完了或请求太频繁");
+  if (s === 400) return say("format", "对方说请求不对（常见原因：模型名不对、接口格式选错）");
+  if (f.via === "tavern" && s === 500 && (!raw || raw === "error")) {
+    return { kind: "tavern", message: "酒馆转发时对方返回了错误，但酒馆没把原因传回来。去酒馆后台的窗口看报错，或者检查密钥和模型名" };
+  }
+  if (s >= 500) return say("server", `对方服务出错（${s}）`);
+  if (f.stage === "reply") {
+    if (!raw) return say("format", `返回的内容看不懂（选的是 ${FORMAT_LABEL[f.format]} 格式）`, false);
+    return say("unknown", "对方返回了错误");
+  }
+  return say("unknown", s ? `返回 ${s}` : "出错了");
+}
+function setupProblem(p) {
+  if (!p.url.trim()) return "先填地址";
+  if (!/^https?:\/\//i.test(p.url.trim())) return "地址要以 http:// 或 https:// 开头";
+  if (!p.model.trim()) return "先选或填一个模型";
+  if (formatOf(p) === "claude" && !p.key.trim() && !hasHeader(parseHeaders(p.headers).headers, "x-api-key")) return "Claude 格式要填密钥";
+  const bad = parseHeaders(p.headers).bad;
+  if (bad.length) return `自定义请求头这一行看不懂：${bad[0].slice(0, 40)}（要写成“名字: 值”）`;
+  return null;
+}
+
 // src/settings.ts
 var CASE_CHARACTERS = [
   { value: "none", label: "无", ears: "none" },
@@ -8310,20 +8568,37 @@ function normalizeApi(api) {
 }
 
 // src/host/api.ts
-function base(url) {
-  let u = url.trim().replace(/\/+$/, "");
-  u = u.replace(/\/chat\/completions$/, "").replace(/\/models$/, "");
-  return /\/v\d+[a-z]*$/.test(u) ? u : `${u}/v1`;
+function tavernHeaders() {
+  try {
+    const c = globalThis.SillyTavern?.getContext();
+    const h2 = c?.getRequestHeaders?.();
+    if (h2) return h2;
+  } catch {
+  }
+  return { "Content-Type": "application/json" };
 }
-function headers(p) {
-  return { "Content-Type": "application/json", ...p.key ? { Authorization: `Bearer ${p.key}` } : {} };
+function fail(p, f) {
+  return new Error(explainFailure({ ...f, via: viaOf(p), format: formatOf(p) }).message);
 }
-function netError(e) {
-  return new Error(`连不上（${e.message}）。可能是地址错了，或这家服务不允许从浏览器直接调用（跨域限制）`);
-}
-async function httpError(res) {
+async function send(p, via, url, init2) {
+  let res;
+  try {
+    res = await fetch(url, init2);
+  } catch (e) {
+    throw new Error(explainFailure({ stage: "network", via, format: formatOf(p), text: e.message }).message);
+  }
   const text = await res.text().catch(() => "");
-  return new Error(`返回 ${res.status}${res.status === 401 || res.status === 403 ? "：密钥不对或没有权限" : res.status === 404 ? "：地址或模型名不对" : ""}${text ? `（${text.slice(0, 120)}）` : ""}`);
+  let json2 = null;
+  try {
+    json2 = text ? JSON.parse(text) : null;
+  } catch {
+    json2 = null;
+  }
+  if (!res.ok) {
+    const r = json2 ? readReply(json2) : { error: text };
+    throw new Error(explainFailure({ stage: "http", via, format: formatOf(p), status: res.status, text: "error" in r ? r.error || text.slice(0, 200) : text.slice(0, 200) }).message);
+  }
+  return json2;
 }
 function profileFor(api, feature) {
   if (!api) return null;
@@ -8334,41 +8609,47 @@ function profileFor(api, feature) {
   return p && p.url.trim() && p.model.trim() ? p : null;
 }
 async function fetchModels(p) {
-  let res;
-  try {
-    res = await fetch(`${base(p.url)}/models`, { headers: headers(p) });
-  } catch (e) {
-    throw netError(e);
+  if (!p.url.trim()) throw new Error("先填地址");
+  const via = viaOf(p);
+  let json2;
+  const body = via === "tavern" ? tavernStatusBody(p) : null;
+  if (via === "tavern" && body) {
+    json2 = await send(p, via, TAVERN_STATUS, { method: "POST", headers: tavernHeaders(), body: JSON.stringify(body) });
+  } else if (via === "tavern") {
+    throw new Error("酒馆转发不支持获取 Claude 的模型列表，请手动填写模型名（比如 claude-sonnet-4-5）");
+  } else {
+    const d = directModelsRequest(p);
+    json2 = await send(p, via, d.url, d.init);
   }
-  if (!res.ok) throw await httpError(res);
-  const j = await res.json().catch(() => null);
-  const list2 = (j?.data ?? j?.models ?? []).map((m) => String(m.id ?? m.name ?? "")).filter(Boolean);
-  if (!list2.length) throw new Error("接口没有返回模型列表，可以手动填写模型名");
-  return [...new Set(list2)].sort();
+  const list2 = readModels(json2);
+  if (!list2.length) {
+    const r = readReply(json2);
+    if ("error" in r && r.error && r.error !== "error") throw fail(p, { stage: "reply", text: r.error });
+    throw new Error(via === "tavern" ? "没拿到模型列表（酒馆没说原因，多半是地址或密钥不对），也可以手动填写模型名" : "接口没有返回模型列表，可以手动填写模型名");
+  }
+  return list2;
 }
 async function callProfile(p, req) {
-  let res;
-  try {
-    res = await fetch(`${base(p.url)}/chat/completions`, {
-      method: "POST",
-      headers: headers(p),
-      body: JSON.stringify({ model: p.model, messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }], temperature: 0.9 })
-    });
-  } catch (e) {
-    throw netError(e);
+  const problem = setupProblem(p);
+  if (problem) throw new Error(problem);
+  const via = viaOf(p);
+  let json2;
+  if (via === "tavern") {
+    json2 = await send(p, via, TAVERN_GENERATE, { method: "POST", headers: tavernHeaders(), body: JSON.stringify(tavernGenerateBody(p, req)) });
+  } else {
+    const d = directRequest(p, req);
+    json2 = await send(p, via, d.url, d.init);
   }
-  if (!res.ok) throw await httpError(res);
-  const j = await res.json().catch(() => null);
-  const out = j?.choices?.[0]?.message?.content;
-  if (typeof out !== "string") throw new Error("返回格式看不懂（需要 OpenAI 兼容格式）");
-  return out;
+  const r = readReply(json2);
+  if ("text" in r) return r.text;
+  throw fail(p, { stage: "reply", text: r.error });
 }
 async function testProfile(p) {
-  if (!p.url.trim()) return "先填地址";
-  if (!p.model.trim()) return "先选或填一个模型";
+  const problem = setupProblem(p);
+  if (problem) return problem;
   try {
     const out = await callProfile(p, { system: "只回复两个字：收到", user: "测试" });
-    return `连接成功：${out.trim().slice(0, 20)}`;
+    return `连接成功（${viaOf(p) === "tavern" ? "经过酒馆转发" : "浏览器直连"}）：${out.trim().slice(0, 20) || "（回复是空的）"}`;
   } catch (e) {
     return e.message;
   }
@@ -8661,7 +8942,7 @@ function parseDatabase(entries) {
 function bbsApi() {
   return globalThis.STBaiBaiBook ?? null;
 }
-var str = (v) => typeof v === "string" ? v : v && typeof v === "object" ? String(v.text ?? v.label ?? v.value ?? "") : v == null ? "" : String(v);
+var str2 = (v) => typeof v === "string" ? v : v && typeof v === "object" ? String(v.text ?? v.label ?? v.value ?? "") : v == null ? "" : String(v);
 async function parseBaiBai() {
   const api = bbsApi();
   if (!api?.getSnapshot) return {};
@@ -8669,24 +8950,24 @@ async function parseBaiBai() {
   try {
     const snap = await api.getSnapshot();
     const st = snap?.state ?? {};
-    const time = str(st.time);
+    const time = str2(st.time);
     if (time) res.time = time;
-    const place = str(st.place ?? st.location ?? st.scene);
+    const place = str2(st.place ?? st.location ?? st.scene);
     if (place) res.place = place;
     const npcs = Array.isArray(snap?.npcs) ? snap.npcs : snap?.npcs && typeof snap.npcs === "object" ? Object.values(snap.npcs) : [];
     for (const n of npcs) {
-      const name = str(n?.name ?? n?.names?.[0]);
+      const name = str2(n?.name ?? n?.names?.[0]);
       if (!name) continue;
       const inner = n?.affinityInner;
       const outer = n?.affinityOuter;
       const sign = (v) => typeof v === "number" ? v > 0 ? `+${v}` : String(v) : "未知";
-      const parts2 = [inner != null || outer != null ? `表面好感 ${sign(outer)}，内心好感 ${sign(inner)}（-2~+2）` : "", str(n?.affinityNote ?? n?.relation)].filter(Boolean);
+      const parts2 = [inner != null || outer != null ? `表面好感 ${sign(outer)}，内心好感 ${sign(inner)}（-2~+2）` : "", str2(n?.affinityNote ?? n?.relation)].filter(Boolean);
       if (parts2.length) res.roles.push({ name, text: parts2.join("；").slice(0, 120), src: "柏宝书" });
     }
     const plans = Array.isArray(snap?.plans) ? snap.plans : [];
     for (const p of plans) {
-      if (p?.done || p?.resolved || /了结|完成|核销/.test(str(p?.status))) continue;
-      const t = str(p?.text ?? p?.title ?? p?.content ?? p);
+      if (p?.done || p?.resolved || /了结|完成|核销/.test(str2(p?.status))) continue;
+      const t = str2(p?.text ?? p?.title ?? p?.content ?? p);
       if (t) res.plans.push(t.slice(0, 80));
     }
   } catch {
@@ -8695,11 +8976,11 @@ async function parseBaiBai() {
     const hist = await api.getInjectedHistory?.() ?? await api.getHistory?.({});
     const nodes = Array.isArray(hist) ? hist : Array.isArray(hist?.nodes) ? hist.nodes : Array.isArray(hist?.items) ? hist.items : [];
     for (const n of nodes.slice(-30)) {
-      const text = str(n?.summary ?? n?.content ?? n?.text);
+      const text = str2(n?.summary ?? n?.content ?? n?.text);
       if (!text) continue;
-      const when = str(n?.time ?? n?.storyTime);
+      const when = str2(n?.time ?? n?.storyTime);
       const at = when ? parseStoryTime(when, null) ?? void 0 : void 0;
-      res.events.push({ text: text.slice(0, 300), ...n?.relativeText ? { when: str(n.relativeText) } : when ? { when } : {}, ...at !== void 0 ? { at } : {} });
+      res.events.push({ text: text.slice(0, 300), ...n?.relativeText ? { when: str2(n.relativeText) } : when ? { when } : {}, ...at !== void 0 ? { at } : {} });
     }
   } catch {
   }
@@ -8982,9 +9263,9 @@ function getSettings(defaults) {
 function saveSettings() {
   ctx().saveSettingsDebounced();
 }
-function deepMerge(base2, over2) {
-  if (!over2 || typeof over2 !== "object" || Array.isArray(over2)) return base2;
-  const out = base2;
+function deepMerge(base, over2) {
+  if (!over2 || typeof over2 !== "object" || Array.isArray(over2)) return base;
+  const out = base;
   for (const [k, v] of Object.entries(over2)) {
     if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object") out[k] = deepMerge(out[k], v);
     else if (v !== void 0) out[k] = v;
@@ -9501,8 +9782,8 @@ function freshIdeas(ideas, existingNames) {
 function sideGroup(bigName, members) {
   const peers = members.filter((p) => !isElder(p)).map((p) => p.id);
   if (members.length < 3 || peers.length < 2) return null;
-  const base2 = bigName.replace(/群$|group chat$/i, "").trim() || bigName;
-  return { name: `${base2}小群`.slice(0, 40), members: peers };
+  const base = bigName.replace(/群$|group chat$/i, "").trim() || bigName;
+  return { name: `${base}小群`.slice(0, 40), members: peers };
 }
 
 // src/ui/menu.ts
@@ -9942,10 +10223,10 @@ function safeFileName(s, max = 40) {
 function exportFileNames(items) {
   const used = /* @__PURE__ */ new Map();
   return items.map((it) => {
-    const base2 = safeFileName(it.title);
-    const n = (used.get(base2) ?? 0) + 1;
-    used.set(base2, n);
-    return `${base2}${n > 1 ? `-${n}` : ""}.txt`;
+    const base = safeFileName(it.title);
+    const n = (used.get(base) ?? 0) + 1;
+    used.set(base, n);
+    return `${base}${n > 1 ? `-${n}` : ""}.txt`;
   });
 }
 
@@ -10238,8 +10519,8 @@ function itemUrls(it, style) {
   ]);
 }
 function meaningFromName(name) {
-  const base2 = name.split(/[\\/]/).pop() ?? name;
-  return base2.replace(/\.[a-z0-9]+$/i, "").replace(/^[\d\s_\-.、]+/, "").replace(/[_]+/g, " ").trim().slice(0, 20);
+  const base = name.split(/[\\/]/).pop() ?? name;
+  return base.replace(/\.[a-z0-9]+$/i, "").replace(/^[\d\s_\-.、]+/, "").replace(/[_]+/g, " ").trim().slice(0, 20);
 }
 function parseStickerLinks(text) {
   return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -11006,7 +11287,7 @@ function coverFace(i) {
   return { mode: "idle", big: i.time, small: extra || clip(i.date ?? "", 10), glyph: "", playing: false, ...corner };
 }
 function coverTitle(f) {
-  const base2 = "SillyPhone Duo · 特蕾莎小手机（Alt+P）";
+  const base = "SillyPhone Duo · 特蕾莎小手机（Alt+P）";
   const bits = [];
   if (f.mode === "ring") bits.push(`${f.big}${f.small === "视频通话" ? "邀请你视频通话" : "来电"}`);
   else if (f.mode === "flash") bits.push(`${f.big}：${f.small}`);
@@ -11015,7 +11296,7 @@ function coverTitle(f) {
   if (f.pend) bits.push(`${f.pend} 条待确认（点黄色标记直接去确认）`);
   if (f.badge) bits.push(`${f.badge} 条未读`);
   return bits.length ? `${bits.join(" · ")}
-${base2}` : base2;
+${base}` : base;
 }
 function coverSize(size, mobile) {
   if (mobile) return size === "large" ? { w: 56, h: 82 } : { w: 48, h: 70 };
@@ -11078,28 +11359,28 @@ var count3 = (n) => n > 99 ? "99+" : n > 0 ? String(n) : "";
 var fit = (s, cjk = 5) => clip(s, /^[\x00-\x7f]*$/.test(s) ? cjk * 2 : cjk);
 function backFace(i) {
   const pend = count3(i.pending);
-  const base2 = { glyph: "", playing: false, pend, next: false };
+  const base = { glyph: "", playing: false, pend, next: false };
   if (i.ringing) {
     const what = i.ringing.video ? "视频通话" : "来电";
-    return { ...base2, mode: "ring", big: fit(i.ringing.name), small: what, glyph: initial(i.ringing.name), tap: "front", label: `${i.ringing.name}${i.ringing.video ? "邀请你视频通话" : "来电"}，点一下翻到正面接听` };
+    return { ...base, mode: "ring", big: fit(i.ringing.name), small: what, glyph: initial(i.ringing.name), tap: "front", label: `${i.ringing.name}${i.ringing.video ? "邀请你视频通话" : "来电"}，点一下翻到正面接听` };
   }
   if (i.flash && (i.flash.who || i.flash.text)) {
     const who3 = i.flash.who || i.flash.app || "新消息";
-    return { ...base2, mode: "flash", big: fit(who3), small: clip(i.flash.text, 8), glyph: initial(who3), tap: "open", label: `${who3}：${i.flash.text}，点一下翻到正面打开` };
+    return { ...base, mode: "flash", big: fit(who3), small: clip(i.flash.text, 8), glyph: initial(who3), tap: "open", label: `${who3}：${i.flash.text}，点一下翻到正面打开` };
   }
   if (i.call) {
     const t = i.call.since ? callClock(((i.now ?? Date.now()) - i.call.since) / 1e3) : "呼叫中";
-    return { ...base2, mode: "call", big: t, small: fit(i.call.name), glyph: initial(i.call.name), tap: "front", label: `和${i.call.name}${i.call.video ? "视频" : "语音"}通话中 ${t}，点一下翻到正面回到通话` };
+    return { ...base, mode: "call", big: t, small: fit(i.call.name), glyph: initial(i.call.name), tap: "front", label: `和${i.call.name}${i.call.video ? "视频" : "语音"}通话中 ${t}，点一下翻到正面回到通话` };
   }
   if (i.busy) {
     const what = clip(i.busy.replace(/^正在/, "").replace(/[…\.]+$/, ""), 8) || "更新中";
-    return { ...base2, mode: "busy", big: i.time, small: what, tap: "front", label: `正在${what}，点一下翻到正面` };
+    return { ...base, mode: "busy", big: i.time, small: what, tap: "front", label: `正在${what}，点一下翻到正面` };
   }
   if (i.music && i.music.title) {
     const m = i.music;
     const toggle = m.canToggle !== false;
     return {
-      ...base2,
+      ...base,
       mode: "music",
       big: fit(m.title, 6),
       small: clip(m.artist || (m.playing ? "正在播放" : "已暂停"), 8),
@@ -11111,7 +11392,7 @@ function backFace(i) {
   }
   const small = i.pending ? `${pend} 条待确认` : i.unread ? `${count3(i.unread)} 条未读` : clip(i.date ?? "", 10);
   const label = i.pending ? `${i.time}，${pend} 条待确认，点一下去确认` : `${i.time}${i.unread ? `，${count3(i.unread)} 条未读` : ""}，点一下翻到正面`;
-  return { ...base2, mode: "idle", big: i.time, small, tap: i.pending ? "pending" : "front", label };
+  return { ...base, mode: "idle", big: i.time, small, tap: i.pending ? "pending" : "front", label };
 }
 
 // src/core/music-fx.ts
@@ -11169,13 +11450,13 @@ function tempoOf(bpm) {
 }
 function loopLevels(sec, bpm, bars, seed = "") {
   const beat = 60 / tempoOf(bpm);
-  const base2 = seedOf2(seed);
+  const base = seedOf2(seed);
   const phase = sec % beat / beat;
   const kick = Math.pow(1 - phase, 2.2);
   const n = Math.max(1, Math.floor(bars));
   return Array.from({ length: n }, (_, i) => {
     const r = seedOf2(`${seed}#${i}`);
-    const wob = 0.5 + 0.5 * Math.sin(sec * (2.1 + r * 3.3) + (base2 + r) * Math.PI * 2);
+    const wob = 0.5 + 0.5 * Math.sin(sec * (2.1 + r * 3.3) + (base + r) * Math.PI * 2);
     const lowBias = 1 - i / n * 0.35;
     return clamp01((0.18 + 0.5 * kick * lowBias + 0.32 * wob) * (0.75 + 0.25 * r));
   });
@@ -11215,27 +11496,27 @@ function clampTo(v, size, margin, p) {
   return { x: Math.min(maxX, Math.max(left2 + margin, p.x)), y: Math.min(maxY, Math.max(top + margin, p.y)) };
 }
 function launcherSpot(want, size, view, avoid, margin = 8) {
-  const base2 = clampTo(view, size, margin, want);
+  const base = clampTo(view, size, margin, want);
   const { w: sw, h: sh } = dims(size);
   const free = (p) => !avoid.some((b) => hit({ x: p.x, y: p.y, w: sw, h: sh }, b));
-  if (free(base2)) return { ...base2, moved: base2.x !== want.x || base2.y !== want.y };
+  if (free(base)) return { ...base, moved: base.x !== want.x || base.y !== want.y };
   const tries = [];
   for (const b of avoid) {
-    tries.push({ x: base2.x, y: b.y - sh - GAP - 1 }, { x: base2.x, y: b.y + b.h + GAP + 1 }, { x: b.x - sw - GAP - 1, y: base2.y }, { x: b.x + b.w + GAP + 1, y: base2.y });
+    tries.push({ x: base.x, y: b.y - sh - GAP - 1 }, { x: base.x, y: b.y + b.h + GAP + 1 }, { x: b.x - sw - GAP - 1, y: base.y }, { x: b.x + b.w + GAP + 1, y: base.y });
   }
-  const cands = tries.map((p) => clampTo(view, size, margin, p)).filter(free).map((p) => ({ p, d: Math.hypot(p.x - base2.x, p.y - base2.y) })).sort((a, b) => a.d - b.d);
+  const cands = tries.map((p) => clampTo(view, size, margin, p)).filter(free).map((p) => ({ p, d: Math.hypot(p.x - base.x, p.y - base.y) })).sort((a, b) => a.d - b.d);
   if (!cands.length) {
     for (const t of tries.map((p) => clampTo(view, size, margin, p))) {
       for (const b of avoid) {
         for (const p of [{ x: t.x, y: b.y - sh - GAP - 1 }, { x: b.x - sw - GAP - 1, y: t.y }]) {
           const c = clampTo(view, size, margin, p);
-          if (free(c)) cands.push({ p: c, d: Math.hypot(c.x - base2.x, c.y - base2.y) });
+          if (free(c)) cands.push({ p: c, d: Math.hypot(c.x - base.x, c.y - base.y) });
         }
       }
     }
     cands.sort((a, b) => a.d - b.d);
   }
-  const best = cands[0]?.p ?? base2;
+  const best = cands[0]?.p ?? base;
   return { ...best, moved: true };
 }
 function looksLikeFloatingButton(r, style) {
@@ -13385,12 +13666,12 @@ function splitChapters(raw) {
   return out.length ? out : [{ title: "正文", text }];
 }
 function guessTitle(fileName) {
-  const base2 = fileName.replace(/\.[^.]+$/, "").trim();
-  const m1 = /《([^》]+)》\s*(?:[(（]?作者[：:]?)?\s*([^)）]*)/.exec(base2);
+  const base = fileName.replace(/\.[^.]+$/, "").trim();
+  const m1 = /《([^》]+)》\s*(?:[(（]?作者[：:]?)?\s*([^)）]*)/.exec(base);
   if (m1) return { title: m1[1].trim(), author: (m1[2] ?? "").replace(/[)）]$/, "").trim() };
-  const m2 = /^(.+?)\s*(?:[-—_]|by)\s*(.+)$/i.exec(base2);
+  const m2 = /^(.+?)\s*(?:[-—_]|by)\s*(.+)$/i.exec(base);
   if (m2 && m2[2].length <= 20) return { title: m2[1].trim(), author: m2[2].trim() };
-  return { title: base2 || "未命名", author: "" };
+  return { title: base || "未命名", author: "" };
 }
 function parseTxt(buf, fileName) {
   const text = decodeText(buf);
@@ -13452,8 +13733,8 @@ function htmlToText(html) {
 function decodeEnt(s) {
   return s.replace(/&([a-z]+);/gi, (m, k) => ENT[k.toLowerCase()] ?? m);
 }
-function resolvePath(base2, rel) {
-  const parts2 = (base2.includes("/") ? base2.slice(0, base2.lastIndexOf("/") + 1) : "").concat(rel.split("#")[0]).split("/");
+function resolvePath(base, rel) {
+  const parts2 = (base.includes("/") ? base.slice(0, base.lastIndexOf("/") + 1) : "").concat(rel.split("#")[0]).split("/");
   const out = [];
   for (const p of parts2) {
     if (p === "..") out.pop();
@@ -13709,16 +13990,16 @@ async function restore(phone, buf) {
   };
   const man = read("manifest.json");
   if (man?.format !== "stphone-backup") throw new Error("不是小手机的备份文件");
-  const has = [];
-  if (zip.has("archive.json")) has.push("archive");
-  if (zip.has("settings.json")) has.push("settings");
-  if (zip.has("assets.json")) has.push("assets");
-  if ([...zip.keys()].some((k) => k.startsWith("books/"))) has.push("books");
-  if (zip.has("music.json")) has.push("music");
+  const has2 = [];
+  if (zip.has("archive.json")) has2.push("archive");
+  if (zip.has("settings.json")) has2.push("settings");
+  if (zip.has("assets.json")) has2.push("assets");
+  if ([...zip.keys()].some((k) => k.startsWith("books/"))) has2.push("books");
+  if (zip.has("music.json")) has2.push("music");
   const here = new Set(chatView().messages.slice(0, 5).map((m) => m.mid));
   const same2 = !!man.mids?.some((m) => here.has(m));
-  const note = `备份时间 ${man.created ? new Date(man.created).toLocaleString() : "未知"}${man.char ? `，角色「${man.char}」` : ""}。图片、书、歌已经有的会跳过，不会覆盖。${has.includes("archive") ? same2 ? "手机内容会替换这个聊天现在的手机内容。" : "注意：备份里的手机内容不是这个聊天的，换进来以后大部分记录对不上楼层、不会显示，一般不要勾。" : ""}`;
-  const pick = await choose2(phone, "从备份恢复", has, has.filter((p) => p !== "archive" || same2), note, "恢复");
+  const note = `备份时间 ${man.created ? new Date(man.created).toLocaleString() : "未知"}${man.char ? `，角色「${man.char}」` : ""}。图片、书、歌已经有的会跳过，不会覆盖。${has2.includes("archive") ? same2 ? "手机内容会替换这个聊天现在的手机内容。" : "注意：备份里的手机内容不是这个聊天的，换进来以后大部分记录对不上楼层、不会显示，一般不要勾。" : ""}`;
+  const pick = await choose2(phone, "从备份恢复", has2, has2.filter((p) => p !== "archive" || same2), note, "恢复");
   if (!pick) return;
   const done = [];
   if (pick.has("assets")) done.push(`${await importImages(read("assets.json") ?? [])} 张图片`);
@@ -15451,7 +15732,7 @@ function buildSettings(phone, scope, page) {
           (p) => h(
             "button",
             { class: "sp-set-row sp-set-link", onclick: () => phone.openDetail(pane, apiEditView(p.id)) },
-            h("span", { class: "sp-set-label" }, p.name, h("small", null, `${p.model || "还没选模型"} · ${p.url.replace(/^https?:\/\//, "").slice(0, 32)}`)),
+            h("span", { class: "sp-set-label" }, p.name, h("small", null, `${p.model || "还没选模型"} · ${FORMAT_LABEL[formatOf(p)]} · ${viaOf(p) === "tavern" ? "酒馆转发" : "直连"} · ${p.url.replace(/^https?:\/\//, "").slice(0, 28)}`)),
             icon("chevron", 14)
           )
         ),
@@ -15530,9 +15811,9 @@ function buildSettings(phone, scope, page) {
     const draw = () => el3.replaceWith(chatFormatSection());
     const detect = () => {
       const raws = recentRaw(40).map(stripThinking);
-      const base2 = raws.reduce((n, r) => n + chatLines(r).length, 0);
+      const base = raws.reduce((n, r) => n + chatLines(r).length, 0);
       const mine = list2.map((f) => raws.reduce((n, r) => n + chatLines(r, [f]).length - chatLines(r).length, 0));
-      result.textContent = `最近 40 楼里：默认格式 [类型|发送方|接收方|内容] 认出 ${base2} 行${list2.map((f, i) => `；“${f.tpl}”认出 ${mine[i]} 行`).join("")}。${base2 + mine.reduce((a, b) => a + b, 0) ? "" : "一行都没认出来：看看正文里聊天行的样子，在下面加一个格式。"}`;
+      result.textContent = `最近 40 楼里：默认格式 [类型|发送方|接收方|内容] 认出 ${base} 行${list2.map((f, i) => `；“${f.tpl}”认出 ${mine[i]} 行`).join("")}。${base + mine.reduce((a, b) => a + b, 0) ? "" : "一行都没认出来：看看正文里聊天行的样子，在下面加一个格式。"}`;
     };
     const el3 = section(
       "正文里的线上聊天",
@@ -16160,17 +16441,59 @@ function apiEditView(id) {
     const back = phone.backFn(phone.creating);
     const api = normalizeApi(phone.settings.api);
     const orig = id ? api.profiles.find((p) => p.id === id) : void 0;
-    const draft = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: "", key: "", model: "", models: [] };
+    const draft = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: "", key: "", model: "", models: [], format: "openai", via: "tavern" };
     let dirty = false;
+    let formatPicked = !!orig?.format && orig.format !== "openai";
+    const changed = () => {
+      dirty = true;
+      status.textContent = "有改动，还没保存";
+    };
     const field = (label, key, ph, type = "text") => {
       const el3 = h("input", { class: "sp-field", type, placeholder: ph, value: draft[key], autocomplete: "off" });
       el3.addEventListener("input", () => {
         draft[key] = el3.value.trim();
-        dirty = true;
-        status.textContent = "有改动，还没保存";
+        if (key === "url" && !formatPicked) {
+          const g = guessFormat(draft.url);
+          if (g && g !== formatOf(draft)) {
+            draft.format = g;
+            formatSel.value = g;
+            urlHint();
+          }
+        }
+        changed();
       });
+      if (key === "url") urlInput = el3;
       return h("label", { class: "sp-label" }, label, el3);
     };
+    let urlInput = null;
+    const urlHint = () => {
+      if (urlInput) urlInput.placeholder = URL_HINT[formatOf(draft)];
+    };
+    const formatSel = h(
+      "select",
+      { class: "sp-set-select sp-api-select" },
+      ["openai", "claude", "gemini"].map((f) => h("option", { value: f, selected: f === formatOf(draft) }, FORMAT_LABEL[f]))
+    );
+    formatSel.addEventListener("change", () => {
+      draft.format = formatSel.value;
+      formatPicked = true;
+      urlHint();
+      changed();
+    });
+    const viaSel = h(
+      "select",
+      { class: "sp-set-select sp-api-select" },
+      ["tavern", "direct"].map((v) => h("option", { value: v, selected: v === viaOf(draft) }, VIA_LABEL[v]))
+    );
+    viaSel.addEventListener("change", () => {
+      draft.via = viaSel.value;
+      changed();
+    });
+    const headersBox = h("textarea", { class: "sp-field sp-api-headers", rows: 2, placeholder: "一行一个，例如\nX-Group: vip", autocomplete: "off" }, draft.headers ?? "");
+    headersBox.addEventListener("input", () => {
+      draft.headers = headersBox.value;
+      changed();
+    });
     const status = h("div", { class: "sp-hint sp-api-status" }, orig ? "已保存" : "新配置，填好后点保存");
     const modelBox = h("div", { class: "sp-api-models" });
     const drawModels = () => {
@@ -16241,8 +16564,12 @@ function apiEditView(id) {
         "div",
         { class: "sp-app-body sp-form sp-api-edit" },
         field("名称", "name", "例如：DeepSeek / 便宜的小模型"),
-        field("地址", "url", "https://api.example.com/v1"),
+        h("label", { class: "sp-label" }, "接口格式", formatSel),
+        field("地址", "url", URL_HINT[formatOf(draft)]),
         field("密钥", "key", "sk-…", "password"),
+        h("label", { class: "sp-label" }, "怎么连", viaSel),
+        h("p", { class: "sp-hint" }, "经过酒馆转发：由酒馆后台去连，没有跨域限制，反代也能用。浏览器直连：从这个网页直接连，有的服务会拦。"),
+        h("details", { class: "sp-api-more", ...draft.headers?.trim() ? { open: true } : {} }, h("summary", { class: "sp-label" }, "自定义请求头（一般不用填）"), headersBox),
         h("div", { class: "sp-label" }, "模型"),
         modelBox,
         status,
@@ -16262,7 +16589,7 @@ function apiEditView(id) {
             "测试连接"
           )
         ),
-        h("p", { class: "sp-hint" }, "密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。有的服务商不允许浏览器直接调用（跨域），测试连接会告诉你。"),
+        h("p", { class: "sp-hint" }, "密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。连不上时，测试连接会说清楚是地址、密钥、模型名，还是浏览器直连被拦。"),
         orig ? h(
           "button",
           {
@@ -16400,10 +16727,10 @@ function webPic(el2, id, q, name) {
   });
 }
 function pic(it, size = "md") {
-  const base2 = avatarColor(it.category || it.name);
+  const base = avatarColor(it.category || it.name);
   const el2 = h(
     "div",
-    { class: `sp-shop-pic sp-shop-pic-${size}`, style: { background: `linear-gradient(140deg, color-mix(in srgb, ${base2} 30%, #fff), color-mix(in srgb, ${base2} 65%, #fff))` } },
+    { class: `sp-shop-pic sp-shop-pic-${size}`, style: { background: `linear-gradient(140deg, color-mix(in srgb, ${base} 30%, #fff), color-mix(in srgb, ${base} 65%, #fff))` } },
     icon("bag", size === "lg" ? 34 : size === "md" ? 24 : 18),
     size === "sm" ? null : h("span", null, it.image || it.name)
   );
@@ -17786,7 +18113,7 @@ function sqDmView(id) {
     const list2 = h("div", { class: "sp-app-body sp-msgs sp-sq-dm" });
     const input = h("input", { class: "sp-input", placeholder: "发私信", "aria-label": "私信内容" });
     const title = h("div", { class: "sp-nav-title" });
-    const send = async () => {
+    const send2 = async () => {
       const t = input.value.trim();
       if (!t) return;
       const r = await phone.app.sqDm(id, t);
@@ -17796,10 +18123,10 @@ function sqDmView(id) {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        void send();
+        void send2();
       }
     });
-    const el2 = h("div", { class: "sp-app-screen sp-sq" }, nav(phone, title), list2, h("div", { class: "sp-composer" }, input, h("button", { class: "sp-send", "aria-label": "发送", onclick: () => void send() }, icon("send", 18))));
+    const el2 = h("div", { class: "sp-app-screen sp-sq" }, nav(phone, title), list2, h("div", { class: "sp-composer" }, input, h("button", { class: "sp-send", "aria-label": "发送", onclick: () => void send2() }, icon("send", 18))));
     const render = () => {
       const c = ctxOf2(phone);
       if (!c) return;
@@ -19351,8 +19678,8 @@ function gameView(id) {
               finish(`{{user}} 赢了（${mv} 手）`);
               return ask2("{{user}} 刚刚赢了这局五子棋。按你的性格说一句（服气、不服、要再来一局都行）。", '{"say":"…"}', (j) => chat(j.say));
             }
-            const base2 = Number(st.level);
-            const ai = aiMove(nb, userThreat(nb) >= 5e3 ? Math.max(2, base2) : base2);
+            const base = Number(st.level);
+            const ai = aiMove(nb, userThreat(nb) >= 5e3 ? Math.max(2, base) : base);
             nb[ai] = 2;
             await app.gameUpdate(id, (x) => Object.assign(x.state, { board: nb, moves: mv, lastAi: ai, hist: [...hs, ai] }));
             if (isWin(nb, ai)) {
@@ -20507,7 +20834,7 @@ function convView(ref) {
       } else phone.toast(r.reason);
       return r;
     };
-    const send = async () => {
+    const send2 = async () => {
       const text = input.value;
       if (!text.trim()) return;
       sendBtn.toggleAttribute("disabled", true);
@@ -20667,7 +20994,7 @@ function convView(ref) {
       input.placeholder = voiceMode ? "说点什么（发送后显示为语音）" : "";
       input.focus();
     });
-    sendBtn.addEventListener("click", () => void send());
+    sendBtn.addEventListener("click", () => void send2());
     input.addEventListener("focus", () => togglePanel(null));
     input.addEventListener("compositionstart", () => composing = true);
     input.addEventListener("compositionend", () => composing = false);
@@ -20676,7 +21003,7 @@ function convView(ref) {
       const sendKey = phone.settings.enterToSend ? !e.shiftKey && !e.ctrlKey : e.ctrlKey || e.metaKey;
       if (sendKey) {
         e.preventDefault();
-        void send();
+        void send2();
       }
     });
     const autosize = () => {
@@ -20798,16 +21125,16 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
           h("button", { class: "sp-mini-btn sp-solid", onclick: () => void app.replyOrWake(scope, ask) }, icon("sparkle", 14), later.kind === "wake" ? "叫醒 TA" : "现在就让 TA 回")
         );
       }
-      const fail = app.replyFail.get(ref.id);
+      const fail2 = app.replyFail.get(ref.id);
       const msgs = convMessages(s, app.chat(), convId);
       const lastMsg = msgs.at(-1);
       const hintNote = s.replyNotes?.find((x) => x.conv === convId);
       const answered = hintNote ? msgs.some((m) => !m.mine && m.seq > hintNote.afterSeq) : true;
-      if (fail && lastMsg?.mine && !app.typing.has(ref.id)) {
+      if (fail2 && lastMsg?.mine && !app.typing.has(ref.id)) {
         replyInfo.className = "sp-replyinfo sp-fail";
         replyInfo.replaceChildren(h("button", { onclick: async () => {
           if (await ask(`没收到回复
-原因：${fail}
+原因：${fail2}
 （不是 TA 不理你，是请求出了问题。可以在 设置 → 写法 → 最近的生成 里看详细记录。）`, { ok: "重试", danger: false })) app.replyNow(scope);
         } }, "⚠ 没收到回复，点这里看原因、重试"));
       } else if (hintNote && !answered && !app.typing.has(ref.id)) {
@@ -20815,7 +21142,7 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
         replyInfo.textContent = hintNote.text;
       } else replyInfo.className = "sp-replyinfo sp-hidden";
       const packed = s.compacted?.[convId];
-      const readNow = (isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id))) + (fail ? "!" : "") + (packed?.count ?? "");
+      const readNow = (isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id))) + (fail2 ? "!" : "") + (packed?.count ?? "");
       const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : "-"}`;
       const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
       const same2 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
@@ -20906,7 +21233,7 @@ function shareDetailView(sh) {
     return { el: el2 };
   };
 }
-function shareTargetView(title, send) {
+function shareTargetView(title, send2) {
   return (phone) => {
     const pane = phone.creating;
     const back = phone.backFn(pane);
@@ -20916,7 +21243,7 @@ function shareTargetView(title, send) {
     const pick = async (where, name) => {
       const v = await sheet(phone, `发送给 ${name}`, [{ label: "附言（可选）", placeholder: "说点什么" }], "发送");
       if (!v) return;
-      const r = await send(where, v[0] ?? "");
+      const r = await send2(where, v[0] ?? "");
       if (!r.ok) return phone.toast(r.reason ?? "发送失败");
       phone.toast("已发送");
       back();
@@ -22648,7 +22975,7 @@ ${s.me.mailSign}`;
       ] : []
     );
     draw();
-    const send = async () => {
+    const send2 = async () => {
       if (!to) return phone.toast("选一个收信人");
       const ext = to === "ext" ? { name: extName.value.trim(), addr: extAddr.value.trim() } : void 0;
       const r = await app.sendMail({ to, style, subject: subject.value, body: text.value, distance, paper, ...pre.replyTo ? { replyTo: pre.replyTo } : {}, ...ext ? { ext, cat: pre.cat ?? "personal" } : {} });
@@ -22660,7 +22987,7 @@ ${s.me.mailSign}`;
     const el2 = h(
       "div",
       { class: "sp-app-screen" },
-      nav(phone, pre.replyTo ? "回信" : "写信", h("button", { class: "sp-nav-text", onclick: () => void send() }, "寄出")),
+      nav(phone, pre.replyTo ? "回信" : "写信", h("button", { class: "sp-nav-text", onclick: () => void send2() }, "寄出")),
       h("div", { class: "sp-app-body sp-form sp-ml-write" }, from, opts, subject, text)
     );
     return { el: el2 };
@@ -23432,7 +23759,7 @@ function chatView3(id) {
     const app = phone.app;
     const list2 = h("div", { class: "sp-app-body sp-dt-chat" });
     const input = h("textarea", { class: "sp-field sp-dt-input", rows: 1, placeholder: "发消息…" });
-    const send = async () => {
+    const send2 = async () => {
       const t = input.value;
       if (!t.trim()) return;
       input.value = "";
@@ -23442,10 +23769,10 @@ function chatView3(id) {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        void send();
+        void send2();
       }
     });
-    const bar = h("div", { class: "sp-dt-bar" }, input, h("button", { class: "sp-call-send", "aria-label": "发送", onclick: () => void send() }, icon("send", 18)));
+    const bar = h("div", { class: "sp-dt-bar" }, input, h("button", { class: "sp-call-send", "aria-label": "发送", onclick: () => void send2() }, icon("send", 18)));
     const p0 = app.state?.dating?.profiles.find((x) => x.id === id);
     const unmatch = async () => {
       if (!await ask("取消配对？之后就不能再聊了")) return;
@@ -23799,22 +24126,22 @@ function searchApp(phone) {
     const a = phone.app.state;
     if (!q || !a) return body.replaceChildren(h("div", { class: "sp-empty" }, q ? "先在酒馆里打开一个聊天" : "输入关键词，一次搜索这个聊天里手机上的所有内容"));
     const chat = phone.app.chat();
-    const has = (t) => !!t && t.toLowerCase().includes(q.toLowerCase());
+    const has2 = (t) => !!t && t.toLowerCase().includes(q.toLowerCase());
     const who3 = (id) => id === "user" ? "我" : displayName(a, id);
-    const people = Object.values(a.people).filter((p) => has(p.name) || p.aliases.some(has) || has(a.contacts[p.id]?.remark) || has(p.summary));
-    const msgs = a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat) && !idSet(a.deletedEvents).has(e.id) && (has(String(e.payload.text ?? "")) || has(e.payload.share?.desc))).reverse();
-    const moments = momentStates(a, chat).filter((m) => has(m.text) || has(m.image) || m.comments.some((c) => has(c.text)));
+    const people = Object.values(a.people).filter((p) => has2(p.name) || p.aliases.some(has2) || has2(a.contacts[p.id]?.remark) || has2(p.summary));
+    const msgs = a.events.filter((e) => (e.type === "dm.send" || e.type === "group.send") && isEventEffective(a, e, chat) && !idSet(a.deletedEvents).has(e.id) && (has2(String(e.payload.text ?? "")) || has2(e.payload.share?.desc))).reverse();
+    const moments = momentStates(a, chat).filter((m) => has2(m.text) || has2(m.image) || m.comments.some((c) => has2(c.text)));
     const sq = squareState(a, chat);
-    const posts = [...sq.posts.values()].filter((p) => has(p.text) || has(p.trans)).reverse();
+    const posts = [...sq.posts.values()].filter((p) => has2(p.text) || has2(p.trans)).reverse();
     const shop = shopState(a, chat);
-    const items = [...shop.items.values()].filter((i) => has(i.name) || has(i.desc));
-    const orders = shop.orders.filter((o) => o.lines.some((l) => has(l.name)));
-    const cal = calendarItems(a, chat).filter((c) => has(c.title) || has(c.note) || has(c.place));
-    const notes = (a.notes ?? []).filter((n) => has(n.title) || has(n.text));
-    const favs = (a.favs ?? []).filter((f) => has(f.title) || has(f.desc));
-    const mails = mailState(a, chat).mails.filter((m) => has(m.subject) || has(m.body) || has(m.translation) || has(m.ext?.name) || has(m.ext?.addr));
-    const calls = callState(a, chat).calls.filter((c) => c.lines.some((l) => has(l.text)) || has(c.voicemail?.text) || has(c.summary));
-    const books = (await listBooks().catch(() => [])).filter((b) => has(b.title) || has(b.author));
+    const items = [...shop.items.values()].filter((i) => has2(i.name) || has2(i.desc));
+    const orders = shop.orders.filter((o) => o.lines.some((l) => has2(l.name)));
+    const cal = calendarItems(a, chat).filter((c) => has2(c.title) || has2(c.note) || has2(c.place));
+    const notes = (a.notes ?? []).filter((n) => has2(n.title) || has2(n.text));
+    const favs = (a.favs ?? []).filter((f) => has2(f.title) || has2(f.desc));
+    const mails = mailState(a, chat).mails.filter((m) => has2(m.subject) || has2(m.body) || has2(m.translation) || has2(m.ext?.name) || has2(m.ext?.addr));
+    const calls = callState(a, chat).calls.filter((c) => c.lines.some((l) => has2(l.text)) || has2(c.voicemail?.text) || has2(c.summary));
+    const books = (await listBooks().catch(() => [])).filter((b) => has2(b.title) || has2(b.author));
     const groups = nn(
       group("联系人", people.map((p) => row(a.contacts[p.id]?.remark || p.name, mark(p.summary, q), () => phone.personViewFactory && pane.push(phone.personViewFactory(p.id)), "person"))),
       group(
@@ -25104,14 +25431,14 @@ function addContactView(phone) {
   });
   const submitNew = async () => {
     if (!name.value.trim()) return phone.toast("请填写姓名");
-    const base2 = { name: name.value, summary: summary.value, ...style.value.trim() ? { speechStyle: style.value } : {}, ...remark.value.trim() ? { remark: remark.value } : {} };
+    const base = { name: name.value, summary: summary.value, ...style.value.trim() ? { speechStyle: style.value } : {}, ...remark.value.trim() ? { remark: remark.value } : {} };
     if (mode === "direct") {
-      const r2 = await app.createPerson({ ...base2, addContact: true });
+      const r2 = await app.createPerson({ ...base, addContact: true });
       phone.toast(r2.ok ? "已添加" : r2.reason);
       if (r2.ok) back();
       return;
     }
-    const r = await app.createPerson({ ...base2, addContact: false });
+    const r = await app.createPerson({ ...base, addContact: false });
     if (!r.ok) return phone.toast(r.reason);
     const q = await app.sendFriendRequest(r.eventId, greeting.value);
     phone.toast(q.ok ? "好友申请已发送" : q.reason);
@@ -27881,11 +28208,11 @@ var memoMethods = {
   /** 手动改摘要 */
   async setMemo(pid, text) {
     await this.mutate((d) => {
-      const base2 = memoFor(d, chatView(), pid);
+      const base = memoFor(d, chatView(), pid);
       const t = text.trim();
       const memos = { ...d.memos ?? {} };
       if (!t) delete memos[pid];
-      else memos[pid] = nextMemo(d, chatView(), pid, { text: t, upToSeq: base2?.upToSeq ?? 0, at: Date.now(), edited: true, ...base2?.basis ? { basis: base2.basis } : {} });
+      else memos[pid] = nextMemo(d, chatView(), pid, { text: t, upToSeq: base?.upToSeq ?? 0, at: Date.now(), edited: true, ...base?.basis ? { basis: base.basis } : {} });
       d.memos = memos;
     });
   },
@@ -29502,13 +29829,13 @@ function init() {
     const size = settings.coverSize ?? "small";
     const glyphs = { pending: "check", reply: "chat", music: player.playing ? "pause" : "play", next: "next", controls: "grid", open: "unfold", size: "resize" };
     return quickActions({ pending, reply, music, size }).map((q) => {
-      const base2 = { label: q.label, glyph: glyphs[q.id] };
+      const base = { label: q.label, glyph: glyphs[q.id] };
       switch (q.id) {
         case "pending":
-          return { ...base2, run: () => openFirstPending(phone) };
+          return { ...base, run: () => openFirstPending(phone) };
         case "reply":
           return {
-            ...base2,
+            ...base,
             reply: {
               title: reply.title,
               last: reply.last,
@@ -29521,12 +29848,12 @@ function init() {
             }
           };
         case "music":
-          return { ...base2, run: () => player.toggle() };
+          return { ...base, run: () => player.toggle() };
         case "next":
-          return { ...base2, run: () => void player.next() };
+          return { ...base, run: () => void player.next() };
         case "controls":
           return {
-            ...base2,
+            ...base,
             run: () => {
               phone.show();
               if (phone.locked) phone.unlock();
@@ -29534,9 +29861,9 @@ function init() {
             }
           };
         case "open":
-          return { ...base2, run: () => phone.show() };
+          return { ...base, run: () => phone.show() };
         case "size":
-          return { ...base2, run: () => phone.setCoverSize(size === "large" ? "small" : "large") };
+          return { ...base, run: () => phone.setCoverSize(size === "large" ? "small" : "large") };
       }
     });
   };

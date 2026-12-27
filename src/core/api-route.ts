@@ -104,8 +104,8 @@ export function apiRoot(format: ApiFormat, url: string): string {
     u = u.replace(/\/models(\/.*)?$/, '').replace(/\/v\d+[a-z0-9]*$/i, '');
     return u.replace(/\/+$/, '');
   }
-  if (format === 'claude') u = u.replace(/\/messages$/, '').replace(/\/models$/, '');
-  else u = u.replace(/\/chat\/completions$/, '').replace(/\/completions$/, '').replace(/\/models$/, '');
+  // 换了格式但地址没改时也能用：几种接口的结尾都去掉
+  u = u.replace(/\/(chat\/completions|completions|messages|models)$/, '').replace(/\/+$/, '');
   return /\/v\d+[a-z]*$/.test(u) ? u : `${u}/v1`;
 }
 

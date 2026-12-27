@@ -26,6 +26,7 @@ import { avatar, h, icon, onLongPress, switchEl } from './dom.ts';
 import type { Phone, View, ViewFactory } from './phone.ts';
 import { split } from './split.ts';
 import { fetchModels, testProfile } from '../host/api.ts';
+import { FORMAT_LABEL, URL_HINT, VIA_LABEL, formatOf, guessFormat, viaOf } from '../core/api-route.ts';
 import { storageUsage } from './assets.ts';
 import { clockSheet } from './time-views.ts';
 import { helpSections } from './help.ts';
@@ -544,7 +545,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
           h(
             'button',
             { class: 'sp-set-row sp-set-link', onclick: () => phone.openDetail(pane, apiEditView(p.id)) },
-            h('span', { class: 'sp-set-label' }, p.name, h('small', null, `${p.model || '还没选模型'} · ${p.url.replace(/^https?:\/\//, '').slice(0, 32)}`)),
+            h('span', { class: 'sp-set-label' }, p.name, h('small', null, `${p.model || '还没选模型'} · ${FORMAT_LABEL[formatOf(p)]} · ${viaOf(p) === 'tavern' ? '酒馆转发' : '直连'} · ${p.url.replace(/^https?:\/\//, '').slice(0, 28)}`)),
             icon('chevron', 14),
           ),
         ),
@@ -1273,17 +1274,61 @@ function apiEditView(id: string | null) {
     const back = phone.backFn(phone.creating);
     const api = normalizeApi(phone.settings.api);
     const orig = id ? api.profiles.find(p => p.id === id) : undefined;
-    const draft: ApiProfile = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: '', key: '', model: '', models: [] };
+    // 新建的默认经过酒馆转发（没有跨域限制）；老配置没写就是原来的浏览器直连
+    const draft: ApiProfile = orig ? structuredClone(orig) : { id: `p_${Date.now().toString(36)}`, name: `API ${api.profiles.length + 1}`, url: '', key: '', model: '', models: [], format: 'openai', via: 'tavern' };
     let dirty = false;
+    // 格式没手动选过时，按地址猜（官方地址认得出来）
+    let formatPicked = !!orig?.format && orig.format !== 'openai';
+    const changed = () => {
+      dirty = true;
+      status.textContent = '有改动，还没保存';
+    };
     const field = (label: string, key: 'name' | 'url' | 'key', ph: string, type = 'text') => {
       const el = h('input', { class: 'sp-field', type, placeholder: ph, value: draft[key], autocomplete: 'off' }) as HTMLInputElement;
       el.addEventListener('input', () => {
         draft[key] = el.value.trim();
-        dirty = true;
-        status.textContent = '有改动，还没保存';
+        if (key === 'url' && !formatPicked) {
+          const g = guessFormat(draft.url);
+          if (g && g !== formatOf(draft)) {
+            draft.format = g;
+            formatSel.value = g;
+            urlHint();
+          }
+        }
+        changed();
       });
+      if (key === 'url') urlInput = el;
       return h('label', { class: 'sp-label' }, label, el);
     };
+    let urlInput: HTMLInputElement | null = null;
+    const urlHint = () => {
+      if (urlInput) urlInput.placeholder = URL_HINT[formatOf(draft)];
+    };
+    const formatSel = h(
+      'select',
+      { class: 'sp-set-select sp-api-select' },
+      (['openai', 'claude', 'gemini'] as const).map(f => h('option', { value: f, selected: f === formatOf(draft) }, FORMAT_LABEL[f])),
+    ) as HTMLSelectElement;
+    formatSel.addEventListener('change', () => {
+      draft.format = formatSel.value as ApiProfile['format'];
+      formatPicked = true;
+      urlHint();
+      changed();
+    });
+    const viaSel = h(
+      'select',
+      { class: 'sp-set-select sp-api-select' },
+      (['tavern', 'direct'] as const).map(v => h('option', { value: v, selected: v === viaOf(draft) }, VIA_LABEL[v])),
+    ) as HTMLSelectElement;
+    viaSel.addEventListener('change', () => {
+      draft.via = viaSel.value as ApiProfile['via'];
+      changed();
+    });
+    const headersBox = h('textarea', { class: 'sp-field sp-api-headers', rows: 2, placeholder: '一行一个，例如\nX-Group: vip', autocomplete: 'off' }, draft.headers ?? '') as HTMLTextAreaElement;
+    headersBox.addEventListener('input', () => {
+      draft.headers = headersBox.value;
+      changed();
+    });
     const status = h('div', { class: 'sp-hint sp-api-status' }, orig ? '已保存' : '新配置，填好后点保存');
     const modelBox = h('div', { class: 'sp-api-models' });
     const drawModels = () => {
@@ -1356,8 +1401,12 @@ function apiEditView(id: string | null) {
         'div',
         { class: 'sp-app-body sp-form sp-api-edit' },
         field('名称', 'name', '例如：DeepSeek / 便宜的小模型'),
-        field('地址', 'url', 'https://api.example.com/v1'),
+        h('label', { class: 'sp-label' }, '接口格式', formatSel),
+        field('地址', 'url', URL_HINT[formatOf(draft)]),
         field('密钥', 'key', 'sk-…', 'password'),
+        h('label', { class: 'sp-label' }, '怎么连', viaSel),
+        h('p', { class: 'sp-hint' }, '经过酒馆转发：由酒馆后台去连，没有跨域限制，反代也能用。浏览器直连：从这个网页直接连，有的服务会拦。'),
+        h('details', { class: 'sp-api-more', ...(draft.headers?.trim() ? { open: true } : {}) }, h('summary', { class: 'sp-label' }, '自定义请求头（一般不用填）'), headersBox),
         h('div', { class: 'sp-label' }, '模型'),
         modelBox,
         status,
@@ -1377,7 +1426,7 @@ function apiEditView(id: string | null) {
             '测试连接',
           ),
         ),
-        h('p', { class: 'sp-hint' }, '密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。有的服务商不允许浏览器直接调用（跨域），测试连接会告诉你。'),
+        h('p', { class: 'sp-hint' }, '密钥明文保存在酒馆的扩展设置里，共享的酒馆请不要填。连不上时，测试连接会说清楚是地址、密钥、模型名，还是浏览器直连被拦。'),
         orig
           ? h(
               'button',

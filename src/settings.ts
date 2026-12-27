@@ -287,6 +287,12 @@ export interface ApiProfile {
   model: string;
   /** 上次从接口获取到的模型列表 */
   models: string[];
+  /** 接口格式：OpenAI 兼容（没写时）、Claude、Gemini */
+  format?: 'openai' | 'claude' | 'gemini';
+  /** 怎么连：经过酒馆转发（新建的默认）或浏览器直连（没写时，老配置原来就是这样） */
+  via?: 'tavern' | 'direct';
+  /** 自定义请求头，一行一个“名字: 值” */
+  headers?: string;
 }
 
 /** 额度档位：改的是自动更新频率和广场每次的帖子数，另外在提示里说明主动程度 */
