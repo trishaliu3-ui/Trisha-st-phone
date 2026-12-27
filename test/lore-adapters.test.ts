@@ -54,3 +54,22 @@ test('兼容检查：认出用了哪些写法', () => {
   for (const id of ['st-macro', 'constant', 'mvu-vars', 'multi-person', 'ejs-template']) assert.ok(ids.includes(id), id);
   assert.ok(!ids.includes('database-table'));
 });
+
+// 预设特征适配器（登记，给兼容检查用）
+import { detectPreset } from '../src/core/preset-adapters.ts';
+import { cleanStory } from '../src/core/storytext.ts';
+
+test('预设特征：认出思维链、状态栏、变量更新等，且 cleanStory 确实去掉了', () => {
+  const msgs = [
+    '<thinking>计划：让他明天告白</thinking><content>林澈把伞递过来。</content><StatusBlock>[时间|周三 18:20][地点|校门口]</StatusBlock>',
+    '前半截思考被截断了</think>托比打了个哈欠。<UpdateVariable>_.set("好感",1,2)</UpdateVariable>',
+    '平平常常的一段正文。',
+  ];
+  const ids = detectPreset(msgs).map(d => d.id);
+  for (const id of ['thinking', 'content-wrapper', 'status-tags', 'bracket-status', 'variable-update']) assert.ok(ids.includes(id), id);
+  assert.ok(!ids.includes('frontend-html'));
+  assert.equal(detectPreset(msgs).find(d => d.id === 'thinking')!.count, 2);
+  assert.equal(cleanStory(msgs[0]!), '林澈把伞递过来。');
+  assert.equal(cleanStory(msgs[1]!), '托比打了个哈欠。');
+  assert.deepEqual(detectPreset([msgs[2]!]), []);
+});

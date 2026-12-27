@@ -41,3 +41,11 @@
 - 模型列表：`POST /api/backends/chat-completions/status`，custom（同上的 custom_url、custom_include_headers）和 makersuite（reverse_proxy、proxy_password）可以；claude 不支持（回 400）。失败时多半回 200 + `{ error: true, data: { data: [] } }`。
 - 酒馆的通用跨域代理 `/proxy/<地址>` 要在 config.yaml 里开 `enableCorsProxy`，默认关，所以不用它。
 - 浏览器直连 Claude 官方接口要加请求头 `anthropic-dangerous-direct-browser-access: true`；Gemini 直连把密钥放 `x-goog-api-key` 请求头，不放进地址。
+
+
+## 酒馆自带总结和向量记忆（2026-12-27 核实，SillyTavern release 分支 commit 591f1eb，2026-12-20）
+- 总结扩展（public/scripts/extensions/memory）：extensionPrompts 的键是 `1_memory`，注入时套模板（默认 `[Summary: {{summary}}]`）。
+  最新一份存在楼层 `chat[i].extra.memory`，酒馆自己从倒数第二楼往前找第一份（getLatestMemoryFromChat）。小手机照这个找法读，楼层里有就优先用楼层里的。
+- 向量记忆扩展（public/scripts/extensions/vectors）：聊天向量键 `3_vectors`、资料库键 `4_vectors_data_bank`。
+  只在生成时（拼提示词前）才写入，没生成过或关掉时是空的；所以小手机每次拼提示词时现读，不缓存。
+- 适配器在 src/core/memory-adapters.ts；它们占用的键在通用的“其他扩展注入”里跳过，免得同一段出现两次。
