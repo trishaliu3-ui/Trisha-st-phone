@@ -9144,6 +9144,43 @@ function onMemoryChange(fn) {
   };
 }
 
+// src/core/lore-adapters.ts
+var BUBBLE_RE = /聊天气泡|线上聊天|气泡|手机聊天格式|线上消息/;
+var EJS_RE = /<%[\s\S]*?%>/;
+var DECOR_RE = /^\s*@@[\w-]+/m;
+var MACRO_RE = /\{\{[^{}]*\}\}/;
+var isDatabaseTable = (e) => /^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title);
+var isMemory = (e) => /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
+var isMvu = (e) => /\[\s*(?:initvar|init_?var|mvu[_\s-]?update|mvu)\s*\]|变量(?:初始化|更新|输出|列表|规则)|InitVar|UpdateVariable/i.test(e.title) || /^\s*<(?:initvar|UpdateVariable|status_current_variables?)>/i.test(e.content) || /^\s*(?:stat_data\s*:|\{\s*"stat_data")/.test(e.content) || /_\.set\(\s*['"][^'"]+['"]\s*,/.test(e.content);
+var isFormat = (e) => {
+  if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
+  const head2 = e.content.slice(0, 300);
+  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head2) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head2);
+};
+var LORE_ADAPTERS = [
+  { id: "database-table", label: "数据库插件的表格", kind: "format", detect: isDatabaseTable },
+  { id: "mvu-vars", label: "MVU 变量写在世界书", kind: "mvu", detect: isMvu },
+  { id: "bubble", label: "聊天气泡格式", kind: "bubble", detect: (e) => BUBBLE_RE.test(e.title) },
+  { id: "format", label: "输出格式 / 状态栏 / 美化", kind: "format", detect: isFormat },
+  { id: "memory", label: "记忆 / 纪要 / 总结", kind: "memory", detect: isMemory },
+  { id: "ejs-template", label: "EJS / 酒馆助手提示词模板", detect: (e) => EJS_RE.test(e.content) || DECOR_RE.test(e.content) },
+  { id: "st-macro", label: "酒馆宏（{{user}}、{{getvar}} 等）", detect: (e) => MACRO_RE.test(e.content) },
+  { id: "constant", label: "常驻条目", detect: (e) => !!e.constant },
+  // 一个条目写好几个人：sliceFor 按人切段（读人物时才知道是不是多人，这里粗认：有两个以上的“名字：”小标题）
+  { id: "multi-person", label: "一个条目写好几个人", detect: (e) => (e.content.match(/^\s*(?:[#【\[]\s*)?[\p{Script=Han}A-Za-z·]{2,8}(?:\s*[】\]])?\s*[:：]?\s*$/gmu) ?? []).length >= 2 }
+];
+function classifyLore(e) {
+  for (const a of LORE_ADAPTERS) if (a.kind && a.detect(e)) return a.kind;
+  if ((EJS_RE.test(e.content) || DECOR_RE.test(e.content)) && cleanLore(e.content).replace(/\s+/g, "").length < 8) return "format";
+  return "setting";
+}
+function cleanLore(content, names2 = {}) {
+  if (!EJS_RE.test(content) && !DECOR_RE.test(content) && !MACRO_RE.test(content)) return content;
+  let t = content.replace(/<%#[\s\S]*?%>/g, "").replace(/<%[=-][\s\S]*?%>/g, "").replace(/<%_?[\s\S]*?_?%>/g, "").replace(/^\s*@@[\w-]+.*$/gm, "").replace(/\{\{\/\/[\s\S]*?\}\}/g, "").replace(/\{\{\s*user\s*\}\}/gi, names2.user || "用户").replace(/\{\{\s*char\s*\}\}/gi, names2.char || "角色").replace(/\{\{\s*(?:random|pick)\s*::([^:{}]*)(?:::[^{}]*)?\}\}/gi, "$1").replace(/\{\{\s*(?:random|pick)\s*:([^,{}]*)(?:,[^{}]*)?\}\}/gi, "$1").replace(/\{\{[^{}]*\}\}/g, "");
+  t = t.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+  return t.trim();
+}
+
 // src/host/st.ts
 var FEATURE_LABEL = { update: "消息和正文后更新", square: "广场", shop: "商店", people: "导入 / 生成人物", live: "电话、小游戏、收邮件、排课表" };
 var META_KEY = "stphone";
@@ -9393,8 +9430,21 @@ function entriesOf(book, data) {
     book,
     title: String(e.comment ?? e.name ?? ""),
     keys: (Array.isArray(e.key) ? e.key : Array.isArray(e.keys) ? e.keys : []).map(String),
-    content: String(e.content ?? "")
-  }));
+    content: String(e.content ?? ""),
+    ...e.constant ? { constant: true } : {}
+  })).map((e) => {
+    const kind = classifyLore(e);
+    const content = cleanLore(e.content, macroNames());
+    return { ...e, kind, content };
+  }).filter((e) => e.content.trim());
+}
+function macroNames() {
+  try {
+    const c = ctx();
+    return { user: String(c.name1 ?? "") || void 0, char: String(c.name2 ?? "") || void 0 };
+  } catch {
+    return {};
+  }
 }
 function currentCharacters() {
   const c = ctx();
@@ -9442,13 +9492,11 @@ async function loreEntries() {
   });
 }
 function isFormatEntry(e) {
-  if (/^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title)) return true;
-  if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
-  const head2 = e.content.slice(0, 300);
-  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head2) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head2);
+  const k = e.kind ?? classifyLore(e);
+  return k === "format" || k === "mvu" || k === "bubble";
 }
 function isMemoryEntry(e) {
-  return /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
+  return (e.kind ?? classifyLore(e)) === "memory";
 }
 var loreMemory = "";
 var loreCache = [];
@@ -9472,7 +9520,6 @@ function personLore(p, limit = 800) {
   const t = parts2.join("｜");
   return t.length > limit ? `${t.slice(0, limit)}…` : t;
 }
-var BUBBLE_RE = /聊天气泡|线上聊天|气泡|手机聊天格式|线上消息/;
 var bubbleLore = [];
 function bubbleRenderer() {
   if (bubbleLore.length) return `世界书「${bubbleLore[0]}」`;

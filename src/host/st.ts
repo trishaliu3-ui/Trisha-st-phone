@@ -12,6 +12,7 @@ import { cleanStory, storyMeta } from '../core/storytext.ts';
 import { overLimit, recordUsage } from '../core/usage.ts';
 import { memoryNotes, memoryText, refreshMemory } from './memory.ts';
 import { claimedPromptKeys } from '../core/memory-adapters.ts';
+import { BUBBLE_RE, classifyLore, cleanLore, type LoreKind, type MacroNames } from '../core/lore-adapters.ts';
 
 export const FEATURE_LABEL: Record<string, string> = { update: '消息和正文后更新', square: '广场', shop: '商店', people: '导入 / 生成人物', live: '电话、小游戏、收邮件、排课表' };
 import type { ApiFeatureKey, Settings } from '../settings.ts';
@@ -314,7 +315,12 @@ export interface LoreEntry {
   book: string;
   title: string;
   keys: string[];
+  /** 已洗掉模板写法（EJS、酒馆宏）的原文，见 core/lore-adapters.ts */
   content: string;
+  /** 常驻条目 */
+  constant?: boolean;
+  /** 按洗之前的原文认出来的条目类别 */
+  kind?: LoreKind;
 }
 
 function entriesOf(book: string, data: any): LoreEntry[] {
@@ -327,7 +333,24 @@ function entriesOf(book: string, data: any): LoreEntry[] {
       title: String(e.comment ?? e.name ?? ''),
       keys: (Array.isArray(e.key) ? e.key : Array.isArray(e.keys) ? e.keys : []).map(String),
       content: String(e.content ?? ''),
-    }));
+      ...(e.constant ? { constant: true } : {}),
+    }))
+    .map(e => {
+      const kind = classifyLore(e);
+      const content = cleanLore(e.content, macroNames());
+      return { ...e, kind, content };
+    })
+    .filter(e => e.content.trim());
+}
+
+/** 酒馆宏 {{user}} / {{char}} 换成的名字 */
+function macroNames(): MacroNames {
+  try {
+    const c = ctx();
+    return { user: String(c.name1 ?? '') || undefined, char: String(c.name2 ?? '') || undefined } as MacroNames;
+  } catch {
+    return {};
+  }
 }
 
 /** 当前聊天相关的角色卡（单人聊天为当前角色，群聊为所有成员） */
@@ -384,17 +407,15 @@ export async function loreEntries(): Promise<LoreEntry[]> {
   });
 }
 
-/** 输出格式、状态栏、美化、数据表之类的条目：不是设定，读人物和摘设定时跳过 */
+/** 输出格式、状态栏、美化、数据表、MVU 变量、气泡格式之类的条目：不是设定，读人物和摘设定时跳过 */
 export function isFormatEntry(e: LoreEntry): boolean {
-  if (/^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title)) return true;
-  if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
-  const head = e.content.slice(0, 300);
-  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head);
+  const k = e.kind ?? classifyLore(e);
+  return k === 'format' || k === 'mvu' || k === 'bubble';
 }
 
 /** 世界书里的记忆 / 总结条目（例如数据库插件导出的“纪要”） */
 export function isMemoryEntry(e: LoreEntry): boolean {
-  return /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
+  return (e.kind ?? classifyLore(e)) === 'memory';
 }
 
 let loreMemory = '';
@@ -431,7 +452,6 @@ export function personLore(p: { name: string; aliases: string[] }, limit = 800):
 }
 
 /** 读一次世界书里的记忆条目，留给 memoryExcerpt 用（世界书读取是异步的，所以先缓存） */
-const BUBBLE_RE = /聊天气泡|线上聊天|气泡|手机聊天格式|线上消息/;
 let bubbleLore: string[] = [];
 
 /**
