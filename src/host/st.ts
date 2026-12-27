@@ -10,7 +10,8 @@ import { newId, type ChatView } from '../core/archive.ts';
 import { callProfile, profileFor, type ApiFeature } from './api.ts';
 import { cleanStory, storyMeta } from '../core/storytext.ts';
 import { overLimit, recordUsage } from '../core/usage.ts';
-import { memoryText, refreshMemory } from './memory.ts';
+import { memoryNotes, memoryText, refreshMemory } from './memory.ts';
+import { claimedPromptKeys } from '../core/memory-adapters.ts';
 
 export const FEATURE_LABEL: Record<string, string> = { update: '消息和正文后更新', square: '广场', shop: '商店', people: '导入 / 生成人物', live: '电话、小游戏、收邮件、排课表' };
 import type { ApiFeatureKey, Settings } from '../settings.ts';
@@ -524,8 +525,14 @@ export function memoryExcerpt(limit = 3000, each = 1500, now: number | null = nu
   }
   const parts: string[] = [];
   let total = 0;
+  // 认得的记忆插件（酒馆自带总结、向量记忆）由适配器整理、标上来源；其余扩展注入照原样收
+  const claimed = claimedPromptKeys();
+  for (const piece of memoryNotes(Math.round(limit * 0.6), each)) {
+    parts.push(piece);
+    total += piece.length;
+  }
   for (const [key, p] of Object.entries(prompts)) {
-    if (key === INJECT_KEY) continue;
+    if (key === INJECT_KEY || claimed.has(key)) continue;
     const v = String(p?.value ?? '').trim();
     if (!v) continue;
     const piece = v.length > each ? `${v.slice(0, each)}…` : v;
