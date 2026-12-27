@@ -8873,11 +8873,8 @@ function fmtChars(n) {
   return n >= 1e4 ? `${(n / 1e4).toFixed(1)} 万字` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} 千字` : `${n} 字`;
 }
 
-// src/host/memory.ts
-var info = { events: [], roles: [], plans: [], sources: [] };
-function memoryInfo() {
-  return info;
-}
+// src/core/memory-adapters.ts
+var hasAny = (p) => !!p && !!(p.time || p.place || p.events?.length || p.roles?.length || p.plans?.length || p.notes?.length);
 function tables(text) {
   const out = [];
   let cur2 = null;
@@ -8939,22 +8936,16 @@ function parseDatabase(entries) {
     }
   return res;
 }
-function bbsApi() {
-  return globalThis.STBaiBaiBook ?? null;
-}
 var str2 = (v) => typeof v === "string" ? v : v && typeof v === "object" ? String(v.text ?? v.label ?? v.value ?? "") : v == null ? "" : String(v);
-async function parseBaiBai() {
-  const api = bbsApi();
-  if (!api?.getSnapshot) return {};
+function parseBaiBai(snap, hist) {
   const res = { events: [], roles: [], plans: [] };
-  try {
-    const snap = await api.getSnapshot();
-    const st = snap?.state ?? {};
+  if (snap && typeof snap === "object") {
+    const st = snap.state ?? {};
     const time = str2(st.time);
     if (time) res.time = time;
     const place = str2(st.place ?? st.location ?? st.scene);
     if (place) res.place = place;
-    const npcs = Array.isArray(snap?.npcs) ? snap.npcs : snap?.npcs && typeof snap.npcs === "object" ? Object.values(snap.npcs) : [];
+    const npcs = Array.isArray(snap.npcs) ? snap.npcs : snap.npcs && typeof snap.npcs === "object" ? Object.values(snap.npcs) : [];
     for (const n of npcs) {
       const name = str2(n?.name ?? n?.names?.[0]);
       if (!name) continue;
@@ -8964,45 +8955,91 @@ async function parseBaiBai() {
       const parts2 = [inner != null || outer != null ? `表面好感 ${sign(outer)}，内心好感 ${sign(inner)}（-2~+2）` : "", str2(n?.affinityNote ?? n?.relation)].filter(Boolean);
       if (parts2.length) res.roles.push({ name, text: parts2.join("；").slice(0, 120), src: "柏宝书" });
     }
-    const plans = Array.isArray(snap?.plans) ? snap.plans : [];
+    const plans = Array.isArray(snap.plans) ? snap.plans : [];
     for (const p of plans) {
       if (p?.done || p?.resolved || /了结|完成|核销/.test(str2(p?.status))) continue;
       const t = str2(p?.text ?? p?.title ?? p?.content ?? p);
       if (t) res.plans.push(t.slice(0, 80));
     }
-  } catch {
   }
-  try {
-    const hist = await api.getInjectedHistory?.() ?? await api.getHistory?.({});
-    const nodes = Array.isArray(hist) ? hist : Array.isArray(hist?.nodes) ? hist.nodes : Array.isArray(hist?.items) ? hist.items : [];
-    for (const n of nodes.slice(-30)) {
-      const text = str2(n?.summary ?? n?.content ?? n?.text);
-      if (!text) continue;
-      const when = str2(n?.time ?? n?.storyTime);
-      const at = when ? parseStoryTime(when, null) ?? void 0 : void 0;
-      res.events.push({ text: text.slice(0, 300), ...n?.relativeText ? { when: str2(n.relativeText) } : when ? { when } : {}, ...at !== void 0 ? { at } : {} });
-    }
-  } catch {
+  const nodes = Array.isArray(hist) ? hist : Array.isArray(hist?.nodes) ? hist.nodes : Array.isArray(hist?.items) ? hist.items : [];
+  for (const n of nodes.slice(-30)) {
+    const text = str2(n?.summary ?? n?.content ?? n?.text);
+    if (!text) continue;
+    const when = str2(n?.time ?? n?.storyTime);
+    const at = when ? parseStoryTime(when, null) ?? void 0 : void 0;
+    res.events.push({ text: text.slice(0, 300), ...n?.relativeText ? { when: str2(n.relativeText) } : when ? { when } : {}, ...at !== void 0 ? { at } : {} });
   }
   return res;
 }
-async function refreshMemory(entries) {
-  const db4 = parseDatabase(entries);
-  const bb = await parseBaiBai();
-  const sources = [db4.events?.length || db4.roles?.length || db4.time ? "数据库" : "", bb.events?.length || bb.roles?.length || bb.time ? "柏宝书" : ""].filter(Boolean);
-  info = {
-    // 时间：柏宝书和数据库都有时以数据库为准（它每轮都会填）
-    ...db4.time || bb.time ? { time: db4.time || bb.time } : {},
-    ...db4.place || bb.place ? { place: db4.place || bb.place } : {},
-    events: [...db4.events ?? [], ...bb.events ?? []],
-    roles: [...db4.roles ?? [], ...bb.roles ?? []],
-    plans: bb.plans ?? [],
-    sources
-  };
+function unwrapSummary(v) {
+  const t = v.trim();
+  const m = /^\[\s*(?:summary|总结|摘要)\s*[:：]\s*([\s\S]*?)\s*\]$/i.exec(t);
+  return (m ? m[1] : t).trim();
 }
-function memoryText(now2, limit = 2400) {
-  if (!info.events.length && !info.plans.length) return "";
-  const ev = [...info.events].sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
+function unwrapVectors(v) {
+  return v.trim().replace(/^(?:past events|相关(?:的)?(?:往事|记忆)|过去的事)\s*[:：]\s*/i, "").trim();
+}
+var MEMORY_ADAPTERS = [
+  {
+    id: "database",
+    label: "数据库",
+    read: (input) => parseDatabase(input.lore)
+  },
+  {
+    id: "baibai",
+    label: "柏宝书",
+    read: (input) => input.baibai ? parseBaiBai(input.baibai.snapshot, input.baibai.history) : null
+  },
+  {
+    id: "st-summary",
+    label: "酒馆自带总结",
+    promptKeys: ["1_memory"],
+    read: (input) => {
+      const text = unwrapSummary(input.chatSummary || input.prompts["1_memory"] || "");
+      return text ? { notes: [{ label: "酒馆自带总结", text }] } : null;
+    }
+  },
+  {
+    id: "st-vectors",
+    label: "酒馆向量记忆",
+    promptKeys: ["3_vectors", "4_vectors_data_bank"],
+    read: (input) => {
+      const notes = [];
+      const chat = unwrapVectors(input.prompts["3_vectors"] || "");
+      if (chat) notes.push({ label: "酒馆向量记忆（召回的旧楼层）", text: chat });
+      const bank = (input.prompts["4_vectors_data_bank"] || "").trim();
+      if (bank) notes.push({ label: "酒馆资料库", text: bank });
+      return notes.length ? { notes } : null;
+    }
+  }
+];
+function claimedPromptKeys(adapters = MEMORY_ADAPTERS) {
+  return new Set(adapters.flatMap((a) => a.promptKeys ?? []));
+}
+function combineMemory(input, adapters = MEMORY_ADAPTERS) {
+  const info2 = { events: [], roles: [], plans: [], notes: [], sources: [] };
+  for (const a of adapters) {
+    let part = null;
+    try {
+      part = a.read(input);
+    } catch {
+      part = null;
+    }
+    if (!part || !hasAny(part)) continue;
+    info2.sources.push(a.label);
+    if (part.time && !info2.time) info2.time = part.time;
+    if (part.place && !info2.place) info2.place = part.place;
+    info2.events.push(...part.events ?? []);
+    info2.roles.push(...part.roles ?? []);
+    info2.plans.push(...part.plans ?? []);
+    info2.notes.push(...part.notes ?? []);
+  }
+  return info2;
+}
+function memoryEventsText(info2, now2, limit = 2400) {
+  if (!info2.events.length && !info2.plans.length) return "";
+  const ev = [...info2.events].sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
   const lines = [];
   let total = 0;
   for (const e of ev) {
@@ -9012,9 +9049,86 @@ function memoryText(now2, limit = 2400) {
     lines.push(line);
     total += line.length;
   }
-  if (info.plans.length) lines.push(`还没了结的计划 / 约定：${info.plans.slice(0, 8).join("；")}`);
-  return `（来自${info.sources.join("、") || "记忆插件"}，按时间从新到旧；越早的越只是背景）
+  if (info2.plans.length) lines.push(`还没了结的计划 / 约定：${info2.plans.slice(0, 8).join("；")}`);
+  const from = info2.sources.filter((s) => s === "数据库" || s === "柏宝书");
+  return `（来自${from.join("、") || "记忆插件"}，按时间从新到旧；越早的越只是背景）
 ${lines.join("\n")}`;
+}
+function memoryNotesText(info2, limit = 1500, each = 1200) {
+  const out = [];
+  let total = 0;
+  for (const n of info2.notes) {
+    const body = n.text.length > each ? `${n.text.slice(0, each)}…` : n.text;
+    const piece = `（${n.label}）
+${body}`;
+    if (total + piece.length > limit) break;
+    out.push(piece);
+    total += piece.length;
+  }
+  return out;
+}
+
+// src/host/memory.ts
+var info = { events: [], roles: [], plans: [], notes: [], sources: [] };
+function memoryInfo() {
+  return info;
+}
+function stCtx() {
+  try {
+    return globalThis.SillyTavern?.getContext?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+async function readBaiBai() {
+  const api = globalThis.STBaiBaiBook;
+  if (!api?.getSnapshot) return null;
+  let snapshot;
+  let history;
+  try {
+    snapshot = await api.getSnapshot();
+  } catch {
+  }
+  try {
+    history = await api.getInjectedHistory?.() ?? await api.getHistory?.({});
+  } catch {
+  }
+  return { snapshot, history };
+}
+function extensionPromptTexts() {
+  const out = {};
+  try {
+    const prompts = stCtx()?.extensionPrompts ?? {};
+    for (const [k, p] of Object.entries(prompts)) {
+      const v = String(p?.value ?? "").trim();
+      if (v) out[k] = v;
+    }
+  } catch {
+  }
+  return out;
+}
+function chatSummary() {
+  try {
+    const chat = stCtx()?.chat ?? [];
+    for (let i = chat.length - 2; i >= 0; i--) {
+      const m = chat[i]?.extra?.memory;
+      if (typeof m === "string" && m.trim()) return m;
+    }
+  } catch {
+  }
+  return "";
+}
+async function refreshMemory(entries) {
+  const input = { lore: entries, prompts: extensionPromptTexts(), chatSummary: chatSummary(), baibai: await readBaiBai() };
+  info = combineMemory(input);
+}
+function memoryText(now2, limit = 2400) {
+  return memoryEventsText(info, now2, limit);
+}
+function memoryNotes(limit = 1500, each = 1200) {
+  const input = { lore: [], prompts: extensionPromptTexts(), chatSummary: chatSummary() };
+  const live = combineMemory(input, MEMORY_ADAPTERS.filter((a) => a.promptKeys?.length));
+  return memoryNotesText(live, limit, each);
 }
 function onMemoryChange(fn) {
   let t;
@@ -9432,8 +9546,13 @@ function memoryExcerpt(limit = 3e3, each = 1500, now2 = null) {
   }
   const parts2 = [];
   let total = 0;
+  const claimed = claimedPromptKeys();
+  for (const piece of memoryNotes(Math.round(limit * 0.6), each)) {
+    parts2.push(piece);
+    total += piece.length;
+  }
   for (const [key, p] of Object.entries(prompts)) {
-    if (key === INJECT_KEY) continue;
+    if (key === INJECT_KEY || claimed.has(key)) continue;
     const v = String(p?.value ?? "").trim();
     if (!v) continue;
     const piece = v.length > each ? `${v.slice(0, each)}…` : v;
