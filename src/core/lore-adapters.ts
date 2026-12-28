@@ -110,3 +110,13 @@ export function cleanLore(content: string, names: MacroNames = {}): string {
 export function detectLore(entries: LoreLike[]): { id: string; label: string; count: number }[] {
   return LORE_ADAPTERS.map(a => ({ id: a.id, label: a.label, count: entries.filter(e => a.detect(e)).length })).filter(x => x.count > 0);
 }
+
+/** 一个条目（洗之前的原文）有哪些写法，存进 LoreEntry.traits，兼容检查用 */
+export function loreTraits(e: LoreLike): string[] {
+  return LORE_ADAPTERS.filter(a => a.detect(e)).map(a => a.id);
+}
+
+/** 按 traits 数一数每个写法几条，顺序和 LORE_ADAPTERS 一样 */
+export function countTraits(list: { traits?: string[] }[]): { id: string; label: string; count: number }[] {
+  return LORE_ADAPTERS.map(a => ({ id: a.id, label: a.label, count: list.filter(e => e.traits?.includes(a.id)).length })).filter(x => x.count > 0);
+}

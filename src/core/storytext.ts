@@ -10,6 +10,12 @@ const DROP_TAGS = ['think', 'thinking', 'foundation', 'ecot', 'cot', 'analysis',
 /** 名字里带这些词的标签也当成状态栏 / 面板 */
 const DROP_NAME = /status|statusbar|hud|calendar|galstatus|activeworld|todo|panel|状态/i;
 
+/** 清洗时会整块去掉的标签（兼容检查用来找“谁都没认出来的标签”） */
+export function isDroppedTag(name: string): boolean {
+  const n = name.toLowerCase();
+  return DROP_TAGS.includes(n) || DROP_NAME.test(n);
+}
+
 export interface StoryMeta {
   /** 状态栏 / 摘要里写的时间原文 */
   time?: string;

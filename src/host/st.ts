@@ -12,7 +12,7 @@ import { cleanStory, storyMeta } from '../core/storytext.ts';
 import { overLimit, recordUsage } from '../core/usage.ts';
 import { memoryNotes, memoryText, refreshMemory } from './memory.ts';
 import { claimedPromptKeys } from '../core/memory-adapters.ts';
-import { BUBBLE_RE, classifyLore, cleanLore, type LoreKind, type MacroNames } from '../core/lore-adapters.ts';
+import { BUBBLE_RE, classifyLore, cleanLore, loreTraits, type LoreKind, type MacroNames } from '../core/lore-adapters.ts';
 
 export const FEATURE_LABEL: Record<string, string> = { update: '消息和正文后更新', square: '广场', shop: '商店', people: '导入 / 生成人物', live: '电话、小游戏、收邮件、排课表' };
 import type { ApiFeatureKey, Settings } from '../settings.ts';
@@ -321,6 +321,8 @@ export interface LoreEntry {
   constant?: boolean;
   /** 按洗之前的原文认出来的条目类别 */
   kind?: LoreKind;
+  /** 按洗之前的原文认出来的写法（lore-adapters 的 id），兼容检查用 */
+  traits?: string[];
 }
 
 function entriesOf(book: string, data: any): LoreEntry[] {
@@ -337,8 +339,9 @@ function entriesOf(book: string, data: any): LoreEntry[] {
     }))
     .map(e => {
       const kind = classifyLore(e);
+      const traits = loreTraits(e);
       const content = cleanLore(e.content, macroNames());
-      return { ...e, kind, content };
+      return { ...e, kind, traits, content };
     })
     .filter(e => e.content.trim());
 }
