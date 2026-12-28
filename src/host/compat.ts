@@ -7,7 +7,7 @@ import { countTraits } from '../core/lore-adapters.ts';
 import { claimedPromptKeys } from '../core/memory-adapters.ts';
 import { detectPreset } from '../core/preset-adapters.ts';
 import { extensionPromptTexts, memoryInfo } from './memory.ts';
-import { INJECT_KEY, bubbleRenderer, ctxChat, loreEntries, mvuData } from './st.ts';
+import { INJECT_KEY, bubbleRenderer, cachedLoreEntries, ctxChat, mvuData, refreshLoreMemory } from './st.ts';
 
 /** 最近几楼模型写的正文原文（没洗过的） */
 function recentRaw(count = 8): string[] {
@@ -26,23 +26,13 @@ function recentRaw(count = 8): string[] {
   return out;
 }
 
-export async function runCompatCheck(): Promise<CompatItem[]> {
+/** 现在的检查结果（世界书用上一次读到的，不用等）。问题报告直接用它。 */
+export function compatNow(): CompatItem[] {
   const g = globalThis as any;
-  let lore: Awaited<ReturnType<typeof loreEntries>> = [];
-  try {
-    lore = await loreEntries();
-  } catch {
-    lore = [];
-  }
   const texts = recentRaw();
-  let last = -1;
-  try {
-    last = (ctxChat() as unknown[]).length - 1;
-  } catch {
-    last = -1;
-  }
   let hasData = false;
   try {
+    const last = (ctxChat() as unknown[]).length - 1;
     hasData = last >= 0 && !!mvuData(last);
   } catch {
     hasData = false;
@@ -53,10 +43,20 @@ export async function runCompatCheck(): Promise<CompatItem[]> {
     bubble: bubbleRenderer(),
     baibai: !!g.STBaiBaiBook,
     memorySources: memoryInfo().sources,
-    lore: countTraits(lore),
+    lore: countTraits(cachedLoreEntries()),
     preset: detectPreset(texts),
     unknownTags: unknownTags(texts),
     promptKeys: Object.keys(extensionPromptTexts()),
     claimedKeys: [...claimedPromptKeys(), INJECT_KEY],
   });
+}
+
+/** 重新读一遍世界书和记忆再检查（兼容检查页“重新检查”） */
+export async function runCompatCheck(): Promise<CompatItem[]> {
+  try {
+    await refreshLoreMemory();
+  } catch {
+    /* 读不到就用上一次的 */
+  }
+  return compatNow();
 }

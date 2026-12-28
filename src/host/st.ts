@@ -424,6 +424,12 @@ export function isMemoryEntry(e: LoreEntry): boolean {
 let loreMemory = '';
 /** 设定类的世界书条目（不含格式、状态栏、记忆），读人物原文用 */
 let loreCache: LoreEntry[] = [];
+/** 上一次 refreshLoreMemory 读到的所有条目（兼容检查用，不用再等一次世界书读取） */
+let allLoreCache: LoreEntry[] = [];
+
+export function cachedLoreEntries(): LoreEntry[] {
+  return allLoreCache;
+}
 
 /** 世界书里这个人的条目原文：标题或关键词对得上名字 / 别名的第一条（字数有上限） */
 let otherNames: string[] = [];
@@ -495,6 +501,7 @@ export function bubbleRenderer(): string | null {
 export async function refreshLoreMemory(limit = 2400): Promise<void> {
   try {
     const all = await loreEntries();
+    allLoreCache = all;
     loreCache = all.filter(e => !isFormatEntry(e) && !isMemoryEntry(e));
     bubbleLore = all.filter(e => BUBBLE_RE.test(e.title)).map(e => e.title);
     await refreshMemory(all);

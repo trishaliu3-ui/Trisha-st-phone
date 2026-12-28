@@ -86,7 +86,7 @@ export function compatCheck(input: CompatInput): CompatItem[] {
   if (input.bubble) items.push({ group: '插件', id: 'bubble', label: `聊天气泡：${input.bubble}`, level: 'ok', note: '它画正文里的气泡，小手机就不重复画，只把消息收进手机' });
   // ---------- 记忆 ----------
   const src = new Set(input.memorySources);
-  for (const s of input.memorySources) items.push({ group: '记忆', id: `mem-${s}`, label: s, level: 'ok', note: '读到了，整理后给小手机的模型（只读，不改它的数据）' });
+  for (const s of input.memorySources) items.push({ group: '记忆', id: `mem-${s}`, label: s, level: 'ok', note: '读到了，整理后给小手机的模型' });
   if (input.baibai && !src.has('柏宝书')) items.push({ group: '记忆', id: 'mem-柏宝书', label: '柏宝书', level: 'partial', note: '装了，但还没读到内容（刚打开聊天、还没生成过，或者它的接口变了）' });
   const dbLore = input.lore.find(l => l.id === 'database-table');
   if (dbLore && !src.has('数据库')) items.push({ group: '记忆', id: 'mem-数据库', label: '数据库', level: 'partial', note: '世界书里有它的表格，但没读出纪要和时间（表格还空着，或者表头改过）' });

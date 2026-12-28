@@ -2,6 +2,9 @@ import { ask } from './confirm.ts';
 import { WORLD_LABEL } from '../core/world-style.ts';
 import { getPrev } from './prev-store.ts';
 import { downloadReport } from './report.ts';
+import { compatView } from './compat-view.ts';
+import { compatSummary } from '../core/compat.ts';
+import { compatNow } from '../host/compat.ts';
 import { chatLines, compileFormat, stripThinking } from '../core/storytext.ts';
 import { archiveBytes, fmtBytes, KEEP_PER_CONV } from '../core/compact.ts';
 import { WIDE } from './phone.ts';
@@ -794,6 +797,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       })(),
       section(
         '问题报告',
+        h('button', { class: 'sp-set-row sp-set-link sp-compat-entry', onclick: () => phone.openDetail(pane, compatView) }, h('span', { class: 'sp-set-label' }, '兼容检查', h('small', null, (() => { try { return compatSummary(compatNow()).text; } catch { return '看看你用的插件、预设、世界书写法认出来没有'; } })())), icon('chevron', 14)),
         h('button', { class: 'sp-set-row sp-set-link', onclick: () => downloadReport(phone, false) }, h('span', { class: 'sp-set-label' }, '导出问题报告', h('small', null, '版本、相关插件、最近 20 次请求的结果和拦下的原因、最近的出错、存档检查、设置。不含 API 密钥，也不含正文和聊天的全文')), icon('chevron', 14)),
         h('button', { class: 'sp-set-row sp-set-link', onclick: async () => { if (await ask('附上最近 20 次请求的原文？里面会有你的正文、聊天和人物资料，只在你愿意给别人看时用。', { ok: '附上并导出', danger: false })) downloadReport(phone, true); } }, h('span', { class: 'sp-set-label' }, '导出问题报告（附上请求原文）', h('small', null, '查提示词、人物说话不对劲时更有用')), icon('chevron', 14)),
       ),
