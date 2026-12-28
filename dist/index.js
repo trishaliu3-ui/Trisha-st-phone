@@ -1678,16 +1678,16 @@ var CN_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, �
 var toNum = (s) => /^\d+$/.test(s) ? Number(s) : CN_NUM[s] ?? 0;
 function parseLottery(text, tags = []) {
   const t = text.replace(/\s+/g, " ");
-  const hasTag = tags.some((x) => /抽奖/.test(x)) || /#抽奖#?/.test(t);
+  const hasTag2 = tags.some((x) => /抽奖/.test(x)) || /#抽奖#?/.test(t);
   const m = t.match(/(?:转发?|转评赞?|关注\+?转发?)?抽\s*([0-9]{1,2}|[一两二三四五六七八九十])\s*(?:个|位|名|人)(?:[^\s，,。！!送]{0,4})?(?:[，, ]*(?:每人|各)?(?:送|发|包邮送|得)\s*([^，,。！!\n#]{1,24}))?/);
   if (!m) {
-    if (!hasTag) return null;
+    if (!hasTag2) return null;
     const prize = t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1];
     return { count: 1, prize: (prize ?? "").trim() || "小礼物" };
   }
   const count4 = toNum(m[1]);
   if (count4 < 1 || count4 > 20) return null;
-  if (!hasTag && !/转|关注|评/.test(m[0])) return null;
+  if (!hasTag2 && !/转|关注|评/.test(m[0])) return null;
   return { count: count4, prize: (m[2] ?? t.match(/送\s*([^，,。！!\n#]{1,24})/)?.[1] ?? "").trim() || "小礼物" };
 }
 function lotteryDue(postedAt, now2) {
@@ -8658,6 +8658,10 @@ async function testProfile(p) {
 // src/core/storytext.ts
 var DROP_TAGS = ["think", "thinking", "foundation", "ecot", "cot", "analysis", "reasoning", "branches", "options", "seeds", "secrets", "secret", "snow", "ccd", "littletheatre", "bbs", "prologue", "ws_prologue", "updatevariable", "update_variable", "tableedit", "psycho", "details", "meow_fm", "statusblock", "status_bar"];
 var DROP_NAME = /status|statusbar|hud|calendar|galstatus|activeworld|todo|panel|状态/i;
+function isDroppedTag(name) {
+  const n = name.toLowerCase();
+  return DROP_TAGS.includes(n) || DROP_NAME.test(n);
+}
 function tagBlocks(text) {
   const out = [];
   const re = /<([A-Za-z_][\w-]*)(?:\s[^>]*)?>([\s\S]*?)<\/\1\s*>/g;
@@ -9180,6 +9184,12 @@ function cleanLore(content, names2 = {}) {
   t = t.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
   return t.trim();
 }
+function loreTraits(e) {
+  return LORE_ADAPTERS.filter((a) => a.detect(e)).map((a) => a.id);
+}
+function countTraits(list2) {
+  return LORE_ADAPTERS.map((a) => ({ id: a.id, label: a.label, count: list2.filter((e) => e.traits?.includes(a.id)).length })).filter((x) => x.count > 0);
+}
 
 // src/host/st.ts
 var FEATURE_LABEL = { update: "消息和正文后更新", square: "广场", shop: "商店", people: "导入 / 生成人物", live: "电话、小游戏、收邮件、排课表" };
@@ -9434,8 +9444,9 @@ function entriesOf(book, data) {
     ...e.constant ? { constant: true } : {}
   })).map((e) => {
     const kind = classifyLore(e);
+    const traits = loreTraits(e);
     const content = cleanLore(e.content, macroNames());
-    return { ...e, kind, content };
+    return { ...e, kind, traits, content };
   }).filter((e) => e.content.trim());
 }
 function macroNames() {
@@ -9500,6 +9511,10 @@ function isMemoryEntry(e) {
 }
 var loreMemory = "";
 var loreCache = [];
+var allLoreCache = [];
+function cachedLoreEntries() {
+  return allLoreCache;
+}
 var otherNames = [];
 function setLoreNames(all) {
   otherNames = all.flat();
@@ -9552,6 +9567,7 @@ function bubbleRenderer() {
 async function refreshLoreMemory(limit = 2400) {
   try {
     const all = await loreEntries();
+    allLoreCache = all;
     loreCache = all.filter((e) => !isFormatEntry(e) && !isMemoryEntry(e));
     bubbleLore = all.filter((e) => BUBBLE_RE.test(e.title)).map((e) => e.title);
     await refreshMemory(all);
@@ -11187,6 +11203,193 @@ function repairArchive(a, chat) {
   return fix.length;
 }
 
+// src/core/compat.ts
+var LEVEL_TEXT = { ok: "已适配", partial: "部分适配", unknown: "没认出" };
+var LORE_NOTE = {
+  "database-table": { level: "ok", note: "表格本身跳过，纪要和重要角色表交给记忆读取" },
+  "mvu-vars": { level: "ok", note: "不当设定读；变量从楼层里读" },
+  bubble: { level: "ok", note: "不当设定读；正文里不重复画气泡" },
+  format: { level: "ok", note: "不当设定读" },
+  memory: { level: "ok", note: "当记忆读，按时间整理" },
+  "ejs-template": { level: "partial", note: "代码洗掉、设定文字留下；条件分支没真的执行，几个分支的文字都会留下" },
+  "st-macro": { level: "ok", note: "{{user}}、{{char}} 换成名字，{{random}} 取第一个，其余去掉" },
+  constant: { level: "ok", note: "照普通条目读（读人物时按名字找）" },
+  "multi-person": { level: "ok", note: "读某个人时只切他那一段" }
+};
+var KNOWN_KEYS = [
+  [/^2_floating_prompt$/, "作者注释"],
+  [/^depth_prompt/i, "角色卡深度提示"],
+  [/^customDepthWI/i, "世界书按深度插入的条目"],
+  [/^PERSONA_DESCRIPTION$/i, "用户人设"]
+];
+function knownKey(key) {
+  for (const [re, label] of KNOWN_KEYS) if (re.test(key)) return label;
+  return null;
+}
+function compatCheck(input) {
+  const items = [];
+  if (input.tavernHelper) items.push({ group: "插件", id: "tavern-helper", label: "酒馆助手", level: "ok", note: "用它读楼层变量、认脚本里的聊天气泡" });
+  if (input.mvu.present || input.mvu.hasData) {
+    items.push(
+      input.mvu.hasData ? { group: "插件", id: "mvu", label: "MVU 变量", level: "ok", note: "从变量里读时间、地点、天气（设置里可以指定变量路径）" } : { group: "插件", id: "mvu", label: "MVU 变量", level: "partial", note: "装了，但最新一楼还没有变量（stat_data），时间地点先从正文读" }
+    );
+  }
+  if (input.bubble) items.push({ group: "插件", id: "bubble", label: `聊天气泡：${input.bubble}`, level: "ok", note: "它画正文里的气泡，小手机就不重复画，只把消息收进手机" });
+  const src = new Set(input.memorySources);
+  for (const s of input.memorySources) items.push({ group: "记忆", id: `mem-${s}`, label: s, level: "ok", note: "读到了，整理后给小手机的模型" });
+  if (input.baibai && !src.has("柏宝书")) items.push({ group: "记忆", id: "mem-柏宝书", label: "柏宝书", level: "partial", note: "装了，但还没读到内容（刚打开聊天、还没生成过，或者它的接口变了）" });
+  const dbLore = input.lore.find((l) => l.id === "database-table");
+  if (dbLore && !src.has("数据库")) items.push({ group: "记忆", id: "mem-数据库", label: "数据库", level: "partial", note: "世界书里有它的表格，但没读出纪要和时间（表格还空着，或者表头改过）" });
+  for (const l of input.lore) {
+    const n = LORE_NOTE[l.id] ?? { level: "ok", note: "" };
+    items.push({ group: "世界书", id: `lore-${l.id}`, label: l.label, level: n.level, note: n.note, count: l.count });
+  }
+  for (const p of input.preset) items.push({ group: "预设", id: `preset-${p.id}`, label: p.label, level: "ok", note: p.handling, count: p.count });
+  for (const t of input.unknownTags)
+    items.push({ group: "预设", id: `tag-${t.name}`, label: `<${t.name}> 标签`, level: "unknown", note: "没认出这是正文还是面板，里面的字会当正文读；如果它是状态栏或思考，请导出问题报告", count: t.count });
+  const claimed = new Set(input.claimedKeys);
+  for (const k of input.promptKeys) {
+    if (claimed.has(k)) continue;
+    const label = knownKey(k);
+    items.push(
+      label ? { group: "其他扩展注入", id: `key-${k}`, label, level: "ok", note: "照原样带给小手机的模型" } : { group: "其他扩展注入", id: `key-${k}`, label: `「${k}」`, level: "unknown", note: "不知道是哪个插件，内容照原样带上（可能重复或太长）；请导出问题报告" }
+    );
+  }
+  return items;
+}
+function compatSummary(items) {
+  const c = { ok: 0, partial: 0, unknown: 0 };
+  for (const i of items) c[i.level]++;
+  const text = !items.length ? "没发现需要特别适配的插件和写法，用默认方式读" : c.unknown ? `有 ${c.unknown} 项没认出，可以导出问题报告发给开发者` : c.partial ? `都认出来了，其中 ${c.partial} 项只适配了一部分` : "认出来的都适配了";
+  return { ...c, text };
+}
+var PLAIN_TAGS = /* @__PURE__ */ new Set(["content", "span", "p", "br", "b", "i", "u", "s", "em", "strong", "font", "center", "div", "small", "big", "sup", "sub", "q", "blockquote", "pre", "code", "ruby", "rt", "rp", "del", "ins", "mark", "a", "img", "summary", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "tr", "td", "th", "thead", "tbody", "hr", "style", "script"]);
+function unknownTags(texts, limit = 6) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const t of texts) {
+    const seen = /* @__PURE__ */ new Set();
+    const body = t.replace(/```[\s\S]*?```/g, "");
+    for (const m of body.matchAll(/<([A-Za-z_][\w-]*)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/g)) {
+      const name = m[1].toLowerCase();
+      if (PLAIN_TAGS.has(name) || isDroppedTag(name) || seen.has(name)) continue;
+      seen.add(name);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return [...counts].map(([name, count4]) => ({ name, count: count4 })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit);
+}
+
+// src/core/preset-adapters.ts
+var hasTag = (names2) => {
+  const re = new RegExp(`<(?:${names2.join("|")})(?:\\s[^>]*)?>`, "i");
+  return (t) => re.test(t);
+};
+var PRESET_ADAPTERS = [
+  {
+    id: "thinking",
+    label: "思维链 / 思考标签",
+    handling: "整块去掉（没闭合的也去掉），不发给小手机的模型",
+    detect: (t) => hasTag(["think", "thinking", "foundation", "ecot", "cot", "analysis", "reasoning"])(t) || /^[\s\S]{0,4000}?<\/(?:think|thinking)>/i.test(t)
+  },
+  {
+    id: "content-wrapper",
+    label: "正文包在 <content> 里",
+    handling: "只读 <content> 里面的",
+    detect: hasTag(["content"])
+  },
+  {
+    id: "status-tags",
+    label: "HTML / 标签状态栏、面板",
+    handling: "去掉；里面的时间、地点、关系阶段先读出来",
+    detect: (t) => hasTag(["statusblock", "status_bar", "status", "statusbar", "hud", "calendar", "galstatus", "panel", "activeworld"])(t) || /<[\w-]*状态[\w-]*>/.test(t)
+  },
+  {
+    id: "bracket-status",
+    label: "方括号状态栏（[时间|…]、[地点|…]、[好感|…]）",
+    handling: "读出时间、地点、关系阶段",
+    detect: (t) => /\[\s*(?:Time|时间|Date|日期|Location|地点|位置|场景|Phase|Stage|关系|好感度?)\s*\|/i.test(t)
+  },
+  {
+    id: "frontend-html",
+    label: "代码块里的美化网页",
+    handling: "去掉",
+    detect: (t) => /```(?:html)?[\s\S]*?<\/?(?:div|style|html|body|script)[\s\S]*?```/i.test(t)
+  },
+  {
+    id: "variable-update",
+    label: "变量更新块（MVU 等）",
+    handling: "去掉；变量本身从楼层变量读",
+    detect: hasTag(["updatevariable", "update_variable", "tableedit"])
+  },
+  {
+    id: "spoiler-blocks",
+    label: "选项、伏笔、秘密、小剧场",
+    handling: "去掉，免得人物知道太多",
+    detect: hasTag(["branches", "options", "seeds", "secrets", "secret", "littletheatre", "bbs", "details", "psycho"])
+  },
+  {
+    id: "plot-summary",
+    label: "预设自带的剧情摘要（meow_FM）",
+    handling: "读出 plot 当摘要，伏笔去掉",
+    detect: hasTag(["meow_fm"])
+  },
+  {
+    id: "html-comment",
+    label: "HTML 注释",
+    handling: "去掉",
+    detect: (t) => /<!--[\s\S]*?-->/.test(t)
+  }
+];
+function detectPreset(texts) {
+  return PRESET_ADAPTERS.map((a) => ({ id: a.id, label: a.label, handling: a.handling, count: texts.filter((t) => a.detect(t)).length })).filter((x) => x.count > 0);
+}
+
+// src/host/compat.ts
+function recentRaw2(count4 = 8) {
+  const out = [];
+  try {
+    const chat = ctxChat();
+    for (let i = chat.length - 1; i >= 0 && out.length < count4; i--) {
+      const m = chat[i];
+      if (!m || m.is_user || m.is_system) continue;
+      const t = String(m.mes ?? "");
+      if (t.trim()) out.push(t);
+    }
+  } catch {
+  }
+  return out;
+}
+function compatNow() {
+  const g = globalThis;
+  const texts = recentRaw2();
+  let hasData = false;
+  try {
+    const last = ctxChat().length - 1;
+    hasData = last >= 0 && !!mvuData(last);
+  } catch {
+    hasData = false;
+  }
+  return compatCheck({
+    tavernHelper: !!g.TavernHelper,
+    mvu: { present: !!(g.Mvu ?? g.mvu), hasData },
+    bubble: bubbleRenderer(),
+    baibai: !!g.STBaiBaiBook,
+    memorySources: memoryInfo().sources,
+    lore: countTraits(cachedLoreEntries()),
+    preset: detectPreset(texts),
+    unknownTags: unknownTags(texts),
+    promptKeys: Object.keys(extensionPromptTexts()),
+    claimedKeys: [...claimedPromptKeys(), INJECT_KEY]
+  });
+}
+async function runCompatCheck() {
+  try {
+    await refreshLoreMemory();
+  } catch {
+  }
+  return compatNow();
+}
+
 // src/ui/report.ts
 function safeSettings(s) {
   const copy = JSON.parse(JSON.stringify(s ?? {}));
@@ -11211,6 +11414,14 @@ function buildReport(phone, withRaw) {
       MVU: !!(g.Mvu ?? g.mvu),
       别的气泡脚本: bubbleRenderer() ?? "没检测到"
     },
+    兼容检查: (() => {
+      try {
+        const items = compatNow();
+        return { 总结: compatSummary(items).text, 明细: items.map((i) => `${LEVEL_TEXT[i.level]}｜${i.group}｜${i.label}${i.count ? `（${i.count}）` : ""}${i.note ? `：${i.note}` : ""}`) };
+      } catch (e) {
+        return `检查出错：${String(e)}`;
+      }
+    })(),
     存档: st ? { 记录数: st.events.length, 人物: Object.keys(st.people).length, 联系人: Object.keys(st.contacts).length, 检查: app.checkArchive().map((i) => `${i.level}：${i.text}`) } : "没有打开的聊天",
     最近的请求: genLog().map((e) => ({
       功能: e.feature,
@@ -11239,6 +11450,73 @@ function downloadReport(phone, withRaw) {
   document.body.append(a);
   a.click();
   setTimeout(() => (a.remove(), URL.revokeObjectURL(a.href)), 4e3);
+}
+
+// src/ui/compat-view.ts
+var GROUPS = ["插件", "记忆", "世界书", "预设", "其他扩展注入"];
+var GROUP_NOTE = {
+  插件: "",
+  记忆: "只读，不改它们的数据",
+  世界书: "按条目原文认，数字是条目数",
+  预设: "看最近 8 楼正文，数字是楼层数",
+  其他扩展注入: "别的扩展给正文加的内容，小手机也会带上"
+};
+function compatView(phone) {
+  const body = h("div", { class: "sp-app-body sp-settings sp-compat" });
+  let alive = true;
+  const draw = async (reread = false) => {
+    let items = [];
+    if (reread) body.replaceChildren(h("p", { class: "sp-set-note" }, "检查中…"));
+    try {
+      items = reread ? await runCompatCheck() : compatNow();
+    } catch {
+      items = [];
+    }
+    if (!alive) return;
+    const sum = compatSummary(items);
+    body.replaceChildren(
+      h(
+        "div",
+        { class: "sp-compat-sum", role: "status" },
+        h("b", null, sum.text),
+        h("span", { class: "sp-compat-counts" }, `已适配 ${sum.ok} · 部分适配 ${sum.partial} · 没认出 ${sum.unknown}`)
+      ),
+      ...GROUPS.filter((g) => items.some((i) => i.group === g)).map((g) => {
+        const list2 = items.filter((i) => i.group === g);
+        return h(
+          "section",
+          { class: "sp-set-section" },
+          h("div", { class: "sp-section-title" }, g, GROUP_NOTE[g] ? h("small", null, ` · ${GROUP_NOTE[g]}`) : null),
+          h("div", { class: "sp-set-group" }, list2.map(
+            (i) => h(
+              "div",
+              { class: `sp-set-row sp-compat-row is-${i.level}` },
+              h("span", { class: "sp-set-label" }, i.count ? `${i.label}（${i.count}）` : i.label, i.note ? h("small", null, i.note) : null),
+              h("span", { class: `sp-compat-tag is-${i.level}` }, LEVEL_TEXT[i.level])
+            )
+          ))
+        );
+      }),
+      h(
+        "section",
+        { class: "sp-set-section" },
+        h(
+          "div",
+          { class: "sp-set-group" },
+          h("button", { class: "sp-set-row sp-set-link", onclick: () => void draw(true) }, h("span", { class: "sp-set-label" }, "重新检查", h("small", null, "换了预设、装了插件、切了聊天以后点一下"))),
+          sum.unknown || sum.partial ? h(
+            "button",
+            { class: "sp-set-row sp-set-link", onclick: () => (downloadReport(phone, false), phone.toast("问题报告已导出（在浏览器的下载里）")) },
+            h("span", { class: "sp-set-label" }, "导出问题报告", h("small", null, "里面带着这张检查表，发给开发者就知道要适配什么。不含 API 密钥，也不含正文全文"))
+          ) : null
+        )
+      ),
+      h("p", { class: "sp-set-note" }, "“部分适配”能用，只是有些地方读得不完整；“没认出”的东西照原样读，可能多带一些不是剧情的字。")
+    );
+  };
+  void draw();
+  const el2 = h("div", { class: "sp-app-screen" }, nav(phone, "兼容检查"), body);
+  return { el: el2, destroy: () => void (alive = false) };
 }
 
 // src/core/control-center.ts
@@ -16135,6 +16413,13 @@ function buildSettings(phone, scope, page) {
       })(),
       section(
         "问题报告",
+        h("button", { class: "sp-set-row sp-set-link sp-compat-entry", onclick: () => phone.openDetail(pane, compatView) }, h("span", { class: "sp-set-label" }, "兼容检查", h("small", null, (() => {
+          try {
+            return compatSummary(compatNow()).text;
+          } catch {
+            return "看看你用的插件、预设、世界书写法认出来没有";
+          }
+        })())), icon("chevron", 14)),
         h("button", { class: "sp-set-row sp-set-link", onclick: () => downloadReport(phone, false) }, h("span", { class: "sp-set-label" }, "导出问题报告", h("small", null, "版本、相关插件、最近 20 次请求的结果和拦下的原因、最近的出错、存档检查、设置。不含 API 密钥，也不含正文和聊天的全文")), icon("chevron", 14)),
         h("button", { class: "sp-set-row sp-set-link", onclick: async () => {
           if (await ask("附上最近 20 次请求的原文？里面会有你的正文、聊天和人物资料，只在你愿意给别人看时用。", { ok: "附上并导出", danger: false })) downloadReport(phone, true);
