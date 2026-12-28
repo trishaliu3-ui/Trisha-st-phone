@@ -8683,6 +8683,35 @@ function storyMeta(raw) {
   for (const k of Object.keys(meta)) if (!meta[k]) delete meta[k];
   return meta;
 }
+var MARK_ATTR = /\b(?:class|id)\s*=\s*(["'])([^"']*)\1/i;
+function dropMarkedElements(text) {
+  let t = text;
+  const open2 = /<([A-Za-z][\w-]*)\b([^>]*)>/g;
+  let m;
+  let guard = 0;
+  while ((m = open2.exec(t)) && guard++ < 200) {
+    const attr = MARK_ATTR.exec(m[2] ?? "");
+    if (!attr || !DROP_NAME.test(attr[2])) continue;
+    const name = m[1].toLowerCase();
+    const start2 = m.index;
+    const pair = new RegExp(`<(/?)${name}\\b[^>]*>`, "gi");
+    pair.lastIndex = start2 + m[0].length;
+    let depth = 1;
+    let end = t.length;
+    let p;
+    while (p = pair.exec(t)) {
+      if (p[0].endsWith("/>")) continue;
+      depth += p[1] ? -1 : 1;
+      if (!depth) {
+        end = p.index + p[0].length;
+        break;
+      }
+    }
+    t = t.slice(0, start2) + t.slice(end);
+    open2.lastIndex = start2;
+  }
+  return t;
+}
 function cleanStory(raw) {
   let t = String(raw ?? "");
   t = t.replace(/<(think|thinking|foundation|ecot)>[\s\S]*?<\/\1>/gi, "");
@@ -8690,10 +8719,13 @@ function cleanStory(raw) {
   const content = [...t.matchAll(/<content>([\s\S]*?)(?:<\/content>|$)/gi)].map((m) => m[1]).join("\n");
   if (content.trim()) t = content;
   t = t.replace(/<!--[\s\S]*?-->/g, "");
+  t = t.replace(/<(style|script)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+  t = dropMarkedElements(t);
   for (const b of tagBlocks(t)) if (DROP_TAGS.includes(b.name) || DROP_NAME.test(b.name)) t = t.replace(b.whole, "");
   t = t.replace(/<(think|thinking|foundation)>[\s\S]*$/i, "");
   t = t.replace(/```(?:html)?[\s\S]*?```/gi, (s) => /<\/?(div|style|html|body|script)/i.test(s) ? "" : s);
-  t = t.replace(/<\/?(?:content|span|p|br|b|i|em|strong|font|center)[^>]*>/gi, "");
+  t = t.replace(/<\/?(?:content|span|p|br|b|i|em|strong|font|center)\b[^>]*>/gi, "");
+  t = t.replace(/<\/?(?:div|section|article|header|footer|main|table|thead|tbody|tr|td|th|ul|ol|li|small|big|u|s|del|ins|mark|sup|sub|h[1-6]|blockquote|ruby|rt|rp|hr|img)\b[^>]*>/gi, (m) => /^<\/?(?:div|section|article|header|footer|main|table|tr|ul|ol|li|h[1-6]|blockquote|hr)\b/i.test(m) ? "\n" : "");
   return t.replace(/\n{3,}/g, "\n\n").trim();
 }
 var LINE_TYPES = /^(text|sms|短信|voice|image|photo|video|sticker|emoji|transfer|redpacket|call|videocall|location|file|gift|recall|pat|system|typing|文字|文本|消息|语音|图片|照片|视频|表情|表情包|转账|红包|通话|语音通话|视频通话|位置|定位|文件|礼物|撤回|拍一拍|系统)$/i;
@@ -8808,7 +8840,8 @@ ${n}`;
 }
 function chatLines(raw, formats = []) {
   const out = [];
-  const text = String(raw ?? "").split("\n").map((l) => /^\s*</.test(l) || /\[[^\]]*\|/.test(l) ? l.replace(/<\/?[a-zA-Z][^>]*>/g, "") : l).join("\n");
+  const unwrap = (src) => src.split("\n").map((l) => /^\s*</.test(l) || /\[[^\]]*\|/.test(l) ? l.replace(/<\/?[a-zA-Z][^>]*>/g, "") : l).join("\n");
+  const text = unwrap(String(raw ?? ""));
   for (const line of bracketItems(text)) {
     const m = /^\s*\[([^\[\]]+)\]\s*$/.exec(line);
     if (!m) continue;
@@ -8820,7 +8853,7 @@ function chatLines(raw, formats = []) {
   for (const fmt3 of formats) {
     const c = compileFormat(fmt3.tpl);
     if (!c) continue;
-    for (const line of blockText(text, fmt3.block).split("\n")) {
+    for (const line of (fmt3.block ? unwrap(blockText(String(raw ?? ""), fmt3.block)) : text).split("\n")) {
       const m = c.re.exec(line);
       if (!m) continue;
       if (out.some((o) => o.raw === line.trim())) continue;
@@ -8835,6 +8868,119 @@ function chatLines(raw, formats = []) {
 }
 function stripThinking(raw) {
   return String(raw ?? "").replace(/<(think|thinking|foundation|ecot|cot|analysis|reasoning)>[\s\S]*?<\/\1>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
+}
+
+// src/core/mvu-read.ts
+function mvuPlain(v) {
+  if (Array.isArray(v)) return mvuPlain(v[0]);
+  if (typeof v === "string" || typeof v === "number") return String(v);
+  return null;
+}
+function mvuByPath(data, path) {
+  let cur2 = data;
+  for (const k of path.split(".").map((x) => x.trim()).filter(Boolean)) {
+    if (cur2 === null || typeof cur2 !== "object") return null;
+    cur2 = Array.isArray(cur2) && !(k in cur2) ? cur2[0]?.[k] : cur2[k];
+  }
+  return mvuPlain(cur2);
+}
+function mvuFindKey(data, re, avoid) {
+  const queue = [data];
+  let guard = 0;
+  while (queue.length && guard++ < 2e3) {
+    const cur2 = queue.shift();
+    if (!cur2 || typeof cur2 !== "object") continue;
+    for (const [k, v] of Object.entries(cur2)) {
+      if (re.test(k) && !(avoid && avoid.test(k))) {
+        const p = mvuPlain(v);
+        if (p) return p;
+      }
+    }
+    for (const v of Object.values(cur2)) if (v && typeof v === "object" && !Array.isArray(v)) queue.push(v);
+  }
+  return null;
+}
+function mvuClockOf(data, paths) {
+  if (!data || typeof data !== "object") return null;
+  const pick = (path, re, avoid) => path?.trim() ? mvuByPath(data, path) : mvuFindKey(data, re, avoid);
+  const time = pick(paths.time, /^(当前时间|时间|现在时间|current_?time|time|datetime)$/i);
+  const date = paths.time?.trim() ? null : mvuFindKey(data, /^(当前日期|日期|date|current_?date)$/i);
+  const text = [date, time].filter(Boolean).join(" ");
+  if (!text) return null;
+  const place = pick(paths.place, /^(当前地点|地点|当前位置|位置|所在地|location|place)$/i);
+  const weather = pick(paths.weather, /^(天气|当前天气|weather)$/i);
+  const city = mvuFindKey(data, /^(城市|所在城市|当前城市|city)$/i);
+  return { text, ...place ? { place } : {}, ...city ? { city } : {}, ...weather ? { weather } : {} };
+}
+
+// src/core/lore-adapters.ts
+var BUBBLE_RE = /聊天气泡|线上聊天|气泡|手机聊天格式|线上消息/;
+var EJS_RE = /<%[\s\S]*?%>/;
+var DECOR_RE = /^\s*@@[\w-]+/m;
+var MACRO_RE = /\{\{[^{}]*\}\}/;
+var isDatabaseTable = (e) => /^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title);
+var isMemory = (e) => /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
+var isMvu = (e) => /\[\s*(?:initvar|init_?var|mvu[_\s-]?update|mvu)\s*\]|变量(?:初始化|更新|输出|列表|规则)|InitVar|UpdateVariable/i.test(e.title) || /^\s*<(?:initvar|UpdateVariable|status_current_variables?)>/i.test(e.content) || /^\s*(?:stat_data\s*:|\{\s*"stat_data")/.test(e.content) || /_\.set\(\s*['"][^'"]+['"]\s*,/.test(e.content);
+var isFormat = (e) => {
+  if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
+  const head2 = e.content.slice(0, 300);
+  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head2) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head2);
+};
+var LORE_ADAPTERS = [
+  { id: "database-table", label: "数据库插件的表格", kind: "format", detect: isDatabaseTable },
+  { id: "mvu-vars", label: "MVU 变量写在世界书", kind: "mvu", detect: isMvu },
+  { id: "bubble", label: "聊天气泡格式", kind: "bubble", detect: (e) => BUBBLE_RE.test(e.title) },
+  { id: "format", label: "输出格式 / 状态栏 / 美化", kind: "format", detect: isFormat },
+  { id: "memory", label: "记忆 / 纪要 / 总结", kind: "memory", detect: isMemory },
+  { id: "ejs-template", label: "EJS / 酒馆助手提示词模板", detect: (e) => EJS_RE.test(e.content) || DECOR_RE.test(e.content) },
+  { id: "st-macro", label: "酒馆宏（{{user}}、{{getvar}} 等）", detect: (e) => MACRO_RE.test(e.content) },
+  { id: "constant", label: "常驻条目", detect: (e) => !!e.constant },
+  // 一个条目写好几个人：sliceFor 按人切段（读人物时才知道是不是多人，这里粗认：有两个以上的“名字：”小标题）
+  { id: "multi-person", label: "一个条目写好几个人", detect: (e) => (e.content.match(/^\s*(?:[#【\[]\s*)?[\p{Script=Han}A-Za-z·]{2,8}(?:\s*[】\]])?\s*[:：]?\s*$/gmu) ?? []).length >= 2 }
+];
+function classifyLore(e) {
+  for (const a of LORE_ADAPTERS) if (a.kind && a.detect(e)) return a.kind;
+  if ((EJS_RE.test(e.content) || DECOR_RE.test(e.content)) && cleanLore(e.content).replace(/\s+/g, "").length < 8) return "format";
+  return "setting";
+}
+function cleanLore(content, names2 = {}) {
+  if (!EJS_RE.test(content) && !DECOR_RE.test(content) && !MACRO_RE.test(content)) return content;
+  let t = content.replace(/<%#[\s\S]*?%>/g, "").replace(/<%[=-][\s\S]*?%>/g, "").replace(/<%_?[\s\S]*?_?%>/g, "").replace(/^\s*@@[\w-]+.*$/gm, "").replace(/\{\{\/\/[\s\S]*?\}\}/g, "").replace(/\{\{\s*user\s*\}\}/gi, names2.user || "用户").replace(/\{\{\s*char\s*\}\}/gi, names2.char || "角色").replace(/\{\{\s*(?:random|pick)\s*::([^:{}]*)(?:::[^{}]*)?\}\}/gi, "$1").replace(/\{\{\s*(?:random|pick)\s*:([^,{}]*)(?:,[^{}]*)?\}\}/gi, "$1").replace(/\{\{[^{}]*\}\}/g, "");
+  t = t.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+  return t.trim();
+}
+function loreTraits(e) {
+  return LORE_ADAPTERS.filter((a) => a.detect(e)).map((a) => a.id);
+}
+function countTraits(list2) {
+  return LORE_ADAPTERS.map((a) => ({ id: a.id, label: a.label, count: list2.filter((e) => e.traits?.includes(a.id)).length })).filter((x) => x.count > 0);
+}
+
+// src/core/bubble-detect.ts
+function findBubbleRenderer(bubbleLoreTitles, extensionSettings) {
+  if (bubbleLoreTitles.length) return `世界书「${bubbleLoreTitles[0]}」`;
+  const es = extensionSettings && typeof extensionSettings === "object" ? extensionSettings : {};
+  const regex = Array.isArray(es.regex) ? es.regex : [];
+  const r = regex.find((x) => x && !x.disabled && BUBBLE_RE.test(x.scriptName ?? ""));
+  if (r) return `正则「${r.scriptName}」`;
+  const seen = /* @__PURE__ */ new Set();
+  const walk = (o, depth) => {
+    if (!o || typeof o !== "object" || depth > 5 || seen.has(o)) return null;
+    seen.add(o);
+    const rec = o;
+    if (typeof rec.name === "string" && BUBBLE_RE.test(rec.name) && rec.enabled !== false && ("content" in rec || "type" in rec)) return rec.name;
+    for (const v of Array.isArray(o) ? o : Object.values(rec)) {
+      const hit2 = walk(v, depth + 1);
+      if (hit2) return hit2;
+    }
+    return null;
+  };
+  for (const k of Object.keys(es)) {
+    if (!/tavern|helper|script|th_/i.test(k)) continue;
+    const hit2 = walk(es[k], 0);
+    if (hit2) return `脚本「${hit2}」`;
+  }
+  return null;
 }
 
 // src/core/usage.ts
@@ -9146,49 +9292,6 @@ function onMemoryChange(fn) {
     window.removeEventListener("st-baibai-book:changed", h2);
     window.removeEventListener("st-baibai-book:ready", h2);
   };
-}
-
-// src/core/lore-adapters.ts
-var BUBBLE_RE = /聊天气泡|线上聊天|气泡|手机聊天格式|线上消息/;
-var EJS_RE = /<%[\s\S]*?%>/;
-var DECOR_RE = /^\s*@@[\w-]+/m;
-var MACRO_RE = /\{\{[^{}]*\}\}/;
-var isDatabaseTable = (e) => /^TavernDB-ACU-(?!CustomExport-(?:纪要|重要角色表)-\d)/i.test(e.title);
-var isMemory = (e) => /纪要|总结|摘要|summary|记忆|回忆录|重要角色表/i.test(e.title) && !/索引|包裹|表头|Wrapper|Config|ReadableDataTable/i.test(e.title);
-var isMvu = (e) => /\[\s*(?:initvar|init_?var|mvu[_\s-]?update|mvu)\s*\]|变量(?:初始化|更新|输出|列表|规则)|InitVar|UpdateVariable/i.test(e.title) || /^\s*<(?:initvar|UpdateVariable|status_current_variables?)>/i.test(e.content) || /^\s*(?:stat_data\s*:|\{\s*"stat_data")/.test(e.content) || /_\.set\(\s*['"][^'"]+['"]\s*,/.test(e.content);
-var isFormat = (e) => {
-  if (/聊天气泡|状态栏|表情包|输出格式|格式|美化|前端|正则|regex|status/i.test(e.title)) return true;
-  const head2 = e.content.slice(0, 300);
-  return /^\s*<\w*(?:format|status|library|style)\w*>/i.test(head2) || /输出格式|必须严格遵循|每次(?:正文|回复)(?:结束后|末尾)/.test(head2);
-};
-var LORE_ADAPTERS = [
-  { id: "database-table", label: "数据库插件的表格", kind: "format", detect: isDatabaseTable },
-  { id: "mvu-vars", label: "MVU 变量写在世界书", kind: "mvu", detect: isMvu },
-  { id: "bubble", label: "聊天气泡格式", kind: "bubble", detect: (e) => BUBBLE_RE.test(e.title) },
-  { id: "format", label: "输出格式 / 状态栏 / 美化", kind: "format", detect: isFormat },
-  { id: "memory", label: "记忆 / 纪要 / 总结", kind: "memory", detect: isMemory },
-  { id: "ejs-template", label: "EJS / 酒馆助手提示词模板", detect: (e) => EJS_RE.test(e.content) || DECOR_RE.test(e.content) },
-  { id: "st-macro", label: "酒馆宏（{{user}}、{{getvar}} 等）", detect: (e) => MACRO_RE.test(e.content) },
-  { id: "constant", label: "常驻条目", detect: (e) => !!e.constant },
-  // 一个条目写好几个人：sliceFor 按人切段（读人物时才知道是不是多人，这里粗认：有两个以上的“名字：”小标题）
-  { id: "multi-person", label: "一个条目写好几个人", detect: (e) => (e.content.match(/^\s*(?:[#【\[]\s*)?[\p{Script=Han}A-Za-z·]{2,8}(?:\s*[】\]])?\s*[:：]?\s*$/gmu) ?? []).length >= 2 }
-];
-function classifyLore(e) {
-  for (const a of LORE_ADAPTERS) if (a.kind && a.detect(e)) return a.kind;
-  if ((EJS_RE.test(e.content) || DECOR_RE.test(e.content)) && cleanLore(e.content).replace(/\s+/g, "").length < 8) return "format";
-  return "setting";
-}
-function cleanLore(content, names2 = {}) {
-  if (!EJS_RE.test(content) && !DECOR_RE.test(content) && !MACRO_RE.test(content)) return content;
-  let t = content.replace(/<%#[\s\S]*?%>/g, "").replace(/<%[=-][\s\S]*?%>/g, "").replace(/<%_?[\s\S]*?_?%>/g, "").replace(/^\s*@@[\w-]+.*$/gm, "").replace(/\{\{\/\/[\s\S]*?\}\}/g, "").replace(/\{\{\s*user\s*\}\}/gi, names2.user || "用户").replace(/\{\{\s*char\s*\}\}/gi, names2.char || "角色").replace(/\{\{\s*(?:random|pick)\s*::([^:{}]*)(?:::[^{}]*)?\}\}/gi, "$1").replace(/\{\{\s*(?:random|pick)\s*:([^,{}]*)(?:,[^{}]*)?\}\}/gi, "$1").replace(/\{\{[^{}]*\}\}/g, "");
-  t = t.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
-  return t.trim();
-}
-function loreTraits(e) {
-  return LORE_ADAPTERS.filter((a) => a.detect(e)).map((a) => a.id);
-}
-function countTraits(list2) {
-  return LORE_ADAPTERS.map((a) => ({ id: a.id, label: a.label, count: list2.filter((e) => e.traits?.includes(a.id)).length })).filter((x) => x.count > 0);
 }
 
 // src/host/st.ts
@@ -9537,32 +9640,11 @@ function personLore(p, limit = 800) {
 }
 var bubbleLore = [];
 function bubbleRenderer() {
-  if (bubbleLore.length) return `世界书「${bubbleLore[0]}」`;
   try {
-    const es = ctx().extensionSettings;
-    const regex = es.regex ?? [];
-    const r = regex.find((x) => !x.disabled && BUBBLE_RE.test(x.scriptName ?? ""));
-    if (r) return `正则「${r.scriptName}」`;
-    const seen = /* @__PURE__ */ new Set();
-    const walk = (o, depth) => {
-      if (!o || typeof o !== "object" || depth > 5 || seen.has(o)) return null;
-      seen.add(o);
-      const rec = o;
-      if (typeof rec.name === "string" && BUBBLE_RE.test(rec.name) && rec.enabled !== false && ("content" in rec || "type" in rec)) return rec.name;
-      for (const v of Array.isArray(o) ? o : Object.values(rec)) {
-        const hit2 = walk(v, depth + 1);
-        if (hit2) return hit2;
-      }
-      return null;
-    };
-    for (const k of Object.keys(es)) {
-      if (!/tavern|helper|script|th_/i.test(k)) continue;
-      const hit2 = walk(es[k], 0);
-      if (hit2) return `脚本「${hit2}」`;
-    }
+    return findBubbleRenderer(bubbleLore, ctx().extensionSettings);
   } catch {
+    return null;
   }
-  return null;
 }
 async function refreshLoreMemory(limit = 2400) {
   try {
@@ -9639,47 +9721,8 @@ function mvuData(index) {
   const v = m?.variables?.[Number(m?.swipe_id ?? 0)];
   return v?.stat_data ?? null;
 }
-function plain(v) {
-  if (Array.isArray(v)) return plain(v[0]);
-  if (typeof v === "string" || typeof v === "number") return String(v);
-  return null;
-}
-function byPath(data, path) {
-  let cur2 = data;
-  for (const k of path.split(".").map((x) => x.trim()).filter(Boolean)) {
-    if (cur2 === null || typeof cur2 !== "object") return null;
-    cur2 = Array.isArray(cur2) && !(k in cur2) ? cur2[0]?.[k] : cur2[k];
-  }
-  return plain(cur2);
-}
-function findKey(data, re, avoid) {
-  const queue = [data];
-  let guard = 0;
-  while (queue.length && guard++ < 2e3) {
-    const cur2 = queue.shift();
-    if (!cur2 || typeof cur2 !== "object") continue;
-    for (const [k, v] of Object.entries(cur2)) {
-      if (re.test(k) && !(avoid && avoid.test(k))) {
-        const p = plain(v);
-        if (p) return p;
-      }
-    }
-    for (const v of Object.values(cur2)) if (v && typeof v === "object" && !Array.isArray(v)) queue.push(v);
-  }
-  return null;
-}
 function mvuClock(index, paths) {
-  const data = mvuData(index);
-  if (!data) return null;
-  const pick = (path, re, avoid) => path?.trim() ? byPath(data, path) : findKey(data, re, avoid);
-  const time = pick(paths.time, /^(当前时间|时间|现在时间|current_?time|time|datetime)$/i);
-  const date = paths.time?.trim() ? null : findKey(data, /^(当前日期|日期|date|current_?date)$/i);
-  const text = [date, time].filter(Boolean).join(" ");
-  if (!text) return null;
-  const place = pick(paths.place, /^(当前地点|地点|当前位置|位置|所在地|location|place)$/i);
-  const weather = pick(paths.weather, /^(天气|当前天气|weather)$/i);
-  const city = findKey(data, /^(城市|所在城市|当前城市|city)$/i);
-  return { text, ...place ? { place } : {}, ...city ? { city } : {}, ...weather ? { weather } : {} };
+  return mvuClockOf(mvuData(index), paths);
 }
 
 // src/core/world-style.ts
@@ -11301,7 +11344,13 @@ var PRESET_ADAPTERS = [
     id: "status-tags",
     label: "HTML / 标签状态栏、面板",
     handling: "去掉；里面的时间、地点、关系阶段先读出来",
-    detect: (t) => hasTag(["statusblock", "status_bar", "status", "statusbar", "hud", "calendar", "galstatus", "panel", "activeworld"])(t) || /<[\w-]*状态[\w-]*>/.test(t)
+    detect: (t) => hasTag(["statusblock", "status_bar", "status", "statusbar", "hud", "calendar", "galstatus", "panel", "activeworld"])(t) || /<[\w-]*状态[\w-]*>/.test(t) || /<[A-Za-z][\w-]*\s[^>]*\b(?:class|id)\s*=\s*["'][^"']*(?:status|hud|panel|状态)[^"']*["']/i.test(t.replace(/```[\s\S]*?```/g, ""))
+  },
+  {
+    id: "inline-html",
+    label: "直接写在正文里的网页（样式、脚本、排版标签）",
+    handling: "样式和脚本整块去掉，排版标签去掉、文字留下",
+    detect: (t) => /<(?:style|script)\b[^>]*>/i.test(t.replace(/```[\s\S]*?```/g, "")) || /<(?:div|table|section)\b[^>]*>/i.test(t.replace(/```[\s\S]*?```/g, ""))
   },
   {
     id: "bracket-status",
@@ -20709,8 +20758,8 @@ function convView(ref) {
       },
       hide: () => [composer],
       extra: (picked) => {
-        const plain2 = app.state ? convMessages(app.state, app.chat(), convId).filter((m) => picked.has(m.eventId) && isPlainMessage(m)).length : 0;
-        return [h("button", { class: "sp-mini-btn sp-solid", disabled: !plain2, onclick: () => forwardSelected() }, "合并转发")];
+        const plain = app.state ? convMessages(app.state, app.chat(), convId).filter((m) => picked.has(m.eventId) && isPlainMessage(m)).length : 0;
+        return [h("button", { class: "sp-mini-btn sp-solid", disabled: !plain, onclick: () => forwardSelected() }, "合并转发")];
       }
     });
     selectBarSlot.replaceWith(sel.bar);
@@ -21059,9 +21108,9 @@ function convView(ref) {
       phone.toast(r.ok ? `记下了：${who3.name}只知道这几个字` : r.reason);
     };
     const msgMenu = (m, target) => {
-      const plain2 = isPlainMessage(m) && m.status === "committed";
+      const plain = isPlainMessage(m) && m.status === "committed";
       const items = [];
-      if (plain2 && (m.kind === "text" || m.kind === "voice" || m.kind === "location"))
+      if (plain && (m.kind === "text" || m.kind === "voice" || m.kind === "location"))
         items.push({
           label: "复制",
           glyph: "copy",
@@ -21072,9 +21121,9 @@ function convView(ref) {
             );
           }
         });
-      if (plain2) items.push({ label: "转发", glyph: "forward", run: () => forwardOne(m) });
-      if (plain2) items.push({ label: "引用", glyph: "quote", run: () => setReply(m) });
-      if (plain2 && m.kind !== "sticker")
+      if (plain) items.push({ label: "转发", glyph: "forward", run: () => forwardOne(m) });
+      if (plain) items.push({ label: "引用", glyph: "quote", run: () => setReply(m) });
+      if (plain && m.kind !== "sticker")
         items.push({
           label: "收藏",
           glyph: "star",
@@ -21086,14 +21135,14 @@ function convView(ref) {
           }
         });
       if (m.status === "committed") items.push(...sel.menuItems(m.eventId));
-      if (plain2 && m.mine)
+      if (plain && m.mine)
         items.push({
           label: "撤回",
           glyph: "undo",
           run: () => void app.recall(m.eventId).then((r) => !r.ok && phone.toast(r.reason))
         });
       if (!m.mine) items.push({ label: "拍一拍", glyph: "hand", run: () => void doPat(m.actor) });
-      if (!m.mine && plain2 && m.kind === "text")
+      if (!m.mine && plain && m.kind === "text")
         items.push({
           label: "修改",
           glyph: "edit",
@@ -21104,7 +21153,7 @@ function convView(ref) {
             if (!r.ok) phone.toast(r.reason);
           }
         });
-      if (!m.mine && plain2)
+      if (!m.mine && plain)
         items.push({
           label: "重说",
           glyph: "refresh",
@@ -21127,7 +21176,7 @@ function convView(ref) {
             phone.toast("已记下，可以在 TA 的资料卡里查看和删除");
           }
         });
-      if (plain2 && m.kind !== "sticker")
+      if (plain && m.kind !== "sticker")
         items.push({
           label: "被人看到",
           glyph: "search",
@@ -21140,7 +21189,7 @@ function convView(ref) {
         run: () => void deleteChooser(phone, {
           eventId: m.eventId,
           what: "这条消息",
-          ...plain2 && m.mine && m.status === "committed" ? { story: { label: "撤回", run: () => app.recall(m.eventId) } } : {}
+          ...plain && m.mine && m.status === "committed" ? { story: { label: "撤回", run: () => app.recall(m.eventId) } } : {}
         })
       });
       popMenu(phone, pane, target, items);

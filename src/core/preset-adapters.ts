@@ -36,7 +36,16 @@ export const PRESET_ADAPTERS: PresetAdapter[] = [
     id: 'status-tags',
     label: 'HTML / 标签状态栏、面板',
     handling: '去掉；里面的时间、地点、关系阶段先读出来',
-    detect: t => hasTag(['statusblock', 'status_bar', 'status', 'statusbar', 'hud', 'calendar', 'galstatus', 'panel', 'activeworld'])(t) || /<[\w-]*状态[\w-]*>/.test(t),
+    detect: t =>
+      hasTag(['statusblock', 'status_bar', 'status', 'statusbar', 'hud', 'calendar', 'galstatus', 'panel', 'activeworld'])(t) ||
+      /<[\w-]*状态[\w-]*>/.test(t) ||
+      /<[A-Za-z][\w-]*\s[^>]*\b(?:class|id)\s*=\s*["'][^"']*(?:status|hud|panel|状态)[^"']*["']/i.test(t.replace(/```[\s\S]*?```/g, '')),
+  },
+  {
+    id: 'inline-html',
+    label: '直接写在正文里的网页（样式、脚本、排版标签）',
+    handling: '样式和脚本整块去掉，排版标签去掉、文字留下',
+    detect: t => /<(?:style|script)\b[^>]*>/i.test(t.replace(/```[\s\S]*?```/g, '')) || /<(?:div|table|section)\b[^>]*>/i.test(t.replace(/```[\s\S]*?```/g, '')),
   },
   {
     id: 'bracket-status',

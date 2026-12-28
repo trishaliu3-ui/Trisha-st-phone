@@ -9,6 +9,8 @@ import { STYLE_SLOT } from '../core/style.ts';
 import { newId, type ChatView } from '../core/archive.ts';
 import { callProfile, profileFor, type ApiFeature } from './api.ts';
 import { cleanStory, storyMeta } from '../core/storytext.ts';
+import { mvuClockOf, type MvuClock, type MvuPaths } from '../core/mvu-read.ts';
+import { findBubbleRenderer } from '../core/bubble-detect.ts';
 import { overLimit, recordUsage } from '../core/usage.ts';
 import { memoryNotes, memoryText, refreshMemory } from './memory.ts';
 import { claimedPromptKeys } from '../core/memory-adapters.ts';
@@ -468,34 +470,11 @@ let bubbleLore: string[] = [];
  * 有的话返回它的名字，小手机就不在正文里重复画。
  */
 export function bubbleRenderer(): string | null {
-  if (bubbleLore.length) return `世界书「${bubbleLore[0]}」`;
   try {
-    const es = ctx().extensionSettings as Record<string, unknown>;
-    const regex = (es.regex as { scriptName?: string; disabled?: boolean }[] | undefined) ?? [];
-    const r = regex.find(x => !x.disabled && BUBBLE_RE.test(x.scriptName ?? ''));
-    if (r) return `正则「${r.scriptName}」`;
-    // 酒馆助手脚本：不知道确切的存法，按名字找一层层找（最多 5 层）
-    const seen = new Set<unknown>();
-    const walk = (o: unknown, depth: number): string | null => {
-      if (!o || typeof o !== 'object' || depth > 5 || seen.has(o)) return null;
-      seen.add(o);
-      const rec = o as Record<string, unknown>;
-      if (typeof rec.name === 'string' && BUBBLE_RE.test(rec.name) && rec.enabled !== false && ('content' in rec || 'type' in rec)) return rec.name;
-      for (const v of Array.isArray(o) ? o : Object.values(rec)) {
-        const hit = walk(v, depth + 1);
-        if (hit) return hit;
-      }
-      return null;
-    };
-    for (const k of Object.keys(es)) {
-      if (!/tavern|helper|script|th_/i.test(k)) continue;
-      const hit = walk(es[k], 0);
-      if (hit) return `脚本「${hit}」`;
-    }
+    return findBubbleRenderer(bubbleLore, ctx().extensionSettings);
   } catch {
-    /* 读不到就当没有 */
+    return null; // 读不到就当没有
   }
-  return null;
 }
 
 export async function refreshLoreMemory(limit = 2400): Promise<void> {
@@ -591,54 +570,10 @@ export function mvuData(index: number): any {
   return v?.stat_data ?? null;
 }
 
-/** MVU 的值常是 [值, 说明]；取出可读的文字 */
-function plain(v: unknown): string | null {
-  if (Array.isArray(v)) return plain(v[0]);
-  if (typeof v === 'string' || typeof v === 'number') return String(v);
-  return null;
-}
-
-function byPath(data: any, path: string): string | null {
-  let cur = data;
-  for (const k of path.split('.').map(x => x.trim()).filter(Boolean)) {
-    if (cur === null || typeof cur !== 'object') return null;
-    cur = Array.isArray(cur) && !(k in cur) ? cur[0]?.[k] : cur[k];
-  }
-  return plain(cur);
-}
-
-/** 在变量树里按键名找第一个文字值（广度优先，越浅越优先） */
-function findKey(data: any, re: RegExp, avoid?: RegExp): string | null {
-  const queue: any[] = [data];
-  let guard = 0;
-  while (queue.length && guard++ < 2000) {
-    const cur = queue.shift();
-    if (!cur || typeof cur !== 'object') continue;
-    for (const [k, v] of Object.entries(cur)) {
-      if (re.test(k) && !(avoid && avoid.test(k))) {
-        const p = plain(v);
-        if (p) return p;
-      }
-    }
-    for (const v of Object.values(cur)) if (v && typeof v === 'object' && !Array.isArray(v)) queue.push(v);
-  }
-  return null;
-}
-
 /**
  * 从 MVU 变量里读剧情时间、地点、天气。设置里填了变量路径（例如 世界.当前时间）就按路径读，
- * 否则按常见的键名自动找（时间 / 日期 / 地点 / 天气 …）。
+ * 否则按常见的键名自动找（时间 / 日期 / 地点 / 天气 …）。逻辑在 core/mvu-read.ts。
  */
-export function mvuClock(index: number, paths: { time?: string; place?: string; weather?: string }): { text: string; place?: string; city?: string; weather?: string } | null {
-  const data = mvuData(index);
-  if (!data) return null;
-  const pick = (path: string | undefined, re: RegExp, avoid?: RegExp) => (path?.trim() ? byPath(data, path) : findKey(data, re, avoid));
-  const time = pick(paths.time, /^(当前时间|时间|现在时间|current_?time|time|datetime)$/i);
-  const date = paths.time?.trim() ? null : findKey(data, /^(当前日期|日期|date|current_?date)$/i);
-  const text = [date, time].filter(Boolean).join(' ');
-  if (!text) return null;
-  const place = pick(paths.place, /^(当前地点|地点|当前位置|位置|所在地|location|place)$/i);
-  const weather = pick(paths.weather, /^(天气|当前天气|weather)$/i);
-  const city = findKey(data, /^(城市|所在城市|当前城市|city)$/i);
-  return { text, ...(place ? { place } : {}), ...(city ? { city } : {}), ...(weather ? { weather } : {}) };
+export function mvuClock(index: number, paths: MvuPaths): MvuClock | null {
+  return mvuClockOf(mvuData(index), paths);
 }

@@ -54,6 +54,39 @@ export function storyMeta(raw: string): StoryMeta {
   return meta;
 }
 
+/** class / id 里写着这些词的元素是状态栏、面板（直接写在正文里的 HTML 状态栏） */
+const MARK_ATTR = /\b(?:class|id)\s*=\s*(["'])([^"']*)\1/i;
+
+/** 去掉 class / id 像状态栏、面板的整个元素（同名标签嵌套也能配对；没闭合就去到结尾） */
+export function dropMarkedElements(text: string): string {
+  let t = text;
+  const open = /<([A-Za-z][\w-]*)\b([^>]*)>/g;
+  let m: RegExpExecArray | null;
+  let guard = 0;
+  while ((m = open.exec(t)) && guard++ < 200) {
+    const attr = MARK_ATTR.exec(m[2] ?? '');
+    if (!attr || !DROP_NAME.test(attr[2]!)) continue;
+    const name = m[1]!.toLowerCase();
+    const start = m.index;
+    const pair = new RegExp(`<(/?)${name}\\b[^>]*>`, 'gi');
+    pair.lastIndex = start + m[0].length;
+    let depth = 1;
+    let end = t.length;
+    let p: RegExpExecArray | null;
+    while ((p = pair.exec(t))) {
+      if (p[0].endsWith('/>')) continue;
+      depth += p[1] ? -1 : 1;
+      if (!depth) {
+        end = p.index + p[0].length;
+        break;
+      }
+    }
+    t = t.slice(0, start) + t.slice(end);
+    open.lastIndex = start;
+  }
+  return t;
+}
+
 /** 只留下剧情正文 */
 export function cleanStory(raw: string): string {
   let t = String(raw ?? '');
@@ -64,11 +97,16 @@ export function cleanStory(raw: string): string {
   const content = [...t.matchAll(/<content>([\s\S]*?)(?:<\/content>|$)/gi)].map(m => m[1]!).join('\n');
   if (content.trim()) t = content;
   t = t.replace(/<!--[\s\S]*?-->/g, '');
+  // 直接写在正文里的网页：样式、脚本整块去掉；class / id 像状态栏、面板的元素整块去掉
+  t = t.replace(/<(style|script)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+  t = dropMarkedElements(t);
   for (const b of tagBlocks(t)) if (DROP_TAGS.includes(b.name) || DROP_NAME.test(b.name)) t = t.replace(b.whole, '');
   // 没闭合的思考块、代码块里的网页（美化前端）
   t = t.replace(/<(think|thinking|foundation)>[\s\S]*$/i, '');
   t = t.replace(/```(?:html)?[\s\S]*?```/gi, s => (/<\/?(div|style|html|body|script)/i.test(s) ? '' : s));
-  t = t.replace(/<\/?(?:content|span|p|br|b|i|em|strong|font|center)[^>]*>/gi, '');
+  t = t.replace(/<\/?(?:content|span|p|br|b|i|em|strong|font|center)\b[^>]*>/gi, '');
+  // 排版用的结构标签（美化过的正文常包一层 div、表格）：去掉标签、留下文字
+  t = t.replace(/<\/?(?:div|section|article|header|footer|main|table|thead|tbody|tr|td|th|ul|ol|li|small|big|u|s|del|ins|mark|sup|sub|h[1-6]|blockquote|ruby|rt|rp|hr|img)\b[^>]*>/gi, m => (/^<\/?(?:div|section|article|header|footer|main|table|tr|ul|ol|li|h[1-6]|blockquote|hr)\b/i.test(m) ? '\n' : ''));
   return t.replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -170,10 +208,12 @@ function bracketItems(text: string): string[] {
 export function chatLines(raw: string, formats: ChatFormat[] = []): ChatLine[] {
   const out: ChatLine[] = [];
   // 行外包着的 HTML 标签不算（<p>[文字|…]</p>、<div class="msg">…</div>）
-  const text = String(raw ?? '')
-    .split('\n')
-    .map(l => (/^\s*</.test(l) || /\[[^\]]*\|/.test(l) ? l.replace(/<\/?[a-zA-Z][^>]*>/g, '') : l))
-    .join('\n');
+  const unwrap = (src: string) =>
+    src
+      .split('\n')
+      .map(l => (/^\s*</.test(l) || /\[[^\]]*\|/.test(l) ? l.replace(/<\/?[a-zA-Z][^>]*>/g, '') : l))
+      .join('\n');
+  const text = unwrap(String(raw ?? ''));
   for (const line of bracketItems(text)) {
     const m = /^\s*\[([^\[\]]+)\]\s*$/.exec(line);
     if (!m) continue;
@@ -185,7 +225,8 @@ export function chatLines(raw: string, formats: ChatFormat[] = []): ChatLine[] {
   for (const fmt of formats) {
     const c = compileFormat(fmt.tpl);
     if (!c) continue;
-    for (const line of blockText(text, fmt.block).split('\n')) {
+    // 先按原文找标签块（标签单独一行时，去 HTML 那一步会把它去掉），再去掉行外的 HTML
+    for (const line of (fmt.block ? unwrap(blockText(String(raw ?? ''), fmt.block)) : text).split('\n')) {
       const m = c.re.exec(line);
       if (!m) continue;
       if (out.some(o => o.raw === line.trim())) continue;
