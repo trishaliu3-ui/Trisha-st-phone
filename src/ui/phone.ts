@@ -14,7 +14,15 @@ import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon, longPress } from './dom.ts';
 import { setConfirmHost } from './confirm.ts';
-import type { Undo } from '../core/undo.ts';
+
+/** 提示里“撤销”按钮做什么 */
+export interface UndoOffer {
+  label: string;
+  at: number;
+  /** 现在还能不能撤 */
+  valid: () => boolean;
+  run: () => Promise<{ ok: boolean; reason?: string }>;
+}
 
 /**
  * 尺寸参考 iPhone Fold 的公开报道（爆料与模型机，非官方精确数据，以后可调）：
@@ -411,12 +419,7 @@ export class Phone {
   ) {
     setConfirmHost(this);
     // 5.3 删除后悔一次：删完的提示里带“撤销”
-    app.onUndoReady = u => {
-      this.undoOffer = u;
-      clearTimeout(this.undoTimer);
-      // 界面自己多半紧接着说一句“已删除”；没说的话这里补一句
-      this.undoTimer = setTimeout(() => this.toast(u.label), 80);
-    };
+    app.onUndoReady = u => this.offerUndo({ label: u.label, at: u.at, valid: () => this.app.undoAvailable() === u, run: () => this.app.undoLast() });
     this.statusBar = h(
       'div',
       { class: 'sp-statusbar', title: '点左边看通知，点右边打开控制中心；按住拖动手机' },
@@ -2272,21 +2275,29 @@ export class Phone {
     this.screen.append(el);
   }
 
-  private undoOffer: Undo | null = null;
+  private undoOffer: UndoOffer | null = null;
   private undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 5.3 删完后的提示里带“撤销”（存档里的删除、这台设备上的书和歌都走这里） */
+  offerUndo(o: UndoOffer): void {
+    this.undoOffer = o;
+    clearTimeout(this.undoTimer);
+    // 界面自己多半紧接着说一句“已删除”；没说的话这里补一句
+    this.undoTimer = setTimeout(() => this.toast(o.label), 80);
+  }
 
   toast(text: string, ms = 2200): void {
     const u = this.undoOffer;
     this.undoOffer = null;
     clearTimeout(this.undoTimer);
-    if (u && Date.now() - u.at < 3000 && this.app.undoAvailable() === u) {
+    if (u && Date.now() - u.at < 3000 && u.valid()) {
       // 刚删完：提示里加“撤销”，多停一会儿
       const btn = h('button', { class: 'sp-toast-undo', type: 'button' }, '撤销');
       btn.addEventListener('click', async e => {
         e.stopPropagation();
         btn.disabled = true;
-        const r = await this.app.undoLast();
-        this.toast(r.ok ? `已撤销：${u.label}` : r.reason);
+        const r = await u.run();
+        this.toast(r.ok ? `已撤销：${u.label}` : (r.reason ?? '没撤销成'));
       });
       this.toastEl.replaceChildren(h('span', null, text), btn);
       this.toastEl.classList.add('sp-show', 'sp-toast-act');

@@ -11,7 +11,7 @@ import { WIDE, type Phone, type View, type ViewFactory } from './phone.ts';
 import { nav, nn } from './social-views.ts';
 import { openShare, pickPerson, popMenu } from './chat-view.ts';
 import { split } from './split.ts';
-import { addLink, deleteTrack, fmtTime, getTrack, importFiles, listTracks, onMusic, pickAudioFiles, pickLyricFile, player, saveTrack, type Track } from './music-store.ts';
+import { addLink, deleteTrack, fmtTime, getTrack, importFiles, listTracks, onMusic, pickAudioFiles, pickLyricFile, player, restoreTrack, saveTrack, trackBlob, type Track } from './music-store.ts';
 import { sheet } from './social-views.ts';
 
 type Tab = 'all' | 'fav' | 'recent';
@@ -407,7 +407,7 @@ function editView(id: string): ViewFactory {
         lyrics,
         
         t.kind === 'link' ? h('p', { class: 'sp-hint' }, `链接：${t.url}`) : null,
-        h('button', { class: 'sp-cell sp-danger', onclick: async () => { if (!(await ask(`删除《${t.title}》？`))) return; if (player.current?.id === t.id) player.stop(); await deleteTrack(t.id); phone.toast('已删除'); back(); } }, '删除这首歌'),
+        h('button', { class: 'sp-cell sp-danger', onclick: async () => { if (!(await ask(`删除《${t.title}》？`))) return; if (player.current?.id === t.id) player.stop(); const blob = await trackBlob(t.id).catch(() => undefined); await deleteTrack(t.id); phone.toast('已删除'); let used = false; phone.offerUndo({ label: `删除了《${t.title}》`, at: Date.now(), valid: () => !used, run: async () => { used = true; const ok = await restoreTrack(t, blob); return ok ? { ok } : { ok, reason: '歌单里已经有这首了' }; } }); back(); } }, '删除这首歌'),
         ),
       );
     });

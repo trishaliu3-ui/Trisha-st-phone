@@ -54,6 +54,127 @@ var SHOP_BASE = LIST.map(([name, yuan, shop, category, desc, image, imgq, tags, 
   seq: 0
 }));
 
+// src/core/types.ts
+var ARCHIVE_VERSION = 1;
+var PROTOCOL_VERSION = 1;
+
+// src/core/migrate.ts
+var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+var num = (x) => typeof x === "number" && Number.isFinite(x);
+var STEPS = {};
+var OPTIONAL_LISTS = ["trash", "notes", "favs", "mailRead", "games", "callHidden", "later", "replyNotes"];
+var OPTIONAL_MAPS = ["me", "sqMe", "shop", "stages", "dating", "memos", "groupVoices", "groupNicks", "climate", "compacted", "bills"];
+function migrateArchive(raw) {
+  const a = raw;
+  const fixes = [];
+  const fix = (s) => fixes.push(s);
+  let v = num(a.v) ? a.v : 1;
+  while (v < ARCHIVE_VERSION) {
+    STEPS[v]?.(a, fix);
+    v++;
+  }
+  a.v = Math.max(v, num(a.v) ? a.v : 1);
+  for (const k of ["people", "contacts", "convs", "ops"]) {
+    if (!isObj(a[k])) {
+      if (a[k] !== void 0) fix(`${k} 不是表，重建为空`);
+      a[k] = {};
+    }
+  }
+  const people = a.people;
+  for (const [id, p] of Object.entries(people)) {
+    if (!isObj(p) || typeof p.name !== "string" || !p.name.trim()) {
+      delete people[id];
+      fix(`去掉了一个没有名字的人物（${id}）`);
+      continue;
+    }
+    if (p.id !== id) p.id = id;
+    if (!Array.isArray(p.aliases)) p.aliases = [];
+    else p.aliases = p.aliases.filter((x) => typeof x === "string");
+    if (typeof p.summary !== "string") p.summary = "";
+    if (typeof p.source !== "string") p.source = "manual";
+    if (p.donts !== void 0 && !Array.isArray(p.donts)) delete p.donts;
+  }
+  const contacts = a.contacts;
+  for (const [id, c] of Object.entries(contacts)) {
+    if (!isObj(c) || !people[id]) {
+      delete contacts[id];
+      fix(`去掉了一条对不上人物的联系人（${id}）`);
+      continue;
+    }
+    c.personId = id;
+    c.app ??= "messages";
+    for (const f of ["blocked", "pinned", "muted"]) if (typeof c[f] !== "boolean") c[f] = false;
+    if (!num(c.addedSeq)) c.addedSeq = 0;
+  }
+  const convs = a.convs;
+  for (const [id, c] of Object.entries(convs)) {
+    if (!isObj(c)) {
+      delete convs[id];
+      fix(`去掉了一个坏掉的会话（${id}）`);
+      continue;
+    }
+    c.id = id;
+    c.app ??= "messages";
+    if (c.kind !== "dm" && c.kind !== "group") c.kind = id.startsWith("grp_") ? "group" : "dm";
+    for (const f of ["readSeq", "clearedSeq"]) if (!num(c[f])) c[f] = 0;
+    if (typeof c.hidden !== "boolean") c.hidden = false;
+  }
+  if (!Array.isArray(a.events)) {
+    if (a.events !== void 0) fix("事件记录不是列表，重建为空");
+    a.events = [];
+  }
+  const seen = /* @__PURE__ */ new Set();
+  let maxSeq = 0;
+  let dropped = 0;
+  a.events = a.events.filter((e) => {
+    if (!isObj(e) || typeof e.id !== "string" || typeof e.type !== "string" || seen.has(e.id)) {
+      dropped++;
+      return false;
+    }
+    seen.add(e.id);
+    if (!isObj(e.payload)) e.payload = {};
+    if (!isObj(e.source)) e.source = { kind: "phone_op", requestId: "migrated", anchor: null };
+    if (typeof e.status !== "string") e.status = "committed";
+    if (typeof e.actor !== "string") e.actor = "user";
+    if (typeof e.origin !== "string") e.origin = "user";
+    if (!num(e.createdAt)) e.createdAt = 0;
+    if (!num(e.seq)) e.seq = maxSeq + 1;
+    maxSeq = Math.max(maxSeq, e.seq);
+    return true;
+  });
+  if (dropped) fix(`去掉了 ${dropped} 条坏掉或重复的事件`);
+  for (const k of ["deletedEvents", "revokedEvents"]) {
+    if (!Array.isArray(a[k])) a[k] = [];
+    else a[k] = a[k].filter((x) => typeof x === "string");
+  }
+  if (!Array.isArray(a.lineage)) a.lineage = [];
+  if (!num(a.epoch) || a.epoch < 1) a.epoch = 1;
+  if (!num(a.rev)) a.rev = 0;
+  if (!num(a.seq) || a.seq < maxSeq) {
+    if (num(a.seq)) fix(`序号落后于事件（${a.seq} < ${maxSeq}），已补上`);
+    a.seq = maxSeq;
+  }
+  if (typeof a.archiveId !== "string" || !a.archiveId) {
+    a.archiveId = `arc_m${Date.now().toString(36)}`;
+    fix("存档没有编号，补了一个");
+  }
+  if (typeof a.boundIntegrity !== "string") a.boundIntegrity = "";
+  for (const k of OPTIONAL_LISTS) {
+    if (a[k] !== void 0 && !Array.isArray(a[k])) {
+      delete a[k];
+      fix(`${k} 形状不对，已清掉`);
+    }
+  }
+  for (const k of OPTIONAL_MAPS) {
+    if (a[k] !== void 0 && !isObj(a[k])) {
+      delete a[k];
+      fix(`${k} 形状不对，已清掉`);
+    }
+  }
+  if (isObj(a.bills) && !Array.isArray(a.bills.items)) a.bills.items = [];
+  return { archive: a, fixes };
+}
+
 // src/core/who.ts
 function normName(s) {
   return String(s ?? "").normalize("NFKC").toLowerCase().replace(/^[@＠]+/, "").replace(/[\s·・•.,，。、'"“”‘’「」『』()（）\[\]【】<>《》_\-—~～!！?？:：;；]/g, "");
@@ -1770,7 +1891,7 @@ var SQ_LIVE_RULE = `【像真的社交平台】
 
 // src/core/square.ts
 var LANGS = { zh: "中文", en: "English", ja: "日本語", ko: "한국어", fr: "Français", de: "Deutsch", es: "Español", ru: "Русский", pt: "Português", it: "Italiano", th: "ไทย", vi: "Tiếng Việt", ar: "العربية" };
-var num = (v, d = 0) => Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : d;
+var num2 = (v, d = 0) => Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : d;
 function tagsOf(text) {
   return [...new Set([...text.matchAll(/#([^\s#＃,，。.!！?？]{1,24})#?/g)].map((m) => m[1]))].slice(0, 6);
 }
@@ -1791,8 +1912,8 @@ function squareState(a, chat, opts = {}) {
           bio: String(p.bio ?? ""),
           lang: String(p.lang ?? "zh"),
           region: String(p.region ?? ""),
-          baseFollowers: num(p.followers),
-          baseFollowing: num(p.following, 100),
+          baseFollowers: num2(p.followers),
+          baseFollowing: num2(p.following, 100),
           verified: !!p.verified,
           ...p.person && a.people[String(p.person)] ? { person: String(p.person) } : {},
           open: !!p.open,
@@ -1812,11 +1933,11 @@ function squareState(a, chat, opts = {}) {
           tags: Array.isArray(p.tags) ? p.tags : [],
           ...p.replyTo ? { replyTo: String(p.replyTo) } : {},
           ...p.quote ? { quote: String(p.quote) } : {},
-          ago: num(p.ago),
+          ago: num2(p.ago),
           seq: e.seq,
           ...e.origin === "extracted" ? { fromStory: true } : {},
-          baseLikes: num(p.likes),
-          baseReposts: num(p.reposts),
+          baseLikes: num2(p.likes),
+          baseReposts: num2(p.reposts),
           likes: /* @__PURE__ */ new Set(),
           reposts: /* @__PURE__ */ new Set(),
           replies: [],
@@ -1894,7 +2015,7 @@ function squareState(a, chat, opts = {}) {
         break;
       }
       case "sq.trend": {
-        const topics = (p.topics ?? []).map((t) => ({ tag: String(t.tag), heat: num(t.heat), desc: String(t.desc ?? ""), story: !!t.story }));
+        const topics = (p.topics ?? []).map((t) => ({ tag: String(t.tag), heat: num2(t.heat), desc: String(t.desc ?? ""), story: !!t.story }));
         if (e.origin !== "extracted") {
           st.trends = topics;
           break;
@@ -2078,8 +2199,8 @@ function applySquare(a, p, ctx2, batch, ref) {
         bio: String(acc.bio ?? "").slice(0, 120),
         lang: LANGS[String(acc.lang)] ? String(acc.lang) : "zh",
         region: String(acc.region ?? "").slice(0, 20),
-        followers: num(acc.followers),
-        following: num(acc.following, 100),
+        followers: num2(acc.followers),
+        following: num2(acc.following, 100),
         ...acc.verified ? { verified: true } : {},
         ...person ? { person, open: !!acc.open } : {},
         ...cleanVoice(acc.voice, acc.stance)
@@ -2089,7 +2210,7 @@ function applySquare(a, p, ctx2, batch, ref) {
     return { outcome: "committed", eventId: e.id };
   }
   if (type === "sq.trend") {
-    const topics = (Array.isArray(q.topics) ? q.topics : []).slice(0, 12).map((t) => ({ tag: String(t?.tag ?? "").replace(/^#|#$/g, "").slice(0, 24), heat: num(t?.heat), desc: String(t?.desc ?? "").slice(0, 60), story: !!t?.story })).filter((t) => t.tag);
+    const topics = (Array.isArray(q.topics) ? q.topics : []).slice(0, 12).map((t) => ({ tag: String(t?.tag ?? "").replace(/^#|#$/g, "").slice(0, 24), heat: num2(t?.heat), desc: String(t?.desc ?? "").slice(0, 60), story: !!t?.story })).filter((t) => t.tag);
     if (!topics.length) return { outcome: "rejected", reason: "热搜为空" };
     if (origin === "extracted") {
       if (ctx2.source.kind !== "reply") return { outcome: "rejected", reason: "正文里的热搜只在正文后的更新里记" };
@@ -2161,9 +2282,9 @@ function applySquare(a, p, ctx2, batch, ref) {
           tags: Array.isArray(q.tags) ? q.tags.map((x) => String(x).replace(/^#|#$/g, "").slice(0, 24)).slice(0, 6) : tagsOf(text),
           ...replyTo ? { replyTo } : {},
           ...quote ? { quote } : {},
-          ago: Math.min(60 * 24 * 7, num(q.ago)),
-          likes: Math.min(5e6, num(q.likes)),
-          reposts: Math.min(1e6, num(q.reposts))
+          ago: Math.min(60 * 24 * 7, num2(q.ago)),
+          likes: Math.min(5e6, num2(q.likes)),
+          reposts: Math.min(1e6, num2(q.reposts))
         }
       });
       batch.refAccounts.set(`post:${ref}`, e.id);
@@ -2752,10 +2873,6 @@ function describeMail(m, who3, now2) {
   if (!m.delivered) return `${from}给${to}寄了一封${kind}${m.subject ? `「${m.subject}」` : ""}，还在路上（约 ${Math.max(1, Math.ceil((m.arrive - now2) / 60))} 小时后送到），${to}还不知道内容`;
   return `${from}给${to}的${kind}${m.subject ? `「${m.subject}」` : ""}已送到：${m.body.replace(/\s*\n\s*/g, " / ").slice(0, 600)}${m.body.length > 600 ? "……" : ""}${m.translation ? `（中文意思：${m.translation.replace(/\s*\n\s*/g, " / ").slice(0, 300)}）` : ""}`;
 }
-
-// src/core/types.ts
-var ARCHIVE_VERSION = 1;
-var PROTOCOL_VERSION = 1;
 
 // src/core/layers.ts
 var STYLE_SLOT = "<<STPHONE_STYLE_LAYER>>";
@@ -4844,8 +4961,8 @@ function buildUpdatePrompt(a, chat, input) {
     const msgs = a.events.filter((e) => ["dm.send", "transfer.send", "redpacket.send", "pat", "msg.recall", "typing.abandon", "loc.stop"].includes(e.type) && !e.payload.group && isEventEffective(a, e, chat) && (e.actor === conv.personId || e.payload.to === conv.personId || e.type === "msg.recall" && e.actor === "user")).slice(-8);
     if (!msgs.length) continue;
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
-    const num4 = strange ? strangerNumber(a, chat, conv.personId) : "";
-    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道${strange ? `；陌生人对话，TA 不在{{user}}的通讯录里${num4 ? `，{{user}}手机上显示的是号码 ${num4}` : ""}` : ""}）`);
+    const num5 = strange ? strangerNumber(a, chat, conv.personId) : "";
+    recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道${strange ? `；陌生人对话，TA 不在{{user}}的通讯录里${num5 ? `，{{user}}手机上显示的是号码 ${num5}` : ""}` : ""}）`);
     for (const e of msgs) recentDm3.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
   }
   const groupLines = [];
@@ -6127,12 +6244,11 @@ function loadArchive(raw, integrity2) {
   forked.epoch = migrated.epoch + 1;
   return { kind: "forked", archive: forked };
 }
+var lastMigrateFixes = [];
 function migrate(a) {
-  a.deletedEvents ??= [];
-  a.revokedEvents ??= [];
-  a.ops ??= {};
-  a.lineage ??= [];
-  return a;
+  const r = migrateArchive(a);
+  lastMigrateFixes = r.fixes;
+  return r.archive;
 }
 function inactiveKeys(a, chat) {
   const people = Object.values(a.people).filter((p) => !isAnchorActive(p.anchor, chat)).map((p) => p.id);
@@ -6175,7 +6291,7 @@ function restoreHidden(a, hidden) {
 // src/core/shop.ts
 var STAGE_LABEL = { paid: "待发货", shipped: "已发货", transit: "运输中", delivering: "派送中", delivered: "已签收" };
 var EXPRESS_FEE = 1200;
-var num2 = (v, d = 0) => Number.isFinite(Number(v)) ? Number(v) : d;
+var num3 = (v, d = 0) => Number.isFinite(Number(v)) ? Number(v) : d;
 function stagesFor(at, span) {
   return [
     { stage: "paid", at },
@@ -6205,17 +6321,17 @@ function shopState(a, chat) {
       st.items.set(String(p.item), {
         id: String(p.item),
         name: String(p.name ?? ""),
-        price: num2(p.price),
-        ...p.orig ? { orig: num2(p.orig) } : {},
+        price: num3(p.price),
+        ...p.orig ? { orig: num3(p.orig) } : {},
         shop: String(p.shop ?? ""),
         desc: String(p.desc ?? ""),
         image: String(p.image ?? ""),
         category: String(p.category ?? ""),
         tags: p.tags ?? [],
-        rating: num2(p.rating, 4.8),
-        sold: num2(p.sold),
+        rating: num3(p.rating, 4.8),
+        sold: num3(p.sold),
         options: p.options ?? [],
-        days: num2(p.days, 2),
+        days: num3(p.days, 2),
         reviews: p.reviews ?? [],
         ...p.reason ? { reason: String(p.reason) } : {},
         ...p.for ? { for: String(p.for) } : {},
@@ -6225,14 +6341,14 @@ function shopState(a, chat) {
       });
     } else if (e.type === "shop.order") {
       const at = tl.at.get(e.id) ?? now2;
-      const span = num2(p.span, 2880);
+      const span = num3(p.span, 2880);
       const steps = stagesFor(at, span);
       const o = {
         id: String(p.order),
         lines: p.lines ?? [],
         ship: p.ship === "express" ? "express" : "standard",
-        fee: num2(p.fee),
-        total: num2(p.total),
+        fee: num3(p.fee),
+        total: num3(p.total),
         to: String(p.to ?? "user"),
         ...p.note ? { note: String(p.note) } : {},
         anonymous: !!p.anonymous,
@@ -6249,7 +6365,7 @@ function shopState(a, chat) {
       st.orders.push(o);
     } else if (e.type === "shop.gift") {
       const at = tl.at.get(e.id) ?? now2;
-      const span = num2(p.span, 1440);
+      const span = num3(p.span, 1440);
       st.received.push({
         id: String(p.gift),
         from: e.actor,
@@ -6266,10 +6382,10 @@ function shopState(a, chat) {
       });
     } else if (e.type === "shop.refund") {
       const o = byId.get(String(p.order));
-      if (o && !o.refunded) o.refunded = { amount: num2(p.amount), reason: String(p.reason ?? ""), at: tl.at.get(e.id) ?? now2 };
+      if (o && !o.refunded) o.refunded = { amount: num3(p.amount), reason: String(p.reason ?? ""), at: tl.at.get(e.id) ?? now2 };
     } else if (e.type === "shop.review") {
       const o = byId.get(String(p.order));
-      if (o) o.reviews.push({ item: String(p.item), stars: num2(p.stars, 5), text: String(p.text ?? "") });
+      if (o) o.reviews.push({ item: String(p.item), stars: num3(p.stars, 5), text: String(p.text ?? "") });
     }
   }
   for (const o of st.orders) {
@@ -6365,9 +6481,9 @@ function applyShop(a, p, ctx2, counts, resolvePerson) {
   if (counts[type] > 20) return { outcome: "rejected", reason: "超过本轮数量上限" };
   const q = p.item ?? {};
   const name = String(q.name ?? "").trim().slice(0, 60);
-  const price = Math.round(num2(q.price) * 100);
+  const price = Math.round(num3(q.price) * 100);
   if (!name || !(price > 0) || price > 1e10) return { outcome: "rejected", reason: "商品缺少名称或价格" };
-  const orig = Math.round(num2(q.orig) * 100);
+  const orig = Math.round(num3(q.orig) * 100);
   const forP = q.for && a.people[String(q.for)] ? String(q.for) : void 0;
   const e = pushEvent(a, ctx2, {
     type: "shop.item",
@@ -6383,11 +6499,11 @@ function applyShop(a, p, ctx2, counts, resolvePerson) {
       image: String(q.image ?? "").slice(0, 160),
       category: String(q.category ?? "").slice(0, 12),
       tags: Array.isArray(q.tags) ? q.tags.slice(0, 5).map((t) => String(t).slice(0, 12)) : [],
-      rating: Math.max(1, Math.min(5, Math.round(num2(q.rating, 4.8) * 10) / 10)),
-      sold: Math.max(0, Math.round(num2(q.sold))),
+      rating: Math.max(1, Math.min(5, Math.round(num3(q.rating, 4.8) * 10) / 10)),
+      sold: Math.max(0, Math.round(num3(q.sold))),
       options: Array.isArray(q.options) ? q.options.slice(0, 3).map((o) => ({ name: String(o?.name ?? "").slice(0, 10), values: (Array.isArray(o?.values) ? o.values : []).slice(0, 8).map((v) => String(v).slice(0, 20)) })).filter((o) => o.name && o.values.length) : [],
-      days: Math.max(0.05, Math.min(30, num2(q.days, 2))),
-      reviews: Array.isArray(q.reviews) ? q.reviews.slice(0, 4).map((r) => ({ name: String(r?.name ?? "匿名买家").slice(0, 20), stars: Math.max(1, Math.min(5, Math.round(num2(r?.stars, 5)))), text: String(r?.text ?? "").slice(0, 160) })) : [],
+      days: Math.max(0.05, Math.min(30, num3(q.days, 2))),
+      reviews: Array.isArray(q.reviews) ? q.reviews.slice(0, 4).map((r) => ({ name: String(r?.name ?? "匿名买家").slice(0, 20), stars: Math.max(1, Math.min(5, Math.round(num3(r?.stars, 5)))), text: String(r?.text ?? "").slice(0, 160) })) : [],
       ...q.reason ? { reason: String(q.reason).slice(0, 100) } : {},
       ...forP ? { for: forP } : {},
       ...q.query ? { query: String(q.query).slice(0, 30) } : {},
@@ -6419,7 +6535,7 @@ function applyGift(a, p, ctx2, counts, resolvePerson) {
   if (!name) return { outcome: "rejected", reason: "礼物缺少名称" };
   if (st.received.some((g) => g.from === actor && g.name === name && g.stage !== "delivered")) return { outcome: "noop", reason: "这份礼物已经在路上了" };
   if (p.origin === "extracted" && a.events.some((x) => x.type === "shop.gift" && x.origin === "extracted" && x.actor === actor && x.status !== "rejected" && normText(String(x.payload.name ?? "")) === normText(name) && isAnchorActive(x.source.anchor, ctx2.chat))) return { outcome: "noop", reason: "这份礼物已经记过了" };
-  const days = Math.max(0.05, Math.min(30, num2(q.days, 1)));
+  const days = Math.max(0.05, Math.min(30, num3(q.days, 1)));
   const e = pushEvent(a, ctx2, {
     type: "shop.gift",
     origin: p.origin === "extracted" ? "extracted" : "npc_initiative",
@@ -6450,8 +6566,8 @@ function applyStoryOrder(a, p, ctx2, counts, resolvePerson) {
   const real = q.ref ? shopState(a, ctx2.chat).items.get(String(q.ref)) : void 0;
   const name = String(real?.name ?? q.name ?? "").trim().slice(0, 60);
   if (!name) return { outcome: "rejected", reason: "不清楚买的是什么" };
-  const qty = Math.max(1, Math.min(99, Math.round(num2(q.qty ?? p.qty, 1))));
-  const price = real ? real.price : Math.max(0, Math.round(num2(q.price) * 100));
+  const qty = Math.max(1, Math.min(99, Math.round(num3(q.qty ?? p.qty, 1))));
+  const price = real ? real.price : Math.max(0, Math.round(num3(q.price) * 100));
   if (price > 1e10) return { outcome: "rejected", reason: "金额不对" };
   let to = "user";
   if (p.to && p.to !== "user") {
@@ -6461,7 +6577,7 @@ function applyStoryOrder(a, p, ctx2, counts, resolvePerson) {
   }
   const total = price * qty;
   if (sameStoryMoney(a, ctx2.chat, { type: "shop.order", actor: "user", to: name, amount: total }, ctx2.now)) return { outcome: "noop", reason: "这笔已经记过了" };
-  const days = Math.max(0.05, Math.min(30, num2(real?.days ?? q.days, 2)));
+  const days = Math.max(0.05, Math.min(30, num3(real?.days ?? q.days, 2)));
   const e = pushEvent(a, ctx2, {
     type: "shop.order",
     origin: "extracted",
@@ -11794,9 +11910,9 @@ function parseColor(v) {
   if (!m) return null;
   const parts2 = (m[1] ?? "").split(/[\s,/]+/).filter(Boolean);
   if (parts2.length < 3) return null;
-  const num4 = (x, scale) => x.endsWith("%") ? parseFloat(x) / 100 * scale : parseFloat(x);
-  const [r, g, b] = parts2.slice(0, 3).map((x) => num4(x, 255));
-  const a = parts2[3] === void 0 ? 1 : num4(parts2[3], 1);
+  const num5 = (x, scale) => x.endsWith("%") ? parseFloat(x) / 100 * scale : parseFloat(x);
+  const [r, g, b] = parts2.slice(0, 3).map((x) => num5(x, 255));
+  const a = parts2[3] === void 0 ? 1 : num5(parts2[3], 1);
   if ([r, g, b, a].some((x) => x === void 0 || Number.isNaN(x))) return null;
   return { r, g, b, a: Math.max(0, Math.min(1, a)) };
 }
@@ -12407,11 +12523,7 @@ var Phone = class {
     this.app = app;
     this.settings = settings;
     setConfirmHost(this);
-    app.onUndoReady = (u) => {
-      this.undoOffer = u;
-      clearTimeout(this.undoTimer);
-      this.undoTimer = setTimeout(() => this.toast(u.label), 80);
-    };
+    app.onUndoReady = (u) => this.offerUndo({ label: u.label, at: u.at, valid: () => this.app.undoAvailable() === u, run: () => this.app.undoLast() });
     this.statusBar = h(
       "div",
       { class: "sp-statusbar", title: "点左边看通知，点右边打开控制中心；按住拖动手机" },
@@ -14188,17 +14300,23 @@ var Phone = class {
   }
   undoOffer = null;
   undoTimer;
+  /** 5.3 删完后的提示里带“撤销”（存档里的删除、这台设备上的书和歌都走这里） */
+  offerUndo(o) {
+    this.undoOffer = o;
+    clearTimeout(this.undoTimer);
+    this.undoTimer = setTimeout(() => this.toast(o.label), 80);
+  }
   toast(text, ms = 2200) {
     const u = this.undoOffer;
     this.undoOffer = null;
     clearTimeout(this.undoTimer);
-    if (u && Date.now() - u.at < 3e3 && this.app.undoAvailable() === u) {
+    if (u && Date.now() - u.at < 3e3 && u.valid()) {
       const btn = h("button", { class: "sp-toast-undo", type: "button" }, "撤销");
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
         btn.disabled = true;
-        const r = await this.app.undoLast();
-        this.toast(r.ok ? `已撤销：${u.label}` : r.reason);
+        const r = await u.run();
+        this.toast(r.ok ? `已撤销：${u.label}` : r.reason ?? "没撤销成");
       });
       this.toastEl.replaceChildren(h("span", null, text), btn);
       this.toastEl.classList.add("sp-show", "sp-toast-act");
@@ -15243,7 +15361,7 @@ function isListGlue(r) {
 // src/ui/story-cards.ts
 var CARD = "stphone-scard";
 var HIDE = "stphone-scard-src";
-function num3(n) {
+function num4(n) {
   if (n >= 1e8) return `${(n / 1e8).toFixed(1).replace(/\.0$/, "")}亿`;
   if (n >= 1e4) return `${(n / 1e4).toFixed(1).replace(/\.0$/, "")}万`;
   return String(n);
@@ -15284,7 +15402,7 @@ function storyCardEl(c) {
         rich(c.text),
         c.trans ? h("div", { class: "spr-sub spr-trans" }, c.trans) : null,
         c.image ? h("div", { class: "spr-sub" }, `[图片：${c.image}]`) : null,
-        h("div", { class: "spr-foot" }, h("span", null, `转发 ${num3(c.reposts)}`), h("span", null, `赞 ${num3(c.likes)}`), h("span", { class: "spr-story" }, "正文里"))
+        h("div", { class: "spr-foot" }, h("span", null, `转发 ${num4(c.reposts)}`), h("span", null, `赞 ${num4(c.likes)}`), h("span", { class: "spr-story" }, "正文里"))
       );
     case "sq.trend":
       return box(
@@ -15299,7 +15417,7 @@ function storyCardEl(c) {
               { class: "spr-trend" },
               h("span", { class: `spr-rank${i.rank <= 3 ? " spr-top" : ""}` }, String(i.rank)),
               h("div", { class: "spr-trend-main" }, h("div", { class: "spr-trend-tag" }, `#${i.tag.replace(/^#|#$/g, "")}#`), i.desc ? h("div", { class: "spr-sub" }, i.desc) : null),
-              h("span", { class: "spr-heat" }, num3(i.heat))
+              h("span", { class: "spr-heat" }, num4(i.heat))
             )
           )
         )
@@ -15958,21 +16076,21 @@ function buildSettings(phone, scope, page) {
   const row = (label, control, note) => h("div", { class: "sp-set-row" }, h("span", { class: "sp-set-label" }, label, note ? h("small", null, note) : null), control);
   const slider = (min, max, step, get, set, unit = "", commit = changed) => {
     const input = h("input", { type: "range", min, max, step, value: String(get()) });
-    const num4 = h("input", { class: "sp-set-num", type: "number", inputmode: "decimal", min, max, step, value: String(get()), "aria-label": "数值" });
+    const num5 = h("input", { class: "sp-set-num", type: "number", inputmode: "decimal", min, max, step, value: String(get()), "aria-label": "数值" });
     const fill = () => input.style.setProperty("--p", `${(Number(input.value) - min) / (max - min) * 100}%`);
     const put = (v) => {
       const x = Math.min(max, Math.max(min, Math.round(v / step) * step));
       input.value = String(x);
-      num4.value = String(x);
+      num5.value = String(x);
       fill();
       set(x);
       commit();
     };
     fill();
     input.addEventListener("input", () => put(Number(input.value)));
-    num4.addEventListener("change", () => Number.isFinite(Number(num4.value)) ? put(Number(num4.value)) : num4.value = input.value);
+    num5.addEventListener("change", () => Number.isFinite(Number(num5.value)) ? put(Number(num5.value)) : num5.value = input.value);
     const nudge = (d) => h("button", { class: "sp-set-step", "aria-label": d > 0 ? "加" : "减", onclick: () => put(Number(input.value) + d * step) }, d > 0 ? "+" : "−");
-    return h("span", { class: "sp-set-slider" }, nudge(-1), input, nudge(1), h("span", { class: "sp-set-numbox" }, num4, unit ? h("small", null, unit.trim()) : null));
+    return h("span", { class: "sp-set-slider" }, nudge(-1), input, nudge(1), h("span", { class: "sp-set-numbox" }, num5, unit ? h("small", null, unit.trim()) : null));
   };
   const colorRow = (label, get, set, presets, note) => {
     const chip = h("button", { class: "sp-set-color", style: { background: get() }, "aria-label": `${label}：点开调色`, "aria-expanded": "false" });
@@ -16579,7 +16697,7 @@ function buildSettings(phone, scope, page) {
               {
                 class: "sp-set-row sp-set-link",
                 onclick: async () => {
-                  if (!await ask(`把这个聊天的手机内容恢复到升级前（${rec.from}，${new Date(rec.at).toLocaleString()} 留的）？之后在手机上做的事会丢掉。`, { ok: "恢复" })) return;
+                  if (!await ask(`把这个聊天的手机内容恢复到升级前（${rec.from}，${new Date(rec.at).toLocaleString()} 留的）？之后在手机上做的事会丢掉（恢复后半小时内可以撤销一次）。`, { ok: "恢复" })) return;
                   const r = await phone.app.restoreArchive(rec.data);
                   phone.toast(r.ok ? "恢复好了" : r.reason ?? "没恢复成");
                 }
@@ -19013,7 +19131,18 @@ function readerApp(phone) {
                   "aria-label": `删除《${b.title}》`,
                   onclick: async () => {
                     if (!await ask(`从书架删除《${b.title}》？划线和进度也会删除。`)) return;
+                    const chapters = await getChapters(b.id).catch(() => null);
                     await deleteBook(b.id);
+                    phone.toast("已删除");
+                    if (chapters) {
+                      let used = false;
+                      phone.offerUndo({ label: `删除了《${b.title}》`, at: Date.now(), valid: () => !used, run: async () => {
+                        used = true;
+                        const ok3 = await restoreBook(b, chapters);
+                        void render();
+                        return ok3 ? { ok: ok3 } : { ok: ok3, reason: "书架上已经有这本了" };
+                      } });
+                    }
                     void render();
                   }
                 },
@@ -19744,8 +19873,15 @@ function editView(id) {
           h("button", { class: "sp-cell sp-danger", onclick: async () => {
             if (!await ask(`删除《${t.title}》？`)) return;
             if (player.current?.id === t.id) player.stop();
+            const blob = await trackBlob(t.id).catch(() => void 0);
             await deleteTrack(t.id);
             phone.toast("已删除");
+            let used = false;
+            phone.offerUndo({ label: `删除了《${t.title}》`, at: Date.now(), valid: () => !used, run: async () => {
+              used = true;
+              const ok3 = await restoreTrack(t, blob);
+              return ok3 ? { ok: ok3 } : { ok: ok3, reason: "歌单里已经有这首了" };
+            } });
             back();
           } }, "删除这首歌")
         )
@@ -27428,9 +27564,9 @@ function chatLineProposals(a, chat, lines, names2) {
     const content = l.type === "voice" || l.type === "语音" ? { voice: text } : l.type === "image" || l.type === "图片" ? { image: text } : l.type === "sticker" || l.type === "表情" ? { sticker: text } : l.type === "location" || l.type === "位置" ? { location: text } : l.type === "file" ? { text: `[文件] ${text}` } : l.type === "video" ? { text: `[视频] ${text}` } : l.type === "gift" ? { text: `[礼物] ${text}` } : { text };
     const quote = from === "user" ? { quote: true } : {};
     const sms = l.type === "sms" ? { via: "sms" } : {};
-    const num4 = from.startsWith("$") && /^[+\d][\d\s\-()]{4,}$/.test(l.from.trim()) ? { number: l.from.trim() } : {};
+    const num5 = from.startsWith("$") && /^[+\d][\d\s\-()]{4,}$/.test(l.from.trim()) ? { number: l.from.trim() } : {};
     if (g) out.push({ type: "group.send", kind: "new", origin: "extracted", group: g, actor: from, content: { ...content, ...quote } });
-    else out.push({ type: "dm.send", kind: "new", origin: "extracted", actor: from, to, ...sms, ...num4, content: { ...content, ...quote } });
+    else out.push({ type: "dm.send", kind: "new", origin: "extracted", actor: from, to, ...sms, ...num5, content: { ...content, ...quote } });
   }
   return out.slice(0, 30);
 }
@@ -27766,8 +27902,8 @@ function undoState(u, current, now2 = Date.now()) {
   if (now2 - u.at > UNDO_KEEP_MS) return "expired";
   return "ok";
 }
-var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-var withId = (x) => isObj(x) && typeof x.id === "string";
+var isObj2 = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+var withId = (x) => isObj2(x) && typeof x.id === "string";
 var Conflict = class extends Error {
 };
 function undoIdList(b, f, c) {
@@ -27818,7 +27954,7 @@ function undoValue(b, f, c, depth) {
       return b === void 0 && !r.length ? void 0 : r;
     }
   }
-  if (depth === 0 && (isObj(b) || b === void 0) && (isObj(f) || f === void 0) && (isObj(c) || c === void 0) && (b !== void 0 || f !== void 0)) {
+  if (depth === 0 && (isObj2(b) || b === void 0) && (isObj2(f) || f === void 0) && (isObj2(c) || c === void 0) && (b !== void 0 || f !== void 0)) {
     const bo = b ?? {};
     const fo = f ?? {};
     const out = { ...c ?? {} };
@@ -29074,7 +29210,9 @@ var memoMethods = {
   /** 检查存档（不改任何东西） */
   checkArchive() {
     const s = this.state;
-    return s ? checkArchive(s, chatView()) : [];
+    if (!s) return [];
+    const fixed = this.migrateFixes.map((t) => ({ level: "info", text: `打开时自动修好了：${t}` }));
+    return [...fixed, ...checkArchive(s, chatView())];
   },
   /** 修好能修的 */
   async repairArchive() {
@@ -29199,6 +29337,7 @@ var PhoneApp = class _PhoneApp {
     const meta = ctx().chatMetadata ?? {};
     if (meta[META_KEY]) this.onArchiveLoaded?.(chatKey(), meta[META_KEY]);
     const res = loadArchive(meta[META_KEY], integrity());
+    this.migrateFixes = res.kind === "same" || res.kind === "forked" ? lastMigrateFixes.slice() : [];
     if (res.kind === "unsupported") {
       this.loadError = res.reason;
       this.emit();
@@ -29418,6 +29557,8 @@ ${reply}`;
   // ---------- 5.3 删除后悔一次 ----------
   /** 最近一次能撤销的删除（只留一次；换聊天、超过半小时就不再提供） */
   undo = null;
+  /** 打开这个聊天时自动修补存档的记录（存档检查里显示） */
+  migrateFixes = [];
   /** 刚留下撤销时通知界面（界面在提示里加“撤销”按钮） */
   onUndoReady;
   /** 提交并记下“删之前”的样子，能后悔一次。label 可以按结果写（返回 null 就不留） */
@@ -30129,17 +30270,30 @@ ${p.name}：${p.summary}`;
     const r = loadArchive(raw, integrity());
     if (r.kind === "unsupported") return { ok: false, reason: r.reason };
     const next = r.archive;
+    let before = null;
     try {
-      await store.commit((d) => {
-        const keep = { archiveId: d.archiveId, epoch: d.epoch + 1, boundIntegrity: integrity(), lineage: d.lineage, rev: d.rev };
-        for (const k of Object.keys(d)) delete d[k];
-        Object.assign(d, next, keep);
-        return { changed: true, value: null };
-      });
+      await store.commit(
+        (d) => {
+          const keep = { archiveId: d.archiveId, epoch: d.epoch + 1, boundIntegrity: integrity(), lineage: d.lineage, rev: d.rev };
+          for (const k of Object.keys(d)) delete d[k];
+          Object.assign(d, next, keep);
+          return { changed: true, value: null };
+        },
+        void 0,
+        { capture: (b) => before = b }
+      );
     } catch (e) {
       return { ok: false, reason: `恢复失败：${e.message}` };
     }
     this.loadChat();
+    const was = before;
+    if (was && this.store) {
+      const u = makeUndo(was, this.store.state, "用备份替换了手机内容");
+      if (u) {
+        this.undo = u;
+        this.onUndoReady?.(u);
+      }
+    }
     return { ok: true, eventId: "restore", duplicate: false };
   }
   // ---------- 我的资料 ----------
@@ -30513,15 +30667,15 @@ function toggleControls(phone, opts = {}) {
   };
   const saveLater = lastOnly(() => saveSettings(), 500);
   const slider = (id, label, glyph, min, get, set) => {
-    const num4 = h("span", { class: "sp-cc-val" }, `${get()}%`);
+    const num5 = h("span", { class: "sp-cc-val" }, `${get()}%`);
     const input = h("input", { class: "sp-cc-range", type: "range", min: String(min), max: "100", step: "1", value: String(get()), "aria-label": label, "data-cc": id });
     input.addEventListener("input", () => {
       const v = level(Number(input.value), min, 100);
       set(v);
-      num4.textContent = `${v}%`;
+      num5.textContent = `${v}%`;
       saveLater();
     });
-    return h("label", { class: "sp-cc-slider", title: label }, h("span", { class: "sp-cc-sic" }, icon(glyph, 16)), h("span", { class: "sp-cc-slabel" }, label), input, num4);
+    return h("label", { class: "sp-cc-slider", title: label }, h("span", { class: "sp-cc-sic" }, icon(glyph, 16)), h("span", { class: "sp-cc-slabel" }, label), input, num5);
   };
   const render = () => {
     const s = app.state;

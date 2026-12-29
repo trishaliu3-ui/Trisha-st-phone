@@ -1,3 +1,4 @@
+import { migrateArchive } from './migrate.ts';
 import { applyPersonas } from './persona.ts';
 import { ARCHIVE_VERSION, type Anchor, type Archive, type PhoneEvent } from './types.ts';
 
@@ -127,13 +128,12 @@ export function loadArchive(raw: unknown, integrity: string): LoadResult {
   return { kind: 'forked', archive: forked };
 }
 
-/** 版本迁移入口。目前只有 v1。 */
+/** 版本迁移入口：补形状、按版本升级（见 migrate.ts）。修了什么记在 lastMigrateFixes 里给存档检查看。 */
+export let lastMigrateFixes: string[] = [];
 function migrate(a: Archive): Archive {
-  a.deletedEvents ??= [];
-  a.revokedEvents ??= [];
-  a.ops ??= {};
-  a.lineage ??= [];
-  return a;
+  const r = migrateArchive(a);
+  lastMigrateFixes = r.fixes;
+  return r.archive;
 }
 
 // ---------- 随剧情分支生效的人物与联系人 ----------

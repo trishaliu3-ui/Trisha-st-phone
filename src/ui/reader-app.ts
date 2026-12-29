@@ -12,7 +12,7 @@ import { avatarColor, h, icon, switchEl } from './dom.ts';
 import type { Phone, View } from './phone.ts';
 import { nav } from './social-views.ts';
 import { openShare } from './chat-view.ts';
-import { deleteBook, getBook, getChapters, importBook, listBooks, pickBookFiles, saveMeta, type BookMeta } from './books.ts';
+import { deleteBook, getBook, getChapters, importBook, listBooks, pickBookFiles, restoreBook, saveMeta, type BookMeta } from './books.ts';
 import { saveSettings } from '../host/st.ts';
 import type { ReaderPrefs } from '../settings.ts';
 
@@ -92,7 +92,14 @@ export function readerApp(phone: Phone): View {
                       'aria-label': `删除《${b.title}》`,
                       onclick: async () => {
                         if (!(await ask(`从书架删除《${b.title}》？划线和进度也会删除。`))) return;
+                        const chapters = await getChapters(b.id).catch(() => null);
                         await deleteBook(b.id);
+                        phone.toast('已删除');
+                        // 5.3 后悔一次：整本书（目录、进度、划线、正文）放回去
+                        if (chapters) {
+                          let used = false;
+                          phone.offerUndo({ label: `删除了《${b.title}》`, at: Date.now(), valid: () => !used, run: async () => { used = true; const ok = await restoreBook(b, chapters); void render(); return ok ? { ok } : { ok, reason: '书架上已经有这本了' }; } });
+                        }
                         void render();
                       },
                     },

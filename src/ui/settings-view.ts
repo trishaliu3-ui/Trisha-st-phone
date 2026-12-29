@@ -782,7 +782,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
                   {
                     class: 'sp-set-row sp-set-link',
                     onclick: async () => {
-                      if (!(await ask(`把这个聊天的手机内容恢复到升级前（${rec.from}，${new Date(rec.at).toLocaleString()} 留的）？之后在手机上做的事会丢掉。`, { ok: '恢复' }))) return;
+                      if (!(await ask(`把这个聊天的手机内容恢复到升级前（${rec.from}，${new Date(rec.at).toLocaleString()} 留的）？之后在手机上做的事会丢掉（恢复后半小时内可以撤销一次）。`, { ok: '恢复' }))) return;
                       const r = await phone.app.restoreArchive(rec.data);
                       phone.toast(r.ok ? '恢复好了' : (r.reason ?? '没恢复成'));
                     },

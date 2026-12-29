@@ -15,7 +15,7 @@ import { cardAliases } from './core/aliases.ts';
 import { findOne } from './core/who.ts';
 import { userMergePerson } from './core/merge.ts';
 import { userConfirmPay } from './core/story-pay.ts';
-import { loadArchive, projectArchive } from './core/archive.ts';
+import { lastMigrateFixes, loadArchive, projectArchive } from './core/archive.ts';
 import { chatLines, cleanStory, storyMeta, stripThinking } from './core/storytext.ts';
 import { chatLineProposals } from './core/storychat.ts';
 import { applyProposals, DEFAULT_LIMITS, ensureCharacterPerson, markConvRead, userAddContact, userConfirmPending, userCreatePerson, userDeleteConversation, userDeleteMessage, userRestoreDeleted, userDeletePerson, userDiscardPending, userRevokeEvents, userSendDm, userSetBlocked, userUpdatePerson, type ApplyContext, type OpResult, dmConvId } from './core/apply.ts';
@@ -223,6 +223,7 @@ export class PhoneApp {
     const meta = host.ctx().chatMetadata ?? {};
     if (meta[host.META_KEY]) this.onArchiveLoaded?.(host.chatKey(), meta[host.META_KEY]);
     const res = loadArchive(meta[host.META_KEY], host.integrity());
+    this.migrateFixes = res.kind === 'same' || res.kind === 'forked' ? lastMigrateFixes.slice() : [];
     if (res.kind === 'unsupported') {
       this.loadError = res.reason; // 不覆盖无法识别的存档
       this.emit();
@@ -459,6 +460,8 @@ export class PhoneApp {
   // ---------- 5.3 删除后悔一次 ----------
   /** 最近一次能撤销的删除（只留一次；换聊天、超过半小时就不再提供） */
   undo: Undo | null = null;
+  /** 打开这个聊天时自动修补存档的记录（存档检查里显示） */
+  migrateFixes: string[] = [];
   /** 刚留下撤销时通知界面（界面在提示里加“撤销”按钮） */
   onUndoReady?: (u: Undo) => void;
 
@@ -1300,17 +1303,31 @@ ${ONLINE_RULE_TEXT}
     const r = loadArchive(raw, host.integrity());
     if (r.kind === 'unsupported') return { ok: false, reason: r.reason };
     const next = r.archive;
+    let before: Archive | null = null;
     try {
-      await store.commit(d => {
-        const keep = { archiveId: d.archiveId, epoch: d.epoch + 1, boundIntegrity: host.integrity(), lineage: d.lineage, rev: d.rev };
-        for (const k of Object.keys(d)) delete (d as unknown as Record<string, unknown>)[k];
-        Object.assign(d, next, keep);
-        return { changed: true, value: null };
-      });
+      await store.commit(
+        d => {
+          const keep = { archiveId: d.archiveId, epoch: d.epoch + 1, boundIntegrity: host.integrity(), lineage: d.lineage, rev: d.rev };
+          for (const k of Object.keys(d)) delete (d as unknown as Record<string, unknown>)[k];
+          Object.assign(d, next, keep);
+          return { changed: true, value: null };
+        },
+        undefined,
+        { capture: b => (before = b) },
+      );
     } catch (e) {
       return { ok: false, reason: `恢复失败：${(e as Error).message}` };
     }
     this.loadChat();
+    // 5.3 换成备份后也能后悔一次（换回恢复之前的手机内容）
+    const was = before as Archive | null;
+    if (was && this.store) {
+      const u = makeUndo(was, this.store.state as Archive, '用备份替换了手机内容');
+      if (u) {
+        this.undo = u;
+        this.onUndoReady?.(u);
+      }
+    }
     return { ok: true, eventId: 'restore', duplicate: false };
   }
 

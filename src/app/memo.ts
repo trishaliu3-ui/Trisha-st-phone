@@ -75,7 +75,9 @@ export const memoMethods = {
   /** 检查存档（不改任何东西） */
   checkArchive(this: PhoneApp): CheckItem[] {
     const s = this.state;
-    return s ? checkArchive(s, host.chatView()) : [];
+    if (!s) return [];
+    const fixed = this.migrateFixes.map(t => ({ level: 'info' as const, text: `打开时自动修好了：${t}` }));
+    return [...fixed, ...checkArchive(s, host.chatView())];
   },
 
   /** 修好能修的 */
