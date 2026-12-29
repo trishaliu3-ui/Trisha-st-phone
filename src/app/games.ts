@@ -25,7 +25,7 @@ export const gamesMethods = {
   },
 
   deleteGame(this: PhoneApp, id: string): Promise<OpResult> {
-    return this.op(d => {
+    return this.opUndoable('删除了对局', d => {
       d.games = (d.games ?? []).filter(g => g.id !== id);
       return { ok: true, eventId: id, duplicate: false };
     });

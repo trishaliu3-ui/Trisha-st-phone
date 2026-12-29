@@ -24,6 +24,7 @@ import { Coordinator, type JobResult } from './core/coordinator.ts';
 import { newId } from './core/archive.ts';
 import { Store } from './core/store.ts';
 import type { Archive, EventSource, Person } from './core/types.ts';
+import { makeUndo, undoInto, undoState, type Undo } from './core/undo.ts';
 import * as host from './host/st.ts';
 import type { Settings } from './settings.ts';
 import { allStickers } from './stickers.ts';
@@ -207,6 +208,7 @@ export class PhoneApp {
     this.unsub?.();
     this.store?.dispose();
     this.store = null;
+    this.undo = null;
     this.coord = null;
     this.loadError = null;
     this.pendingInjection = null;
@@ -451,6 +453,70 @@ export class PhoneApp {
       });
     } catch (e) {
       return { ok: false, reason: `保存失败：${(e as Error).message}` };
+    }
+  }
+
+  // ---------- 5.3 删除后悔一次 ----------
+  /** 最近一次能撤销的删除（只留一次；换聊天、超过半小时就不再提供） */
+  undo: Undo | null = null;
+  /** 刚留下撤销时通知界面（界面在提示里加“撤销”按钮） */
+  onUndoReady?: (u: Undo) => void;
+
+  /** 提交并记下“删之前”的样子，能后悔一次。label 可以按结果写（返回 null 就不留） */
+  async commitUndoable<T>(label: string | ((r: T) => string | null), mutate: (d: Archive) => { changed: boolean; value: T }): Promise<T> {
+    const store = this.store;
+    if (!store) throw new Error('没有打开的聊天');
+    let pair: [Archive, Archive] | null = null;
+    const r = await store.commit(mutate, undefined, { capture: (b, a) => (pair = [b, a]) });
+    const text = typeof label === 'function' ? label(r) : label;
+    const got = pair as [Archive, Archive] | null;
+    if (got && text) {
+      const u = makeUndo(got[0], got[1], text);
+      if (u) {
+        this.undo = u;
+        this.onUndoReady?.(u);
+      }
+    }
+    return r;
+  }
+
+  /** 像 op 一样，但成功后能后悔一次 */
+  async opUndoable(label: string | ((r: OpResult) => string | null), fn: (d: Archive, c: ApplyContext) => OpResult): Promise<OpResult> {
+    if (!this.store) return { ok: false, reason: '没有打开的聊天' };
+    const c = this.opCtx();
+    try {
+      return await this.commitUndoable<OpResult>(r => (r.ok && !r.duplicate ? (typeof label === 'function' ? label(r) : label) : null), d => {
+        const r = fn(d, c);
+        return { changed: r.ok && !r.duplicate, value: r };
+      });
+    } catch (e) {
+      return { ok: false, reason: `保存失败：${(e as Error).message}` };
+    }
+  }
+
+  /** 现在能不能撤销（界面用） */
+  undoAvailable(): Undo | null {
+    const st = undoState(this.undo, this.store?.state as Archive | undefined);
+    if (st !== 'ok') return null;
+    return this.undo;
+  }
+
+  /** 撤销最近一次删除 */
+  async undoLast(): Promise<OpResult> {
+    const u = this.undoAvailable();
+    if (!u || !this.store) {
+      this.undo = null;
+      return { ok: false, reason: '没有可以撤销的删除了' };
+    }
+    try {
+      const r = await this.store.commit(d => {
+        const x = undoInto(d, u);
+        return { changed: x.ok, value: x };
+      });
+      this.undo = null;
+      return r.ok ? { ok: true, eventId: 'undo', duplicate: false } : { ok: false, reason: r.reason };
+    } catch (e) {
+      return { ok: false, reason: `撤销失败：${(e as Error).message}` };
     }
   }
 
@@ -772,7 +838,8 @@ export class PhoneApp {
 
   /** “这是……”：把多建出来的人（多半是陌生人）并进已有的人 */
   mergePerson(fromId: string, intoId: string) {
-    return this.op((d, c) => userMergePerson(d, c.chat, newId('op'), fromId, intoId));
+    const name = (id: string) => this.state?.people[id]?.name ?? 'TA';
+    return this.opUndoable(`把 ${name(fromId)} 并进了 ${name(intoId)}`, (d, c) => userMergePerson(d, c.chat, newId('op'), fromId, intoId));
   }
 
   async createPerson(input: { name: string; summary: string; speechStyle?: string; remark?: string; signature?: string; source?: PersonSource; addContact: boolean }): Promise<OpResult> {
@@ -858,7 +925,7 @@ ${ONLINE_RULE_TEXT}
   }
 
   removeCalendar(itemId: string) {
-    return this.op((d, c) => userRemoveCalendar(d, c, newId('op'), itemId));
+    return this.opUndoable('删除了一条日程', (d, c) => userRemoveCalendar(d, c, newId('op'), itemId));
   }
 
   /** 从世界书读取节日（架空世界用），作为每年重复的日历条目存进这个聊天 */
@@ -885,7 +952,8 @@ ${ONLINE_RULE_TEXT}
   }
 
   deletePerson(personId: string, mode: 'contact' | 'all') {
-    return this.op(d => (userDeletePerson(d, personId, mode) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: '人物不存在' }));
+    const name = this.state?.people[personId]?.name ?? 'TA';
+    return this.opUndoable(mode === 'all' ? `彻底删除了 ${name}` : `删除了联系人 ${name}`, d => (userDeletePerson(d, personId, mode) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: '人物不存在' }));
   }
 
   /** 分享到私聊或群聊：先发分享卡片，再发附言（可选），然后请对方回应 */
@@ -924,7 +992,7 @@ ${ONLINE_RULE_TEXT}
 
   /** 回收站里彻底删除（不再能恢复） */
   forgetDeleted(ids: string[]) {
-    return this.op(d => {
+    return this.opUndoable(`从回收站彻底删除了 ${ids.length} 条`, d => {
       d.trash = (d.trash ?? []).filter(x => !ids.includes(x.id));
       return { ok: true, eventId: 'trash', duplicate: false };
     });
@@ -941,14 +1009,14 @@ ${ONLINE_RULE_TEXT}
   }
 
   deleteMessage(eventId: string) {
-    return this.op(d => (userDeleteMessage(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: '无法删除' }));
+    return this.opUndoable('删除了一条', d => (userDeleteMessage(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: '无法删除' }));
   }
 
   /** 多选删除：一次只从手机里删好几条（一次保存）；返回删成的条数 */
   async deleteMessages(eventIds: string[]): Promise<{ ok: boolean; done: number; reason?: string }> {
     if (!this.store) return { ok: false, done: 0, reason: '没有打开的聊天' };
     try {
-      return await this.store.commit(d => {
+      return await this.commitUndoable<{ ok: boolean; done: number }>(r => (r.done ? `删除了 ${r.done} 条` : null), d => {
         const done = eventIds.filter(id => userDeleteMessage(d, id)).length;
         return { changed: done > 0, value: { ok: done > 0, done } };
       });
@@ -971,7 +1039,7 @@ ${ONLINE_RULE_TEXT}
   }
 
   deleteConversation(convId: string) {
-    return this.op(d => (userDeleteConversation(d, convId) ? { ok: true, eventId: convId, duplicate: false } : { ok: false, reason: '会话不存在' }));
+    return this.opUndoable('删除了这个聊天', d => (userDeleteConversation(d, convId) ? { ok: true, eventId: convId, duplicate: false } : { ok: false, reason: '会话不存在' }));
   }
 
   confirmPending(eventId: string, text?: string) {
@@ -1173,7 +1241,7 @@ ${ONLINE_RULE_TEXT}
   }
 
   removeDont(personId: string, text: string): Promise<OpResult> {
-    return this.op(d => {
+    return this.opUndoable('删除了一条“TA 不会做的事”', d => {
       const p = d.people[personId];
       if (!p) return { ok: false, reason: '人物不存在' };
       p.donts = (p.donts ?? []).filter(x => x !== text);

@@ -72,7 +72,7 @@ export const callsMethods = {
 
   /** 最近通话里删掉 / 清空（只是不显示） */
   hideCalls(this: PhoneApp, ids: string[]): Promise<OpResult> {
-    return this.op(d => {
+    return this.opUndoable(ids.length > 1 ? `删除了 ${ids.length} 条通话记录` : '删除了通话记录', d => {
       d.callHidden = [...new Set([...(d.callHidden ?? []), ...ids])].slice(-2000);
       return { ok: true, eventId: 'calls', duplicate: false };
     });

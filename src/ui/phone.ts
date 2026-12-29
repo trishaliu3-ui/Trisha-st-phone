@@ -14,6 +14,7 @@ import { imageUrl } from './assets.ts';
 import { charmSvg } from './charms.ts';
 import { clamp, h, icon, longPress } from './dom.ts';
 import { setConfirmHost } from './confirm.ts';
+import type { Undo } from '../core/undo.ts';
 
 /**
  * 尺寸参考 iPhone Fold 的公开报道（爆料与模型机，非官方精确数据，以后可调）：
@@ -409,6 +410,13 @@ export class Phone {
     readonly settings: Settings,
   ) {
     setConfirmHost(this);
+    // 5.3 删除后悔一次：删完的提示里带“撤销”
+    app.onUndoReady = u => {
+      this.undoOffer = u;
+      clearTimeout(this.undoTimer);
+      // 界面自己多半紧接着说一句“已删除”；没说的话这里补一句
+      this.undoTimer = setTimeout(() => this.toast(u.label), 80);
+    };
     this.statusBar = h(
       'div',
       { class: 'sp-statusbar', title: '点左边看通知，点右边打开控制中心；按住拖动手机' },
@@ -2264,9 +2272,30 @@ export class Phone {
     this.screen.append(el);
   }
 
+  private undoOffer: Undo | null = null;
+  private undoTimer: ReturnType<typeof setTimeout> | undefined;
+
   toast(text: string, ms = 2200): void {
-    this.toastEl.textContent = text;
-    this.toastEl.classList.add('sp-show');
+    const u = this.undoOffer;
+    this.undoOffer = null;
+    clearTimeout(this.undoTimer);
+    if (u && Date.now() - u.at < 3000 && this.app.undoAvailable() === u) {
+      // 刚删完：提示里加“撤销”，多停一会儿
+      const btn = h('button', { class: 'sp-toast-undo', type: 'button' }, '撤销');
+      btn.addEventListener('click', async e => {
+        e.stopPropagation();
+        btn.disabled = true;
+        const r = await this.app.undoLast();
+        this.toast(r.ok ? `已撤销：${u.label}` : r.reason);
+      });
+      this.toastEl.replaceChildren(h('span', null, text), btn);
+      this.toastEl.classList.add('sp-show', 'sp-toast-act');
+      ms = Math.max(ms, 6000);
+    } else {
+      this.toastEl.textContent = text;
+      this.toastEl.classList.remove('sp-toast-act');
+      this.toastEl.classList.add('sp-show');
+    }
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.toastEl.classList.remove('sp-show'), ms);
   }

@@ -22,8 +22,22 @@ export function trashView(phone: Phone): View {
     const now = Date.now();
     const items = (s?.trash ?? []).filter(x => now - x.at < 7 * 86400000).sort((a, b) => b.at - a.at);
     const imgs = await listTrashedImages();
+    const u = app.undoAvailable();
     body.replaceChildren(
-      h('p', { class: 'sp-set-note' }, '删除的东西在这里留 7 天，之后自动清掉。'),
+      h('p', { class: 'sp-set-note' }, '删除的东西在这里留 7 天，之后自动清掉。别的删除（联系人、聊天、备忘录、日程……）刚删完半小时内可以撤销一次。'),
+      ...(u
+        ? [h(
+            'div',
+            { class: 'sp-set-section sp-trash-undo' },
+            h('div', { class: 'sp-set-title' }, '刚才的删除'),
+            h(
+              'div',
+              { class: 'sp-set-row' },
+              h('span', { class: 'sp-set-label' }, u.label, h('small', null, ago(u.at))),
+              h('button', { class: 'sp-mini-btn', onclick: () => void app.undoLast().then(r => (phone.toast(r.ok ? `已撤销：${u.label}` : r.reason), void draw())) }, '撤销'),
+            ),
+          )]
+        : []),
       h(
         'div',
         { class: 'sp-set-section' },

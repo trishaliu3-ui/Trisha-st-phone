@@ -64,7 +64,7 @@ export class Store {
    * 串行提交。mutate 在副本上修改并返回结果；返回 { changed: false } 时不写盘。
    * ticket 给出时，若已过期则拒绝（迟到结果不写入）。
    */
-  commit<T>(mutate: (draft: Archive) => { changed: boolean; value: T }, ticket?: Ticket, opts?: { light?: boolean }): Promise<T> {
+  commit<T>(mutate: (draft: Archive) => { changed: boolean; value: T }, ticket?: Ticket, opts?: { light?: boolean; capture?: (before: Archive, after: Archive) => void }): Promise<T> {
     const run = async (): Promise<T> => {
       if (this.disposed) throw new CommitError('聊天已切换，提交取消');
       if (ticket && !this.isCurrent(ticket)) throw new CommitError('结果已过期（聊天、分支或存档已变化），已丢弃');
@@ -74,9 +74,18 @@ export class Store {
       if (hidden) restoreHidden(draft, hidden);
       if (!changed) return value;
       draft.rev = this.current.rev + 1;
-      await this.persister.save(draft, opts);
+      await this.persister.save(draft, opts?.light ? { light: true } : undefined);
       if (this.disposed) throw new CommitError('聊天已切换，提交取消');
+      const before = this.current;
       this.current = draft;
+      // 5.3 删除后悔一次：把这次提交前后的样子交给调用的人（只是引用，不复制）
+      if (opts?.capture) {
+        try {
+          opts.capture(before, draft);
+        } catch (e) {
+          console.error('[stphone] capture error', e);
+        }
+      }
       for (const fn of this.listeners) {
         try {
           fn(this.current);

@@ -180,7 +180,7 @@ export const shopMethods = {
   },
 
   removeBill(this: PhoneApp, id: string): Promise<OpResult> {
-    return this.op(d => {
+    return this.opUndoable('删除了一笔账', d => {
       if (d.bills) d.bills.items = d.bills.items.filter(b => b.id !== id);
       return { ok: true, eventId: 'bill', duplicate: false };
     });

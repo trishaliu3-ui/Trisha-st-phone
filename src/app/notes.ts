@@ -16,7 +16,7 @@ export const notesMethods = {
   },
 
   removeFav(this: PhoneApp, id: string): Promise<OpResult> {
-    return this.op(d => {
+    return this.opUndoable('取消了收藏', d => {
       d.favs = (d.favs ?? []).filter(x => x.id !== id);
       return { ok: true, eventId: 'fav', duplicate: false };
     });
@@ -37,7 +37,7 @@ export const notesMethods = {
   },
 
   deleteNote(this: PhoneApp, id: string): Promise<OpResult> {
-    return this.op(d => {
+    return this.opUndoable('删除了备忘录', d => {
       d.notes = (d.notes ?? []).filter(x => x.id !== id);
       return { ok: true, eventId: 'note', duplicate: false };
     });
