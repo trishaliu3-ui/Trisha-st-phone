@@ -10,6 +10,7 @@
  *   三种都回 OpenAI 的样子 { choices: [{ message: { content } }] }，出错回 { error: true } 或 { error: { message } }。
  * - POST /api/backends/chat-completions/status：拿模型列表（custom、makersuite 支持；claude 不支持）。
  */
+import { isContextOverflow } from './prompt-fit.ts';
 
 export type ApiFormat = 'openai' | 'claude' | 'gemini';
 export type ApiVia = 'tavern' | 'direct';
@@ -279,7 +280,7 @@ export function readModels(json: Json): string[] {
   return [...new Set(names)].sort();
 }
 
-export type FailKind = 'setup' | 'cors' | 'tavern' | 'url' | 'key' | 'model' | 'quota' | 'server' | 'format' | 'blocked' | 'unknown';
+export type FailKind = 'setup' | 'cors' | 'tavern' | 'url' | 'key' | 'model' | 'quota' | 'context' | 'server' | 'format' | 'blocked' | 'unknown';
 
 export interface Failure {
   /** network：请求根本没发出去或没回来；http：回了错误码；reply：回了但看不懂或里面是报错 */
@@ -299,6 +300,7 @@ const KIND_TIP: Record<FailKind, string> = {
   key: '检查密钥有没有复制全、有没有过期',
   model: '换个模型名，或点“获取模型”从列表里选',
   quota: '等一会儿再试，或换一个密钥',
+  context: '换一个上下文更长的模型，或者在设置里少带些资料（比如“手机少带正文原文”）',
   server: '一般过一会儿就好',
   format: '检查“接口格式”是不是选对了',
   blocked: '这次的内容被对方拦下了，换个模型或改改人设和尺度设置',
@@ -324,6 +326,7 @@ export function explainFailure(f: Failure): { kind: FailKind; message: string } 
   if (has(t, /custom_auth|reserved for the core key picker/)) return say('tavern', '酒馆新版的连接管理不接受这样转发', true);
   if (has(t, /csrf|invalid csrf/)) return say('tavern', '酒馆后台拒绝了请求（页面可能过期了，刷新酒馆再试）');
   if (has(t, /econnrefused|enotfound|eai_again|getaddrinfo|invalid url|fetch failed|certificate|self[- ]signed|etimedout|socket hang up/)) return say('url', '对方地址连不上');
+  if (isContextOverflow(raw)) return say('context', '提示太长，超过了模型能读的长度（上下文）');
   if (has(t, /insufficient_quota|quota|rate.?limit|too many requests|resource_exhausted|余额|额度/)) return say('quota', '额度用完了或请求太频繁');
   if (has(t, /invalid.{0,12}(api.?)?key|api.?key.{0,20}(invalid|not valid|missing)|unauthori[sz]ed|authentication|permission|forbidden|incorrect api key|permission_denied|unauthenticated/)) return say('key', '密钥不对或没有权限');
   if (has(t, /model.{0,40}(not.?found|does not exist|not exist|not supported|unknown|invalid|无效|不存在)|no such model|unknown model|invalid model|模型.{0,6}(不存在|无效)/)) return say('model', '模型名不对');

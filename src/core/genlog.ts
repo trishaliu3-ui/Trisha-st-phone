@@ -2,6 +2,8 @@
  * 生成记录：最近几次请求发了什么、模型回了什么、哪些被采用、哪些被拦下以及原因。
  * 只在内存里（刷新页面就没了），不存进聊天，也不发给模型。
  */
+import { isContextOverflow } from './prompt-fit.ts';
+
 export interface GenResultLine {
   type: string;
   outcome: string;
@@ -20,6 +22,8 @@ export interface GenEntry {
   error?: string;
   /** 修复格式的重试 */
   retry?: boolean;
+  /** 程序自己做了什么（比如提示太长、删减资料后重试） */
+  note?: string;
   results?: GenResultLine[];
   /** 结果的一句话（空 / 失败 / 过期） */
   status?: string;
@@ -110,7 +114,13 @@ export function humanReason(reason: string | undefined): string {
 
 /** 这次请求的结果，一句人话：给生成记录列表和详情顶上用 */
 export function humanSummary(e: GenEntry): string {
+  const s = summaryOf(e);
+  return e.note ? `${s}${s ? '。' : ''}（${e.note}）` : s;
+}
+
+function summaryOf(e: GenEntry): string {
   if (e.status?.startsWith('模型拒绝了') || (e.raw && !e.error && /无法协助|无法满足|不能协助|I cannot fulfill|I can't help|I can't assist|content polic|safety constraints/i.test(e.raw.replace(/<stphone_update>[\s\S]*?<\/stphone_update>/g, '')))) return '模型拒绝了这次请求（多半是因为正文或资料里有它不肯写的内容）。不是程序没触发；可以换个模型，或者在 正文联动 → 高级设置 里打开“手机少带正文原文”。';
+  if (e.error && isContextOverflow(e.error)) return `请求失败：提示太长，超过了模型能读的长度（上下文）。可以换一个上下文更长的模型，或者在设置里少带些资料（${e.error.slice(0, 80)}）`;
   if (e.error) return /abort|中止/i.test(e.error) ? '请求被中止了（切换聊天、关闭页面或者手动停止）' : /401|403|key|密钥/i.test(e.error) ? `请求失败：API 密钥或权限有问题（${e.error}）` : /429|rate|频繁|quota|额度/i.test(e.error) ? `请求失败：请求太频繁或者额度用完了（${e.error}）` : /timeout|超时/i.test(e.error) ? '请求失败：等太久没有回应（超时）' : `请求失败：${e.error}`;
   if (e.status?.startsWith('没调用模型：')) return `没调用模型：${e.status.slice(6)}`;
   const res = e.results;

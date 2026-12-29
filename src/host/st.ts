@@ -9,6 +9,7 @@ import { STYLE_SLOT } from '../core/style.ts';
 import { newId, type ChatView } from '../core/archive.ts';
 import { callProfile, profileFor, type ApiFeature } from './api.ts';
 import { cleanStory, storyMeta } from '../core/storytext.ts';
+import { isContextOverflow, shrinkPrompt, SHRINK_RATIO } from '../core/prompt-fit.ts';
 import { mvuClockOf, type MvuClock, type MvuPaths } from '../core/mvu-read.ts';
 import { findBubbleRenderer } from '../core/bubble-detect.ts';
 import { overLimit, recordUsage } from '../core/usage.ts';
@@ -177,15 +178,31 @@ export async function generateQuiet(req: { system: string; user: string; feature
     // 文风层放在共用规则和功能规则之间；没有占位的（导入人物等）就接在最后
     req = req.system.includes(STYLE_SLOT) ? { ...req, system: req.system.replace(STYLE_SLOT, text.trim()).replace(/\n{3,}/g, '\n\n') } : text ? { ...req, system: req.system + text } : req;
   }
-  const t0 = Date.now();
+  const call = (r: typeof req) => (prof ? callProfile(prof, r) : ctx().generateRaw({ systemPrompt: r.system, prompt: r.user }).then((x: unknown) => String(x ?? '')));
+  const log = (r: typeof req, t0: number, more: { raw?: string; error?: string; retry?: boolean; note?: string }) =>
+    logGen({ ...(r.tag ? { tag: r.tag } : {}), feature, at: t0, ms: Date.now() - t0, system: r.system, user: r.user, raw: more.raw ?? '', ...(more.error ? { error: more.error } : {}), ...(more.retry || r.retry ? { retry: true } : {}), ...(more.note ? { note: more.note } : {}) });
+  let t0 = Date.now();
   let out: string;
   try {
-    out = prof ? await callProfile(prof, req) : String((await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user })) ?? '');
+    out = await call(req);
+    log(req, t0, { raw: out });
   } catch (e) {
-    logGen({ ...(req.tag ? { tag: req.tag } : {}), feature, at: t0, ms: Date.now() - t0, system: req.system, user: req.user, raw: '', error: (e as Error).message || '已中止', ...(req.retry ? { retry: true } : {}) });
-    throw e;
+    const msg = (e as Error).message || '已中止';
+    log(req, t0, { error: msg });
+    // 短上下文：提示超过模型能读的长度时，删掉最不要紧的资料再试一次（只在真的超了时才删，平常一个字不动）
+    const fit = isContextOverflow(msg) ? shrinkPrompt(req.user, Math.floor(req.user.length * SHRINK_RATIO)) : null;
+    if (!fit?.trimmed.length) throw e;
+    req = { ...req, user: fit.text };
+    const note = `提示太长，删减了 ${fit.trimmed.join('、')} 后重试`;
+    t0 = Date.now();
+    try {
+      out = await call(req);
+    } catch (e2) {
+      log(req, t0, { error: (e2 as Error).message || '已中止', retry: true, note });
+      throw e2;
+    }
+    log(req, t0, { raw: out, retry: true, note });
   }
-  logGen({ ...(req.tag ? { tag: req.tag } : {}), feature, at: t0, ms: Date.now() - t0, system: req.system, user: req.user, raw: out, ...(req.retry ? { retry: true } : {}) });
   if (settings) {
     settings.usage ??= { days: {} };
     recordUsage(settings.usage, feature, req.system.length + req.user.length + out.length);

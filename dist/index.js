@@ -799,13 +799,13 @@ function userSendRedPacket(a, ctx2, opId, where, amountText, count4, mode, note,
   const w = walletState(a, ctx2.chat);
   if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
   if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
-  const split2 = where.group && mode === "lucky" ? "lucky" : "normal";
-  const shares = splitPacket(cents, n, split2);
+  const split3 = where.group && mode === "lucky" ? "lucky" : "normal";
+  const shares = splitPacket(cents, n, split3);
   const e = pushEvent(a, ctx2, {
     type: "redpacket.send",
     origin: "user",
     actor: "user",
-    payload: { packet: newId("rp"), ...where.group ? { group: where.group } : { to: where.dm }, amount: cents, count: n, mode: exclusive ? "exclusive" : split2, ...exclusive ? { for: forId } : {}, note: note.trim().slice(0, 30) || "恭喜发财，大吉大利", shares },
+    payload: { packet: newId("rp"), ...where.group ? { group: where.group } : { to: where.dm }, amount: cents, count: n, mode: exclusive ? "exclusive" : split3, ...exclusive ? { for: forId } : {}, note: note.trim().slice(0, 30) || "恭喜发财，大吉大利", shares },
     opId
   });
   const conv = where.group ? ensureGroupConv(a, where.group) : ensureDmConv(a, where.dm);
@@ -3427,7 +3427,7 @@ function personGuard(a, chat, p, opts = {}) {
   const budget = opts.budget ?? GUARD_BUDGET.normal;
   const here = storyNow(a, chat);
   const parts2 = [];
-  const add = (order, pri, text, cut = false) => text && parts2.push({ order, pri, text, cut });
+  const add = (order, pri, text, cut2 = false) => text && parts2.push({ order, pri, text, cut: cut2 });
   add(0, 1, onlineText(p));
   add(6, 0, personNotes(p));
   const st = [a.stages?.[p.id], a.stages?.[`${p.id}@mem`]].filter((x) => !!x);
@@ -6581,6 +6581,79 @@ async function savePrev(key, data, from, to) {
   }
 }
 
+// src/core/prompt-fit.ts
+var OVERFLOW = /context.{0,3}length|context_length_exceeded|maximum context|context window|too many tokens|prompt is too long|input is too long|request too large|exceeds? (?:the )?(?:model'?s? )?(?:maximum|max|limit)|(?:maximum|max) (?:number of )?(?:input )?tokens|token limit|reduce the length|上下文.{0,6}(?:超|过长|长度|太长|上限)|超(?:出|过).{0,8}(?:上下文|token|长度限制)|输入.{0,4}(?:过长|太长)|模型能读的长度/i;
+function isContextOverflow(text) {
+  const t = String(text ?? "");
+  if (!t) return false;
+  if (/per minute|per day|rate.?limit|quota|tpm|rpm/i.test(t)) return false;
+  return OVERFLOW.test(t);
+}
+var TRIM_ORDER = [
+  [/^长期记忆/, "head"],
+  [/^(?:角色与世界设定摘录|世界观和角色设定|世界书)/, "head"],
+  [/^最近剧情/, "tail"],
+  [/^朋友圈/, "tail"],
+  [/^群聊/, "tail"],
+  [/^信件/, "tail"],
+  [/^通话记录/, "tail"],
+  [/^(?:私聊记录|私信记录|你们在 App 里的聊天)/, "tail"]
+];
+var MIN_KEEP = 240;
+function split(text) {
+  const parts2 = text.split(/\n\n(?=【)/);
+  const pre = parts2[0].startsWith("【") ? "" : parts2.shift();
+  const sections = parts2.map((p) => {
+    const k = p.indexOf("\n");
+    return k < 0 ? { head: p, body: "" } : { head: p.slice(0, k), body: p.slice(k + 1) };
+  });
+  return { pre, sections };
+}
+function join(pre, sections) {
+  return [...pre ? [pre] : [], ...sections.map((s) => s.body ? `${s.head}
+${s.body}` : s.head)].join("\n\n");
+}
+function cut(body, keep, mode) {
+  if (body.length <= keep) return body;
+  if (mode === "head") {
+    let t2 = body.slice(0, keep);
+    const k2 = t2.lastIndexOf("\n");
+    if (k2 > keep * 0.5) t2 = t2.slice(0, k2);
+    return `${t2}
+（太长，后面删掉了一些）`;
+  }
+  let t = body.slice(body.length - keep);
+  const k = t.indexOf("\n");
+  if (k >= 0 && k < keep * 0.5) t = t.slice(k + 1);
+  return `（太长，前面删掉了一些）
+${t}`;
+}
+function shrinkPrompt(text, target) {
+  if (text.length <= target) return { text, trimmed: [] };
+  const { pre, sections } = split(text);
+  let need = text.length - target;
+  const trimmed = [];
+  for (const [re, mode] of TRIM_ORDER) {
+    if (need <= 0) break;
+    for (const s of sections) {
+      if (need <= 0) break;
+      const name = s.head.replace(/^【|】.*$/g, "");
+      if (!re.test(name)) continue;
+      const room = s.body.length - MIN_KEEP;
+      if (room <= 0) continue;
+      const before = s.body.length;
+      s.body = cut(s.body, before - Math.min(room, need), mode);
+      const saved = before - s.body.length;
+      if (saved > 0) {
+        need -= saved;
+        trimmed.push(name.replace(/（.*$/, ""));
+      }
+    }
+  }
+  return { text: join(pre, sections), trimmed };
+}
+var SHRINK_RATIO = 0.6;
+
 // src/core/genlog.ts
 var MAX = 20;
 var list = [];
@@ -6676,7 +6749,12 @@ function humanReason(reason) {
   return r || "程序没采用";
 }
 function humanSummary(e) {
+  const s = summaryOf(e);
+  return e.note ? `${s}${s ? "。" : ""}（${e.note}）` : s;
+}
+function summaryOf(e) {
   if (e.status?.startsWith("模型拒绝了") || e.raw && !e.error && /无法协助|无法满足|不能协助|I cannot fulfill|I can't help|I can't assist|content polic|safety constraints/i.test(e.raw.replace(/<stphone_update>[\s\S]*?<\/stphone_update>/g, ""))) return "模型拒绝了这次请求（多半是因为正文或资料里有它不肯写的内容）。不是程序没触发；可以换个模型，或者在 正文联动 → 高级设置 里打开“手机少带正文原文”。";
+  if (e.error && isContextOverflow(e.error)) return `请求失败：提示太长，超过了模型能读的长度（上下文）。可以换一个上下文更长的模型，或者在设置里少带些资料（${e.error.slice(0, 80)}）`;
   if (e.error) return /abort|中止/i.test(e.error) ? "请求被中止了（切换聊天、关闭页面或者手动停止）" : /401|403|key|密钥/i.test(e.error) ? `请求失败：API 密钥或权限有问题（${e.error}）` : /429|rate|频繁|quota|额度/i.test(e.error) ? `请求失败：请求太频繁或者额度用完了（${e.error}）` : /timeout|超时/i.test(e.error) ? "请求失败：等太久没有回应（超时）" : `请求失败：${e.error}`;
   if (e.status?.startsWith("没调用模型：")) return `没调用模型：${e.status.slice(6)}`;
   const res = e.results;
@@ -8170,6 +8248,7 @@ var KIND_TIP = {
   key: "检查密钥有没有复制全、有没有过期",
   model: "换个模型名，或点“获取模型”从列表里选",
   quota: "等一会儿再试，或换一个密钥",
+  context: "换一个上下文更长的模型，或者在设置里少带些资料（比如“手机少带正文原文”）",
   server: "一般过一会儿就好",
   format: "检查“接口格式”是不是选对了",
   blocked: "这次的内容被对方拦下了，换个模型或改改人设和尺度设置",
@@ -8190,6 +8269,7 @@ function explainFailure(f) {
   if (has(t, /custom_auth|reserved for the core key picker/)) return say("tavern", "酒馆新版的连接管理不接受这样转发", true);
   if (has(t, /csrf|invalid csrf/)) return say("tavern", "酒馆后台拒绝了请求（页面可能过期了，刷新酒馆再试）");
   if (has(t, /econnrefused|enotfound|eai_again|getaddrinfo|invalid url|fetch failed|certificate|self[- ]signed|etimedout|socket hang up/)) return say("url", "对方地址连不上");
+  if (isContextOverflow(raw)) return say("context", "提示太长，超过了模型能读的长度（上下文）");
   if (has(t, /insufficient_quota|quota|rate.?limit|too many requests|resource_exhausted|余额|额度/)) return say("quota", "额度用完了或请求太频繁");
   if (has(t, /invalid.{0,12}(api.?)?key|api.?key.{0,20}(invalid|not valid|missing)|unauthori[sz]ed|authentication|permission|forbidden|incorrect api key|permission_denied|unauthenticated/)) return say("key", "密钥不对或没有权限");
   if (has(t, /model.{0,40}(not.?found|does not exist|not exist|not supported|unknown|invalid|无效|不存在)|no such model|unknown model|invalid model|模型.{0,6}(不存在|无效)/)) return say("model", "模型名不对");
@@ -9423,15 +9503,29 @@ async function generateQuiet(req) {
     const text = add.replaceAll("{{user}}", String(ctx().name1 ?? "{{user}}"));
     req = req.system.includes(STYLE_SLOT) ? { ...req, system: req.system.replace(STYLE_SLOT, text.trim()).replace(/\n{3,}/g, "\n\n") } : text ? { ...req, system: req.system + text } : req;
   }
-  const t0 = Date.now();
+  const call = (r) => prof ? callProfile(prof, r) : ctx().generateRaw({ systemPrompt: r.system, prompt: r.user }).then((x) => String(x ?? ""));
+  const log = (r, t02, more) => logGen({ ...r.tag ? { tag: r.tag } : {}, feature, at: t02, ms: Date.now() - t02, system: r.system, user: r.user, raw: more.raw ?? "", ...more.error ? { error: more.error } : {}, ...more.retry || r.retry ? { retry: true } : {}, ...more.note ? { note: more.note } : {} });
+  let t0 = Date.now();
   let out;
   try {
-    out = prof ? await callProfile(prof, req) : String(await ctx().generateRaw({ systemPrompt: req.system, prompt: req.user }) ?? "");
+    out = await call(req);
+    log(req, t0, { raw: out });
   } catch (e) {
-    logGen({ ...req.tag ? { tag: req.tag } : {}, feature, at: t0, ms: Date.now() - t0, system: req.system, user: req.user, raw: "", error: e.message || "已中止", ...req.retry ? { retry: true } : {} });
-    throw e;
+    const msg = e.message || "已中止";
+    log(req, t0, { error: msg });
+    const fit2 = isContextOverflow(msg) ? shrinkPrompt(req.user, Math.floor(req.user.length * SHRINK_RATIO)) : null;
+    if (!fit2?.trimmed.length) throw e;
+    req = { ...req, user: fit2.text };
+    const note = `提示太长，删减了 ${fit2.trimmed.join("、")} 后重试`;
+    t0 = Date.now();
+    try {
+      out = await call(req);
+    } catch (e2) {
+      log(req, t0, { error: e2.message || "已中止", retry: true, note });
+      throw e2;
+    }
+    log(req, t0, { raw: out, retry: true, note });
   }
-  logGen({ ...req.tag ? { tag: req.tag } : {}, feature, at: t0, ms: Date.now() - t0, system: req.system, user: req.user, raw: out, ...req.retry ? { retry: true } : {} });
   if (settings) {
     settings.usage ??= { days: {} };
     recordUsage(settings.usage, feature, req.system.length + req.user.length + out.length);
@@ -9482,11 +9576,11 @@ function loreExcerpt(limit = 2500) {
   } catch {
     fields = {};
   }
-  const cut = (t, n) => t.length > n ? `${t.slice(0, n)}…` : t;
-  const persona = fields.persona ? `【{{user}} 人设】${cut(String(fields.persona), Math.round(limit * 0.3))}` : "";
+  const cut2 = (t, n) => t.length > n ? `${t.slice(0, n)}…` : t;
+  const persona = fields.persona ? `【{{user}} 人设】${cut2(String(fields.persona), Math.round(limit * 0.3))}` : "";
   const rest = Math.max(400, limit - persona.length);
   const char = [fields.description && `【角色】${fields.description}`, fields.personality && `【性格】${fields.personality}`, fields.scenario && `【场景】${fields.scenario}`].filter(Boolean).join("\n");
-  return [cut(char, rest), persona].filter(Boolean).join("\n");
+  return [cut2(char, rest), persona].filter(Boolean).join("\n");
 }
 var storyBrief = false;
 function setStoryBrief(on) {
@@ -15612,7 +15706,7 @@ function colorWheel(opts) {
 }
 
 // src/ui/split.ts
-function split(phone, pane, placeholder, onChange = () => {
+function split2(phone, pane, placeholder, onChange = () => {
 }) {
   const stack = [];
   const el2 = h("div", { class: "sp-detail" });
@@ -16136,7 +16230,7 @@ function buildSettings(phone, scope, page) {
   const body = h("div", { class: "sp-app-body sp-settings" });
   const embedded = phone.embedding;
   const sysPreview = () => embedded ? h("span", { class: "sp-hidden" }) : systemPreview();
-  const side = scope === "system" && !page && pane.width >= WIDE ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选左边的一个分类")) : null;
+  const side = scope === "system" && !page && pane.width >= WIDE ? split2(phone, pane, () => h("div", { class: "sp-empty" }, "选左边的一个分类")) : null;
   let current = null;
   const openPage = (id) => {
     current = id;
@@ -17296,7 +17390,7 @@ function shopApp(phone) {
     foot,
     tabs
   );
-  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty sp-shop-side-empty" }, icon("bag", 40), h("div", null, "点左边的商品或订单，详情会在这里打开"))) : null;
+  const side = wide ? split2(phone, pane, () => h("div", { class: "sp-empty sp-shop-side-empty" }, icon("bag", 40), h("div", null, "点左边的商品或订单，详情会在这里打开"))) : null;
   const el2 = h("div", { class: `sp-app-screen sp-shop${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
   const open2 = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
   const render = () => {
@@ -18269,7 +18363,7 @@ function squareApp(phone) {
     fab,
     tabs
   );
-  const side = wide ? split(phone, pane, () => sidePanel(phone, () => (tab = "trends", render()))) : null;
+  const side = wide ? split2(phone, pane, () => sidePanel(phone, () => (tab = "trends", render()))) : null;
   const el2 = h("div", { class: `sp-app-screen sp-sq${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
   const open2 = (f) => side ? side.open(f) : void pane.push(f);
   const mineSt = mineSelector(phone, el2, () => render(), () => [fab, tabs]);
@@ -19256,7 +19350,7 @@ function musicApp(phone) {
   const wide = pane.width >= WIDE;
   let tab = "all";
   let q = "";
-  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一首歌")) : null;
+  const side = wide ? split2(phone, pane, () => h("div", { class: "sp-empty" }, "选一首歌")) : null;
   const openPlayer = () => side ? side.open(playerView, { replace: true }) : void pane.push(playerView);
   const addBtn = h("button", { class: "sp-nav-btn", "aria-label": "添加音乐", title: "添加音乐" }, icon("plus"));
   addBtn.onclick = () => popMenu(phone, pane, addBtn, [
@@ -23259,7 +23353,7 @@ function mailApp(phone) {
   const body = h("div", { class: "sp-app-body sp-ml" });
   const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
   const chips = h("div", { class: "sp-ml-chips" });
-  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一封信")) : null;
+  const side = wide ? split2(phone, pane, () => h("div", { class: "sp-empty" }, "选一封信")) : null;
   const open2 = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
   const fetchBtn = h("button", { class: "sp-nav-btn", "aria-label": "收取邮件", title: "收取邮件（学校、公司、平台等外部来信）", onclick: () => void app.fetchMail().then(render) }, icon("refresh"));
   const master = h(
@@ -23529,7 +23623,7 @@ function callsApp(phone) {
   let tab = "recent";
   const seg = h("div", { class: "sp-sq-seg sp-cal-seg" });
   const body = h("div", { class: "sp-app-body sp-cl" });
-  const side = wide ? split(phone, pane, () => h("div", { class: "sp-empty" }, "选一条通话记录")) : null;
+  const side = wide ? split2(phone, pane, () => h("div", { class: "sp-empty" }, "选一条通话记录")) : null;
   const open2 = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
   const master = h("div", { class: "sp-master" }, nav(phone, appTitle("phone")), seg, body);
   const el2 = h("div", { class: `sp-app-screen${wide ? " sp-two-col" : ""}` }, master, side?.el ?? null);
@@ -26666,7 +26760,7 @@ function calendarView(phone) {
   let owner = "user";
   let weekOffset = 0;
   const dayPanel = h("div", { class: "sp-cal-daypanel" });
-  const side = wide ? split(phone, pane, () => h("div", { class: "sp-app-body sp-cal sp-cal-side" }, dayPanel)) : null;
+  const side = wide ? split2(phone, pane, () => h("div", { class: "sp-app-body sp-cal sp-cal-side" }, dayPanel)) : null;
   const openEditor = (f) => side ? side.open(f, { replace: true }) : void pane.push(f);
   const add = (date) => openEditor(calEditView(null, date ?? selected ?? now(phone).minutes));
   const master = h(
@@ -27134,13 +27228,13 @@ function tryParse(s) {
   }
 }
 function closeTruncated(s) {
-  let cut = s;
-  for (let i = 0; i < 40 && cut.length; i++) {
-    const sc = scan2(cut);
+  let cut2 = s;
+  for (let i = 0; i < 40 && cut2.length; i++) {
+    const sc = scan2(cut2);
     if (sc.inString) {
-      const k2 = cut.lastIndexOf(",");
+      const k2 = cut2.lastIndexOf(",");
       if (k2 <= 0) break;
-      cut = cut.slice(0, k2);
+      cut2 = cut2.slice(0, k2);
       continue;
     }
     let t = sc.text;
@@ -27149,9 +27243,9 @@ function closeTruncated(s) {
     const closers = [...sc.stack].reverse().map((c) => c === "{" ? "}" : "]").join("");
     const r = tryParse(tidy(t + closers));
     if (r.ok) return r.v;
-    const k = cut.lastIndexOf(",");
+    const k = cut2.lastIndexOf(",");
     if (k <= 0) break;
-    cut = cut.slice(0, k);
+    cut2 = cut2.slice(0, k);
   }
   return void 0;
 }
