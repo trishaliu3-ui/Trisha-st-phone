@@ -27187,6 +27187,10 @@ function parseUpdate(text) {
     const k = text.lastIndexOf(`<${TAG}>`);
     if (k >= 0) last = text.slice(k + TAG.length + 2);
   }
+  if (last === void 0 && /"proposals"\s*:/.test(text)) {
+    const k = text.search(/\{\s*(?:"v"\s*:\s*"?\d+"?\s*,\s*)?"proposals"\s*:/);
+    if (k >= 0) last = text.slice(k);
+  }
   if (last === void 0) return { ok: false, error: "没有找到 <stphone_update> 块" };
   let body = last.trim();
   const fence = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
@@ -27198,16 +27202,15 @@ function parseUpdate(text) {
     json2 = looseJson(body, { prefer: "{" });
     if (json2 === void 0) return { ok: false, error: `JSON 解析失败：${e.message}` };
   }
+  if (Array.isArray(json2)) json2 = { v: PROTOCOL_VERSION, proposals: json2 };
   if (!json2 || typeof json2 !== "object") return { ok: false, error: "顶层不是对象" };
   const obj = json2;
-  if (obj.v !== PROTOCOL_VERSION) return { ok: false, error: `协议版本应为 ${PROTOCOL_VERSION}` };
+  const v = obj.v === void 0 ? PROTOCOL_VERSION : Number(obj.v);
+  if (v !== PROTOCOL_VERSION) return { ok: false, error: `协议版本应为 ${PROTOCOL_VERSION}` };
   if (!Array.isArray(obj.proposals)) return { ok: false, error: "proposals 不是数组" };
   if (obj.proposals.length > MAX_PROPOSALS) return { ok: false, error: `提议数量超过上限 ${MAX_PROPOSALS}` };
   const proposals = obj.proposals.filter((p) => !!p && typeof p === "object");
   return { ok: true, data: { v: PROTOCOL_VERSION, proposals } };
-}
-function repairInstruction(error) {
-  return `上一次输出无法解析（${error}）。请只输出一个 <${TAG}> 块，内容为合法 JSON，格式与要求一致；没有内容时输出 {"v":${PROTOCOL_VERSION},"proposals":[]}。`;
 }
 var REFUSAL = /我(?:无法|不能|不会|没办法)(?:协助|帮助|提供|生成|满足|完成|继续|参与|创作|撰写)|(?:抱歉|对不起)[，,]?\s*我(?:无法|不能)|拒绝(?:的原因|这个请求|生成)|违反.{0,8}(?:政策|准则|规定)|安全(?:限制|准则|政策)|I\s+(?:cannot|can't|can not|won't|am unable to|'m unable to)\s+(?:fulfill|help|assist|comply|create|generate|provide|continue|write|produce)|I(?:'m| am) sorry,? but|against (?:my|the) (?:guidelines|policies|policy)|content polic(?:y|ies)|safety (?:constraints|guidelines|policies)/i;
 function isRefusal(raw) {
@@ -27300,6 +27303,76 @@ function chatLineProposals(a, chat, lines, names2) {
     else out.push({ type: "dm.send", kind: "new", origin: "extracted", actor: from, to, ...sms, ...num4, content: { ...content, ...quote } });
   }
   return out.slice(0, 30);
+}
+
+// src/core/model-trouble.ts
+var TAG2 = "stphone_update";
+function diagnoseReply(raw, parseError) {
+  const text = String(raw ?? "");
+  if (!text.trim()) return "empty";
+  if (/提议数量超过上限/.test(parseError)) return "too_many";
+  if (/协议版本|顶层不是对象|proposals 不是数组/.test(parseError)) return "bad_shape";
+  const open2 = text.lastIndexOf(`<${TAG2}>`);
+  if (open2 < 0) {
+    return looksCut(text) && /"proposals"/.test(text) ? "truncated" : "no_block";
+  }
+  const after = text.slice(open2);
+  if (!after.includes(`</${TAG2}>`) && looksCut(after)) return "truncated";
+  return "bad_json";
+}
+function looksCut(s) {
+  let depth = 0;
+  let inString = false;
+  let esc = false;
+  let seen = false;
+  for (const ch of s) {
+    if (inString) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") depth++, seen = true;
+    else if (ch === "}" || ch === "]") depth = Math.max(0, depth - 1);
+  }
+  return seen && (depth > 0 || inString);
+}
+function repairFor(kind, parseError) {
+  const empty = `{"v":${PROTOCOL_VERSION},"proposals":[]}`;
+  switch (kind) {
+    case "empty":
+      return `上一次的回复是空的。请照要求输出一个 <${TAG2}> 块，内容是合法 JSON；这次没有合适的内容时，输出 ${empty}。`;
+    case "truncated":
+      return `上一次的输出写到一半断了（回复长度不够）。这次只写最要紧的几条（不超过 8 条），每条写短一点，最后一定写完 </${TAG2}>。`;
+    case "too_many":
+      return `上一次一次给了太多条。这次只挑最要紧的，不超过 20 条，同一件事只写一次，放在一个 <${TAG2}> 块里。`;
+    case "no_block":
+      return `上一次的回复里没有 <${TAG2}> 块。这次只输出这一个块，块里是合法 JSON，正文、解释和思考都写在块外面或者干脆不写；没有内容时输出 ${empty}。`;
+    default:
+      return `上一次输出无法解析（${parseError}）。请只输出一个 <${TAG2}> 块，内容为合法 JSON，格式与要求一致；没有内容时输出 ${empty}。`;
+  }
+}
+function troubleText(kind, opts = {}) {
+  const again = opts.retried ? "已经自动重试过一次也没成功。" : "";
+  switch (kind) {
+    case "empty":
+      return `模型回了一段空白（可能是接口的内容审核把回复拦了，或者连接中途断了），手机上这次没有更新。${again}可以再试一次，或者换个模型。`;
+    case "truncated":
+      return `模型的回复写到一半断了（多半是“最大回复长度”设得太小），为了不只收下一半，手机上这次没有更新。${again}把酒馆或这套 API 的回复长度调到 2000 以上再试。`;
+    case "too_many":
+      return `模型一次给了太多条（超过上限，多半在重复刷屏），手机上这次没有更新。${again}可以再试一次；常这样的话换个模型。`;
+    case "no_block":
+      return `模型没有按小手机要的格式回复（回复里找不到手机内容那一段，常见于预设要求它一直写正文、或者模型比较弱），手机上这次没有更新。${again}可以在 设置 → 模型与用量 给小手机单独配一个模型，或者在 设置 → 写法 → 写法方案 里少带几条酒馆预设，再试一次。`;
+    case "bad_shape":
+      return `模型给的手机内容结构不对，手机上这次没有更新。${again}可以再试一次；常这样的话换个模型。`;
+    default:
+      return `模型给的手机内容格式坏了，自动修也没修好，手机上这次没有更新。${again}可以再试一次；常这样的话换个模型。`;
+  }
+}
+function troubleMessage(kind, parseError, opts = {}) {
+  const tech = kind === "empty" ? "" : `（${parseError.slice(0, 80)}）`;
+  return `${troubleText(kind, opts)}${tech}`;
 }
 
 // src/core/store.ts
@@ -27471,18 +27544,21 @@ var Coordinator = class _Coordinator {
     }
     if (isRefusal(raw)) return { status: "failed", error: REFUSAL_TEXT };
     let parsed = parseUpdate(raw);
+    let tries = 0;
     for (let i = 0; !parsed.ok && i < this.repairAttempts; i++) {
+      const kind = diagnoseReply(raw, parsed.error);
       try {
         raw = await this.gen.generate({ system: prompt.system, user: `${prompt.user}
 
-${repairInstruction(parsed.error)}`, feature: spec.feature ?? "update", tag, retry: true });
+${repairFor(kind, parsed.error)}`, feature: spec.feature ?? "update", tag, retry: true });
       } catch (e) {
         return { status: "failed", error: `修复请求失败：${e.message || "已中止"}` };
       }
+      tries++;
       if (isRefusal(raw)) return { status: "failed", error: REFUSAL_TEXT };
       parsed = parseUpdate(raw);
     }
-    if (!parsed.ok) return { status: "failed", error: parsed.error };
+    if (!parsed.ok) return { status: "failed", error: troubleMessage(diagnoseReply(raw, parsed.error), parsed.error, { retried: tries > 0 }) };
     if (!parsed.data.proposals.length) return { status: "empty" };
     const proposals = parsed.data.proposals;
     const commitTo = (store, t) => store.commit((draft) => {

@@ -4,7 +4,8 @@ import type { Archive } from './types.ts';
 import { applyProposals, DEFAULT_LIMITS, type Limits, type ProposalResult } from './apply.ts';
 import { buildUpdatePrompt, type UpdateInput } from './context.ts';
 import type { StickerDef } from './wechat.ts';
-import { isRefusal, parseUpdate, REFUSAL_TEXT, repairInstruction } from './protocol.ts';
+import { isRefusal, parseUpdate, REFUSAL_TEXT } from './protocol.ts';
+import { diagnoseReply, repairFor, troubleMessage } from './model-trouble.ts';
 import { CommitError, type Store } from './store.ts';
 import type { EventSource } from './types.ts';
 
@@ -166,16 +167,20 @@ export class Coordinator {
     }
     if (isRefusal(raw)) return { status: 'failed', error: REFUSAL_TEXT };
     let parsed = parseUpdate(raw);
+    let tries = 0;
     for (let i = 0; !parsed.ok && i < this.repairAttempts; i++) {
+      // 按毛病对症说一句：空白就再要一次、断了就少写几条、没标签就只写那个块
+      const kind = diagnoseReply(raw, parsed.error);
       try {
-        raw = await this.gen.generate({ system: prompt.system, user: `${prompt.user}\n\n${repairInstruction(parsed.error)}`, feature: spec.feature ?? 'update', tag, retry: true });
+        raw = await this.gen.generate({ system: prompt.system, user: `${prompt.user}\n\n${repairFor(kind, parsed.error)}`, feature: spec.feature ?? 'update', tag, retry: true });
       } catch (e) {
         return { status: 'failed', error: `修复请求失败：${(e as Error).message || '已中止'}` };
       }
+      tries++;
       if (isRefusal(raw)) return { status: 'failed', error: REFUSAL_TEXT };
       parsed = parseUpdate(raw);
     }
-    if (!parsed.ok) return { status: 'failed', error: parsed.error };
+    if (!parsed.ok) return { status: 'failed', error: troubleMessage(diagnoseReply(raw, parsed.error), parsed.error, { retried: tries > 0 }) };
     if (!parsed.data.proposals.length) return { status: 'empty' };
 
     const proposals = parsed.data.proposals;

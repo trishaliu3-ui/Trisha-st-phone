@@ -89,6 +89,11 @@ export function parseUpdate(text: string): ParseResult {
     const k = text.lastIndexOf(`<${TAG}>`);
     if (k >= 0) last = text.slice(k + TAG.length + 2);
   }
+  // 弱模型常忘了写标签：没有标签、但回复里是一个带 "proposals" 的 JSON（裸的或代码块里的）也算
+  if (last === undefined && /"proposals"\s*:/.test(text)) {
+    const k = text.search(/\{\s*(?:"v"\s*:\s*"?\d+"?\s*,\s*)?"proposals"\s*:/);
+    if (k >= 0) last = text.slice(k);
+  }
   if (last === undefined) return { ok: false, error: '没有找到 <stphone_update> 块' };
   let body = last.trim();
   const fence = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
@@ -101,9 +106,13 @@ export function parseUpdate(text: string): ParseResult {
     json = looseJson(body, { prefer: '{' });
     if (json === undefined) return { ok: false, error: `JSON 解析失败：${(e as Error).message}` };
   }
+  // 块里直接是提议数组（漏了外面那层）：当成 proposals
+  if (Array.isArray(json)) json = { v: PROTOCOL_VERSION, proposals: json };
   if (!json || typeof json !== 'object') return { ok: false, error: '顶层不是对象' };
   const obj = json as Record<string, unknown>;
-  if (obj.v !== PROTOCOL_VERSION) return { ok: false, error: `协议版本应为 ${PROTOCOL_VERSION}` };
+  // 版本号：写成字符串 "1"、或者漏写都按当前版本收；写了别的版本号才不收（以后格式变了用得上）
+  const v = obj.v === undefined ? PROTOCOL_VERSION : Number(obj.v);
+  if (v !== PROTOCOL_VERSION) return { ok: false, error: `协议版本应为 ${PROTOCOL_VERSION}` };
   if (!Array.isArray(obj.proposals)) return { ok: false, error: 'proposals 不是数组' };
   if (obj.proposals.length > MAX_PROPOSALS) return { ok: false, error: `提议数量超过上限 ${MAX_PROPOSALS}` };
   const proposals = obj.proposals.filter((p): p is Proposal => !!p && typeof p === 'object');
