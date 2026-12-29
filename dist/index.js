@@ -2060,8 +2060,8 @@ function applySquare(a, p, ctx2, batch, ref) {
     const name = String(acc.name ?? "").trim().slice(0, 30);
     if (!handle || !name) return { outcome: "rejected", reason: "账号缺少网名或用户名" };
     if ([...st.accounts.values()].some((x) => x.handle.toLowerCase() === handle.toLowerCase())) {
-      const same2 = [...st.accounts.values()].find((x) => x.handle.toLowerCase() === handle.toLowerCase());
-      batch.refAccounts.set(ref, same2.id);
+      const same3 = [...st.accounts.values()].find((x) => x.handle.toLowerCase() === handle.toLowerCase());
+      batch.refAccounts.set(ref, same3.id);
       return { outcome: "noop", reason: "账号已存在" };
     }
     const person = acc.person && a.people[String(acc.person)] && !a.people[String(acc.person)].status ? String(acc.person) : void 0;
@@ -3595,9 +3595,9 @@ function chainOk(mode, prev, next, key) {
 function gameOf(a, id) {
   return a.games?.find((g) => g.id === id);
 }
-function newGame(a, kind, withId, state) {
+function newGame(a, kind, withId2, state) {
   a.games ??= [];
-  const g = { id: newId("gm"), kind, with: withId, state, log: [], created: Date.now() };
+  const g = { id: newId("gm"), kind, with: withId2, state, log: [], created: Date.now() };
   a.games.unshift(g);
   a.games = a.games.slice(0, 30);
   return g;
@@ -3666,10 +3666,10 @@ function storyGames(a, chat) {
   })).reverse();
 }
 var SAME_GAME_MIN = 180;
-function sameStoryGame(a, chat, withId, name, nowMs) {
+function sameStoryGame(a, chat, withId2, name, nowMs) {
   const n = normText(name);
   const cands = a.events.filter(
-    (e) => e.type === "game.result" && e.status !== "rejected" && String(e.payload.with ?? "") === withId && normText(String(e.payload.kindName ?? GAME_INFO[e.payload.kind]?.name ?? "")) === n && (e.origin === "extracted" ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat))
+    (e) => e.type === "game.result" && e.status !== "rejected" && String(e.payload.with ?? "") === withId2 && normText(String(e.payload.kindName ?? GAME_INFO[e.payload.kind]?.name ?? "")) === n && (e.origin === "extracted" ? isAnchorActive(e.source.anchor, chat) : isEventEffective(a, e, chat))
   );
   if (!cands.length) return false;
   const tl = timeline(a, chat);
@@ -5593,13 +5593,13 @@ function applyProposals(a, proposals, ctx2) {
           const t = normText(text);
           if (t) {
             const recent = a.events.filter((e) => e.type === "dm.send" && isEventEffective(a, e, ctx2.chat)).slice(-40);
-            const same2 = recent.find((e) => {
+            const same3 = recent.find((e) => {
               if (normText(String(e.payload.text ?? "")) !== t) return false;
               if (actor === "user") return e.actor === "user" && e.payload.to === personId;
               if (e.actor === actor) return p.origin === "extracted" || t.length >= 6;
               return !a.contacts[personId] && e.actor !== "user" && t.length >= 6 && recent.indexOf(e) >= recent.length - 20;
             });
-            if (same2) return done("noop", { eventId: same2.id, reason: "同一句已经记过了" });
+            if (same3) return done("noop", { eventId: same3.id, reason: "同一句已经记过了" });
           }
         }
         const contact = a.contacts[personId];
@@ -6352,8 +6352,8 @@ function cartOf(a) {
 }
 function cartAdd(a, item, qty, option) {
   const cart = cartOf(a);
-  const same2 = cart.find((c) => c.item === item && (c.option ?? "") === (option ?? ""));
-  if (same2) same2.qty = Math.min(99, same2.qty + qty);
+  const same3 = cart.find((c) => c.item === item && (c.option ?? "") === (option ?? ""));
+  if (same3) same3.qty = Math.min(99, same3.qty + qty);
   else cart.unshift({ id: newId("ct"), item, qty: Math.max(1, Math.min(99, qty)), ...option ? { option } : {}, picked: true });
 }
 function applyShop(a, p, ctx2, counts, resolvePerson) {
@@ -12407,6 +12407,11 @@ var Phone = class {
     this.app = app;
     this.settings = settings;
     setConfirmHost(this);
+    app.onUndoReady = (u) => {
+      this.undoOffer = u;
+      clearTimeout(this.undoTimer);
+      this.undoTimer = setTimeout(() => this.toast(u.label), 80);
+    };
     this.statusBar = h(
       "div",
       { class: "sp-statusbar", title: "点左边看通知，点右边打开控制中心；按住拖动手机" },
@@ -13951,9 +13956,9 @@ var Phone = class {
   }
   /** 正在放的歌变了（index.ts 听播放器）：外屏显示歌名、音浪 */
   setCoverMusic(m) {
-    const same2 = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
+    const same3 = JSON.stringify(m ?? null) === JSON.stringify(this.coverMusic ?? null);
     this.coverMusic = m ?? null;
-    if (!same2) this.refreshLauncher(), this.refreshIsland(), this.scheduleNote();
+    if (!same3) this.refreshLauncher(), this.refreshIsland(), this.scheduleNote();
   }
   // ---------- 放歌时飘音符（4b.2） ----------
   noteTimer;
@@ -14181,9 +14186,28 @@ var Phone = class {
   overlay(el2) {
     this.screen.append(el2);
   }
+  undoOffer = null;
+  undoTimer;
   toast(text, ms = 2200) {
-    this.toastEl.textContent = text;
-    this.toastEl.classList.add("sp-show");
+    const u = this.undoOffer;
+    this.undoOffer = null;
+    clearTimeout(this.undoTimer);
+    if (u && Date.now() - u.at < 3e3 && this.app.undoAvailable() === u) {
+      const btn = h("button", { class: "sp-toast-undo", type: "button" }, "撤销");
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        btn.disabled = true;
+        const r = await this.app.undoLast();
+        this.toast(r.ok ? `已撤销：${u.label}` : r.reason);
+      });
+      this.toastEl.replaceChildren(h("span", null, text), btn);
+      this.toastEl.classList.add("sp-show", "sp-toast-act");
+      ms = Math.max(ms, 6e3);
+    } else {
+      this.toastEl.textContent = text;
+      this.toastEl.classList.remove("sp-toast-act");
+      this.toastEl.classList.add("sp-show");
+    }
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.toastEl.classList.remove("sp-show"), ms);
   }
@@ -14584,9 +14608,9 @@ async function restore(phone, buf) {
   if ([...zip.keys()].some((k) => k.startsWith("books/"))) has2.push("books");
   if (zip.has("music.json")) has2.push("music");
   const here = new Set(chatView().messages.slice(0, 5).map((m) => m.mid));
-  const same2 = !!man.mids?.some((m) => here.has(m));
-  const note = `备份时间 ${man.created ? new Date(man.created).toLocaleString() : "未知"}${man.char ? `，角色「${man.char}」` : ""}。图片、书、歌已经有的会跳过，不会覆盖。${has2.includes("archive") ? same2 ? "手机内容会替换这个聊天现在的手机内容。" : "注意：备份里的手机内容不是这个聊天的，换进来以后大部分记录对不上楼层、不会显示，一般不要勾。" : ""}`;
-  const pick = await choose2(phone, "从备份恢复", has2, has2.filter((p) => p !== "archive" || same2), note, "恢复");
+  const same3 = !!man.mids?.some((m) => here.has(m));
+  const note = `备份时间 ${man.created ? new Date(man.created).toLocaleString() : "未知"}${man.char ? `，角色「${man.char}」` : ""}。图片、书、歌已经有的会跳过，不会覆盖。${has2.includes("archive") ? same3 ? "手机内容会替换这个聊天现在的手机内容。" : "注意：备份里的手机内容不是这个聊天的，换进来以后大部分记录对不上楼层、不会显示，一般不要勾。" : ""}`;
+  const pick = await choose2(phone, "从备份恢复", has2, has2.filter((p) => p !== "archive" || same3), note, "恢复");
   if (!pick) return;
   const done = [];
   if (pick.has("assets")) done.push(`${await importImages(read("assets.json") ?? [])} 张图片`);
@@ -15500,8 +15524,20 @@ function trashView(phone) {
     const now2 = Date.now();
     const items = (s?.trash ?? []).filter((x) => now2 - x.at < 7 * 864e5).sort((a, b) => b.at - a.at);
     const imgs = await listTrashedImages();
+    const u = app.undoAvailable();
     body.replaceChildren(
-      h("p", { class: "sp-set-note" }, "删除的东西在这里留 7 天，之后自动清掉。"),
+      h("p", { class: "sp-set-note" }, "删除的东西在这里留 7 天，之后自动清掉。别的删除（联系人、聊天、备忘录、日程……）刚删完半小时内可以撤销一次。"),
+      ...u ? [h(
+        "div",
+        { class: "sp-set-section sp-trash-undo" },
+        h("div", { class: "sp-set-title" }, "刚才的删除"),
+        h(
+          "div",
+          { class: "sp-set-row" },
+          h("span", { class: "sp-set-label" }, u.label, h("small", null, ago(u.at))),
+          h("button", { class: "sp-mini-btn", onclick: () => void app.undoLast().then((r) => (phone.toast(r.ok ? `已撤销：${u.label}` : r.reason), void draw())) }, "撤销")
+        )
+      )] : [],
       h(
         "div",
         { class: "sp-set-section" },
@@ -15526,7 +15562,7 @@ function trashView(phone) {
         h("div", { class: "sp-set-title" }, `删除的图片（${imgs.length}）`),
         ...imgs.length ? imgs.map((a) => {
           const th = h("span", { class: "sp-trash-img" });
-          void imageUrl(a.id).then((u) => u && (th.style.backgroundImage = `url("${u}")`));
+          void imageUrl(a.id).then((u2) => u2 && (th.style.backgroundImage = `url("${u2}")`));
           return h(
             "div",
             { class: "sp-set-row" },
@@ -16294,7 +16330,7 @@ function buildSettings(phone, scope, page) {
     ];
     const choices = [{ label: "酒馆主 API", value: "main" }, ...api.profiles.map((p) => ({ label: `${p.name}${p.model ? ` · ${p.model}` : ""}`, value: p.id }))];
     const keys = feats.map((f) => f.key);
-    const same2 = keys.every((k) => api.use[k] === api.use.update);
+    const same3 = keys.every((k) => api.use[k] === api.use.update);
     const setAll = (v) => {
       if (!v) return;
       for (const k of keys) api.use[k] = v;
@@ -16303,13 +16339,13 @@ function buildSettings(phone, scope, page) {
     };
     const perFeature = h(
       "details",
-      { class: "sp-set-adv", ...same2 ? {} : { open: true } },
+      { class: "sp-set-adv", ...same3 ? {} : { open: true } },
       h("summary", null, "按功能分别选（进阶）"),
       h("p", { class: "sp-set-note" }, "例如广场、商店用便宜的小模型，消息更新用酒馆主 API。"),
       ...feats.map((f) => row(f.label, select(choices, () => api.use[f.key], (v) => (api.use[f.key] = v, saveSettings(), allSel.value = keys.every((k) => api.use[k] === api.use.update) ? api.use.update : ""))))
     );
-    const allSel = h("select", { class: "sp-set-select", onchange: (e) => setAll(e.target.value) }, ...same2 ? [] : [h("option", { value: "" }, "各功能不同")], ...choices.map((c) => h("option", { value: c.value }, c.label)));
-    allSel.value = same2 ? api.use.update : "";
+    const allSel = h("select", { class: "sp-set-select", onchange: (e) => setAll(e.target.value) }, ...same3 ? [] : [h("option", { value: "" }, "各功能不同")], ...choices.map((c) => h("option", { value: c.value }, c.label)));
+    allSel.value = same3 ? api.use.update : "";
     const PARTS = { api: ["API", "用哪个", "用量"], writing: ["写法", "禁用词"], apps: ["好物", "网络图片"] };
     const titleOf = (el3) => el3.querySelector(".sp-section-title")?.textContent ?? "";
     return [
@@ -21740,8 +21776,8 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
       const readNow = (isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id))) + (fail2 ? "!" : "") + (packed?.count ?? "");
       const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : "-"}`;
       const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
-      const same2 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
-      if (!same2) {
+      const same3 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
+      if (!same3) {
         const hadNew = msgs.some((m) => !rendered.has(m.eventId) && !m.mine);
         const wasBottom = atBottom;
         const keep = list2.scrollTop;
@@ -21788,7 +21824,7 @@ function shareCard(sh, onOpen) {
     h("div", { class: "sp-share-foot" }, sh.author ? `${src} · ${sh.author}` : src)
   );
 }
-function openShareTarget(phone, pane, sh, withId) {
+function openShareTarget(phone, pane, sh, withId2) {
   const s = phone.app.state;
   const ref = sh.ref ?? "";
   if (s && ref) {
@@ -21796,7 +21832,7 @@ function openShareTarget(phone, pane, sh, withId) {
     if (sh.source === "square" && squareState(s, phone.app.chat()).posts.has(ref)) return void pane.push(postView(ref));
     if (sh.source === "moment") return void pane.push(momentsView);
     if (sh.source === "book") return void pane.push(bookView(ref.split("|")[0]));
-    if (sh.source === "game" && ref.startsWith("invite:")) return void (withId ? startGameWith(phone, ref.slice(7), withId) : pane.push(gamesApp));
+    if (sh.source === "game" && ref.startsWith("invite:")) return void (withId2 ? startGameWith(phone, ref.slice(7), withId2) : pane.push(gamesApp));
     if (sh.source === "music") {
       void getTrack(ref).then((t) => {
         if (!t) return pane.push(shareDetailView(sh));
@@ -27518,9 +27554,17 @@ var Store = class {
       if (hidden) restoreHidden(draft, hidden);
       if (!changed) return value;
       draft.rev = this.current.rev + 1;
-      await this.persister.save(draft, opts);
+      await this.persister.save(draft, opts?.light ? { light: true } : void 0);
       if (this.disposed) throw new CommitError("聊天已切换，提交取消");
+      const before = this.current;
       this.current = draft;
+      if (opts?.capture) {
+        try {
+          opts.capture(before, draft);
+        } catch (e) {
+          console.error("[stphone] capture error", e);
+        }
+      }
       for (const fn of this.listeners) {
         try {
           fn(this.current);
@@ -27690,6 +27734,123 @@ ${repairFor(kind, parsed.error)}`, feature: spec.feature ?? "update", tag, retry
     }
   }
 };
+
+// src/core/undo.ts
+var UNDO_KEEP_MS = 30 * 60 * 1e3;
+var SKIP = /* @__PURE__ */ new Set(["v", "archiveId", "boundIntegrity", "lineage", "epoch", "rev", "seq", "ops"]);
+function same2(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b;
+    return a.length === bb.length && a.every((x, i) => same2(x, bb[i]));
+  }
+  const ka = Object.keys(a).filter((k) => a[k] !== void 0);
+  const kb = Object.keys(b).filter((k) => b[k] !== void 0);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => same2(a[k], b[k]));
+}
+function changedKeys(before, after) {
+  const keys = /* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((k) => !SKIP.has(k) && !same2(before[k], after[k]));
+}
+function makeUndo(before, after, label, now2 = Date.now()) {
+  if (before.archiveId !== after.archiveId) return null;
+  if (!changedKeys(before, after).length) return null;
+  return { label, archiveId: after.archiveId, at: now2, before, after };
+}
+function undoState(u, current, now2 = Date.now()) {
+  if (!u || !current) return "none";
+  if (u.archiveId !== current.archiveId) return "other-chat";
+  if (now2 - u.at > UNDO_KEEP_MS) return "expired";
+  return "ok";
+}
+var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+var withId = (x) => isObj(x) && typeof x.id === "string";
+var Conflict = class extends Error {
+};
+function undoIdList(b, f, c) {
+  const bm = new Map(b.map((x) => [x.id, x]));
+  const fm = new Map(f.map((x) => [x.id, x]));
+  const out = [...c];
+  const at = (id) => out.findIndex((x) => x.id === id);
+  for (const x of f) {
+    if (bm.has(x.id)) continue;
+    const i = at(x.id);
+    if (i < 0) continue;
+    if (!same2(out[i], x)) throw new Conflict();
+    out.splice(i, 1);
+  }
+  for (const x of f) {
+    const old = bm.get(x.id);
+    if (!old || same2(old, x)) continue;
+    const i = at(x.id);
+    if (i < 0 || !same2(out[i], x)) throw new Conflict();
+    out[i] = old;
+  }
+  let prev = null;
+  for (const x of b) {
+    if (!fm.has(x.id) && at(x.id) < 0) {
+      const p = prev === null ? -1 : at(prev);
+      out.splice(p + 1, 0, x);
+    }
+    prev = x.id;
+  }
+  return out;
+}
+function undoValue(b, f, c, depth) {
+  if (same2(b, f)) return c;
+  const ba = Array.isArray(b) ? b : b === void 0 ? [] : null;
+  const fa = Array.isArray(f) ? f : f === void 0 ? [] : null;
+  const ca = Array.isArray(c) ? c : c === void 0 ? [] : null;
+  if (ba && fa && ca && (Array.isArray(b) || Array.isArray(f))) {
+    const all = [...ba, ...fa, ...ca];
+    if (all.every(withId)) {
+      const r = undoIdList(ba, fa, ca);
+      return b === void 0 && !r.length ? void 0 : r;
+    }
+    if (all.every((x) => x === null || typeof x !== "object")) {
+      const added = fa.filter((x) => !ba.includes(x));
+      const removed = ba.filter((x) => !fa.includes(x));
+      const r = ca.filter((x) => !added.includes(x));
+      for (const x of removed) if (!r.includes(x)) r.push(x);
+      return b === void 0 && !r.length ? void 0 : r;
+    }
+  }
+  if (depth === 0 && (isObj(b) || b === void 0) && (isObj(f) || f === void 0) && (isObj(c) || c === void 0) && (b !== void 0 || f !== void 0)) {
+    const bo = b ?? {};
+    const fo = f ?? {};
+    const out = { ...c ?? {} };
+    for (const k of /* @__PURE__ */ new Set([...Object.keys(bo), ...Object.keys(fo)])) {
+      if (same2(bo[k], fo[k])) continue;
+      if (!same2(out[k], fo[k])) throw new Conflict();
+      if (bo[k] === void 0) delete out[k];
+      else out[k] = bo[k];
+    }
+    return b === void 0 && !Object.keys(out).length ? void 0 : out;
+  }
+  if (!same2(c, f)) throw new Conflict();
+  return b;
+}
+function undoInto(draft, u) {
+  if (draft.archiveId !== u.archiveId) return { ok: false, reason: "已经换了聊天，没法撤销" };
+  const d = draft;
+  const b = u.before;
+  const f = u.after;
+  const next = {};
+  try {
+    for (const k of changedKeys(u.before, u.after)) next[k] = undoValue(b[k], f[k], d[k], 0);
+  } catch (e) {
+    if (e instanceof Conflict) return { ok: false, reason: "删掉的东西后来又有了变化，没法整个撤回了" };
+    throw e;
+  }
+  for (const [k, v] of Object.entries(next)) {
+    if (v === void 0) delete d[k];
+    else d[k] = v;
+  }
+  return { ok: true };
+}
 
 // src/core/square-due.ts
 function dueLotteries(a, chat, realNow) {
@@ -28051,7 +28212,7 @@ var shopMethods = {
     });
   },
   removeBill(id) {
-    return this.op((d) => {
+    return this.opUndoable("删除了一笔账", (d) => {
       if (d.bills) d.bills.items = d.bills.items.filter((b) => b.id !== id);
       return { ok: true, eventId: "bill", duplicate: false };
     });
@@ -28270,7 +28431,7 @@ var callsMethods = {
   },
   /** 最近通话里删掉 / 清空（只是不显示） */
   hideCalls(ids2) {
-    return this.op((d) => {
+    return this.opUndoable(ids2.length > 1 ? `删除了 ${ids2.length} 条通话记录` : "删除了通话记录", (d) => {
       d.callHidden = [.../* @__PURE__ */ new Set([...d.callHidden ?? [], ...ids2])].slice(-2e3);
       return { ok: true, eventId: "calls", duplicate: false };
     });
@@ -28407,10 +28568,10 @@ var datingMethods = {
 
 // src/app/games.ts
 var gamesMethods = {
-  startGame(kind, withId, state) {
+  startGame(kind, withId2, state) {
     return this.op((d) => {
-      if (!d.people[withId]) return { ok: false, reason: "人物不存在" };
-      const g = newGame(d, kind, withId, state);
+      if (!d.people[withId2]) return { ok: false, reason: "人物不存在" };
+      const g = newGame(d, kind, withId2, state);
       return { ok: true, eventId: g.id, duplicate: false };
     });
   },
@@ -28423,7 +28584,7 @@ var gamesMethods = {
     });
   },
   deleteGame(id) {
-    return this.op((d) => {
+    return this.opUndoable("删除了对局", (d) => {
       d.games = (d.games ?? []).filter((g) => g.id !== id);
       return { ok: true, eventId: id, duplicate: false };
     });
@@ -28459,7 +28620,7 @@ var notesMethods = {
     });
   },
   removeFav(id) {
-    return this.op((d) => {
+    return this.opUndoable("取消了收藏", (d) => {
       d.favs = (d.favs ?? []).filter((x) => x.id !== id);
       return { ok: true, eventId: "fav", duplicate: false };
     });
@@ -28478,7 +28639,7 @@ var notesMethods = {
     });
   },
   deleteNote(id) {
-    return this.op((d) => {
+    return this.opUndoable("删除了备忘录", (d) => {
       d.notes = (d.notes ?? []).filter((x) => x.id !== id);
       return { ok: true, eventId: "note", duplicate: false };
     });
@@ -29023,6 +29184,7 @@ var PhoneApp = class _PhoneApp {
     this.unsub?.();
     this.store?.dispose();
     this.store = null;
+    this.undo = null;
     this.coord = null;
     this.loadError = null;
     this.pendingInjection = null;
@@ -29251,6 +29413,65 @@ ${reply}`;
       });
     } catch (e) {
       return { ok: false, reason: `保存失败：${e.message}` };
+    }
+  }
+  // ---------- 5.3 删除后悔一次 ----------
+  /** 最近一次能撤销的删除（只留一次；换聊天、超过半小时就不再提供） */
+  undo = null;
+  /** 刚留下撤销时通知界面（界面在提示里加“撤销”按钮） */
+  onUndoReady;
+  /** 提交并记下“删之前”的样子，能后悔一次。label 可以按结果写（返回 null 就不留） */
+  async commitUndoable(label, mutate) {
+    const store = this.store;
+    if (!store) throw new Error("没有打开的聊天");
+    let pair = null;
+    const r = await store.commit(mutate, void 0, { capture: (b, a) => pair = [b, a] });
+    const text = typeof label === "function" ? label(r) : label;
+    const got = pair;
+    if (got && text) {
+      const u = makeUndo(got[0], got[1], text);
+      if (u) {
+        this.undo = u;
+        this.onUndoReady?.(u);
+      }
+    }
+    return r;
+  }
+  /** 像 op 一样，但成功后能后悔一次 */
+  async opUndoable(label, fn) {
+    if (!this.store) return { ok: false, reason: "没有打开的聊天" };
+    const c = this.opCtx();
+    try {
+      return await this.commitUndoable((r) => r.ok && !r.duplicate ? typeof label === "function" ? label(r) : label : null, (d) => {
+        const r = fn(d, c);
+        return { changed: r.ok && !r.duplicate, value: r };
+      });
+    } catch (e) {
+      return { ok: false, reason: `保存失败：${e.message}` };
+    }
+  }
+  /** 现在能不能撤销（界面用） */
+  undoAvailable() {
+    const st = undoState(this.undo, this.store?.state);
+    if (st !== "ok") return null;
+    return this.undo;
+  }
+  /** 撤销最近一次删除 */
+  async undoLast() {
+    const u = this.undoAvailable();
+    if (!u || !this.store) {
+      this.undo = null;
+      return { ok: false, reason: "没有可以撤销的删除了" };
+    }
+    try {
+      const r = await this.store.commit((d) => {
+        const x = undoInto(d, u);
+        return { changed: x.ok, value: x };
+      });
+      this.undo = null;
+      return r.ok ? { ok: true, eventId: "undo", duplicate: false } : { ok: false, reason: r.reason };
+    } catch (e) {
+      return { ok: false, reason: `撤销失败：${e.message}` };
     }
   }
   async send(personId, text, opId, kind = "text", opts = {}) {
@@ -29548,7 +29769,8 @@ ${seed}`;
   }
   /** “这是……”：把多建出来的人（多半是陌生人）并进已有的人 */
   mergePerson(fromId, intoId) {
-    return this.op((d, c) => userMergePerson(d, c.chat, newId("op"), fromId, intoId));
+    const name = (id) => this.state?.people[id]?.name ?? "TA";
+    return this.opUndoable(`把 ${name(fromId)} 并进了 ${name(intoId)}`, (d, c) => userMergePerson(d, c.chat, newId("op"), fromId, intoId));
   }
   async createPerson(input) {
     return this.op((d, c) => {
@@ -29628,7 +29850,7 @@ ${lore}` : ""].filter(Boolean).join("\n\n");
     return this.op((d, c) => userAddCalendar(d, c, newId("op"), input));
   }
   removeCalendar(itemId) {
-    return this.op((d, c) => userRemoveCalendar(d, c, newId("op"), itemId));
+    return this.opUndoable("删除了一条日程", (d, c) => userRemoveCalendar(d, c, newId("op"), itemId));
   }
   /** 从世界书读取节日（架空世界用），作为每年重复的日历条目存进这个聊天 */
   async importFestivals() {
@@ -29653,7 +29875,8 @@ ${lore}`);
     return n;
   }
   deletePerson(personId, mode) {
-    return this.op((d) => userDeletePerson(d, personId, mode) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: "人物不存在" });
+    const name = this.state?.people[personId]?.name ?? "TA";
+    return this.opUndoable(mode === "all" ? `彻底删除了 ${name}` : `删除了联系人 ${name}`, (d) => userDeletePerson(d, personId, mode) ? { ok: true, eventId: personId, duplicate: false } : { ok: false, reason: "人物不存在" });
   }
   /** 分享到私聊或群聊：先发分享卡片，再发附言（可选），然后请对方回应 */
   async sendShare(where, share, note = "") {
@@ -29685,7 +29908,7 @@ ${lore}`);
   }
   /** 回收站里彻底删除（不再能恢复） */
   forgetDeleted(ids2) {
-    return this.op((d) => {
+    return this.opUndoable(`从回收站彻底删除了 ${ids2.length} 条`, (d) => {
       d.trash = (d.trash ?? []).filter((x) => !ids2.includes(x.id));
       return { ok: true, eventId: "trash", duplicate: false };
     });
@@ -29699,13 +29922,13 @@ ${lore}`);
     return this.op((d, c) => userPeek(d, c, newId("op"), seer, text, from, how));
   }
   deleteMessage(eventId) {
-    return this.op((d) => userDeleteMessage(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: "无法删除" });
+    return this.opUndoable("删除了一条", (d) => userDeleteMessage(d, eventId) ? { ok: true, eventId, duplicate: false } : { ok: false, reason: "无法删除" });
   }
   /** 多选删除：一次只从手机里删好几条（一次保存）；返回删成的条数 */
   async deleteMessages(eventIds) {
     if (!this.store) return { ok: false, done: 0, reason: "没有打开的聊天" };
     try {
-      return await this.store.commit((d) => {
+      return await this.commitUndoable((r) => r.done ? `删除了 ${r.done} 条` : null, (d) => {
         const done = eventIds.filter((id) => userDeleteMessage(d, id)).length;
         return { changed: done > 0, value: { ok: done > 0, done } };
       });
@@ -29726,7 +29949,7 @@ ${lore}`);
     }
   }
   deleteConversation(convId) {
-    return this.op((d) => userDeleteConversation(d, convId) ? { ok: true, eventId: convId, duplicate: false } : { ok: false, reason: "会话不存在" });
+    return this.opUndoable("删除了这个聊天", (d) => userDeleteConversation(d, convId) ? { ok: true, eventId: convId, duplicate: false } : { ok: false, reason: "会话不存在" });
   }
   confirmPending(eventId, text) {
     return this.op((d, c) => userConfirmPending(d, eventId, text, c.chat));
@@ -29764,8 +29987,8 @@ ${lore}`);
     if (!s || !e || e.actor === "user") return { ok: false, reason: "只能重说人物发的消息" };
     const conv = e.type === "group.send" ? String(e.payload.group ?? "") : e.type === "dm.send" ? e.actor : "";
     if (!conv) return { ok: false, reason: "只能重说聊天消息" };
-    const same2 = s.events.filter((x) => x.source.requestId === e.source.requestId && x.seq >= e.seq && x.actor !== "user" && x.status === "committed" && (x.type === "dm.send" || x.type === "group.send") && (x.type === "group.send" ? String(x.payload.group ?? "") === conv : x.actor === conv && x.payload.to === "user"));
-    for (const x of same2) await this.revoke(x.id, true);
+    const same3 = s.events.filter((x) => x.source.requestId === e.source.requestId && x.seq >= e.seq && x.actor !== "user" && x.status === "committed" && (x.type === "dm.send" || x.type === "group.send") && (x.type === "group.send" ? String(x.payload.group ?? "") === conv : x.actor === conv && x.payload.to === "user"));
+    for (const x of same3) await this.revoke(x.id, true);
     const scope = e.type === "group.send" ? { groupId: conv } : { personId: conv };
     void this.requestReply(scope);
     return { ok: true, eventId, duplicate: false };
@@ -29857,7 +30080,7 @@ ${p.name}：${p.summary}`;
     });
   }
   removeDont(personId, text) {
-    return this.op((d) => {
+    return this.opUndoable("删除了一条“TA 不会做的事”", (d) => {
       const p = d.people[personId];
       if (!p) return { ok: false, reason: "人物不存在" };
       p.donts = (p.donts ?? []).filter((x) => x !== text);
