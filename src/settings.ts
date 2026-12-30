@@ -237,6 +237,8 @@ export interface Settings {
   humanSlips?: boolean;
   /** 减少动效（4b.2）：音乐律动条、封面轻跳、飘音符都停下；系统开了“减少动态效果”时也一样 */
   lessMotion?: boolean;
+  /** 情侣空间（6.2）：关系到了，人物资料页里出现“我们的空间”（默认关） */
+  couple?: boolean;
   /** 字号（5.4）：整部手机的文字一起放大缩小；没设就是标准 */
   textSize?: TextSize;
   /** 记忆摘要自动更新（默认开） */

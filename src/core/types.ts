@@ -278,6 +278,8 @@ export interface Archive {
   compacted?: Record<string, { count: number; until: number }>;
   /** 记账：手动记的手机外的花销（现金、线下），以及月预算 */
   bills?: { items: ManualBill[]; budget?: number };
+  /** 情侣空间（6.2，默认关）：人物 ID → 这段关系的空间；每段关系分开，互不相通 */
+  couple?: { spaces: Record<string, import('./couple.ts').CoupleSpace> };
 }
 
 export interface ManualBill {

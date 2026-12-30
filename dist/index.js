@@ -2909,8 +2909,8 @@ function memoFor(a, chat, pid) {
   const m = a.memos?.[pid];
   if (!m) return void 0;
   if (!memoStale(a, chat, m)) return { ...m, rolledBack: false };
-  const ok3 = (m.history ?? []).find((v) => !memoStale(a, chat, v));
-  return ok3 ? { ...ok3, rolledBack: true } : void 0;
+  const ok4 = (m.history ?? []).find((v) => !memoStale(a, chat, v));
+  return ok4 ? { ...ok4, rolledBack: true } : void 0;
 }
 function nextMemo(a, chat, pid, v) {
   const cur2 = a.memos?.[pid];
@@ -6875,7 +6875,7 @@ function summaryOf(e) {
   if (e.status?.startsWith("没调用模型：")) return `没调用模型：${e.status.slice(6)}`;
   const res = e.results;
   if (!res) return e.status ?? "";
-  const ok3 = res.filter((r) => r.outcome === "committed");
+  const ok4 = res.filter((r) => r.outcome === "committed");
   const bad = res.filter((r) => r.outcome === "rejected");
   if (!res.length) return "模型这次决定什么都不发（没有合适的新内容，或者人物不想回）";
   const words = (xs) => {
@@ -6883,7 +6883,7 @@ function summaryOf(e) {
     for (const x of xs) m.set(TYPE_WORD[x.type] ?? x.type, (m.get(TYPE_WORD[x.type] ?? x.type) ?? 0) + 1);
     return [...m].map(([w, n]) => `${n} 条${w}`).join("、");
   };
-  const parts2 = [ok3.length ? `采用了 ${words(ok3)}` : "一条都没采用"];
+  const parts2 = [ok4.length ? `采用了 ${words(ok4)}` : "一条都没采用"];
   if (bad.length) parts2.push(`拦下 ${bad.length} 条：${[...new Set(bad.map((b) => humanReason(b.reason)))].slice(0, 3).join("；")}`);
   return parts2.join("，");
 }
@@ -7802,6 +7802,386 @@ function askText(title, opts = {}) {
     document.addEventListener("keydown", key, true);
     requestAnimationFrame(() => (el2.classList.add("sp-show"), input.focus(), input.select()));
   });
+}
+
+// src/core/couple.ts
+var ENDED = /前任|前男友|前女友|前夫|前妻|分手|分开了|离婚|和离|休妻|断绝|绝交|已故|去世/;
+var LOVER = /恋人|恋爱|男朋友|女朋友|男友|女友|交往|在一起|情侣|伴侣|爱人|夫妻|夫妇|老公|老婆|丈夫|妻子|未婚夫|未婚妻|订婚|已婚|结婚|夫君|娘子|相公|夫人|道侣|boyfriend|girlfriend|partner|husband|wife|fianc[ée]e?|dating|married|lovers?/i;
+var NOT_YET = /暗恋|单恋|想做.{0,4}(男|女)?朋友|追求|暧昧|准(男|女)友|假(扮|装)?(情侣|男友|女友|恋人)|契约(情侣|恋人)/;
+function bondOf(stage) {
+  const t = (stage ?? "").trim();
+  if (!t) return "other";
+  if (ENDED.test(t)) return "ended";
+  if (NOT_YET.test(t)) return "other";
+  return LOVER.test(t) ? "lover" : "other";
+}
+function spaceState(x) {
+  if (!x.on || x.gone) return "hidden";
+  const bonds = x.stages.map(bondOf);
+  if (bonds.includes("ended")) return x.space && hasContent(x.space) ? "ended" : "hidden";
+  if (x.space?.manual || bonds.includes("lover")) return "open";
+  return "hidden";
+}
+function hasContent(s) {
+  return s.qa.length > 0 || s.wishes.length > 0 || Object.keys(s.notes ?? {}).length > 0 || !!s.manual;
+}
+var QUESTIONS = [
+  { id: "d1", kind: "daily", text: "今天有没有哪一刻想到我？当时在干什么？" },
+  { id: "d2", kind: "daily", text: "今天最累的一件事是什么？" },
+  { id: "d3", kind: "daily", text: "要是现在能见一面，你想做什么？" },
+  { id: "d4", kind: "daily", text: "今天吃的哪一顿最好吃？" },
+  { id: "d5", kind: "daily", text: "最近睡得好吗？睡前一般在想什么？" },
+  { id: "d6", kind: "daily", text: "这周有什么让你期待的事？" },
+  { id: "d7", kind: "daily", text: "今天有谁惹你不高兴了吗？" },
+  { id: "d8", kind: "daily", text: "现在身边最近的一样东西是什么？" },
+  { id: "m1", kind: "memory", text: "你还记得我们第一次说话的时候吗？你当时怎么想的？" },
+  { id: "m2", kind: "memory", text: "到现在为止，和我在一起最开心的一次是哪次？" },
+  { id: "m3", kind: "memory", text: "什么时候发现自己喜欢上我的？" },
+  { id: "m4", kind: "memory", text: "我做过的哪件小事你一直记着？" },
+  { id: "m5", kind: "memory", text: "我们吵得最凶的那次，你后来是怎么想的？" },
+  { id: "m6", kind: "memory", text: "对我的第一印象是什么？现在变了吗？" },
+  { id: "m7", kind: "memory", text: "有没有哪次你其实很想说什么，最后没说出口？" },
+  { id: "m8", kind: "memory", text: "我说过的哪句话你到现在还记得？" },
+  { id: "f1", kind: "future", text: "如果明天放一天假，想和我怎么过？" },
+  { id: "f2", kind: "future", text: "以后想和我一起去哪里？" },
+  { id: "f3", kind: "future", text: "五年以后你觉得自己在做什么？" },
+  { id: "f4", kind: "future", text: "想和我一起养点什么吗？猫、狗、花，还是别的？" },
+  { id: "f5", kind: "future", text: "下一个节日想怎么过？" },
+  { id: "f6", kind: "future", text: "有什么事是你一直想做、还没找到人陪的？" },
+  { id: "f7", kind: "future", text: "要是我们住在一起，你最想定的一条规矩是什么？" },
+  { id: "f8", kind: "future", text: "想让我学会做你喜欢的哪道菜？" },
+  { id: "s1", kind: "small", text: "我身上你最喜欢的一个小习惯是什么？" },
+  { id: "s2", kind: "small", text: "你觉得我最像哪种小动物？" },
+  { id: "s3", kind: "small", text: "要给我起一个只有你叫的外号，叫什么？" },
+  { id: "s4", kind: "small", text: "最近在听什么歌？想不想分享给我？" },
+  { id: "s5", kind: "small", text: "如果用一种天气形容我，是哪种？" },
+  { id: "s6", kind: "small", text: "你手机里存的我的照片，最喜欢哪一张？" },
+  { id: "s7", kind: "small", text: "我们俩谁更容易先认输？" },
+  { id: "s8", kind: "small", text: "要是能偷偷改掉我一个小毛病，你改哪个？" },
+  { id: "h1", kind: "hard", text: "有没有什么事你觉得我还不够了解你？" },
+  { id: "h2", kind: "hard", text: "我做什么事会让你没安全感？" },
+  { id: "h3", kind: "hard", text: "你觉得我们之间最需要改进的是什么？" },
+  { id: "h4", kind: "hard", text: "你最害怕我们之间发生什么？" },
+  { id: "h5", kind: "hard", text: "难过的时候，你希望我怎么陪你？" },
+  { id: "h6", kind: "hard", text: "有没有一件事，你希望我能多问问你？" },
+  { id: "h7", kind: "hard", text: "你觉得爱一个人最重要的是什么？" },
+  { id: "h8", kind: "hard", text: "有什么话你一直想对我说？" }
+];
+var ANCIENT_SKIP = /* @__PURE__ */ new Set(["s4", "s6", "f3"]);
+function hash4(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h2 ^= s.charCodeAt(i);
+    h2 = Math.imul(h2, 16777619) >>> 0;
+  }
+  return h2 >>> 0;
+}
+var QA_NO_REPEAT = 20;
+function questionFor(day, personId, qa, world = "modern", bank = QUESTIONS) {
+  const had = qa.find((x) => x.day === day);
+  const byId = (id) => bank.find((q) => q.id === id);
+  if (had && byId(had.qid)) return byId(had.qid);
+  const pool0 = world === "ancient" ? bank.filter((q) => !ANCIENT_SKIP.has(q.id)) : bank;
+  const recent = new Set(qa.filter((x) => x.day < day).sort((a, b) => a.day < b.day ? 1 : -1).slice(0, QA_NO_REPEAT).map((x) => x.qid));
+  let pool = pool0.filter((q) => !recent.has(q.id));
+  if (!pool.length) pool = pool0;
+  return pool[hash4(`${day}|${personId}`) % pool.length];
+}
+function qaView(entry) {
+  const mine = entry?.mine?.trim();
+  const theirs = entry?.theirs?.trim();
+  if (!mine && !theirs) return { state: "none" };
+  if (!mine) return { state: "waitingMine", theirsHidden: !!theirs };
+  if (!theirs) return { state: "waitingTheirs", mine };
+  return { state: "both", mine, theirs };
+}
+var TOGETHER = /在一起|交往|恋爱|确定关系|表白|纪念日|结婚|成亲|大婚|定情|相识/;
+function togetherSince(items, personId) {
+  const found2 = items.filter((i) => i.kind === "anniversary" && (i.people ?? []).includes(personId) && TOGETHER.test(i.title)).map((i) => ({ date: i.start ?? (/^\d{4}-\d{2}-\d{2}$/.test(i.date) ? i.date : ""), itemId: i.id })).filter((x) => x.date && toMinutes(x.date) !== null).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return found2[0] ?? null;
+}
+function dayCount(since, today2) {
+  const start2 = toMinutes(since);
+  if (start2 === null) return null;
+  const n = dayIndex(today2) - dayIndex(start2);
+  return n < 0 ? null : n + 1;
+}
+function coupleWords(world) {
+  if (world === "western") return { space: "Us", days: (n) => `Day ${n} together`, noDays: "No start date yet", question: "Daily question", wishes: "Our list", journal: "Journal", ended: "It ended" };
+  if (world === "ancient") return { space: "信物匣", days: (n) => `相识第 ${n} 日`, noDays: "还没记下相识的日子", question: "今日一问", wishes: "心愿笺", journal: "手札", ended: "缘分已尽" };
+  return { space: "我们的空间", days: (n) => `在一起第 ${n} 天`, noDays: "还没记下在一起的日子", question: "每日一问", wishes: "想一起做的事", journal: "手札", ended: "已经结束了" };
+}
+function sortWishes(list2) {
+  const todo = list2.filter((w) => !w.done);
+  const done = list2.filter((w) => w.done).sort((a, b) => b.done.at - a.done.at);
+  return [...todo, ...done];
+}
+function sameWish(list2, text) {
+  const norm3 = (s) => s.replace(/[\s，。！？、,.!?~～…]/g, "").toLowerCase();
+  const t = norm3(text);
+  return t ? list2.find((w) => norm3(w.text) === t) : void 0;
+}
+
+// src/core/home-widgets.ts
+function recentChats(list2, n = 3) {
+  return list2.filter((c) => c.last && c.last.text).sort((x, y) => (y.last?.seq ?? 0) - (x.last?.seq ?? 0)).slice(0, Math.max(0, n)).map((c) => ({
+    key: c.key,
+    group: !!c.group,
+    title: c.title,
+    text: `${c.last.mine && !c.group ? "我：" : ""}${c.last.text}`.replace(/\s+/g, " ").trim(),
+    unread: countedUnread(c.unread, !!c.muted, !!c.atMe),
+    atMe: !!c.atMe
+  }));
+}
+var pad3 = (n) => String(n).padStart(2, "0");
+function nextYearly(date, today2) {
+  const md = /^(?:\d{4}-)?(\d{2})-(\d{2})$/.exec(date.trim());
+  if (!md) return null;
+  const [m, d] = [Number(md[1]), Number(md[2])];
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const t = dayIndex(today2);
+  const y0 = parts(today2).y;
+  for (let y = y0; y <= y0 + 1; y++) {
+    let at = toMinutes(`${y}-${pad3(m)}-${pad3(d)}`);
+    if (at === null && m === 2 && d === 29) at = toMinutes(`${y}-02-28`);
+    if (at === null) return null;
+    const di = dayIndex(at) - t;
+    if (di >= 0) {
+      const p = parts(at);
+      return { inDays: di, next: `${p.y}-${pad3(p.m)}-${pad3(p.d)}` };
+    }
+  }
+  return null;
+}
+function countdownOf(id, title, kind, date, today2) {
+  const n = nextYearly(date, today2);
+  if (!n) return null;
+  const out = { id, title, kind, ...n };
+  if (/^\d{4}-/.test(date)) {
+    const start2 = toMinutes(date);
+    if (start2 !== null) {
+      const passed = dayIndex(today2) - dayIndex(start2);
+      if (passed >= 0) out.since = passed + 1;
+      const years = Number(n.next.slice(0, 4)) - Number(date.slice(0, 4));
+      if (years > 0) out.years = years;
+      if (passed < 0) return { id, title, kind, inDays: -passed, next: date };
+    }
+  }
+  return out;
+}
+function sortCountdowns(list2) {
+  return [...list2].sort((x, y) => x.inDays - y.inDays || (x.kind === y.kind ? 0 : x.kind === "anniversary" ? -1 : 1) || x.title.localeCompare(y.title));
+}
+function countdowns(a, chat, today2, max = 3) {
+  const out = [];
+  for (const it of calendarItems(a, chat)) {
+    if (it.kind !== "anniversary") continue;
+    const c = countdownOf(it.id, it.title, "anniversary", it.start ?? it.date, today2);
+    if (c) out.push(c);
+  }
+  for (const p of Object.values(a.people)) {
+    const ct = a.contacts[p.id];
+    if (!p.birthday || p.status || !ct || ct.blocked) continue;
+    const c = countdownOf(`bd:${p.id}`, `${ct.remark || p.name}的生日`, "birthday", p.birthday, today2);
+    if (c) out.push(c);
+  }
+  if (a.me?.birthday) {
+    const c = countdownOf("bd:user", "我的生日", "birthday", a.me.birthday, today2);
+    if (c) out.push(c);
+  }
+  return sortCountdowns(out.filter((c) => c.inDays <= 366)).slice(0, Math.max(0, max));
+}
+function countdownBig(c) {
+  return c.inDays === 0 ? "就是今天" : c.inDays === 1 ? "明天" : `${c.inDays} 天`;
+}
+function countdownSub(c) {
+  const bits = [];
+  if (c.years && c.kind === "anniversary") bits.push(`${c.inDays === 0 ? "" : "将满 "}${c.years} 周年`);
+  if (c.since && c.kind === "anniversary") bits.push(`今天是第 ${c.since} 天`);
+  if (!bits.length) bits.push(`${Number(c.next.slice(5, 7))}月${Number(c.next.slice(8))}日`);
+  return bits.join(" · ");
+}
+function countdownSay(c) {
+  return `${c.title}，${c.inDays === 0 ? "就是今天" : `还有 ${c.inDays} 天`}${c.years && c.kind === "anniversary" ? `，${c.years} 周年` : ""}`;
+}
+
+// src/ui/couple-view.ts
+function coupleStateOf(phone, s, personId) {
+  const p = s.people[personId];
+  return spaceState({
+    on: phone.settings.couple === true,
+    space: s.couple?.spaces[personId],
+    stages: [s.stages?.[personId]?.text, s.stages?.[`${personId}@mem`]?.text],
+    gone: !!p?.status
+  });
+}
+function coupleBlock(phone, personId, rerender2) {
+  const app = phone.app;
+  const s = app.state;
+  if (!s || phone.settings.couple !== true || !s.contacts[personId] || s.people[personId]?.status) return null;
+  const st = coupleStateOf(phone, s, personId);
+  const w = coupleWords(appWorld());
+  if (st === "hidden")
+    return h(
+      "div",
+      { class: "sp-cells sp-grouped sp-mt" },
+      h(
+        "button",
+        {
+          class: "sp-cell sp-cell-row sp-couple-open",
+          onclick: async () => {
+            if (!await ask(`开启和 ${displayName(s, personId)} 的${w.space}？
+关系还没写成恋人时也能手动开。只有你看得到，可以随时关掉。`, { ok: "开启" })) return;
+            await app.setCoupleManual(personId, true);
+            rerender2();
+          }
+        },
+        h("span", { class: "sp-cell-text sp-accent" }, `开启${w.space}`)
+      )
+    );
+  return h(
+    "div",
+    { class: "sp-cells sp-grouped sp-mt" },
+    h(
+      "button",
+      { class: "sp-cell sp-cell-row sp-couple-entry", onclick: () => phone.creating.push(coupleView(personId)) },
+      icon("heart", 18),
+      h("span", { class: "sp-cell-text" }, w.space),
+      st === "ended" ? h("span", { class: "sp-cell-val" }, w.ended) : null,
+      h("span", { class: "sp-chev" }, icon("chevron", 15))
+    )
+  );
+}
+function todayKey(s, chat) {
+  const now2 = storyNow(s, chat).minutes;
+  return { key: dateStr(parts(now2)), minutes: now2 };
+}
+function coupleView(personId) {
+  return (phone) => {
+    const pane = phone.creating;
+    const app = phone.app;
+    const w = coupleWords(appWorld());
+    const body = h("div", { class: "sp-app-body sp-couple" });
+    const el2 = h("div", { class: "sp-app-screen" }, h("header", { class: "sp-nav sp-nav-plain" }, phone.backButton(pane), h("div", { class: "sp-nav-title" }, w.space), h("div", { class: "sp-nav-right" })), body);
+    const render = () => {
+      const s = app.state;
+      if (!s || !s.people[personId]) return body.replaceChildren(h("div", { class: "sp-empty" }, "人物不存在"));
+      const chat = app.chat();
+      const st = coupleStateOf(phone, s, personId);
+      const readOnly = st !== "open";
+      const sp = s.couple?.spaces[personId] ?? { qa: [], wishes: [] };
+      const name = displayName(s, personId);
+      const today2 = todayKey(s, chat);
+      const items = calendarItems(s, chat);
+      const since = togetherSince(items, personId);
+      const n = since ? dayCount(since.date, today2.minutes) : null;
+      const cds = sortCountdowns(
+        [
+          ...items.filter((i) => i.kind === "anniversary" && (i.people ?? []).includes(personId)).map((i) => countdownOf(i.id, i.title, "anniversary", i.start ?? i.date, today2.minutes)),
+          s.people[personId]?.birthday ? countdownOf(`bd-${personId}`, `${name}的生日`, "birthday", s.people[personId].birthday, today2.minutes) : null
+        ].filter((x) => !!x)
+      ).slice(0, 4);
+      const head2 = h(
+        "div",
+        { class: "sp-couple-head" },
+        h("div", { class: "sp-couple-names" }, `你 & ${name}`),
+        h("div", { class: n ? "sp-couple-days" : "sp-couple-days sp-couple-days-none" }, n ? w.days(n) : w.noDays),
+        readOnly ? h("div", { class: "sp-couple-ended" }, w.ended) : null,
+        !n && !readOnly ? h("p", { class: "sp-hint" }, `在日程里记一个和 ${name} 有关、标题带“在一起”的纪念日，这里就会开始数。`) : null,
+        cds.length ? h("ul", { class: "sp-list sp-rounded sp-couple-cds" }, cds.map((c) => h("li", null, h("div", { class: "sp-row sp-row-compact" }, h("div", { class: "sp-row-main" }, c.title), h("span", { class: "sp-cell-val" }, c.inDays === 0 ? "就是今天" : `还有 ${c.inDays} 天`))))) : null
+      );
+      const q = questionFor(today2.key, personId, sp.qa, appWorld());
+      const entry = sp.qa.find((x) => x.day === today2.key);
+      const v = qaView(entry);
+      const input = h("textarea", { class: "sp-field", rows: 2, maxlength: 500, placeholder: "写下你的回答（TA 答了之后你们才互相看得到）" });
+      const qaBox = h(
+        "div",
+        { class: "sp-couple-qa" },
+        h("div", { class: "sp-section-title sp-pad" }, w.question),
+        h("div", { class: "sp-couple-q sp-pad" }, q.text),
+        v.state === "both" ? h("div", { class: "sp-pad" }, h("div", { class: "sp-couple-ans" }, h("b", null, "你："), v.mine), h("div", { class: "sp-couple-ans" }, h("b", null, `${name}：`), v.theirs)) : v.state === "waitingTheirs" ? h("div", { class: "sp-pad" }, h("div", { class: "sp-couple-ans" }, h("b", null, "你："), v.mine), h("p", { class: "sp-hint" }, `${name} 还没答，答了就能看到。`)) : readOnly ? h("p", { class: "sp-hint sp-pad" }, "这里只能看了。") : h(
+          "div",
+          { class: "sp-pad" },
+          v.state === "waitingMine" && v.theirsHidden ? h("p", { class: "sp-hint" }, `${name} 已经答了，你答完就能看到。`) : null,
+          input,
+          h(
+            "button",
+            {
+              class: "sp-btn-primary sp-couple-send",
+              onclick: async () => {
+                if (!input.value.trim()) return phone.toast("先写下你的回答");
+                const r = await app.answerCouple(personId, today2.key, q.id, input.value);
+                phone.toast(r.ok ? "答好了" : r.reason);
+                render();
+              }
+            },
+            "回答"
+          )
+        )
+      );
+      const wishIn = h("input", { class: "sp-field sp-couple-wish-in", maxlength: 80, placeholder: "比如：一起去看海" });
+      const wishes = sortWishes(sp.wishes);
+      const wishBox = h(
+        "div",
+        null,
+        h("div", { class: "sp-section-title sp-pad" }, w.wishes),
+        wishes.length ? h(
+          "ul",
+          { class: "sp-list sp-rounded sp-couple-wishes" },
+          wishes.map(
+            (x) => h(
+              "li",
+              { class: x.done ? "sp-couple-done" : "" },
+              h(
+                "div",
+                { class: "sp-row sp-row-compact" },
+                h("button", { class: "sp-couple-check", "aria-label": x.done ? "取消打勾" : "打勾", disabled: readOnly, onclick: async () => (await app.toggleCoupleWish(personId, x.id, today2.minutes), render()) }, x.done ? "✓" : ""),
+                h("div", { class: "sp-row-main" }, x.text, x.by !== "user" ? h("span", { class: "sp-couple-by" }, ` · ${name}提的`) : null),
+                readOnly ? null : h("button", { class: "sp-mini-btn sp-couple-del", "aria-label": "删掉", onclick: async () => (await app.removeCoupleWish(personId, x.id), render()) }, "删")
+              )
+            )
+          )
+        ) : h("p", { class: "sp-hint sp-pad" }, "还没有。写下想和 TA 一起做的事，做到了就打个勾。"),
+        readOnly ? null : h(
+          "div",
+          { class: "sp-api-row sp-pad" },
+          wishIn,
+          h(
+            "button",
+            {
+              class: "sp-mini-btn sp-couple-add",
+              onclick: async () => {
+                const r = await app.addCoupleWish(personId, wishIn.value);
+                if (!r.ok) return phone.toast(r.reason);
+                render();
+              }
+            },
+            "加上"
+          )
+        )
+      );
+      const foot = h(
+        "div",
+        { class: "sp-pad sp-mt" },
+        h("p", { class: "sp-hint" }, `只有你看得到这里。每段关系一个空间，互不相通。${sp.manual ? "" : "关系阶段读到“恋人”一类时自动出现。"}`),
+        sp.manual ? h(
+          "button",
+          {
+            class: "sp-mini-btn",
+            onclick: async () => {
+              if (!await ask("不再手动开着这个空间？\n里面写过的东西都留着；关系阶段是恋人时还会出现。", { ok: "关掉" })) return;
+              await app.setCoupleManual(personId, false);
+              render();
+            }
+          },
+          "不再手动开启"
+        ) : null
+      );
+      body.replaceChildren(head2, qaBox, wishBox, foot);
+    };
+    render();
+    return { el: el2, personId };
+  };
 }
 
 // src/ui/assets.ts
@@ -10530,13 +10910,13 @@ function monthSummary(rows, month) {
 }
 
 // src/core/chat-export.ts
-var pad3 = (n) => String(n).padStart(2, "0");
+var pad4 = (n) => String(n).padStart(2, "0");
 function dayLabel(t) {
   const p = parts(t);
   return `${p.y}年${p.m}月${p.d}日 ${WEEKDAYS[p.wd]}`;
 }
 function realStamp(d) {
-  return `${d.getFullYear()}-${pad3(d.getMonth() + 1)}-${pad3(d.getDate())} ${pad3(d.getHours())}:${pad3(d.getMinutes())}`;
+  return `${d.getFullYear()}-${pad4(d.getMonth() + 1)}-${pad4(d.getDate())} ${pad4(d.getHours())}:${pad4(d.getMinutes())}`;
 }
 var TRANSFER_STATUS = { pending: "待收款", accepted: "已收款", returned: "已退还" };
 function messageBody(m, currency = "¥") {
@@ -14617,7 +14997,7 @@ var PART_LABEL = {
   music: "音乐库（歌名、歌词、封面信息）",
   audio: "包括音频文件（可能很大）"
 };
-function choose2(phone, title, parts2, defaults, note, ok3) {
+function choose2(phone, title, parts2, defaults, note, ok4) {
   return new Promise((resolve) => {
     const pick = new Set(defaults);
     const close = (v) => (mask.remove(), resolve(v));
@@ -14637,7 +15017,7 @@ function choose2(phone, title, parts2, defaults, note, ok3) {
             PART_LABEL[p]
           )
         ),
-        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"), h("button", { class: "sp-btn-primary", onclick: () => close(pick) }, ok3))
+        h("div", { class: "sp-sheet-btns" }, h("button", { class: "sp-btn-plain", onclick: () => close(null) }, "取消"), h("button", { class: "sp-btn-primary", onclick: () => close(pick) }, ok4))
       )
     );
     phone.activePane.el.append(mask);
@@ -16783,6 +17163,7 @@ function buildSettings(phone, scope, page) {
       row("来电铃声", toggle(() => s.ringtone !== false, (v) => s.ringtone = v), "有人打来时轻轻响两声，隔两秒一次；响铃和通话时音乐先停，挂断后接着放"),
       row("消息提示音", toggle(() => s.chime === true, (v) => s.chime = v), "来新消息时轻轻“叮”一声，音乐会短暂调小再恢复；勿扰、静音时不响"),
       row("群像真的群", toggle(() => s.groupLife === true, (v) => s.groupLife = v), "群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开"),
+      row("情侣空间", toggle(() => s.couple === true, (v) => s.couple = v), "关系到了（正文状态栏或记忆插件写着恋人一类），人物资料页里出现“我们的空间”：在一起第几天、每日一问、想一起做的事；也可以在资料页手动开。还在试，默认关"),
       row("人物会手滑", toggle(() => s.humanSlips === true, (v) => s.humanSlips = v), "偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
@@ -19160,9 +19541,9 @@ function readerApp(phone) {
                       let used = false;
                       phone.offerUndo({ label: `删除了《${b.title}》`, at: Date.now(), valid: () => !used, run: async () => {
                         used = true;
-                        const ok3 = await restoreBook(b, chapters);
+                        const ok4 = await restoreBook(b, chapters);
                         void render();
-                        return ok3 ? { ok: ok3 } : { ok: ok3, reason: "书架上已经有这本了" };
+                        return ok4 ? { ok: ok4 } : { ok: ok4, reason: "书架上已经有这本了" };
                       } });
                     }
                     void render();
@@ -19901,8 +20282,8 @@ function editView(id) {
             let used = false;
             phone.offerUndo({ label: `删除了《${t.title}》`, at: Date.now(), valid: () => !used, run: async () => {
               used = true;
-              const ok3 = await restoreTrack(t, blob);
-              return ok3 ? { ok: ok3 } : { ok: ok3, reason: "歌单里已经有这首了" };
+              const ok4 = await restoreTrack(t, blob);
+              return ok4 ? { ok: ok4 } : { ok: ok4, reason: "歌单里已经有这首了" };
             } });
             back();
           } }, "删除这首歌")
@@ -20637,9 +21018,9 @@ ${cands.map((c, i) => `${i + 1}. ${i < 2 ? "真心话" : "大冒险"}：${c}`).j
             });
           else if (mode === "ta")
             withInput("输入你猜的词", (t) => {
-              const ok3 = guessHit(t, word);
+              const ok4 = guessHit(t, word);
               void say("user", t).then(() => app.gameUpdate(id, (x) => x.state.tries = Number(x.state.tries ?? 0) + 1)).then(async () => {
-                if (ok3) {
+                if (ok4) {
                   finish(`{{user}} 猜中了「${word}」`);
                   return ask2(`{{user}} 猜中了你的谜底「${word}」。按你的性格说一句。`, '{"say":"…"}', (j) => chat(j.say));
                 }
@@ -23018,8 +23399,8 @@ function momentComposer(phone) {
     const remindBox = h("div", { class: "sp-mscope-list sp-hidden", dataset: { hint: "TA 们会收到“提醒你看”，很快来看" } });
     const remindBtn = h("button", { class: "sp-cell sp-cell-row sp-mscope-toggle", onclick: () => remindBox.classList.toggle("sp-hidden") });
     const nm = (pid) => s ? displayName(s, pid) : pid;
-    const checks = (box, set, ok3, onChange) => box.replaceChildren(
-      ...people.length ? people.filter(ok3).map(
+    const checks = (box, set, ok4, onChange) => box.replaceChildren(
+      ...people.length ? people.filter(ok4).map(
         (pid) => h(
           "label",
           { class: "sp-check-row sp-mscope-row" },
@@ -23048,9 +23429,9 @@ function momentComposer(phone) {
       checks(scopeBox, scope, () => true, renderRemind);
       renderRemind();
     };
-    const close = (ok3) => {
+    const close = (ok4) => {
       mask.remove();
-      if (!ok3) return resolve(null);
+      if (!ok4) return resolve(null);
       const sc = current();
       resolve({ text: text.value, image: image.value, vis: sc.vis, people: sc.people, remind: sc.remind });
     };
@@ -24959,89 +25340,6 @@ function searchApp(phone) {
   return { el: el2, update: () => void render() };
 }
 
-// src/core/home-widgets.ts
-function recentChats(list2, n = 3) {
-  return list2.filter((c) => c.last && c.last.text).sort((x, y) => (y.last?.seq ?? 0) - (x.last?.seq ?? 0)).slice(0, Math.max(0, n)).map((c) => ({
-    key: c.key,
-    group: !!c.group,
-    title: c.title,
-    text: `${c.last.mine && !c.group ? "我：" : ""}${c.last.text}`.replace(/\s+/g, " ").trim(),
-    unread: countedUnread(c.unread, !!c.muted, !!c.atMe),
-    atMe: !!c.atMe
-  }));
-}
-var pad4 = (n) => String(n).padStart(2, "0");
-function nextYearly(date, today2) {
-  const md = /^(?:\d{4}-)?(\d{2})-(\d{2})$/.exec(date.trim());
-  if (!md) return null;
-  const [m, d] = [Number(md[1]), Number(md[2])];
-  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-  const t = dayIndex(today2);
-  const y0 = parts(today2).y;
-  for (let y = y0; y <= y0 + 1; y++) {
-    let at = toMinutes(`${y}-${pad4(m)}-${pad4(d)}`);
-    if (at === null && m === 2 && d === 29) at = toMinutes(`${y}-02-28`);
-    if (at === null) return null;
-    const di = dayIndex(at) - t;
-    if (di >= 0) {
-      const p = parts(at);
-      return { inDays: di, next: `${p.y}-${pad4(p.m)}-${pad4(p.d)}` };
-    }
-  }
-  return null;
-}
-function countdownOf(id, title, kind, date, today2) {
-  const n = nextYearly(date, today2);
-  if (!n) return null;
-  const out = { id, title, kind, ...n };
-  if (/^\d{4}-/.test(date)) {
-    const start2 = toMinutes(date);
-    if (start2 !== null) {
-      const passed = dayIndex(today2) - dayIndex(start2);
-      if (passed >= 0) out.since = passed + 1;
-      const years = Number(n.next.slice(0, 4)) - Number(date.slice(0, 4));
-      if (years > 0) out.years = years;
-      if (passed < 0) return { id, title, kind, inDays: -passed, next: date };
-    }
-  }
-  return out;
-}
-function sortCountdowns(list2) {
-  return [...list2].sort((x, y) => x.inDays - y.inDays || (x.kind === y.kind ? 0 : x.kind === "anniversary" ? -1 : 1) || x.title.localeCompare(y.title));
-}
-function countdowns(a, chat, today2, max = 3) {
-  const out = [];
-  for (const it of calendarItems(a, chat)) {
-    if (it.kind !== "anniversary") continue;
-    const c = countdownOf(it.id, it.title, "anniversary", it.start ?? it.date, today2);
-    if (c) out.push(c);
-  }
-  for (const p of Object.values(a.people)) {
-    const ct = a.contacts[p.id];
-    if (!p.birthday || p.status || !ct || ct.blocked) continue;
-    const c = countdownOf(`bd:${p.id}`, `${ct.remark || p.name}的生日`, "birthday", p.birthday, today2);
-    if (c) out.push(c);
-  }
-  if (a.me?.birthday) {
-    const c = countdownOf("bd:user", "我的生日", "birthday", a.me.birthday, today2);
-    if (c) out.push(c);
-  }
-  return sortCountdowns(out.filter((c) => c.inDays <= 366)).slice(0, Math.max(0, max));
-}
-function countdownBig(c) {
-  return c.inDays === 0 ? "就是今天" : c.inDays === 1 ? "明天" : `${c.inDays} 天`;
-}
-function countdownSub(c) {
-  const bits = [];
-  if (c.years && c.kind === "anniversary") bits.push(`${c.inDays === 0 ? "" : "将满 "}${c.years} 周年`);
-  if (c.since && c.kind === "anniversary") bits.push(`今天是第 ${c.since} 天`);
-  if (!bits.length) bits.push(`${Number(c.next.slice(5, 7))}月${Number(c.next.slice(8))}日`);
-  return bits.join(" · ");
-}
-function countdownSay(c) {
-  return `${c.title}，${c.inDays === 0 ? "就是今天" : `还有 ${c.inDays} 天`}${c.years && c.kind === "anniversary" ? `，${c.years} 周年` : ""}`;
-}
-
 // src/core/onboarding.ts
 function firstContact(contacts) {
   return contacts.filter((c) => !c.blocked).sort((a, b) => (a.addedSeq ?? 0) - (b.addedSeq ?? 0))[0];
@@ -26615,6 +26913,7 @@ function personView(personId) {
           h("div", { class: "sp-section-title sp-pad" }, "人设（会提供给模型）"),
           h("div", { class: "sp-pad" }, summary, style),
           h("div", { class: "sp-pad" }, h("button", { class: "sp-btn-primary", onclick: () => void save2() }, "保存资料")),
+          coupleBlock(phone, personId, render),
           onlineBlock(phone, personId, render),
           memoBlock(phone, personId, render),
           (() => {
@@ -28850,6 +29149,68 @@ var notesMethods = {
   }
 };
 
+// src/app/couple.ts
+var ok3 = (id) => ({ ok: true, eventId: id, duplicate: false });
+function spaceOf(d, personId) {
+  d.couple ??= { spaces: {} };
+  return d.couple.spaces[personId] ??= { qa: [], wishes: [] };
+}
+var coupleMethods = {
+  setCoupleManual(personId, on) {
+    return this.op((d) => {
+      if (!d.people[personId]) return { ok: false, reason: "人物不存在" };
+      const sp = spaceOf(d, personId);
+      if (on) sp.manual = true;
+      else delete sp.manual;
+      return ok3(personId);
+    });
+  },
+  /** 你对某天题目的回答（你的操作，不跟剧情回退）；空的就是撤回回答 */
+  answerCouple(personId, day, qid, text) {
+    return this.op((d) => {
+      if (!d.people[personId]) return { ok: false, reason: "人物不存在" };
+      const sp = spaceOf(d, personId);
+      const t = text.trim().slice(0, 500);
+      let e = sp.qa.find((x) => x.day === day);
+      if (!e) sp.qa.push(e = { day, qid });
+      if (t) e.mine = t;
+      else delete e.mine;
+      sp.qa.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+      sp.qa = sp.qa.slice(-400);
+      return ok3(day);
+    });
+  },
+  addCoupleWish(personId, text) {
+    return this.op((d) => {
+      const t = text.trim().slice(0, 80);
+      if (!t) return { ok: false, reason: "写一件想一起做的事" };
+      const sp = spaceOf(d, personId);
+      if (sameWish(sp.wishes, t)) return { ok: false, reason: "清单里已经有了" };
+      const id = newId("cw");
+      sp.wishes.push({ id, text: t, by: "user" });
+      return ok3(id);
+    });
+  },
+  /** 手动打勾 / 取消（at 是剧情时间） */
+  toggleCoupleWish(personId, wishId, at) {
+    return this.op((d) => {
+      const w = d.couple?.spaces[personId]?.wishes.find((x) => x.id === wishId);
+      if (!w) return { ok: false, reason: "这一条不在了" };
+      if (w.done) delete w.done;
+      else w.done = { at };
+      return ok3(wishId);
+    });
+  },
+  removeCoupleWish(personId, wishId) {
+    return this.opUndoable("删掉了一件想一起做的事", (d) => {
+      const sp = d.couple?.spaces[personId];
+      if (!sp || !sp.wishes.some((x) => x.id === wishId)) return { ok: false, reason: "这一条不在了" };
+      sp.wishes = sp.wishes.filter((x) => x.id !== wishId);
+      return ok3(wishId);
+    });
+  }
+};
+
 // src/app/rhythm.ts
 var NUDGE = {
   wake: (n) => `${n}刚醒，看到了 {{user}} 之前发来的消息。`,
@@ -30536,7 +30897,7 @@ ${story || "（无）"}`);
     return Object.values(this.store?.state.people ?? {});
   }
 };
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods, wallMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods, wallMethods, coupleMethods);
 
 // src/ui/notice-center.ts
 function collect(phone, s) {

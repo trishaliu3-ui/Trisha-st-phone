@@ -48,6 +48,7 @@ import { callsMethods, type CallsMethods } from './app/calls.ts';
 import { datingMethods, type DatingMethods } from './app/dating.ts';
 import { gamesMethods, type GamesMethods } from './app/games.ts';
 import { notesMethods, type NotesMethods } from './app/notes.ts';
+import { coupleMethods, type CoupleMethods } from './app/couple.ts';
 import { rhythmMethods, type RhythmMethods } from './app/rhythm.ts';
 import { moneyMethods, type MoneyMethods } from './app/money.ts';
 import { slipsMethods, type SlipsMethods } from './app/slips.ts';
@@ -134,7 +135,7 @@ export type Status = { kind: 'idle' } | { kind: 'busy'; text: string } | { kind:
 
 // 各功能的方法拆在 src/app/ 里，这里合并回 PhoneApp
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods, SlipsMethods, WallMethods {}
+export interface PhoneApp extends SquareMethods, ShopMethods, MailMethods, CallsMethods, DatingMethods, GamesMethods, NotesMethods, RhythmMethods, MemoMethods, MoneyMethods, SlipsMethods, WallMethods, CoupleMethods {}
 
 export class PhoneApp {
   store: Store | null = null;
@@ -1506,4 +1507,4 @@ ${ONLINE_RULE_TEXT}
   }
 }
 
-Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods, wallMethods);
+Object.assign(PhoneApp.prototype, squareMethods, shopMethods, mailMethods, callsMethods, datingMethods, gamesMethods, notesMethods, rhythmMethods, memoMethods, moneyMethods, slipsMethods, wallMethods, coupleMethods);
