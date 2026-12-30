@@ -1,3 +1,4 @@
+import { TEXT_SIZES } from '../core/text-scale.ts';
 import { ask } from './confirm.ts';
 import { WORLD_LABEL } from '../core/world-style.ts';
 import { getPrev } from './prev-store.ts';
@@ -59,7 +60,7 @@ type Page = 'look' | 'case' | 'deco' | 'place' | 'time' | 'story' | 'model' | 'w
 /** 设置首页的分类（像 iPhone 设置：先选大类，再进具体选项） */
 const CATS: { id: Page; label: string; hint: string; glyph: Parameters<typeof icon>[0]; color: string }[][] = [
   [
-    { id: 'look', label: '外观与主题', hint: '配色 · 花纹 · 图标 · 壁纸', glyph: 'palette', color: '#ff7a59' },
+    { id: 'look', label: '外观与主题', hint: '配色 · 图标 · 壁纸 · 字号', glyph: 'palette', color: '#ff7a59' },
     { id: 'case', label: '机身与手机壳', hint: '颜色 · 材质 · 背面', glyph: 'split', color: '#8e8e93' },
     { id: 'deco', label: '公仔与装饰', hint: '耳朵 · 大头 · 挂饰', glyph: 'heart', color: '#ff6fa3' },
     { id: 'place', label: '位置与大小', hint: '缩放 · 收起后', glyph: 'resize', color: '#5e9cff' },
@@ -931,7 +932,11 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       ),
           ...lookSections(),
       section('壁纸', h('div', { class: 'sp-set-row' }, swatches(WALLPAPERS.map(w => w.value), v => ((t.wallpaper = v), (t.wallpaperImage = null)), 'bg', pickWallpaper)), imageRow('壁纸图片', 'wallpaper', () => t.wallpaperImage, v => (t.wallpaperImage = v), '从素材库选，或上传自己的图片')),
-      section('字体', row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体')),
+      section(
+        '字体',
+        row('字号', select(TEXT_SIZES.map(x => ({ label: x.label, value: x.value })), () => s.textSize ?? 'm', v => (s.textSize = v === 'm' ? undefined : v)), '整部手机的字一起变大变小；聊天气泡的字号还能在消息的设置里单独调'),
+        row('手机字体', select(FONTS, () => t.font, v => (t.font = v)), '系统里没有的字体会自动用备用字体'),
+      ),
         );
         return;
       case 'case':

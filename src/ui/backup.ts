@@ -20,7 +20,7 @@ const dec = new TextDecoder();
 const json = (name: string, v: unknown): ZipFile => ({ name, data: enc.encode(JSON.stringify(v)) });
 
 /** 这些设置只属于这台设备，不随备份走 */
-const DEVICE_ONLY = ['visible', 'pos', 'decorPos', 'scale', 'decorScale', 'usage', 'guideDone', 'guideReply', 'datingAsked', 'lastVersion'];
+const DEVICE_ONLY = ['visible', 'pos', 'decorPos', 'scale', 'textSize', 'decorScale', 'usage', 'guideDone', 'guideReply', 'datingAsked', 'lastVersion'];
 
 type Part = 'archive' | 'settings' | 'keys' | 'assets' | 'books' | 'music' | 'audio';
 const PART_LABEL: Record<Part, string> = {

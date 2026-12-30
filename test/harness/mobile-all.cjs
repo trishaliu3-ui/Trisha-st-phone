@@ -1,4 +1,5 @@
 // 各种手机竖屏 / 横屏：铺满、不溢出、主要 App 能打开（开发用）
+// 环境变量 TEXT_SIZE=s / l / xl：用那一档字号再测一遍（5.4）
 const { chromium, devices } = require('playwright');
 const { serve } = require('./serve.cjs');
 const out = process.argv[2] || './shots/';
@@ -26,7 +27,7 @@ const LIST = [
       await serve(p);
       await p.goto('http://127.0.0.1:8765/test/harness/index.html');
       await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
-      await p.evaluate(() => { window.SillyTavern.getContext().extensionSettings.stphone.guideDone = true; });
+      await p.evaluate(ts => { const st = window.SillyTavern.getContext().extensionSettings.stphone; st.guideDone = true; if (ts) st.textSize = ts; }, process.env.TEXT_SIZE || '');
       await p.evaluate(() => window.SillyTavern.getContext().eventSource.emit('chat_id_changed'));
       await p.keyboard.press('Alt+P'); await p.waitForTimeout(250);
       await p.click('#stphone-root .sp-lock-hint', { force: true }); await p.waitForTimeout(300);

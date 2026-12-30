@@ -525,7 +525,7 @@ function importControls(phone: Phone, getDrafts: () => PersonDraft[], picks: Set
   return [h('div', { class: 'sp-section-title' }, '添加方式'), addModeSeg(mode, v => (mode = v)), btn];
 }
 
-function importView(phone: Phone): View {
+export function importView(phone: Phone): View {
   const pane = phone.creating;
   const back = phone.backFn(pane);
   const app = phone.app;

@@ -8,6 +8,7 @@ import type { PendingSpot, Ringing } from '../core/collapsed.ts';
 import { coverFace, coverSize, coverTitle, type CoverInput } from '../core/cover.ts';
 import { islandFace, type IslandFace, type IslandInput } from '../core/island.ts';
 import { backFace, type BackFace, type BackInput } from '../core/back-screen.ts';
+import { textScaleOf } from '../core/text-scale.ts';
 import { fxMode, noteDue, noteGap, noteLook } from '../core/music-fx.ts';
 import { launcherSpot, looksLikeFloatingButton, type Box as SpotBox } from '../core/launcher-spot.ts';
 import { imageUrl } from './assets.ts';
@@ -1465,6 +1466,9 @@ export class Phone {
     this.root.classList.toggle('sp-silent', !!this.settings.silent);
     this.root.classList.toggle('sp-less-motion', this.settings.lessMotion === true);
     this.launcher?.classList.toggle('sp-less-motion', this.settings.lessMotion === true);
+    // 字号（5.4）：dist/style.css 里的字号都乘 --sp-ts（见 src/core/text-scale.ts）
+    s.setProperty('--sp-ts', String(textScaleOf(this.settings.textSize)));
+    this.root.dataset.textSize = this.settings.textSize ?? 'm';
     this.scheduleNote();
     this.applyBrightness();
     this.root.dataset.family = t.family ?? 'porcelain';

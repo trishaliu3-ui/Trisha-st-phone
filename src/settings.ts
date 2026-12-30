@@ -1,4 +1,5 @@
 import type { UsageData } from './core/usage.ts';
+import type { TextSize } from './core/text-scale.ts';
 /** 用户设置与外观（存在扩展设置里，按酒馆用户隔离；不随剧情回退）。 */
 
 export interface BubbleStyle {
@@ -236,6 +237,8 @@ export interface Settings {
   humanSlips?: boolean;
   /** 减少动效（4b.2）：音乐律动条、封面轻跳、飘音符都停下；系统开了“减少动态效果”时也一样 */
   lessMotion?: boolean;
+  /** 字号（5.4）：整部手机的文字一起放大缩小；没设就是标准 */
+  textSize?: TextSize;
   /** 记忆摘要自动更新（默认开） */
   autoMemo?: boolean;
   /** 飞行模式：暂停所有自动调用模型（正文后的更新、自动回复、广场反应、约会回复） */

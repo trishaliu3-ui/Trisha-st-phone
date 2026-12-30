@@ -14,7 +14,8 @@ import { squareState } from '../core/square.ts';
 import { mailState } from '../core/mail.ts';
 import { listBooks } from './books.ts';
 import { onMusic, player } from './music-store.ts';
-import { APPS, appEditView, appIconEl, appName, appRoot, appSuggestion, homeLayout, isFolder, openConversation, refreshAppSuggestions, renameApp, type AppDef, type FolderDef } from './apps.ts';
+import { guideNext, guideProgress, guideSteps, guideTip, type GuideStep } from '../core/onboarding.ts';
+import { APPS, appEditView, appIconEl, appName, appRoot, appSuggestion, homeLayout, importView, isFolder, openConversation, refreshAppSuggestions, renameApp, type AppDef, type FolderDef } from './apps.ts';
 import { popMenu, type MenuItem } from './menu.ts';
 import { askText } from './confirm.ts';
 
@@ -71,22 +72,47 @@ export function homeView(phone: Phone): View {
     const s = phone.app.state;
     const set = phone.settings;
     if (!s || set.guideDone) return guide.classList.add('sp-hidden');
-    const steps = [
-      { done: !!set.playStyle, label: '选一个用法', hint: '省额度 / 平衡 / 沉浸 / 只看不动，一次设好一堆开关', go: () => phone.openDetail(phone.openApp('settings', settingsView), settingsPage('story')) },
-      { done: Object.keys(s.contacts).length > 0, label: '导入人物', hint: '消息 → 通讯录 → 从角色卡和世界书导入', go: () => phone.openApp('messages', appRoot('messages')!) },
-      { done: storyNow(s, phone.app.chat()).source !== 'real', label: '设好剧情时间', hint: '有 MVU 或状态栏会自动读；没有就手动设一次', go: () => phone.openDetail(phone.openApp('settings', settingsView), settingsPage('time')) },
-      { done: s.events.some(e => e.actor === 'user' && (e.type === 'dm.send' || e.type === 'group.send')), label: '发第一条消息', hint: '打开一个人的聊天，随便说点什么', go: () => phone.openApp('messages', appRoot('messages')!) },
-      { done: set.guideReply, label: '选回复方式', hint: '对方自动回、手动让 TA 回，还是跟正文一起回', go: () => { set.guideReply = true; saveSettings(); phone.openApp('messages', appRoot('messages')!).push(chatSettingsView); } },
-    ];
-    if (steps.every(x => x.done)) {
+    const steps = guideSteps({
+      playStyle: !!set.playStyle,
+      contacts: Object.values(s.contacts).map(c => ({ id: c.personId, name: displayName(s, c.personId), blocked: c.blocked, addedSeq: c.addedSeq })),
+      storyTime: storyNow(s, phone.app.chat()).source !== 'real',
+      sentFirst: s.events.some(e => e.actor === 'user' && (e.type === 'dm.send' || e.type === 'group.send')),
+      replyChosen: !!set.guideReply,
+    });
+    const go = (x: GuideStep) => {
+      if (x.id === 'style') return phone.openDetail(phone.openApp('settings', settingsView), settingsPage('story'));
+      if (x.id === 'people') return phone.openApp('messages', appRoot('messages')!).push(importView);
+      if (x.id === 'time') return phone.openDetail(phone.openApp('settings', settingsView), settingsPage('time'));
+      if (x.id === 'first') return x.personId ? openConversation(phone, x.personId) : phone.openApp('messages', appRoot('messages')!);
+      set.guideReply = true;
+      saveSettings();
+      phone.openApp('messages', appRoot('messages')!).push(chatSettingsView);
+    };
+    if (!guideNext(steps)) {
       set.guideDone = true;
       saveSettings();
       return guide.classList.add('sp-hidden');
     }
+    const next = guideNext(steps);
     guide.classList.remove('sp-hidden');
     guide.replaceChildren(
-      h('div', { class: 'sp-guide-top' }, h('b', null, '开始使用'), h('button', { class: 'sp-guide-x', onclick: () => phone.openDetail(phone.openApp('settings', settingsView), settingsPage('help')) }, '使用说明'), h('button', { class: 'sp-guide-x', onclick: () => ((set.guideDone = true), saveSettings(), renderGuide()) }, '不再显示')),
-      ...steps.map((x, i) => h('button', { class: `sp-guide-step${x.done ? ' sp-done' : ''}`, onclick: x.go }, h('span', { class: 'sp-guide-n' }, x.done ? icon('check', 12) : String(i + 1)), h('span', null, h('b', null, x.label), h('small', null, x.hint)))),
+      h(
+        'div',
+        { class: 'sp-guide-top' },
+        h('b', null, '开始使用'),
+        h('span', { class: 'sp-guide-count' }, guideProgress(steps)),
+        h('button', { class: 'sp-guide-x', onclick: () => phone.openDetail(phone.openApp('settings', settingsView), settingsPage('help')) }, '使用说明'),
+        h('button', { class: 'sp-guide-x', onclick: () => ((set.guideDone = true), saveSettings(), renderGuide()) }, '不再显示'),
+      ),
+      ...steps.map((x, i) =>
+        h(
+          'button',
+          { class: `sp-guide-step${x.done ? ' sp-done' : ''}${x === next ? ' sp-next' : ''}`, dataset: { step: x.id }, onclick: () => go(x) },
+          h('span', { class: 'sp-guide-n' }, x.done ? icon('check', 12) : String(i + 1)),
+          h('span', null, h('b', null, x.label), h('small', null, x.hint)),
+        ),
+      ),
+      h('p', { class: 'sp-guide-tip' }, guideTip(steps)),
     );
   };
   const grid = h('div', { class: 'sp-grid' });

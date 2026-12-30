@@ -99,7 +99,8 @@
 #stphone-root .sp-set-cross { margin: 4px 16px 8px; }
 /* 新手引导 */
 #stphone-root .sp-guide { margin: 0 4px 14px; padding: 10px 12px; border-radius: 18px; background: color-mix(in srgb, var(--sp-card) 82%, transparent); backdrop-filter: blur(16px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); color: var(--sp-text); }
-#stphone-root .sp-guide-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 14px; }
+#stphone-root .sp-guide-top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: 14px; }
+#stphone-root .sp-guide-count { margin-right: auto; font-size: 12px; color: var(--sp-sub); font-variant-numeric: tabular-nums; }
 #stphone-root .sp-guide-x { font-size: 12px; color: var(--sp-sub); }
 #stphone-root .sp-guide-step { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 2px; text-align: left; }
 #stphone-root .sp-guide-step > span:last-child { display: flex; flex-direction: column; min-width: 0; }
@@ -108,6 +109,9 @@
 #stphone-root .sp-guide-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--sp-accent); }
 #stphone-root .sp-guide-step.sp-done { opacity: 0.55; }
 #stphone-root .sp-guide-step.sp-done .sp-guide-n { background: #34c759; }
+/* 5.4：下一步该做的那一步稍微显眼一点；最下面一行小技巧 */
+#stphone-root .sp-guide-step.sp-next { border-radius: 12px; background: color-mix(in srgb, var(--sp-accent) 9%, transparent); }
+#stphone-root .sp-guide-tip { margin: 6px 2px 0; font-size: 11px; line-height: 1.5; color: var(--sp-sub); }
 #stphone-root .sp-home-wide .sp-guide { max-width: 520px; }
 /* 主屏幕：图标区可以滚动，不会钻到 Dock 下面（引导卡片、图标多的时候） */
 #stphone-root .sp-home { display: flex; flex-direction: column; }
