@@ -6656,7 +6656,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.74.0" : "dev";
+var VERSION = true ? "0.75.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
@@ -17138,7 +17138,10 @@ function buildSettings(phone, scope, page) {
         );
         return;
       case "help":
-        body.replaceChildren(...helpSections());
+        body.replaceChildren(
+          ...helpSections(),
+          ...s.guideDone ? [section("主屏幕引导", h("button", { class: "sp-set-row sp-set-link", onclick: () => (s.guideDone = false, saveSettings(), phone.app.emit(), phone.toast("已重新打开“开始使用”，还没做完的几步会出现在主屏幕上"), refresh()) }, "重新显示“开始使用”"))] : []
+        );
         return;
       case "data":
         body.replaceChildren(...dataSections());

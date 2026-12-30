@@ -1,5 +1,6 @@
 // 0.75：上手（任务 5.4）。
 // A. 新用户主屏幕上的“开始使用”：0/5、下一步高亮、小技巧；点“导入人物”直接到导入页；导入后“发第一条消息”写着那个人、点了直接进聊天。
+// C. 点“不再显示”后，设置 → 使用说明 最下面“重新显示‘开始使用’”能叫回来。
 // B. 设置 → 外观与主题 → 字号 选“特大”：手机里的字变大，固定大小的角标不变，收起的小手机不受影响；换回“标准”恢复。
 // 用法：NODE_PATH=/opt/npm-tools/node_modules node test/harness/v75.cjs <截图目录>/
 const { chromium } = require('playwright');
@@ -79,6 +80,19 @@ const out = process.argv[2] || './shots/';
   await home();
   const fs2 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#stphone-root .sp-guide-step b')).fontSize));
   R.restored = Math.abs(fs2 - fs0) < 0.1;
+  // C. 点“不再显示”以后，使用说明页最下面能重新打开
+  await p.click(L('.sp-guide-x >> text=不再显示')); await p.waitForTimeout(200);
+  R.hidden = await p.locator(L('.sp-guide:not(.sp-hidden)')).count() === 0;
+  await p.click(L('.sp-dock [data-app="settings"]')); await p.waitForTimeout(200);
+  // 设置会停在上次的“外观与主题”，先退回设置首页
+  if (!(await p.locator(L('.sp-set-cat[data-cat="help"]')).count())) { await p.click(L('[aria-label="返回"]')); await p.waitForTimeout(300); }
+  await p.click(L('.sp-set-cat[data-cat="help"]')); await p.waitForTimeout(250);
+  await shot('c1-help');
+  const again = p.locator('#stphone-root .sp-view:not(.sp-behind) button:has-text("重新显示“开始使用”")').first();
+  R.againBtn = await again.count() === 1;
+  await again.click(); await p.waitForTimeout(200);
+  await home();
+  R.guideBack = await p.locator(L('.sp-guide:not(.sp-hidden)')).count() === 1;
   console.log(JSON.stringify({ fs0, fs1, fs2, badge0, badge1 }));
   console.log(JSON.stringify(R, null, 1));
   console.log(errs.length ? errs.join('\n') : 'no page errors');

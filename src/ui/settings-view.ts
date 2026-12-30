@@ -1208,7 +1208,11 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         );
         return;
       case 'help':
-        body.replaceChildren(...helpSections());
+        body.replaceChildren(
+          ...helpSections(),
+          // 5.4：关掉的“开始使用”能再叫出来
+          ...(s.guideDone ? [section('主屏幕引导', h('button', { class: 'sp-set-row sp-set-link', onclick: () => ((s.guideDone = false), saveSettings(), phone.app.emit(), phone.toast('已重新打开“开始使用”，还没做完的几步会出现在主屏幕上'), refresh()) }, '重新显示“开始使用”'))] : []),
+        );
         return;
       case 'data':
         body.replaceChildren(...dataSections());
