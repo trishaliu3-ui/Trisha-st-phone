@@ -33,7 +33,7 @@ export function firstContact(contacts: GuideInput['contacts']): GuideInput['cont
 export function guideSteps(x: GuideInput): GuideStep[] {
   const who = firstContact(x.contacts);
   return [
-    { id: 'style', label: '选一个用法', hint: '省额度 / 平衡 / 沉浸 / 只看不动，一次设好一堆开关', done: x.playStyle },
+    { id: 'style', label: '选一个用法', hint: '不选就是“平衡”（推荐）；想省额度、更沉浸或只看不动再来选', done: x.playStyle },
     { id: 'people', label: '导入人物', hint: '从角色卡和世界书里选要放进手机的人', done: x.contacts.length > 0 },
     { id: 'time', label: '设好剧情时间', hint: '有 MVU 或状态栏会自动读；没有就手动设一次', done: x.storyTime },
     who

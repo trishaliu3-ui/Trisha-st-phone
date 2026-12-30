@@ -624,7 +624,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
           ),
         ),
       ),
-      h('p', { class: 'sp-set-note' }, s.playStyle ? '选了以后下面的开关都可以单独再改。' : '不知道怎么设就选一个，下面的开关会一次设好；之后单独改哪项都行。'),
+      h('p', { class: 'sp-set-note' }, s.playStyle ? '选了以后下面的开关都可以单独再改。' : '没选过时用的就是“平衡”的设置，不改也能玩；选一个会把下面的开关一次设好，之后单独改哪项都行。'),
     );
   /** 正文里的线上聊天：认哪些格式、要不要原位画成气泡 */
   const chatFormatSection = (): HTMLElement => {

@@ -15928,10 +15928,12 @@ function split2(phone, pane, placeholder, onChange = () => {
 // src/ui/help.ts
 var HELP = [
   ["先做这几件事", [
-    "设置 → 一键方案：不知道怎么设就选“平衡”。",
+    "什么都不改也能玩：默认就是“平衡”（推荐）。想省额度、更沉浸或只看不动，到 设置 → 正文联动 选一个用法。",
     "消息 → 通讯录 → 从角色卡和世界书导入：选要放进手机的人。",
     "设置 → 剧情与时间：有 MVU 或状态栏会自动读；没有就手动设一次日期、城市。",
-    "打开一个人的聊天，发第一条消息。"
+    "打开一个人的聊天，发第一条消息。",
+    "主屏幕上的“开始使用”每一步都能直接点过去；做完自己消失，也可以点“不再显示”。",
+    "字太小或太大：设置 → 外观与主题 → 字体 → 字号（小 / 标准 / 大 / 特大），整部手机一起变；聊天气泡的字号在消息的设置里还能单独调。"
   ]],
   ["消息", [
     "发完消息，对方什么时候回由 TA 的作息和人设决定：在睡觉的等醒了再回，经常已读不回的可能只显示“已读”。",
@@ -16557,7 +16559,7 @@ function buildSettings(phone, scope, page) {
         )
       )
     ),
-    h("p", { class: "sp-set-note" }, s.playStyle ? "选了以后下面的开关都可以单独再改。" : "不知道怎么设就选一个，下面的开关会一次设好；之后单独改哪项都行。")
+    h("p", { class: "sp-set-note" }, s.playStyle ? "选了以后下面的开关都可以单独再改。" : "没选过时用的就是“平衡”的设置，不改也能玩；选一个会把下面的开关一次设好，之后单独改哪项都行。")
   );
   const chatFormatSection = () => {
     const other = bubbleRenderer();
@@ -25044,7 +25046,7 @@ function firstContact(contacts) {
 function guideSteps(x) {
   const who3 = firstContact(x.contacts);
   return [
-    { id: "style", label: "选一个用法", hint: "省额度 / 平衡 / 沉浸 / 只看不动，一次设好一堆开关", done: x.playStyle },
+    { id: "style", label: "选一个用法", hint: "不选就是“平衡”（推荐）；想省额度、更沉浸或只看不动再来选", done: x.playStyle },
     { id: "people", label: "导入人物", hint: "从角色卡和世界书里选要放进手机的人", done: x.contacts.length > 0 },
     { id: "time", label: "设好剧情时间", hint: "有 MVU 或状态栏会自动读；没有就手动设一次", done: x.storyTime },
     who3 ? { id: "first", label: "发第一条消息", hint: `和${who3.name}说句话，随便聊点什么`, done: x.sentFirst, personId: who3.id } : { id: "first", label: "发第一条消息", hint: "导入人物以后，打开一个人的聊天说句话", done: x.sentFirst },
