@@ -11207,6 +11207,17 @@ function builtinGlyph(id) {
   return BUILTIN_STICKERS.find((s) => s.id === id)?.glyph;
 }
 
+// src/core/text-scale.ts
+var TEXT_SIZES = [
+  { value: "s", label: "小", scale: 0.92 },
+  { value: "m", label: "标准", scale: 1 },
+  { value: "l", label: "大", scale: 1.12 },
+  { value: "xl", label: "特大", scale: 1.25 }
+];
+function textScaleOf(size) {
+  return TEXT_SIZES.find((x) => x.value === size)?.scale ?? 1;
+}
+
 // src/core/compact.ts
 var KEEP_PER_CONV = 150;
 function archiveBytes(a) {
@@ -13559,6 +13570,8 @@ var Phone = class {
     this.root.classList.toggle("sp-silent", !!this.settings.silent);
     this.root.classList.toggle("sp-less-motion", this.settings.lessMotion === true);
     this.launcher?.classList.toggle("sp-less-motion", this.settings.lessMotion === true);
+    s.setProperty("--sp-ts", String(textScaleOf(this.settings.textSize)));
+    this.root.dataset.textSize = this.settings.textSize ?? "m";
     this.scheduleNote();
     this.applyBrightness();
     this.root.dataset.family = t.family ?? "porcelain";
@@ -14594,7 +14607,7 @@ async function restoreBook(meta, chapters) {
 var enc2 = new TextEncoder();
 var dec = new TextDecoder();
 var json = (name, v) => ({ name, data: enc2.encode(JSON.stringify(v)) });
-var DEVICE_ONLY = ["visible", "pos", "decorPos", "scale", "decorScale", "usage", "guideDone", "guideReply", "datingAsked", "lastVersion"];
+var DEVICE_ONLY = ["visible", "pos", "decorPos", "scale", "textSize", "decorScale", "usage", "guideDone", "guideReply", "datingAsked", "lastVersion"];
 var PART_LABEL = {
   archive: "这个聊天的手机内容（聊天、朋友圈、广场、订单、信件、通话、约会……）",
   settings: "设置和外观（主题、手机壳、主屏幕、装扮方案、表情含义）",
@@ -16023,7 +16036,7 @@ var DATA_NOTES = [
 ];
 var CATS = [
   [
-    { id: "look", label: "外观与主题", hint: "配色 · 花纹 · 图标 · 壁纸", glyph: "palette", color: "#ff7a59" },
+    { id: "look", label: "外观与主题", hint: "配色 · 图标 · 壁纸 · 字号", glyph: "palette", color: "#ff7a59" },
     { id: "case", label: "机身与手机壳", hint: "颜色 · 材质 · 背面", glyph: "split", color: "#8e8e93" },
     { id: "deco", label: "公仔与装饰", hint: "耳朵 · 大头 · 挂饰", glyph: "heart", color: "#ff6fa3" },
     { id: "place", label: "位置与大小", hint: "缩放 · 收起后", glyph: "resize", color: "#5e9cff" }
@@ -16848,7 +16861,11 @@ function buildSettings(phone, scope, page) {
           ),
           ...lookSections(),
           section("壁纸", h("div", { class: "sp-set-row" }, swatches(WALLPAPERS.map((w) => w.value), (v) => (t.wallpaper = v, t.wallpaperImage = null), "bg", pickWallpaper)), imageRow("壁纸图片", "wallpaper", () => t.wallpaperImage, (v) => t.wallpaperImage = v, "从素材库选，或上传自己的图片")),
-          section("字体", row("手机字体", select(FONTS, () => t.font, (v) => t.font = v), "系统里没有的字体会自动用备用字体"))
+          section(
+            "字体",
+            row("字号", select(TEXT_SIZES.map((x) => ({ label: x.label, value: x.value })), () => s.textSize ?? "m", (v) => s.textSize = v === "m" ? void 0 : v), "整部手机的字一起变大变小；聊天气泡的字号还能在消息的设置里单独调"),
+            row("手机字体", select(FONTS, () => t.font, (v) => t.font = v), "系统里没有的字体会自动用备用字体")
+          )
         );
         return;
       case "case":
@@ -25020,6 +25037,31 @@ function countdownSay(c) {
   return `${c.title}，${c.inDays === 0 ? "就是今天" : `还有 ${c.inDays} 天`}${c.years && c.kind === "anniversary" ? `，${c.years} 周年` : ""}`;
 }
 
+// src/core/onboarding.ts
+function firstContact(contacts) {
+  return contacts.filter((c) => !c.blocked).sort((a, b) => (a.addedSeq ?? 0) - (b.addedSeq ?? 0))[0];
+}
+function guideSteps(x) {
+  const who3 = firstContact(x.contacts);
+  return [
+    { id: "style", label: "选一个用法", hint: "省额度 / 平衡 / 沉浸 / 只看不动，一次设好一堆开关", done: x.playStyle },
+    { id: "people", label: "导入人物", hint: "从角色卡和世界书里选要放进手机的人", done: x.contacts.length > 0 },
+    { id: "time", label: "设好剧情时间", hint: "有 MVU 或状态栏会自动读；没有就手动设一次", done: x.storyTime },
+    who3 ? { id: "first", label: "发第一条消息", hint: `和${who3.name}说句话，随便聊点什么`, done: x.sentFirst, personId: who3.id } : { id: "first", label: "发第一条消息", hint: "导入人物以后，打开一个人的聊天说句话", done: x.sentFirst },
+    { id: "reply", label: "选回复方式", hint: "对方自动回、手动让 TA 回，还是跟正文一起回", done: x.replyChosen }
+  ];
+}
+function guideNext(steps) {
+  return steps.find((s) => !s.done);
+}
+function guideProgress(steps) {
+  return `${steps.filter((s) => s.done).length}/${steps.length}`;
+}
+var GUIDE_TIPS = ["状态栏右边往下拉（电脑上点一下）是控制中心，左边是通知", "长按图标有快捷菜单，还能排主屏幕", "收起后长按小手机有快捷操作"];
+function guideTip(steps) {
+  return `小技巧：${GUIDE_TIPS[steps.filter((s) => s.done).length % GUIDE_TIPS.length]}`;
+}
+
 // src/ui/home.ts
 function ensureDefaultHome(phone) {
   const home = phone.settings.home;
@@ -25071,26 +25113,47 @@ function homeView(phone) {
     const s = phone.app.state;
     const set = phone.settings;
     if (!s || set.guideDone) return guide.classList.add("sp-hidden");
-    const steps = [
-      { done: !!set.playStyle, label: "选一个用法", hint: "省额度 / 平衡 / 沉浸 / 只看不动，一次设好一堆开关", go: () => phone.openDetail(phone.openApp("settings", settingsView), settingsPage("story")) },
-      { done: Object.keys(s.contacts).length > 0, label: "导入人物", hint: "消息 → 通讯录 → 从角色卡和世界书导入", go: () => phone.openApp("messages", appRoot("messages")) },
-      { done: storyNow(s, phone.app.chat()).source !== "real", label: "设好剧情时间", hint: "有 MVU 或状态栏会自动读；没有就手动设一次", go: () => phone.openDetail(phone.openApp("settings", settingsView), settingsPage("time")) },
-      { done: s.events.some((e) => e.actor === "user" && (e.type === "dm.send" || e.type === "group.send")), label: "发第一条消息", hint: "打开一个人的聊天，随便说点什么", go: () => phone.openApp("messages", appRoot("messages")) },
-      { done: set.guideReply, label: "选回复方式", hint: "对方自动回、手动让 TA 回，还是跟正文一起回", go: () => {
-        set.guideReply = true;
-        saveSettings();
-        phone.openApp("messages", appRoot("messages")).push(chatSettingsView);
-      } }
-    ];
-    if (steps.every((x) => x.done)) {
+    const steps = guideSteps({
+      playStyle: !!set.playStyle,
+      contacts: Object.values(s.contacts).map((c) => ({ id: c.personId, name: displayName(s, c.personId), blocked: c.blocked, addedSeq: c.addedSeq })),
+      storyTime: storyNow(s, phone.app.chat()).source !== "real",
+      sentFirst: s.events.some((e) => e.actor === "user" && (e.type === "dm.send" || e.type === "group.send")),
+      replyChosen: !!set.guideReply
+    });
+    const go2 = (x) => {
+      if (x.id === "style") return phone.openDetail(phone.openApp("settings", settingsView), settingsPage("story"));
+      if (x.id === "people") return phone.openApp("messages", appRoot("messages")).push(importView);
+      if (x.id === "time") return phone.openDetail(phone.openApp("settings", settingsView), settingsPage("time"));
+      if (x.id === "first") return x.personId ? openConversation(phone, x.personId) : phone.openApp("messages", appRoot("messages"));
+      set.guideReply = true;
+      saveSettings();
+      phone.openApp("messages", appRoot("messages")).push(chatSettingsView);
+    };
+    if (!guideNext(steps)) {
       set.guideDone = true;
       saveSettings();
       return guide.classList.add("sp-hidden");
     }
+    const next = guideNext(steps);
     guide.classList.remove("sp-hidden");
     guide.replaceChildren(
-      h("div", { class: "sp-guide-top" }, h("b", null, "开始使用"), h("button", { class: "sp-guide-x", onclick: () => phone.openDetail(phone.openApp("settings", settingsView), settingsPage("help")) }, "使用说明"), h("button", { class: "sp-guide-x", onclick: () => (set.guideDone = true, saveSettings(), renderGuide()) }, "不再显示")),
-      ...steps.map((x, i) => h("button", { class: `sp-guide-step${x.done ? " sp-done" : ""}`, onclick: x.go }, h("span", { class: "sp-guide-n" }, x.done ? icon("check", 12) : String(i + 1)), h("span", null, h("b", null, x.label), h("small", null, x.hint))))
+      h(
+        "div",
+        { class: "sp-guide-top" },
+        h("b", null, "开始使用"),
+        h("span", { class: "sp-guide-count" }, guideProgress(steps)),
+        h("button", { class: "sp-guide-x", onclick: () => phone.openDetail(phone.openApp("settings", settingsView), settingsPage("help")) }, "使用说明"),
+        h("button", { class: "sp-guide-x", onclick: () => (set.guideDone = true, saveSettings(), renderGuide()) }, "不再显示")
+      ),
+      ...steps.map(
+        (x, i) => h(
+          "button",
+          { class: `sp-guide-step${x.done ? " sp-done" : ""}${x === next ? " sp-next" : ""}`, dataset: { step: x.id }, onclick: () => go2(x) },
+          h("span", { class: "sp-guide-n" }, x.done ? icon("check", 12) : String(i + 1)),
+          h("span", null, h("b", null, x.label), h("small", null, x.hint))
+        )
+      ),
+      h("p", { class: "sp-guide-tip" }, guideTip(steps))
     );
   };
   const grid2 = h("div", { class: "sp-grid" });

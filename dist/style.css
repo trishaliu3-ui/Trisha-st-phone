@@ -191,7 +191,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 6px 30px 0 44px;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-text);
   cursor: grab;
@@ -312,7 +312,7 @@
 }
 #stphone-root .sp-sidebar-name {
   flex: 1;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-text);
 }
@@ -407,7 +407,7 @@
 }
 #stphone-root .sp-rail-name {
   max-width: 58px;
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -449,13 +449,13 @@
 }
 #stphone-root .sp-rail-menu-title {
   padding: 10px 16px 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-rail-menu button {
   padding: 11px 16px;
   text-align: left;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   border-top: 0.5px solid var(--sp-line);
 }
 #stphone-root .sp-crease {
@@ -518,7 +518,7 @@
   border-radius: 18px;
   background: rgba(30, 30, 32, 0.88);
   color: #fff;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   transform: translate(-50%, -8px);
   opacity: 0;
   pointer-events: none;
@@ -568,13 +568,13 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 #stphone-root .sp-widget-title {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
   opacity: 0.85;
 }
 #stphone-root .sp-home-notice {
   margin-top: 4px;
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-grid {
@@ -616,7 +616,7 @@
   filter: brightness(0.85);
 }
 #stphone-root .sp-app-name {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
@@ -691,7 +691,7 @@
 }
 #stphone-root .sp-nav-title {
   text-align: center;
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -731,7 +731,7 @@
   align-items: center;
   gap: 2px;
   width: 80px;
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-tab.sp-on {
@@ -741,7 +741,7 @@
   padding: 48px 28px;
   text-align: center;
   color: var(--sp-sub);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-list {
   list-style: none;
@@ -774,7 +774,7 @@
   gap: 6px;
 }
 #stphone-root .sp-row-name {
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -782,7 +782,7 @@
 }
 #stphone-root .sp-row-sub {
   margin-top: 2px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -801,7 +801,7 @@
 }
 #stphone-root .sp-pin,
 #stphone-root .sp-tag-warn {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   padding: 1px 6px;
   border-radius: 6px;
   background: rgba(0, 122, 255, 0.12);
@@ -813,7 +813,7 @@
 }
 #stphone-root .sp-tag-soft {
   flex: none;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   padding: 1px 6px;
   border-radius: 6px;
   background: rgba(120, 120, 128, 0.16);
@@ -836,7 +836,7 @@
   padding: 28px 0 20px;
 }
 #stphone-root .sp-me-name {
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-cells {
@@ -850,7 +850,7 @@
   padding: 13px 16px;
   background: var(--sp-card);
   color: var(--sp-accent);
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   text-align: left;
   border-bottom: 0.5px solid var(--sp-line);
 }
@@ -870,7 +870,7 @@
 }
 #stphone-root .sp-section-title {
   margin: 22px 4px 8px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-field {
@@ -883,13 +883,13 @@
   background: var(--sp-card);
   color: var(--sp-text);
   font: inherit;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   resize: vertical;
 }
 #stphone-root .sp-label {
   display: block;
   margin-top: 12px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-label .sp-field {
@@ -897,7 +897,7 @@
 }
 #stphone-root .sp-hint {
   margin: 4px 4px 14px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-btn-primary {
@@ -908,7 +908,7 @@
   border-radius: 12px;
   background: var(--sp-accent);
   color: #fff;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-ask {
@@ -942,12 +942,12 @@
 }
 #stphone-root .sp-ask-box b {
   display: block;
-  font-size: 15.5px;
+  font-size:calc(15.5px * var(--sp-ts, 1));
   line-height: 1.45;
 }
 #stphone-root .sp-ask-box p {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-sub);
   white-space: pre-wrap;
@@ -966,7 +966,7 @@
   flex: 1;
   padding: 9px 0;
   border-radius: 10px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-ask-no {
@@ -1008,11 +1008,11 @@
   text-align: left;
 }
 #stphone-root .sp-choose-opt span {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-choose-opt small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   line-height: 1.4;
   color: var(--sp-sub);
 }
@@ -1031,7 +1031,7 @@
     padding: 5px 10px;
   }
   #stphone-root .sp-choose-opt small {
-    font-size: 11px;
+    font-size:calc(11px * var(--sp-ts, 1));
     line-height: 1.3;
   }
   #stphone-root .sp-choose .sp-ask-btns {
@@ -1048,7 +1048,7 @@
 #stphone-root .sp-plane {
   display: none;
   font-style: normal;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   margin-right: 2px;
 }
 #stphone-root.sp-airplane .sp-plane {
@@ -1126,7 +1126,7 @@
 }
 #stphone-root .sp-msg-name {
   margin: 0 0 2px 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-ingroup.sp-other {
@@ -1136,7 +1136,7 @@
   max-width: var(--sp-bubble-w);
   padding: var(--sp-bubble-p) calc(var(--sp-bubble-p) + 4px);
   border-radius: var(--sp-bubble-r);
-  font-size: var(--sp-bubble-fs);
+  font-size:calc(var(--sp-bubble-fs) * var(--sp-ts, 1));
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1159,7 +1159,7 @@
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #ff9500;
 }
 #stphone-root .sp-pending-bar button {
@@ -1177,17 +1177,17 @@
   border-radius: 16px;
   background: var(--sp-accent);
   color: #fff;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 #stphone-root .sp-typing {
   padding: 2px 16px 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-blocked {
   padding: 6px 16px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #ff3b30;
   text-align: center;
 }
@@ -1198,7 +1198,7 @@
   flex-wrap: wrap;
   gap: 8px;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   background: rgba(120, 120, 128, 0.08);
 }
@@ -1208,7 +1208,7 @@
 #stphone-root .sp-sms-label {
   display: block;
   margin-bottom: 2px;
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   letter-spacing: 0.04em;
   opacity: 0.6;
 }
@@ -1230,7 +1230,7 @@
   background: var(--sp-card);
   color: var(--sp-text);
   font: inherit;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   line-height: 1.35;
   resize: none;
   overflow-y: auto;
@@ -1269,7 +1269,7 @@
 #stphone-root .sp-menu button {
   padding: 12px 16px;
   text-align: left;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   border-bottom: 0.5px solid var(--sp-line);
 }
 #stphone-root .sp-menu button:hover {
@@ -1292,11 +1292,11 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-chatsearch-hit b {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-chatsearch-hit span {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-msg.sp-flash .sp-bubble {
   animation: sp-flash 0.5s ease-in-out 3;
@@ -1309,14 +1309,14 @@
 }
 #stphone-root .sp-replyinfo {
   padding: 4px 14px 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   text-align: center;
   color: var(--sp-sub);
 }
 #stphone-root .sp-replyinfo.sp-fail button {
   padding: 4px 12px;
   border-radius: 12px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: #e5484d;
   background: #e5484d18;
 }
@@ -1340,7 +1340,7 @@
   line-height: 1.15;
 }
 #stphone-root .sp-nav-status {
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   font-weight: 400;
   color: var(--sp-sub);
   margin-top: 1px;
@@ -1351,7 +1351,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 10px 6px 12px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-text);
   background: var(--sp-card);
   border-bottom: 1px solid rgba(120, 120, 128, 0.16);
@@ -1379,7 +1379,7 @@
   border-radius: 4px;
   background: rgba(255, 149, 0, 0.16);
   color: #c76a00;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-notice-text span {
@@ -1425,7 +1425,7 @@
 }
 #stphone-root .sp-wall-bar .sp-seg-mini .sp-seg-btn {
   padding: 2px 10px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   min-height: 0;
 }
 #stphone-root .sp-wall-add {
@@ -1456,14 +1456,14 @@
   min-height: 46px;
   padding: 8px 14px;
   border-bottom: 0.5px solid var(--sp-line);
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-set-label {
   display: flex;
   flex-direction: column;
 }
 #stphone-root .sp-set-label small {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-set-slider {
@@ -1477,7 +1477,7 @@
 }
 #stphone-root .sp-set-val {
   min-width: 40px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   text-align: right;
 }
@@ -1498,7 +1498,7 @@
   background: var(--sp-card);
   color: var(--sp-text);
   font: inherit;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-switch {
   width: 44px;
@@ -1585,7 +1585,7 @@
   border: 1px solid var(--spr-line, rgba(0, 0, 0, 0.08));
   color: var(--spr-text, #111);
   font-family: var(--spr-font, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.4;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
@@ -1605,7 +1605,7 @@
   height: 26px;
   border-radius: 50%;
   color: #fff;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 .stphone-receipt .spr-msg {
   display: flex;
@@ -1635,7 +1635,7 @@
 }
 .stphone-receipt .spr-note {
   margin-top: 2px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: #c77700;
 }
 .stphone-receipt .spr-after {
@@ -1655,7 +1655,7 @@
 .stphone-receipt .spr-head .spr-time {
   margin-left: auto;
   font-weight: 400;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
 }
 .stphone-receipt .spr-kind {
@@ -1664,7 +1664,7 @@
 .stphone-receipt .spr-sys {
   align-self: center;
   margin: 4px auto;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
   text-align: center;
 }
@@ -1700,14 +1700,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 400;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
 }
 .stphone-scard .spr-app {
   flex: none;
   margin-left: auto;
   font-weight: 400;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
 }
 .stphone-scard .spr-text {
@@ -1719,7 +1719,7 @@
 }
 .stphone-scard .spr-sub {
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1733,7 +1733,7 @@
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 8px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
 }
 .stphone-scard .spr-story {
@@ -1741,7 +1741,7 @@
   padding: 0 6px;
   border-radius: 8px;
   background: var(--spr-line, rgba(0, 0, 0, 0.06));
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 .stphone-scard .spr-trends {
   display: flex;
@@ -1773,7 +1773,7 @@
 }
 .stphone-scard .spr-heat {
   flex: none;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
 }
 .stphone-scard .spr-quote {
@@ -1781,7 +1781,7 @@
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--spr-line, rgba(0, 0, 0, 0.05));
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--spr-sub, #6e6e73);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1790,7 +1790,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   overflow-wrap: anywhere;
 }
 .stphone-scard .spr-call {
@@ -1806,7 +1806,7 @@
 .stphone-scard .spr-cal b {
   display: block;
   color: var(--spr-accent, #ff3b30);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 .stphone-scard .spr-dating {
   color: #e0457b;
@@ -1929,7 +1929,7 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   color: #111;
   text-align: left;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-banner {
   position: absolute;
@@ -1977,7 +1977,7 @@
   }
 }
 .sp-banner-app {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: #6e6e73;
   text-transform: uppercase;
 }
@@ -2011,12 +2011,12 @@
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 #stphone-root .sp-lock-date {
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
   font-weight: 600;
   opacity: 0.9;
 }
 #stphone-root .sp-lock-time {
-  font-size: 84px;
+  font-size:calc(84px * var(--sp-ts, 1));
   font-weight: 600;
   line-height: 1;
   letter-spacing: -2px;
@@ -2041,12 +2041,12 @@
   color: #111;
   text-shadow: none;
   text-align: left;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-lock-hint {
   margin-top: auto;
   padding: 8px 16px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: #fff;
   opacity: 0.85;
 }
@@ -2078,17 +2078,17 @@
 }
 #stphone-root .sp-soon-title {
   margin-top: 18px;
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-soon-stage {
   margin-top: 6px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: #ff9f0a;
 }
 #stphone-root .sp-soon-plan {
   margin-top: 14px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.6;
   color: var(--sp-sub);
 }
@@ -2223,7 +2223,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-wheel-bright {
@@ -2262,7 +2262,7 @@
   background: var(--sp-bg);
   color: var(--sp-text);
   font: inherit;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-wheel-hex.sp-bad {
   border-color: #ff3b30;
@@ -2308,7 +2308,7 @@
   display: grid;
   place-items: center;
   color: #fff;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   font-weight: 600;
   border-radius: 3px;
 }
@@ -2318,7 +2318,7 @@
   border-left: 3px solid rgba(0, 0, 0, 0.2);
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.06);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.85;
   white-space: nowrap;
   overflow: hidden;
@@ -2331,7 +2331,7 @@
   padding: 6px 14px;
   border-top: 0.5px solid var(--sp-line);
   background: var(--sp-bg);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-replybar span {
@@ -2348,7 +2348,7 @@
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.08);
   color: var(--sp-sub);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   text-align: center;
 }
 #stphone-root .sp-imgmsg {
@@ -2360,7 +2360,7 @@
   padding: 0 6px;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.12);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   vertical-align: 1px;
 }
 #stphone-root .sp-plus {
@@ -2388,7 +2388,7 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-tool-ic {
@@ -2462,11 +2462,11 @@
   min-width: 0;
 }
 #stphone-root .sp-transfer-amt {
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-transfer-note {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.95;
   white-space: nowrap;
   overflow: hidden;
@@ -2476,7 +2476,7 @@
   margin: 0 14px;
   padding: 4px 0 5px;
   border-top: 0.5px solid rgba(255, 255, 255, 0.45);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   opacity: 0.9;
 }
 #stphone-root .sp-btn-green {
@@ -2496,7 +2496,7 @@
   padding: 18px 0 14px;
 }
 #stphone-root .sp-tf-to {
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 500;
 }
 #stphone-root .sp-tf-card {
@@ -2507,7 +2507,7 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-tf-label {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-tf-amount {
@@ -2518,7 +2518,7 @@
   border-bottom: 0.5px solid rgba(0, 0, 0, 0.12);
 }
 #stphone-root .sp-tf-cur {
-  font-size: 30px;
+  font-size:calc(30px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-tf-input {
@@ -2529,13 +2529,13 @@
   background: none;
   color: var(--sp-text);
   font: inherit;
-  font-size: 40px;
+  font-size:calc(40px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-tf-remark {
   margin: 12px 0 4px;
   color: var(--sp-accent);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-center {
   text-align: center;
@@ -2552,11 +2552,11 @@
   color: var(--sp-sub);
 }
 #stphone-root .sp-pay-to {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-pay-amt {
   margin: 6px 0 18px;
-  font-size: 34px;
+  font-size:calc(34px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-pay-row {
@@ -2565,7 +2565,7 @@
   padding: 12px 2px;
   border-top: 0.5px solid var(--sp-line);
   border-bottom: 0.5px solid var(--sp-line);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-tf-detail {
@@ -2629,15 +2629,15 @@
 }
 #stphone-root .sp-tf-state {
   margin-top: 16px;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-tf-big {
   margin: 10px 0 6px;
-  font-size: 40px;
+  font-size:calc(40px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-tf-note2 {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-tf-actions {
@@ -2653,7 +2653,7 @@
 }
 #stphone-root .sp-link {
   color: var(--sp-accent);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-grouped {
   margin: 10px 0;
@@ -2675,11 +2675,11 @@
 }
 #stphone-root .sp-cell-val {
   color: var(--sp-sub);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-chev {
   color: var(--sp-sub);
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
   line-height: 1;
 }
 #stphone-root .sp-dot {
@@ -2718,7 +2718,7 @@
 }
 #stphone-root .sp-sheet-title {
   margin-bottom: 4px;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 600;
   text-align: center;
 }
@@ -2735,7 +2735,7 @@
   padding: 13px;
   border-radius: 12px;
   background: var(--sp-card);
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-members {
   display: grid;
@@ -2749,7 +2749,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   text-align: center;
 }
 #stphone-root .sp-member span {
@@ -2779,16 +2779,16 @@
   color: #fff;
 }
 #stphone-root .sp-wallet-label {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   opacity: 0.85;
 }
 #stphone-root .sp-wallet-amt {
   margin: 6px 0;
-  font-size: 32px;
+  font-size:calc(32px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-wallet-sub {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.9;
 }
 #stphone-root .sp-ledger {
@@ -2854,11 +2854,11 @@
 #stphone-root .sp-moment-name {
   color: var(--sp-accent);
   font-weight: 600;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-text {
   margin-top: 3px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2868,7 +2868,7 @@
   border-radius: 6px;
   background: var(--sp-bg);
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-meta {
   position: relative;
@@ -2876,7 +2876,7 @@
   justify-content: space-between;
   align-items: center;
   margin-top: 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-moment-more {
@@ -2899,14 +2899,14 @@
 #stphone-root .sp-moment-pop button {
   padding: 6px 16px;
   color: #fff;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-box {
   margin-top: 8px;
   padding: 6px 8px;
   border-radius: 4px;
   background: var(--sp-bg);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-likes {
   padding-bottom: 4px;
@@ -2921,7 +2921,7 @@
   width: 100%;
   padding: 1px 0;
   text-align: left;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-comment b {
   color: var(--sp-accent);
@@ -2946,7 +2946,7 @@
   border-radius: 14px;
   background: rgba(0, 122, 255, 0.1);
   color: var(--sp-accent);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-mini-btn.sp-danger {
   background: rgba(255, 59, 48, 0.1);
@@ -2954,7 +2954,7 @@
 }
 .stphone-receipt .spr-sender {
   margin: 0 0 2px 4px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--spr-sub, #8a8a8e);
 }
 .stphone-receipt .spr-transfer {
@@ -2965,10 +2965,10 @@
   border-radius: 10px;
   background: #f79c3a;
   color: #fff;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 .stphone-receipt .spr-transfer b {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root {
   --sp-bg2: color-mix(in srgb, var(--sp-text) 6%, var(--sp-card));
@@ -2991,7 +2991,7 @@
   backdrop-filter: none;
 }
 #stphone-root .sp-nav-title {
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   font-weight: 600;
   letter-spacing: -0.2px;
 }
@@ -3003,7 +3003,7 @@
 }
 #stphone-root .sp-large-title {
   margin: 2px 18px 10px;
-  font-size: 32px;
+  font-size:calc(32px * var(--sp-ts, 1));
   font-weight: 700;
   letter-spacing: -0.6px;
   line-height: 1.15;
@@ -3049,13 +3049,13 @@
   background: var(--sp-line);
 }
 #stphone-root .sp-row-name {
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 600;
   letter-spacing: -0.1px;
 }
 #stphone-root .sp-row-sub {
   margin-top: 3px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-row:hover {
   background: var(--sp-bg2);
@@ -3091,7 +3091,7 @@
 }
 #stphone-root .sp-gavatar span {
   border-radius: 5px;
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
 }
 #stphone-root .sp-tabbar {
   padding: 6px 0 24px;
@@ -3100,7 +3100,7 @@
 }
 #stphone-root .sp-tab {
   gap: 3px;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   font-weight: 500;
   transition: color 0.15s;
 }
@@ -3121,7 +3121,7 @@
 }
 #stphone-root .sp-bubble {
   padding: 8px 13px;
-  font-size: var(--sp-bubble-fs);
+  font-size:calc(var(--sp-bubble-fs) * var(--sp-ts, 1));
   line-height: 1.42;
   box-shadow: 0 0.5px 0.5px rgba(0, 0, 0, 0.06);
 }
@@ -3142,7 +3142,7 @@
 }
 #stphone-root .sp-msg-name {
   margin: 0 0 3px 6px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   font-weight: 500;
 }
 #stphone-root .sp-sysmsg {
@@ -3150,7 +3150,7 @@
   padding: 3px 10px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--sp-text) 7%, transparent);
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-chat-empty {
   padding-top: 120px;
@@ -3168,7 +3168,7 @@
 }
 #stphone-root .sp-typing {
   padding: 4px 18px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-newpill {
   bottom: 12px;
@@ -3190,7 +3190,7 @@
   border: 0.5px solid var(--sp-line);
   border-radius: 19px;
   background: var(--sp-card);
-  font-size: 15.5px;
+  font-size:calc(15.5px * var(--sp-ts, 1));
   transition: border-color 0.15s;
 }
 #stphone-root .sp-plus {
@@ -3267,14 +3267,14 @@
   stroke-width: 2.2;
 }
 #stphone-root .sp-transfer-amt {
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   font-weight: 600;
   letter-spacing: 0.2px;
   font-variant-numeric: tabular-nums;
 }
 #stphone-root .sp-transfer-note {
   margin-top: 1px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   opacity: 0.92;
 }
 #stphone-root .sp-transfer-foot {
@@ -3282,7 +3282,7 @@
   padding: 5px 14px 6px;
   border-top: 0;
   background: rgba(0, 0, 0, 0.06);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   letter-spacing: 0.3px;
 }
 #stphone-root .sp-mine.sp-run-last .sp-transfer {
@@ -3306,7 +3306,7 @@
 }
 #stphone-root .sp-cell-row {
   padding: 12px 14px;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-me-row {
   margin: 4px 16px 10px;
@@ -3315,7 +3315,7 @@
   box-shadow: 0 0 0 0.5px var(--sp-line);
 }
 #stphone-root .sp-me-row .sp-me-name {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
 }
 #stphone-root .sp-master-body .sp-grouped:first-child {
   margin-top: 2px;
@@ -3344,18 +3344,18 @@
 }
 #stphone-root .sp-moments-name {
   margin-bottom: 34px;
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment {
   gap: 12px;
   padding: 16px 16px 14px;
 }
 #stphone-root .sp-moment-name {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-text {
   margin-top: 4px;
-  font-size: 15.5px;
+  font-size:calc(15.5px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-moment-img {
@@ -3374,7 +3374,7 @@
       color-mix(in srgb, var(--sp-accent) 18%, var(--sp-bg)),
       var(--sp-bg2));
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.4;
 }
 #stphone-root .sp-moment-img svg {
@@ -3450,7 +3450,7 @@
   background: rgba(255, 255, 255, 0.12);
 }
 #stphone-root .sp-wallet-amt {
-  font-size: 34px;
+  font-size:calc(34px * var(--sp-ts, 1));
   letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -3474,7 +3474,7 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12), inset 0 0 0 0.5px rgba(255, 255, 255, 0.25);
 }
 #stphone-root .sp-empty {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.6;
 }
 #stphone-root .sp-row.sp-ledger {
@@ -3500,7 +3500,7 @@
   flex: 1;
   padding: 7px 6px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
   transition: background 0.15s;
 }
@@ -3525,7 +3525,7 @@
   padding: 0 16px;
 }
 #stphone-root .sp-req-done {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-req-actions {
@@ -3588,7 +3588,7 @@
   align-items: center;
   gap: 8px;
   margin-top: 12px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-cell:disabled {
   opacity: 0.5;
@@ -3596,7 +3596,7 @@
 }
 #stphone-root .sp-moment-viewers {
   margin: 2px 0 4px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-story-tag {
@@ -3619,7 +3619,7 @@
   background: color-mix(in srgb, #f59e0b 8%, var(--sp-bg2));
 }
 #stphone-root .sp-moment-pending-title {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
   margin-bottom: 6px;
 }
@@ -3628,7 +3628,7 @@
   box-sizing: border-box;
   min-height: 44px;
   resize: vertical;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-moment-pending .sp-pending-bar {
   justify-content: flex-end;
@@ -3656,7 +3656,7 @@
   content: attr(data-hint);
   display: block;
   padding: 4px 0 2px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-mscope-row {
@@ -3799,7 +3799,7 @@
   border-radius: 9px;
   background: var(--sp-bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8a8e' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 11px center / 10px 6px;
   color: var(--sp-text);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   cursor: pointer;
 }
 #stphone-root select option {
@@ -3948,7 +3948,7 @@
   background: color-mix(in srgb, var(--sp-card) 70%, transparent);
   backdrop-filter: blur(16px);
   color: var(--sp-text);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   text-align: center;
 }
 #stphone-root .sp-grid {
@@ -3962,7 +3962,7 @@
 #stphone-root .sp-app-name {
   color: var(--sp-on-wall, #fff);
   text-shadow: none;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   letter-spacing: 0.3px;
   opacity: 0.92;
 }
@@ -4174,14 +4174,14 @@
 }
 #stphone-root .sp-lock-date {
   font-weight: 500;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   letter-spacing: 1px;
   opacity: 0.75;
 }
 #stphone-root .sp-lock-hint {
   color: var(--sp-on-wall, #fff);
   opacity: 0.6;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   letter-spacing: 1px;
 }
 #stphone-root .sp-lock-note {
@@ -4686,7 +4686,7 @@
   flex-direction: column;
   gap: 2px;
   margin-bottom: 6px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-quick .sp-qk-last span {
   opacity: 0.7;
@@ -4709,7 +4709,7 @@
   background: color-mix(in srgb, var(--sp-text, #2b2f36) 8%, transparent);
   color: inherit;
   font: inherit;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   outline: none;
 }
 #stphone-quick .sp-qk-input:focus {
@@ -4726,7 +4726,7 @@
   color: #fff;
 }
 #stphone-quick .sp-qk-note {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #e5484d;
   margin-top: 4px;
 }
@@ -4856,13 +4856,13 @@
   min-width: 0;
 }
 #stphone-root .sp-prof-name {
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   font-weight: 600;
   letter-spacing: -0.3px;
 }
 #stphone-root .sp-prof-sub {
   margin-top: 3px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-prof-tag {
@@ -4872,7 +4872,7 @@
   border-radius: 8px;
   background: var(--sp-bg2);
   color: var(--sp-sub);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 #stphone-root .sp-prof-actions {
   display: flex;
@@ -4889,7 +4889,7 @@
   border-radius: 14px;
   background: var(--sp-card);
   color: var(--sp-accent);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   box-shadow: 0 0 0 0.5px var(--sp-line);
 }
 #stphone-root .sp-inline {
@@ -4899,7 +4899,7 @@
   flex: none;
   width: 56px;
   color: var(--sp-sub);
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-inline-field {
   flex: 1;
@@ -4909,7 +4909,7 @@
   border: 0;
   background: transparent;
   color: var(--sp-text);
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   text-align: left;
 }
 #stphone-root .sp-inline .sp-switch {
@@ -4942,7 +4942,7 @@
 }
 #stphone-root .sp-draft-rel {
   margin-top: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-accent);
 }
 #stphone-root .sp-draft-edit .sp-field {
@@ -4950,7 +4950,7 @@
   padding: 7px 10px;
   border-radius: 9px;
   background: var(--sp-bg);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-drafts .sp-row {
   min-height: 0;
@@ -4963,7 +4963,7 @@
   gap: 10px;
   padding: 40px 10px;
   color: var(--sp-sub);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-spinner {
   width: 18px;
@@ -5031,7 +5031,7 @@
 }
 #stphone-root .sp-shake-dist {
   margin-left: auto;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-set-block {
@@ -5040,7 +5040,7 @@
 }
 #stphone-root .sp-set-note {
   margin: 8px 6px 0;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   line-height: 1.5;
 }
@@ -5113,11 +5113,11 @@
   background: #c8a86b;
 }
 #stphone-root .sp-theme-name {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-theme-desc {
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   line-height: 1.3;
 }
@@ -5132,7 +5132,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-preset-prev {
@@ -5215,7 +5215,7 @@
   border-radius: 8px;
   background: var(--sp-accent);
   color: var(--sp-on-accent, #fff);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   font-weight: 600;
   transform: none;
   opacity: 1;
@@ -5285,14 +5285,14 @@
 #stphone-root .sp-st-label {
   max-width: 64px;
   overflow: hidden;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-st-hint {
   margin-top: 10px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-flat .sp-msg-col {
@@ -5302,7 +5302,7 @@
   display: grid;
   place-items: center;
   min-width: 64px;
-  font-size: 64px;
+  font-size:calc(64px * var(--sp-ts, 1));
   line-height: 1.1;
   user-select: none;
 }
@@ -5316,7 +5316,7 @@
   border-radius: 12px;
   background: var(--sp-bg2);
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-voice {
   display: flex;
@@ -5345,7 +5345,7 @@
   border-radius: 12px;
   background: var(--sp-card);
   color: var(--sp-text);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   line-height: 1.45;
   box-shadow: 0 0 0 0.5px var(--sp-line);
 }
@@ -5361,13 +5361,13 @@
   padding: 10px 12px 8px;
 }
 #stphone-root .sp-loc-title {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-text);
 }
 #stphone-root .sp-loc-sub {
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-loc-map {
@@ -5414,7 +5414,7 @@
   margin-left: 6px;
   padding: 0;
   color: var(--sp-accent);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-imgmsg-label {
   display: inline-flex;
@@ -5459,7 +5459,7 @@
   min-width: 0;
 }
 #stphone-root .sp-packet-note {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -5467,14 +5467,14 @@
 }
 #stphone-root .sp-packet-st {
   margin-top: 2px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.9;
 }
 #stphone-root .sp-packet-foot {
   padding: 4px 14px 5px;
   background: rgba(255, 255, 255, 0.96);
   color: #a8a29a;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 #stphone-root[data-family=noir] .sp-packet-foot {
   background: #1e1e21;
@@ -5523,14 +5523,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-env-from .sp-avatar {
   border-radius: 6px !important;
 }
 #stphone-root .sp-env-note {
   margin-top: 18px;
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
   text-align: center;
   color: #fbe3b4;
 }
@@ -5546,7 +5546,7 @@
       #f9dd9c,
       #e5b860);
   color: #3b2a12;
-  font-size: 38px;
+  font-size:calc(38px * var(--sp-ts, 1));
   font-weight: 600;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25);
   transition: transform 0.15s;
@@ -5573,7 +5573,7 @@
   padding: 14px 16px;
   border-radius: 12px;
   background: var(--sp-card);
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rp-label {
   flex: none;
@@ -5589,24 +5589,24 @@
   border: 0;
   background: transparent;
   text-align: right;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rp-note {
   flex: 1;
   padding: 0;
   border: 0;
   background: transparent;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rp-mode {
   display: block;
   margin: 8px 4px 0;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rp-total {
   margin: 34px 0 6px;
   text-align: center;
-  font-size: 40px;
+  font-size:calc(40px * var(--sp-ts, 1));
   font-weight: 600;
   letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
@@ -5638,7 +5638,7 @@
   box-shadow: 0 0 0 3px var(--sp-bg);
 }
 #stphone-root .sp-rp-from-name {
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-rp-tag {
@@ -5649,30 +5649,30 @@
   border-radius: 4px;
   background: #e8b04a;
   color: #fff;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rp-note2 {
   margin-top: 4px;
   text-align: center;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-rp-big {
   margin-top: 22px;
   text-align: center;
-  font-size: 44px;
+  font-size:calc(44px * var(--sp-ts, 1));
   font-weight: 600;
   color: #c9933a;
   font-variant-numeric: tabular-nums;
 }
 #stphone-root .sp-rp-sub {
   text-align: center;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-accent);
 }
 #stphone-root .sp-rp-summary {
   margin: 26px 16px 8px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-rp-detail .sp-list {
@@ -5683,11 +5683,11 @@
   flex-direction: column;
   align-items: flex-end;
   font-variant-numeric: tabular-nums;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rp-amt em {
   font-style: normal;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: #c9933a;
 }
 #stphone-root .sp-online-row .sp-row-main {
@@ -5700,12 +5700,12 @@
   width: 52%;
   max-width: 220px;
   padding: 5px 8px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-guess {
   padding: 0 6px;
   border-radius: 8px;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: #b26a00;
   background: #ffb34733;
 }
@@ -5717,7 +5717,7 @@
   box-sizing: border-box;
   min-height: 96px;
   resize: vertical;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.55;
   border: none;
   background: transparent;
@@ -5740,10 +5740,10 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-play-style b {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-play-style small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   line-height: 1.4;
 }
@@ -5754,11 +5754,11 @@
 #stphone-root .sp-adv-toggle {
   justify-content: center;
   color: var(--sp-accent);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gl-human {
   margin: 4px 0 10px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-check-fix .sp-set-label {
@@ -5776,7 +5776,7 @@
 #stphone-root .sp-help summary {
   padding: 11px 0;
   font-weight: 600;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   cursor: pointer;
 }
 #stphone-root .sp-help ul {
@@ -5785,7 +5785,7 @@
 }
 #stphone-root .sp-help li {
   margin: 5px 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.55;
   color: var(--sp-text);
 }
@@ -5884,7 +5884,7 @@
     "PingFang SC",
     "Microsoft YaHei",
     sans-serif;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   animation: sp-drop 0.3s ease;
 }
 #stphone-call .sp-oc-av {
@@ -5993,26 +5993,26 @@
   flex: none;
   padding: 1px 6px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   font-weight: 600;
   background: var(--sp-accent);
   color: #fff;
 }
 #stphone-root .sp-gcard-title {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 #stphone-root .sp-gcard-lines {
   margin: 8px 0 0;
   padding-left: 22px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 #stphone-root .sp-gcard-foot {
   margin-top: 8px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-gcard-btn {
@@ -6024,7 +6024,7 @@
   border-radius: 8px;
   background: var(--sp-accent);
   color: #fff;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   cursor: pointer;
 }
 #stphone-root .sp-gcard-btn:disabled {
@@ -6050,7 +6050,7 @@
   border-radius: 8px;
   background: var(--sp-bg);
   color: var(--sp-text);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   text-align: left;
   cursor: pointer;
 }
@@ -6080,11 +6080,11 @@
 }
 #stphone-root .sp-poll-n {
   flex: none;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-voice-row .sp-cell-val {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-loc-live.sp-on .sp-loc-sub {
   color: #16a34a;
@@ -6121,7 +6121,7 @@
   width: 100%;
   padding: 8px 0;
   border-top: 0.5px solid var(--sp-line);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: #dc2626;
   text-align: center;
 }
@@ -6157,7 +6157,7 @@
   padding: 6px 0 4px;
   border-radius: 8px;
   color: #f2f2f2;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 #stphone-root .sp-pop button:hover {
   background: rgba(255, 255, 255, 0.1);
@@ -6179,7 +6179,7 @@
   padding: 13px;
   border-bottom: 0.5px solid var(--sp-line);
   text-align: center;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   color: var(--sp-accent);
 }
 #stphone-root .sp-action-cancel {
@@ -6735,7 +6735,7 @@
 }
 #stphone-root .sp-group-idea-note {
   margin: 4px 2px 8px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 
@@ -6756,7 +6756,7 @@
 }
 #stphone-root .sp-share-title {
   padding: 10px 12px 4px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
   line-height: 1.35;
   display: -webkit-box;
@@ -6773,7 +6773,7 @@
 #stphone-root .sp-share-desc {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   line-height: 1.45;
   color: var(--sp-sub);
   white-space: pre-line;
@@ -6795,18 +6795,18 @@
 #stphone-root .sp-share-foot {
   padding: 5px 12px 6px;
   border-top: 0.5px solid var(--sp-line);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-share-h {
   margin: 18px 4px 6px;
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
   font-weight: 600;
   line-height: 1.35;
 }
 #stphone-root .sp-share-text {
   margin: 10px 4px 18px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   line-height: 1.7;
   white-space: pre-wrap;
   user-select: text;
@@ -6834,7 +6834,7 @@
 }
 #stphone-root .sp-selectbar-n {
   flex: 1;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-selectbar .sp-btn-plain {
@@ -6844,7 +6844,7 @@
 }
 #stphone-root .sp-selectbar .sp-mini-btn {
   padding: 7px 14px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-selectbar .sp-mini-btn:disabled {
   opacity: 0.45;
@@ -6901,7 +6901,7 @@
 #stphone-root .sp-hist-basis {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   font-weight: 500;
 }
 #stphone-root .sp-hist-diff {
@@ -6912,7 +6912,7 @@
   padding: 8px 10px;
   border-radius: 10px;
   background: var(--sp-bg);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-hist-diff del {
@@ -6958,7 +6958,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 6px 12px 0;
-  font-size: 8px;
+  font-size:calc(8px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-on-wall, var(--sp-text));
 }
@@ -7005,7 +7005,7 @@
   padding-top: 4px;
 }
 #stphone-root .sp-peek-title {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-peek .sp-set-note {
@@ -7024,7 +7024,7 @@
   background: rgba(28, 28, 30, 0.82);
   backdrop-filter: blur(10px);
   color: #fff;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   transform: translateX(-50%);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
@@ -7063,7 +7063,7 @@
 }
 #stphone-root .sp-draft-note {
   margin-top: 3px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-lock.sp-lock-drag {
@@ -7111,12 +7111,12 @@
 #stphone-root .sp-timesep {
   margin: 14px auto 6px;
   width: fit-content;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-read {
   margin: 3px 4px 0 0;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-read.sp-on {
@@ -7128,7 +7128,7 @@
   align-items: baseline;
 }
 #stphone-root .sp-lock-lunar {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   opacity: 0.8;
   letter-spacing: 0;
 }
@@ -7137,7 +7137,7 @@
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   opacity: 0.8;
 }
 #stphone-root .sp-path-field {
@@ -7145,7 +7145,7 @@
   padding: 5px 8px;
   border-radius: 8px;
   background: var(--sp-bg);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   text-align: right;
 }
 #stphone-root .sp-set-val.sp-wide {
@@ -7169,7 +7169,7 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--sp-money) 14%, var(--sp-card));
   color: var(--sp-text);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   text-align: left;
 }
 #stphone-root .sp-cal-head {
@@ -7182,11 +7182,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 19px;
+  font-size:calc(19px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-cal-title small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   font-weight: 400;
   color: var(--sp-sub);
 }
@@ -7198,7 +7198,7 @@
 #stphone-root .sp-cal-week span {
   padding: 4px 0;
   text-align: center;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-cal-grid {
@@ -7227,13 +7227,13 @@
   width: 26px;
   height: 22px;
   border-radius: 11px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-variant-numeric: tabular-nums;
 }
 #stphone-root .sp-cal-sub {
   max-width: 100%;
   overflow: hidden;
-  font-size: 9px;
+  font-size:calc(9px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
 }
@@ -7263,11 +7263,11 @@
   gap: 8px;
   align-items: baseline;
   margin: 16px 4px 8px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-cal-day span {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   font-weight: 400;
   color: var(--sp-sub);
 }
@@ -7276,7 +7276,7 @@
   border-radius: 14px;
   background: var(--sp-card);
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   text-align: center;
 }
 #stphone-root .sp-cal-ic {
@@ -7363,18 +7363,18 @@
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
 }
 #stphone-root .sp-wx-place {
-  font-size: 24px;
+  font-size:calc(24px * var(--sp-ts, 1));
   font-weight: 500;
 }
 #stphone-root .sp-wx-temp {
-  font-size: 76px;
+  font-size:calc(76px * var(--sp-ts, 1));
   font-weight: 200;
   line-height: 1.05;
   margin-left: 18px;
 }
 #stphone-root .sp-wx-cond,
 #stphone-root .sp-wx-range {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   opacity: 0.9;
 }
 #stphone-root .sp-wx-card {
@@ -7387,7 +7387,7 @@
 #stphone-root .sp-wx-card-title {
   padding-bottom: 8px;
   border-bottom: 0.5px solid rgba(255, 255, 255, 0.25);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.75;
 }
 #stphone-root .sp-wx-hours {
@@ -7403,7 +7403,7 @@
   align-items: center;
   gap: 6px;
   min-width: 34px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-wx-day {
   display: grid;
@@ -7412,7 +7412,7 @@
   gap: 6px;
   padding: 8px 0;
   border-bottom: 0.5px solid rgba(255, 255, 255, 0.15);
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-wx-day:last-child {
   border-bottom: 0;
@@ -7440,7 +7440,7 @@
 }
 #stphone-root .sp-wx-note {
   margin: 12px 4px 0;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   opacity: 0.75;
   line-height: 1.5;
 }
@@ -7558,7 +7558,7 @@
 }
 #stphone-root .sp-back-time {
   color: rgba(255, 255, 255, 0.85);
-  font-size: 64px;
+  font-size:calc(64px * var(--sp-ts, 1));
   font-weight: 200;
   letter-spacing: -1px;
 }
@@ -8040,7 +8040,7 @@
   right: 0;
   top: 22%;
   text-align: center;
-  font-size: 58px;
+  font-size:calc(58px * var(--sp-ts, 1));
   font-weight: 300;
   color: #fff;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
@@ -8125,12 +8125,12 @@
 #stphone-root .sp-lib-name {
   max-width: 84px;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-lib-kind {
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-lib-tabs,
@@ -8145,7 +8145,7 @@
   border-radius: 14px;
   background: var(--sp-bg2);
   color: var(--sp-text);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-chip.sp-on {
   background: var(--sp-accent);
@@ -8162,11 +8162,11 @@
 }
 #stphone-root .sp-st-meaning {
   flex: 1;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-st-meaning.sp-warn {
   color: var(--sp-sub);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-outfits {
   display: grid;
@@ -8203,7 +8203,7 @@
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.85);
   color: #333;
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   font-style: normal;
 }
 #stphone-root .sp-outfit-add .sp-outfit-prev {
@@ -8213,12 +8213,12 @@
 #stphone-root .sp-outfit-name {
   max-width: 100%;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-wx-spot {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   opacity: 0.8;
   margin-top: 2px;
 }
@@ -8235,13 +8235,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-wx-climate small {
   display: block;
   opacity: 0.7;
   margin-top: 3px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-selecting .sp-cl-clear,
 #stphone-root .sp-selecting .sp-ml-allread {
@@ -8320,7 +8320,7 @@
   height: 26px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--sp-accent, #6fd3ff) 55%, #222);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-sub-glyph:empty {
@@ -8334,7 +8334,7 @@
   line-height: 1.2;
 }
 #stphone-root .sp-sub-big {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -8343,13 +8343,13 @@
 #stphone-root .sp-sub[data-mode=idle] .sp-sub-big,
 #stphone-root .sp-sub[data-mode=busy] .sp-sub-big,
 #stphone-root .sp-sub[data-mode=call] .sp-sub-big {
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
   font-weight: 300;
   letter-spacing: 0.5px;
   font-variant-numeric: tabular-nums;
 }
 #stphone-root .sp-sub-small {
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: rgba(255, 255, 255, 0.62);
   white-space: nowrap;
   overflow: hidden;
@@ -8498,7 +8498,7 @@
   padding: 7px 12px;
   border-top: 0.5px solid var(--sp-line);
   background: var(--sp-bg);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-askbar .sp-mini-btn {
@@ -8564,7 +8564,7 @@
 #stphone-root .sp-sq-seg button {
   flex: 1;
   padding: 11px 0 9px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-sub);
   border-bottom: 2.5px solid transparent;
 }
@@ -8587,14 +8587,14 @@
   cursor: default;
 }
 #stphone-root .sp-sq-big .sp-sq-text {
-  font-size: 16.5px;
+  font-size:calc(16.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-sq-by {
   display: flex;
   align-items: center;
   gap: 5px;
   margin: 0 0 4px 30px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   font-weight: 500;
 }
@@ -8616,7 +8616,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   white-space: nowrap;
 }
 #stphone-root .sp-sq-name {
@@ -8627,7 +8627,7 @@
 #stphone-root .sp-sq-handle,
 #stphone-root .sp-sq-time {
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -8640,7 +8640,7 @@
   flex: none;
 }
 #stphone-root .sp-sq-replying {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
   margin-top: 1px;
 }
@@ -8650,7 +8650,7 @@
 }
 #stphone-root .sp-sq-text {
   margin-top: 2px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
   white-space: pre-wrap;
@@ -8669,7 +8669,7 @@
 #stphone-root .sp-sq-transbtn {
   display: block;
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-accent);
 }
 #stphone-root .sp-sq-trans {
@@ -8678,7 +8678,7 @@
   border-left: 2px solid var(--sp-accent);
   background: var(--sp-bg2);
   border-radius: 0 8px 8px 0;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
   white-space: pre-wrap;
@@ -8700,7 +8700,7 @@
       var(--sp-bg2),
       var(--sp-bg));
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-sq-img-sm {
   padding: 8px 10px;
@@ -8716,15 +8716,15 @@
   border: 1px solid var(--sp-line);
 }
 #stphone-root .sp-sq-quote .sp-sq-head {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   gap: 5px;
 }
 #stphone-root .sp-sq-quote .sp-sq-text {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-sq-gone {
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-sq-acts {
   display: flex;
@@ -8740,7 +8740,7 @@
   padding: 4px 6px;
   border-radius: 16px;
   color: var(--sp-sub);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-sq-act:hover {
   background: color-mix(in srgb, var(--sp-accent) 10%, transparent);
@@ -8762,7 +8762,7 @@
   justify-content: center;
   gap: 8px;
   padding: 12px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
   border-bottom: 1px solid var(--sp-line);
 }
@@ -8775,7 +8775,7 @@
   padding: 5px 14px;
   border-radius: 16px;
   border: 1px solid var(--sp-line);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-text);
   background: var(--sp-card);
@@ -8820,13 +8820,13 @@
 }
 #stphone-root .sp-sq-welcome h2 {
   margin: 0;
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-sq-welcome p {
   margin: 0 0 8px;
   color: var(--sp-sub);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   line-height: 1.6;
 }
 #stphone-root .sp-sq-logo {
@@ -8848,7 +8848,7 @@
   align-items: center;
   gap: 6px;
   margin: 4px auto 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-accent);
 }
 #stphone-root .sp-sq-trends {
@@ -8869,7 +8869,7 @@
   width: 20px;
   text-align: center;
   font-weight: 700;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   color: var(--sp-sub);
   flex: none;
 }
@@ -8881,7 +8881,7 @@
   min-width: 0;
 }
 #stphone-root .sp-sq-trend-tag {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-text);
   display: flex;
@@ -8889,7 +8889,7 @@
   gap: 6px;
 }
 #stphone-root .sp-sq-hot {
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
@@ -8897,7 +8897,7 @@
   color: #fff;
 }
 #stphone-root .sp-sq-heat {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   flex: none;
 }
@@ -8933,7 +8933,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-sq-nmain .sp-row-sub {
@@ -8967,7 +8967,7 @@
 }
 #stphone-root .sp-sq-pf-name {
   padding: 8px 14px 0;
-  font-size: 19px;
+  font-size:calc(19px * var(--sp-ts, 1));
   font-weight: 700;
   color: var(--sp-text);
   display: flex;
@@ -8981,7 +8981,7 @@
   padding: 0 14px;
 }
 #stphone-root .sp-sq-tagchip {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--sp-bg2);
@@ -8989,7 +8989,7 @@
 }
 #stphone-root .sp-sq-bio {
   padding: 8px 14px 0;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
   white-space: pre-wrap;
@@ -8999,7 +8999,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   padding: 6px 14px 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-sq-pf-meta span {
@@ -9011,7 +9011,7 @@
   display: flex;
   gap: 16px;
   padding: 8px 14px 10px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-sq-pf-counts b {
@@ -9026,7 +9026,7 @@
   gap: 16px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--sp-line);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-sq-stats b {
@@ -9040,7 +9040,7 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--sp-line);
   color: var(--sp-sub);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   text-align: left;
 }
 #stphone-root .sp-sq-thread .sp-sq-post {
@@ -9065,7 +9065,7 @@
 }
 #stphone-root .sp-sq-section {
   padding: 10px 14px 4px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-sub);
 }
@@ -9076,7 +9076,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
   font-weight: 700;
   color: var(--sp-text);
 }
@@ -9093,11 +9093,11 @@
   text-align: center;
 }
 #stphone-root .sp-sq-dm-head b {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-sq-dm .sp-sq-trans {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   margin-top: 6px;
   background: transparent;
 }
@@ -9108,7 +9108,7 @@
   margin-top: 8px;
   padding: 6px 10px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   line-height: 1.4;
   background: color-mix(in srgb, var(--sp-accent, #5c6bff) 10%, transparent);
   color: var(--sp-text);
@@ -9158,7 +9158,7 @@
   position: absolute;
   left: 8px;
   top: 2px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 
@@ -9192,7 +9192,7 @@
 }
 #stphone-root .sp-sq-card h3 {
   margin: 0 14px 6px;
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-sq-side-trend {
@@ -9208,13 +9208,13 @@
   background: color-mix(in srgb, var(--sp-text) 4%, transparent);
 }
 #stphone-root .sp-sq-side-trend b {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-sq-card-more {
   padding: 10px 14px;
   color: var(--sp-accent);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-sq-side-acc {
   display: flex;
@@ -9236,18 +9236,18 @@
   min-width: 0;
 }
 #stphone-root .sp-sq-side-who b {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-sq-side-who small {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-sq-side-foot {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   text-align: center;
 }
@@ -9269,7 +9269,7 @@
 #stphone-root .sp-set-link .sp-cell-val {
   margin-left: auto;
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-set-link svg {
   color: var(--sp-sub);
@@ -9302,7 +9302,7 @@
   border-radius: 16px;
   background: var(--sp-card);
   border: 1px solid var(--sp-line);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-sq-word button {
@@ -9314,7 +9314,7 @@
 }
 #stphone-root .sp-nav-text {
   padding: 6px 10px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-accent);
 }
@@ -9354,7 +9354,7 @@
 }
 #stphone-root .sp-cal-wide .sp-cal-cell.sp-has-own .sp-cal-sub {
   color: var(--sp-accent);
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
 }
 #stphone-root .sp-cal-side {
   padding: 60px 18px 30px;
@@ -9372,7 +9372,7 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--sp-accent) 12%, var(--sp-card));
   color: var(--sp-accent);
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   font-weight: 500;
 }
 #stphone-root button.sp-cal-none {
@@ -9411,7 +9411,7 @@
   padding-bottom: 30px;
 }
 #stphone-root .sp-cal-title-in {
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-cal-kinds {
@@ -9449,7 +9449,7 @@
   border-radius: 18px;
   background: var(--sp-card);
   border: 1px solid var(--sp-line);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
   cursor: pointer;
 }
@@ -9467,7 +9467,7 @@
   text-align: left;
   padding: 9px 12px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-set-index-item:hover {
@@ -9531,7 +9531,7 @@
   border: none;
   background: transparent;
   outline: none;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-shop-search-btn {
@@ -9540,7 +9540,7 @@
   border-radius: 15px;
   background: var(--sp-shop-red);
   color: #fff;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-shop-hist {
@@ -9577,7 +9577,7 @@
   gap: 2px;
 }
 #stphone-root .sp-shop-gift small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #8a6a6a;
 }
 #stphone-root .sp-shop-gift-ic {
@@ -9621,7 +9621,7 @@
 }
 #stphone-root .sp-shop-card-name {
   margin: 7px 9px 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.35;
   color: var(--sp-text);
   display: -webkit-box;
@@ -9635,7 +9635,7 @@
   border-radius: 6px;
   background: #fff1ef;
   color: #c2453a;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   line-height: 1.35;
 }
 #stphone-root .sp-shop-card-foot {
@@ -9643,7 +9643,7 @@
   align-items: baseline;
   justify-content: space-between;
   margin: 6px 9px 0;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-shop-price {
@@ -9651,7 +9651,7 @@
   font-weight: 700;
 }
 #stphone-root .sp-shop-price.sp-big {
-  font-size: 24px;
+  font-size:calc(24px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-pic {
   display: flex;
@@ -9663,7 +9663,7 @@
   text-align: center;
 }
 #stphone-root .sp-shop-pic span {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   line-height: 1.35;
   padding: 0 10px;
   display: -webkit-box;
@@ -9680,7 +9680,7 @@
   margin-top: 8px;
 }
 #stphone-root .sp-shop-pic-lg span {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   -webkit-line-clamp: 4;
 }
 #stphone-root .sp-shop-pic-sm {
@@ -9702,7 +9702,7 @@
   display: none;
 }
 #stphone-root .sp-shop-sum {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
   margin-right: auto;
 }
@@ -9717,7 +9717,7 @@
       #ff7a45,
       #ff4d36);
   color: #fff;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   font-weight: 600;
   flex: none;
 }
@@ -9758,7 +9758,7 @@
   gap: 3px;
 }
 #stphone-root .sp-shop-cname {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -9775,7 +9775,7 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   flex: none;
 }
@@ -9794,7 +9794,7 @@
   width: 26px;
   height: 24px;
   color: var(--sp-text);
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-step button:disabled {
   opacity: 0.3;
@@ -9802,7 +9802,7 @@
 #stphone-root .sp-shop-step span {
   min-width: 26px;
   text-align: center;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-orders {
   display: flex;
@@ -9823,7 +9823,7 @@
 #stphone-root .sp-shop-ohead {
   display: flex;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-shop-ostatus {
@@ -9840,14 +9840,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-shop-to {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #e0457b;
 }
 #stphone-root .sp-shop-item {
@@ -9861,16 +9861,16 @@
 }
 #stphone-root .sp-shop-pricebox s {
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-sold {
   margin-left: auto;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-shop-title {
   margin: 0 0 6px;
-  font-size: 16.5px;
+  font-size:calc(16.5px * var(--sp-ts, 1));
   line-height: 1.4;
   color: var(--sp-text);
 }
@@ -9881,7 +9881,7 @@
   margin-bottom: 6px;
 }
 #stphone-root .sp-shop-tags span {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   padding: 1px 6px;
   border-radius: 4px;
   color: var(--sp-shop-red);
@@ -9889,7 +9889,7 @@
 }
 #stphone-root .sp-shop-desc {
   margin: 4px 0 10px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   line-height: 1.55;
   color: var(--sp-text);
 }
@@ -9900,7 +9900,7 @@
   border-radius: 12px;
   background: #fff1ef;
   color: #b23c32;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.5;
   margin-bottom: 10px;
 }
@@ -9923,7 +9923,7 @@
 #stphone-root .sp-shop-opt-name {
   width: 40px;
   flex: none;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
   padding-top: 5px;
 }
@@ -9939,7 +9939,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--sp-card);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
   margin: 8px 0;
 }
@@ -9963,14 +9963,14 @@
 }
 #stphone-root .sp-shop-reviews p {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
 }
 #stphone-root .sp-shop-rhead {
   display: flex;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-shop-stars {
@@ -9990,7 +9990,7 @@
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   width: 40px;
   flex: none;
@@ -10001,7 +10001,7 @@
   padding: 0 8px;
 }
 #stphone-root .sp-shop-bar .sp-shop-sum {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-forhead {
   display: flex;
@@ -10038,7 +10038,7 @@
   border-radius: 14px;
   background: var(--sp-card);
   margin-top: 12px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-shop-sumbox > div {
@@ -10063,7 +10063,7 @@
   margin-top: 8px;
 }
 #stphone-root .sp-shop-ohero b {
-  font-size: 19px;
+  font-size:calc(19px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-ohero.sp-st-delivered {
   background:
@@ -10092,7 +10092,7 @@
   gap: 12px;
   padding: 0 0 12px;
   color: var(--sp-sub);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-shop-track li:last-child {
   padding-bottom: 0;
@@ -10129,7 +10129,7 @@
   gap: 2px;
 }
 #stphone-root .sp-shop-track li span {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-shop-addr {
@@ -10139,7 +10139,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--sp-card);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-shop-oacts {
@@ -10187,7 +10187,7 @@
   overflow: hidden;
 }
 #stphone-root .sp-rd-cover b {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.35;
   font-family:
     "Songti SC",
@@ -10200,7 +10200,7 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 #stphone-root .sp-rd-cover small {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   opacity: 0.9;
 }
 #stphone-root .sp-rd-add .sp-rd-cover {
@@ -10211,7 +10211,7 @@
   box-shadow: inset 0 0 0 1.5px var(--sp-line);
 }
 #stphone-root .sp-rd-name {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-text);
   white-space: nowrap;
   overflow: hidden;
@@ -10221,7 +10221,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-rd-del {
@@ -10276,7 +10276,7 @@
   justify-content: space-between;
   align-items: center;
   margin: 30px 0 20px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   opacity: 0.8;
 }
 #stphone-root .sp-rd-chnav button {
@@ -10348,7 +10348,7 @@
 #stphone-root .sp-rd-bar-title {
   flex: 1;
   text-align: center;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -10370,13 +10370,13 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   color: var(--rd-fg);
   width: 58px;
 }
 #stphone-root .sp-rd-pct {
   margin-left: auto;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.7;
 }
 #stphone-root .sp-rd-selbar {
@@ -10401,7 +10401,7 @@
   padding: 6px 9px;
   border-radius: 8px;
   color: #fff;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   white-space: nowrap;
 }
 #stphone-root .sp-rd-selbar button:hover {
@@ -10419,13 +10419,13 @@
   background: var(--sp-card);
   color: var(--sp-text);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-rd-pop.sp-hidden {
   display: none;
 }
 #stphone-root .sp-rd-pop-title {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   margin-bottom: 6px;
 }
@@ -10459,7 +10459,7 @@
   width: 100%;
   text-align: left;
   padding: 9px 4px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
   border-bottom: 0.5px solid var(--sp-line);
 }
@@ -10480,7 +10480,7 @@
   flex: 1;
   height: 44px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 #stphone-root .sp-rd-theme.sp-on {
@@ -10491,7 +10491,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-rd-row input[type=range] {
@@ -10525,14 +10525,14 @@
   border-bottom: 0.5px solid var(--sp-line);
 }
 #stphone-root .sp-nt-item b {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   color: var(--sp-text);
   display: flex;
   align-items: center;
   gap: 4px;
 }
 #stphone-root .sp-nt-item > span {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -10554,7 +10554,7 @@
 }
 #stphone-root .sp-nt-stamp {
   text-align: center;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   margin: 4px 0 8px;
 }
@@ -10562,7 +10562,7 @@
   border: none;
   outline: none;
   background: transparent;
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   font-weight: 700;
   color: var(--sp-text);
   padding: 4px 0;
@@ -10574,7 +10574,7 @@
   outline: none;
   resize: none;
   background: transparent;
-  font-size: 15.5px;
+  font-size:calc(15.5px * var(--sp-ts, 1));
   line-height: 1.7;
   color: var(--sp-text);
   font-family: inherit;
@@ -10598,7 +10598,7 @@
   background: var(--sp-card);
 }
 #stphone-root .sp-fav-text {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.55;
   color: var(--sp-text);
   display: -webkit-box;
@@ -10611,7 +10611,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-fav-meta time {
@@ -10645,7 +10645,7 @@
   justify-content: center;
   padding: 8px;
   color: rgba(30, 30, 30, 0.7);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   line-height: 1.35;
   overflow: hidden;
 }
@@ -10666,7 +10666,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   color: rgba(30, 30, 30, 0.75);
   text-align: center;
 }
@@ -10697,11 +10697,11 @@
   min-width: 0;
 }
 #stphone-root .sp-srch-main b {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-srch-main small {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -10783,7 +10783,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-pattern-prev {
@@ -11010,7 +11010,7 @@
 #stphone-root .sp-set-input {
   width: min(220px, 100%);
   padding: 6px 8px;
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-data-row .sp-set-label small {
   white-space: normal;
@@ -11027,7 +11027,7 @@
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-shop-credit span {
@@ -11070,17 +11070,17 @@
   min-height: 118px;
 }
 #stphone-root .sp-w-time {
-  font-size: 34px;
+  font-size:calc(34px * var(--sp-ts, 1));
   font-weight: 300;
   letter-spacing: -0.5px;
   line-height: 1.05;
 }
 #stphone-root .sp-w-date {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-w-sub {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -11092,7 +11092,7 @@
   align-items: center;
   gap: 4px;
   margin-top: auto;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -11103,7 +11103,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-accent);
   margin-bottom: 4px;
@@ -11111,7 +11111,7 @@
 #stphone-root .sp-w-item {
   display: flex;
   gap: 6px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   max-width: 100%;
 }
 #stphone-root .sp-w-item b {
@@ -11125,7 +11125,7 @@
   text-overflow: ellipsis;
 }
 #stphone-root .sp-w-book {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -11173,7 +11173,7 @@
   min-height: 140px;
 }
 #stphone-root .sp-home-wide .sp-w-time {
-  font-size: 44px;
+  font-size:calc(44px * var(--sp-ts, 1));
 }
 #stphone-root .sp-toast {
   top: 100px;
@@ -11253,18 +11253,18 @@
     Menlo,
     Consolas,
     monospace;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   resize: vertical;
   min-height: 52px;
 }
 #stphone-root .sp-w-big {
-  font-size: 26px;
+  font-size:calc(26px * var(--sp-ts, 1));
   font-weight: 300;
   line-height: 1.1;
   letter-spacing: -0.3px;
 }
 #stphone-root .sp-w-big.sp-today {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-accent);
 }
@@ -11282,7 +11282,7 @@
   width: 100%;
   min-width: 0;
   padding: 5px 0;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   cursor: pointer;
   border-top: 0.5px solid color-mix(in srgb, var(--sp-line) 70%, transparent);
 }
@@ -11338,11 +11338,11 @@
   gap: 4px;
 }
 .sp-compat-sum b {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   line-height: 1.4;
 }
 .sp-compat-counts {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 .sp-compat .sp-section-title small {
@@ -11359,7 +11359,7 @@
 }
 .sp-compat-tag {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   line-height: 1;
   padding: 4px 8px;
   border-radius: 999px;
@@ -11387,7 +11387,7 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--sp-card) 85%, transparent);
   color: var(--sp-accent);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   font-weight: 600;
   backdrop-filter: blur(12px);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
@@ -11470,7 +11470,7 @@
   align-items: center;
   gap: 6px;
   padding: 10px 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-appedit-glyphs {
@@ -11500,7 +11500,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-appedit-color input {
@@ -11522,7 +11522,7 @@
 }
 #stphone-root .sp-cal-seg button {
   padding: 7px 0;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   border-bottom: none;
 }
 #stphone-root .sp-cal-seg button.sp-on {
@@ -11549,7 +11549,7 @@
 #stphone-root .sp-wk-times span {
   position: absolute;
   left: 4px;
-  font-size: 9.5px;
+  font-size:calc(9.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   transform: translateY(-50%);
 }
@@ -11569,13 +11569,13 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-text);
   line-height: 1.1;
   background: var(--sp-card);
 }
 #stphone-root .sp-wk-head small {
-  font-size: 9px;
+  font-size:calc(9px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-wk-col.sp-today .sp-wk-head {
@@ -11593,7 +11593,7 @@
   border-radius: 6px;
   text-align: left;
   overflow: hidden;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   line-height: 1.2;
   color: var(--sp-text);
   background: color-mix(in srgb, var(--sp-accent) 16%, var(--sp-card));
@@ -11611,7 +11611,7 @@
 }
 #stphone-root .sp-wk-item span {
   color: var(--sp-sub);
-  font-size: 9.5px;
+  font-size:calc(9.5px * var(--sp-ts, 1));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -11709,7 +11709,7 @@
   grid-template-columns: 3em 1fr auto;
   gap: 8px;
   align-items: center;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-bill-cat i {
@@ -11739,7 +11739,7 @@
   border-radius: 4px;
   background: var(--sp-bg2);
   color: var(--sp-sub);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 #stphone-root .sp-bill-card .sp-w-bar {
   margin-top: 10px;
@@ -11782,11 +11782,11 @@
   display: flex;
   justify-content: space-between;
   gap: 6px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-ml-top time {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   flex: none;
 }
@@ -11794,14 +11794,14 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-ml-preview {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -11823,7 +11823,7 @@
 }
 #stphone-root .sp-ml-email h2 {
   margin: 0 0 10px;
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-ml-head {
@@ -11833,11 +11833,11 @@
   padding-bottom: 10px;
   border-bottom: 0.5px solid var(--sp-line);
   margin-bottom: 12px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-ml-text {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   line-height: 1.8;
   color: var(--sp-text);
   white-space: pre-wrap;
@@ -11860,26 +11860,26 @@
 }
 #stphone-root .sp-ml-paper .sp-ml-text {
   color: #3b3125;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   line-height: 2;
 }
 #stphone-root .sp-ml-ptitle {
   text-align: center;
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
   margin-bottom: 12px;
   letter-spacing: 2px;
 }
 #stphone-root .sp-ml-sign {
   margin-top: 18px;
   text-align: right;
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
 }
 #stphone-root .sp-ml-sign small {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   opacity: 0.7;
   font-family: var(--sp-font);
 }
@@ -11923,7 +11923,7 @@
   padding: 8px 12px;
   border-radius: 10px;
   background: var(--sp-card);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-ml-write {
@@ -11951,7 +11951,7 @@
 #stphone-root .sp-ml-paperpick {
   padding: 8px 12px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: #3b3125;
   background: #fbf7ee;
   box-shadow: inset 0 0 0 1px rgba(120, 90, 50, 0.15);
@@ -11989,7 +11989,7 @@
   box-shadow: inset 0 0 0 0.5px var(--sp-line);
 }
 #stphone-root .sp-gm-card small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   line-height: 1.4;
 }
@@ -12021,7 +12021,7 @@
   flex-direction: column;
 }
 #stphone-root .sp-gm-row small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -12039,7 +12039,7 @@
 #stphone-root .sp-gm-info {
   display: flex;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-gm-board {
@@ -12115,14 +12115,14 @@
   border-radius: 10px;
   background: color-mix(in srgb, var(--sp-accent) 10%, var(--sp-card));
   color: var(--sp-accent);
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-gm-soup {
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--sp-card);
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-gm-soup p {
@@ -12160,7 +12160,7 @@
   align-self: center;
   padding: 1px 6px;
   border-radius: 6px;
-  font-size: 10.5px;
+  font-size:calc(10.5px * var(--sp-ts, 1));
   font-weight: 600;
   color: var(--sp-sub);
   background: color-mix(in srgb, var(--sp-sub) 14%, transparent);
@@ -12186,7 +12186,7 @@
 }
 #stphone-root .sp-ml-addr {
   display: block;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   word-break: break-all;
 }
@@ -12197,7 +12197,7 @@
   margin: 0 0 10px;
   padding: 4px 10px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-accent);
   background: color-mix(in srgb, var(--sp-accent) 10%, transparent);
 }
@@ -12234,7 +12234,7 @@
   gap: 2px;
 }
 #stphone-root .sp-cl-main b {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -12244,7 +12244,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -12255,7 +12255,7 @@
 }
 #stphone-root .sp-cl-row time {
   flex: none;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-cl-btns {
@@ -12289,10 +12289,10 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-cl-head b {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
 }
 #stphone-root .sp-cl-head small {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-cl-actions {
@@ -12311,7 +12311,7 @@
 }
 #stphone-root .sp-cl-vm p {
   margin: 6px 0 0;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   line-height: 1.6;
 }
 #stphone-root .sp-cl-transcript {
@@ -12395,12 +12395,12 @@
   }
 }
 #stphone-root .sp-call-name {
-  font-size: 26px;
+  font-size:calc(26px * var(--sp-ts, 1));
   font-weight: 600;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 #stphone-root .sp-call-status {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
   opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
@@ -12411,10 +12411,10 @@
   gap: 10px;
 }
 #stphone-root .sp-call[data-kind=video][data-phase=connected] .sp-call-name {
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
 }
 #stphone-root .sp-call[data-kind=video][data-phase=connected] .sp-call-status {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-call-self {
   position: absolute;
@@ -12428,7 +12428,7 @@
   place-items: center;
   background: rgba(0, 0, 0, 0.45);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   opacity: 0.95;
 }
 #stphone-root .sp-call[data-phase=incoming] .sp-call-self,
@@ -12452,7 +12452,7 @@
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(8px);
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-call-view svg {
@@ -12461,7 +12461,7 @@
   opacity: 0.8;
 }
 #stphone-root .sp-call-sound {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   font-style: italic;
   opacity: 0.75;
   text-align: center;
@@ -12485,7 +12485,7 @@
   max-width: 82%;
   padding: 7px 12px;
   border-radius: 16px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   line-height: 1.5;
   word-break: break-word;
 }
@@ -12547,14 +12547,14 @@
   color: #fff;
 }
 #stphone-root .sp-call-wait {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.7;
 }
 #stphone-root .sp-call-err {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: #ffd0cc;
 }
 #stphone-root .sp-call-ctrls {
@@ -12590,7 +12590,7 @@
   color: #1c1c1e;
 }
 #stphone-root .sp-call-btn small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   opacity: 0.9;
 }
 #stphone-root .sp-call-hang > span {
@@ -12672,7 +12672,7 @@
 }
 #stphone-root .sp-set-adv summary {
   padding: 11px 14px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   color: var(--sp-accent);
   cursor: pointer;
   list-style: none;
@@ -12721,13 +12721,19 @@
 }
 #stphone-root .sp-guide-top {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 10px;
   margin-bottom: 4px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
+}
+#stphone-root .sp-guide-count {
+  margin-right: auto;
+  font-size:calc(12px * var(--sp-ts, 1));
+  color: var(--sp-sub);
+  font-variant-numeric: tabular-nums;
 }
 #stphone-root .sp-guide-x {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-guide-step {
@@ -12744,11 +12750,11 @@
   min-width: 0;
 }
 #stphone-root .sp-guide-step b {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   font-weight: 600;
 }
 #stphone-root .sp-guide-step small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -12761,7 +12767,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   font-weight: 700;
   color: #fff;
   background: var(--sp-accent);
@@ -12771,6 +12777,16 @@
 }
 #stphone-root .sp-guide-step.sp-done .sp-guide-n {
   background: #34c759;
+}
+#stphone-root .sp-guide-step.sp-next {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sp-accent) 9%, transparent);
+}
+#stphone-root .sp-guide-tip {
+  margin: 6px 2px 0;
+  font-size:calc(11px * var(--sp-ts, 1));
+  line-height: 1.5;
+  color: var(--sp-sub);
 }
 #stphone-root .sp-home-wide .sp-guide {
   max-width: 520px;
@@ -12861,14 +12877,14 @@
   gap: 2px;
 }
 #stphone-root .sp-mu-row-t b {
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-mu-row-t small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -12908,13 +12924,13 @@
   flex-direction: column;
 }
 #stphone-root .sp-mu-mini-t b {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-mu-mini-t small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -12956,14 +12972,14 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-mu-title b {
-  font-size: 19px;
+  font-size:calc(19px * var(--sp-ts, 1));
 }
 #stphone-root .sp-mu-title span {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-mu-title small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   opacity: 0.85;
 }
@@ -13000,7 +13016,7 @@
 #stphone-root .sp-mu-times {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
   font-variant-numeric: tabular-nums;
 }
@@ -13026,7 +13042,7 @@
   position: absolute;
   right: 8px;
   bottom: 8px;
-  font-size: 9px;
+  font-size:calc(9px * var(--sp-ts, 1));
   font-style: normal;
   font-weight: 700;
 }
@@ -13065,7 +13081,7 @@
 #stphone-root .sp-mu-line {
   padding: 5px 10px;
   border-radius: 10px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-sub);
   text-align: center;
@@ -13110,7 +13126,7 @@
     ui-monospace,
     Menlo,
     monospace;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-root.sp-unfolded .sp-mu-player {
   display: grid;
@@ -13171,7 +13187,7 @@
   margin-bottom: 8px;
   padding: 4px 12px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: #ff4f6d;
   background: rgba(255, 79, 109, 0.1);
 }
@@ -13229,7 +13245,7 @@
   cursor: grab;
 }
 #stphone-root .sp-dt-initial {
-  font-size: 86px;
+  font-size:calc(86px * var(--sp-ts, 1));
   font-weight: 800;
   color: rgba(255, 255, 255, 0.55);
 }
@@ -13243,7 +13259,7 @@
   align-items: flex-start;
   padding: 6px 10px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   line-height: 1.45;
   color: #fff;
   background: rgba(0, 0, 0, 0.32);
@@ -13259,7 +13275,7 @@
   padding: 4px 12px;
   border: 3px solid;
   border-radius: 10px;
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   font-weight: 800;
   font-style: normal;
   letter-spacing: 2px;
@@ -13290,19 +13306,19 @@
   gap: 8px;
 }
 #stphone-root .sp-dt-name b {
-  font-size: 21px;
+  font-size:calc(21px * var(--sp-ts, 1));
 }
 #stphone-root .sp-dt-name span {
-  font-size: 15px;
+  font-size:calc(15px * var(--sp-ts, 1));
 }
 #stphone-root .sp-dt-name small {
   margin-left: auto;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-dt-bio {
   margin: 6px 0;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.6;
 }
 #stphone-root .sp-dt-tags {
@@ -13314,7 +13330,7 @@
 #stphone-root .sp-dt-tags span {
   padding: 3px 9px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   background: color-mix(in srgb, var(--sp-sub) 13%, transparent);
 }
 #stphone-root .sp-dt-qa {
@@ -13325,12 +13341,12 @@
 }
 #stphone-root .sp-dt-qa small {
   display: block;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   margin-bottom: 2px;
 }
 #stphone-root .sp-dt-qa div {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-dt-btns {
@@ -13378,7 +13394,7 @@
 }
 #stphone-root .sp-dt-empty p {
   margin: 0;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-dt-match {
@@ -13399,7 +13415,7 @@
   animation: sp-call-in 0.25s ease-out;
 }
 #stphone-root .sp-dt-match b {
-  font-size: 34px;
+  font-size:calc(34px * var(--sp-ts, 1));
   font-style: italic;
   letter-spacing: 2px;
 }
@@ -13431,7 +13447,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-dt-row {
@@ -13452,7 +13468,7 @@
   gap: 2px;
 }
 #stphone-root .sp-dt-row-t small {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -13490,11 +13506,11 @@
   color: #ff5a78;
 }
 #stphone-root .sp-dt-hello b {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
 }
 #stphone-root .sp-dt-hello p {
   margin: 0;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   line-height: 1.6;
   color: var(--sp-sub);
 }
@@ -13515,7 +13531,7 @@
   margin-top: 8px;
 }
 #stphone-root .sp-dt-more .sp-check-row {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
   align-items: flex-start;
@@ -13539,14 +13555,14 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-dt-chathead small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-dt-msg {
   max-width: 78%;
   padding: 8px 12px;
   border-radius: 18px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   line-height: 1.5;
   word-break: break-word;
 }
@@ -13573,7 +13589,7 @@
 #stphone-root .sp-dt-ended {
   align-self: center;
   margin-top: 8px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-dt-bar {
@@ -13608,7 +13624,7 @@
 }
 #stphone-root .sp-bk-sheet .sp-check-row {
   align-items: flex-start;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
   margin: 4px 0;
@@ -13634,7 +13650,7 @@
 #stphone-root .sp-ex-count {
   color: var(--sp-sub);
   margin-left: auto;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   white-space: nowrap;
 }
 #stphone-root .sp-ex-sheet .sp-btn-primary:disabled {
@@ -13707,7 +13723,7 @@
 #stphone-launcher .sp-fx-note.sp-fx-note-out {
   top: -6px !important;
   right: 30%;
-  font-size: 13px !important;
+  font-size:calc(13px * var(--sp-ts, 1)) !important;
 }
 @keyframes sp-fx-note {
   0% {
@@ -13804,17 +13820,17 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-nc-head b {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
 }
 #stphone-root .sp-nc-time {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-nc-clear {
   margin-left: auto;
   padding: 3px 10px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-text);
   background: color-mix(in srgb, var(--sp-sub) 15%, transparent);
 }
@@ -13849,17 +13865,17 @@
 #stphone-root .sp-nc-app {
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-nc-main b {
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-nc-main small {
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -13872,7 +13888,7 @@
   align-items: center;
   gap: 6px;
   padding: 24px 0 18px;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-nc-grip {
@@ -13942,7 +13958,7 @@
 #stphone-root.sp-mobile .sp-statusbar {
   height: 40px;
   padding: 2px 92px 0 18px;
-  font-size: 14px;
+  font-size:calc(14px * var(--sp-ts, 1));
 }
 #stphone-root.sp-mobile.sp-unfolded .sp-statusbar {
   padding-left: calc(68px + 14px);
@@ -13986,7 +14002,7 @@
   height: 96px;
 }
 #stphone-root.sp-short .sp-dt-initial {
-  font-size: 48px;
+  font-size:calc(48px * var(--sp-ts, 1));
 }
 #stphone-root.sp-short .sp-dt-btn {
   width: 44px;
@@ -14001,7 +14017,7 @@
   height: 56px !important;
 }
 #stphone-root.sp-short .sp-call-name {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
 }
 #stphone-root.sp-short .sp-call-btn > span {
   width: 46px;
@@ -14021,7 +14037,7 @@
   max-height: 96%;
 }
 #stphone-root.sp-short .sp-lock-time {
-  font-size: 48px;
+  font-size:calc(48px * var(--sp-ts, 1));
 }
 #stphone-root .sp-banner {
   visibility: hidden;
@@ -14049,7 +14065,7 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   cursor: pointer;
 }
@@ -14109,10 +14125,10 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-cc-head b {
-  font-size: 20px;
+  font-size:calc(20px * var(--sp-ts, 1));
 }
 #stphone-root .sp-cc-time {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-cc-grid {
@@ -14166,13 +14182,13 @@
   gap: 1px;
 }
 #stphone-root .sp-cc-txt b {
-  font-size: 13.5px;
+  font-size:calc(13.5px * var(--sp-ts, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #stphone-root .sp-cc-txt small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -14230,7 +14246,7 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   cursor: pointer;
 }
@@ -14256,7 +14272,7 @@
 #stphone-root .sp-sys .sp-silent-ic {
   display: none;
   font-style: normal;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   line-height: 1;
 }
 #stphone-root.sp-dnd .sp-sys .sp-dnd-ic {
@@ -14291,7 +14307,7 @@
 }
 #stphone-root .sp-cc-slabel {
   flex: none;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
 }
 #stphone-root .sp-cc-range {
   flex: 1;
@@ -14304,7 +14320,7 @@
   flex: none;
   width: 36px;
   text-align: right;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   font-variant-numeric: tabular-nums;
 }
@@ -14540,7 +14556,7 @@
   width: 100%;
   padding: 2px 6px;
   text-align: center;
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   font-weight: 600;
   color: #fff;
   background: transparent;
@@ -14576,14 +14592,14 @@
 }
 #stphone-root .sp-folder-out {
   padding: 1px 8px;
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   border-radius: 10px;
   color: #fff;
   background: rgba(0, 0, 0, 0.35);
 }
 #stphone-root .sp-folder-tip {
   margin: 0;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   text-align: center;
   color: rgba(255, 255, 255, 0.9);
 }
@@ -14596,7 +14612,7 @@
 #stphone-root .sp-gl-block summary {
   cursor: pointer;
   font-weight: 600;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-gl-block summary small {
@@ -14614,7 +14630,7 @@
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   line-height: 1.5;
   color: var(--sp-text);
   background: color-mix(in srgb, var(--sp-sub) 8%, transparent);
@@ -14623,7 +14639,7 @@
 }
 #stphone-root .sp-gl-err {
   color: #e5484d;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gl-results {
   display: flex;
@@ -14638,12 +14654,12 @@
   align-items: baseline;
   padding: 6px 10px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   background: var(--sp-card);
   color: var(--sp-text);
 }
 #stphone-root .sp-gl-res b {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   padding: 0 6px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--sp-sub) 15%, transparent);
@@ -14695,18 +14711,18 @@
 }
 #stphone-root .sp-ststore-head small {
   color: var(--sp-sub);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-ststore-prev {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   line-height: 1.2;
 }
 #stphone-root .sp-ststore-status {
   color: var(--sp-sub);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-ststore-status:empty {
   display: none;
@@ -14737,7 +14753,7 @@
   right: 12px;
   padding: 3px 9px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   font-weight: 600;
   color: #fff;
   background: rgba(255, 90, 120, 0.85);
@@ -14748,7 +14764,7 @@
   margin: 6px 0;
   padding: 6px 12px;
   border-radius: 14px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: #ff5a78;
   background: color-mix(in srgb, #ff5a78 12%, var(--sp-card));
 }
@@ -14793,16 +14809,16 @@
 #stphone-root .sp-gm-wordcard span {
   display: flex;
   flex-direction: column;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-gm-wordcard b {
-  font-size: 22px;
+  font-size:calc(22px * var(--sp-ts, 1));
   color: var(--sp-text);
   letter-spacing: 2px;
 }
 #stphone-root .sp-gm-wordcard small {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-gm-cell {
@@ -14848,7 +14864,7 @@
 #stphone-root .sp-dt-time {
   align-self: center;
   margin: 8px 0 2px;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-wrap {
@@ -14914,10 +14930,10 @@
   color: var(--sp-text);
 }
 #stphone-root .sp-gm-who b {
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gm-who small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -14925,7 +14941,7 @@
 }
 #stphone-root .sp-gm-who i {
   font-style: normal;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-accent);
 }
 #stphone-root .sp-gm-say,
@@ -14935,7 +14951,7 @@
   padding: 9px 13px;
   border: 2px solid #1f1f24;
   border-radius: 18px;
-  font-size: 14.5px;
+  font-size:calc(14.5px * var(--sp-ts, 1));
   line-height: 1.5;
   font-weight: 500;
   color: #1f1f24;
@@ -15001,12 +15017,12 @@
   display: none;
 }
 #stphone-root .sp-gm-label {
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   margin-right: 2px;
 }
 #stphone-root .sp-gm-hist {
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-gm-hist summary {
@@ -15020,7 +15036,7 @@
 }
 #stphone-root .sp-gm-line b {
   margin-right: 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-gm-line.sp-mine b {
@@ -15040,10 +15056,10 @@
 }
 #stphone-root .sp-gm-result small {
   color: var(--sp-sub);
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gm-result b {
-  font-size: 17px;
+  font-size:calc(17px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gm-k-gomoku .sp-gm-play {
   background:
@@ -15123,11 +15139,11 @@
   }
 }
 #stphone-root .sp-gm-tcard small {
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   opacity: 0.8;
 }
 #stphone-root .sp-gm-tcard b {
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-gm-tcard.sp-truth {
@@ -15203,7 +15219,7 @@
   gap: 5px;
   align-items: center;
   margin-top: 8px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gm-keys span {
   font-weight: 600;
@@ -15241,7 +15257,7 @@
     "STSong",
     "Noto Serif SC",
     serif;
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
   letter-spacing: 3px;
   color: #2b2b2b;
 }
@@ -15263,7 +15279,7 @@
   background: #b3302a;
   color: #fff;
   font-family: serif;
-  font-size: 18px;
+  font-size:calc(18px * var(--sp-ts, 1));
 }
 #stphone-root .sp-gm-card-gomoku .sp-gm-ic {
   background: #e2c28c;
@@ -15359,7 +15375,7 @@
 }
 #stphone-root .sp-ml-allread {
   margin-left: auto;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-accent);
   background: none !important;
 }
@@ -15368,7 +15384,7 @@
   width: 100%;
   padding: 12px;
   text-align: center;
-  font-size: 13px;
+  font-size:calc(13px * var(--sp-ts, 1));
   color: #e5484d;
 }
 #stphone-root .sp-rd-markrow {
@@ -15421,7 +15437,7 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 16px;
+  font-size:calc(16px * var(--sp-ts, 1));
   line-height: 1;
   color: var(--sp-text);
   background: color-mix(in srgb, var(--sp-sub) 14%, transparent);
@@ -15436,7 +15452,7 @@
   padding: 2px 3px;
   border: 0.5px solid var(--sp-line);
   border-radius: 6px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   text-align: right;
   color: var(--sp-text);
   background: transparent;
@@ -15448,7 +15464,7 @@
   margin: 0;
 }
 #stphone-root .sp-set-numbox small {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 @media (hover: none) {
@@ -15484,7 +15500,7 @@
   top: 4px;
   padding: 0 5px;
   border-radius: 6px;
-  font-size: 10px;
+  font-size:calc(10px * var(--sp-ts, 1));
   color: #fff;
   background: var(--sp-accent);
 }
@@ -15515,7 +15531,7 @@
   align-items: center;
   gap: 6px;
   margin: 4px 0 8px;
-  font-size: 12.5px;
+  font-size:calc(12.5px * var(--sp-ts, 1));
   color: var(--sp-text);
 }
 #stphone-root .sp-lib-selbar > span {
@@ -15530,7 +15546,7 @@
 }
 #stphone-root .sp-empty small {
   display: block;
-  font-size: 11.5px;
+  font-size:calc(11.5px * var(--sp-ts, 1));
   line-height: 1.5;
 }
 #stphone-root .sp-shop-pickgrid {
@@ -15593,7 +15609,7 @@
   border-radius: 11px;
 }
 #stphone-root .sp-folder-pickone small {
-  font-size: 11px;
+  font-size:calc(11px * var(--sp-ts, 1));
 }
 #stphone-root .sp-folder-pickone.sp-on {
   background: color-mix(in srgb, var(--sp-accent) 16%, transparent);
@@ -15607,7 +15623,7 @@
 #stphone-root .sp-st-tabs button {
   padding: 3px 10px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
 #stphone-root .sp-st-tabs button.sp-on {
