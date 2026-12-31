@@ -22,6 +22,7 @@ import { groupCap, mentions, overCapReason, type Voice } from './group-life.ts';
 import { readSlip, SLIP_COOLDOWN_EVENTS, SLIPS_PER_BATCH, type Slip } from './slips.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
 import { applyCouple, COUPLE_TYPES, type CoupleBatch } from './couple-story.ts';
+import { applyTheirPhone } from './their-phone.ts';
 
 const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter', 'call.ring': 'chat' };
 
@@ -70,6 +71,8 @@ export interface ApplyContext {
   humanSlips?: boolean;
   /** 情侣空间（6.2d）：设置开着时是世界观（出题用），关着是 undefined，不收 couple.* */
   couple?: import('./world-style.ts').WorldKind;
+  /** 翻 TA 的手机（6.3）：这次请求就是翻这个人的手机，才收 their.phone */
+  theirPhone?: { person: string; mode: import('./their-phone.ts').SnoopMode };
 }
 
 /** 4.6：能带 slip 的提议 */
@@ -659,6 +662,10 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
         }
         if (COUPLE_TYPES.has(type)) {
           const r = applyCouple(a, p, ctx, resolvePerson, coupleBatch);
+          return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+        }
+        if (type === 'their.phone') {
+          const r = applyTheirPhone(a, p, ctx, resolvePerson);
           return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
         }
         if (type === 'mail.send') {

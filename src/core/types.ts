@@ -120,7 +120,9 @@ export type EventType =
   /** 删帖 / 删评论（剧情里的动作）：从这一刻起别人看不到了，删之前看过的人还记得 */
   | 'post.delete'
   /** 有人瞄到 / 偷看到 / 听到了手机上的一点内容：只知道那几个字 */
-  | 'peek';
+  | 'peek'
+  /** 翻 TA 的手机（6.3）：{{user}} 翻到的 TA 手机里的内容（跟剧情回退） */
+  | 'their.phone';
 
 /** 消息内容类型：图片、语音、位置、表情都只保存文字（描述 / 转写 / 地点 / 含义） */
 export type MsgKind = 'text' | 'image' | 'voice' | 'location' | 'sticker' | 'share';

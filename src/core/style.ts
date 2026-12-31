@@ -9,6 +9,7 @@ import { memoFor } from './memo.ts';
 import { storyNow, timeline } from './clock.ts';
 import { weatherLine } from './weather.ts';
 import { deletedSeenBy, peekKnownBy } from './knowing.ts';
+import { snoopLine } from './their-phone.ts';
 
 /** 写进每个 App 提示词的共用规则 */
 export { FEATURE_RULES, layered, SHARED_RULES, STYLE_SLOT } from './layers.ts';
@@ -150,6 +151,8 @@ export function personGuard(a: Archive, chat: ChatView, p: Person, opts: GuardOp
   if (!opts.publicOnly) add(3, 1, peekKnownBy(a, chat, p.id), true);
   // 看过、后来被 {{user}} 删掉的帖子（删了，但 TA 记得）
   add(3, 2, deletedSeenBy(a, chat, p.id), true);
+  // {{user}} 翻过 TA 的手机（6.3）
+  if (!opts.publicOnly) add(3, 2, snoopLine(a, chat, p.id), true);
   if (!opts.publicOnly) {
     const memo = memoFor(a, chat, p.id)?.text;
     if (memo) add(4, 2, `｜TA 记得的事：${memo}`, true);

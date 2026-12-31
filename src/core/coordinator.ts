@@ -23,6 +23,8 @@ export interface JobSpec {
   key?: string;
   /** 用哪个功能的 API 设置（update / square / shop / people） */
   feature?: string;
+  /** 翻 TA 的手机（6.3）：这次请求只收这个人的 their.phone */
+  theirPhone?: { person: string; mode: import('./their-phone.ts').SnoopMode };
 }
 
 export type JobResult =
@@ -207,6 +209,7 @@ export class Coordinator {
           ...(this.groupLife() ? { groupLife: true } : {}),
           ...(this.humanSlips() ? { humanSlips: true } : {}),
           ...(this.couple() ? { couple: this.couple()! } : {}),
+          ...(spec.theirPhone ? { theirPhone: spec.theirPhone } : {}),
         });
         const changed = r.some(x => x.outcome === 'committed' || x.outcome === 'needs_info');
         return { changed, value: r };
