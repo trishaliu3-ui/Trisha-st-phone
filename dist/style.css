@@ -6202,10 +6202,13 @@
   color: var(--sp-sub);
 }
 #stphone-root .sp-couple-quote {
+  display: inline-block;
+  width: 100%;
   font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
   margin-top: 2px;
   overflow-wrap: anywhere;
+  text-decoration: none;
 }
 #stphone-root .sp-couple-wish-in {
   flex: 1;
