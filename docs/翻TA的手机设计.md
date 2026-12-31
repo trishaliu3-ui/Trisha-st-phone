@@ -71,3 +71,5 @@ payload: {
 1. **6.3a**：这份设计。
 2. **6.3b**：`src/core/their-phone.ts` 纯逻辑 + 单元测试：清洗模型给的内容（条数、字数、去重）、串台检查、程序直接拿的部分、提示词、翻过之后的提示词行。
 3. **6.3c**：`their.phone` 提议接进 apply（只在这次请求就是翻这个人的手机时才收）、资料页入口、TA 的手机页面、设置开关、harness。发版本。
+
+> 2026-12-31（0.78.0）：6.3a–c 做完。实现在 `src/core/their-phone.ts`、`src/ui/their-phone-view.ts`、`src/app/their-phone.ts`；要你决定的事见 `auto/待你决定.md` 0.78.0 段。

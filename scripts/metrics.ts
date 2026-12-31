@@ -15,6 +15,7 @@ import { memoPrompt } from '../src/core/memo.ts';
 import { buildShopPrompt } from '../src/core/shop-prompt.ts';
 import { userPostMoment } from '../src/core/social.ts';
 import { buildSquarePrompt } from '../src/core/square-prompt.ts';
+import { buildTheirPhonePrompt } from '../src/core/their-phone.ts';
 import type { EventSource, Person } from '../src/core/types.ts';
 
 const chat: ChatView = { messages: [0, 1, 2, 3].map(i => ({ mid: 'm' + i, swipe: 0, isUser: i % 2 === 1, isSystem: false, text: '' })) };
@@ -57,6 +58,7 @@ for (const mode of ['home', 'search', 'gift', 'category'] as const)
 add('电话·接不接', buildCallPrompt(a, chat, { with: lin.id, kind: 'voice', phase: 'pickup', caller: 'user', lines: [], recentStory, names }));
 add('电话·通话中', buildCallPrompt(a, chat, { with: lin.id, kind: 'voice', phase: 'talk', caller: 'user', lines: [], recentStory, names }));
 add('信笺·收信', buildMailPrompt(a, chat, { ...base, persona: '高二学生', mode: 'inbox' }));
+add('翻 TA 的手机', buildTheirPhonePrompt(a, chat, lin.id, { userName: names.user, charName: names.char, lore: base.lore, recentStory, mode: 'secret' }));
 const d = datingOf(a);
 d.me = { nick: '雨天', age: 24, gender: 'female', want: 'all', bio: '喜欢下雨天', tags: ['看书', '猫'], looking: '认真谈' };
 d.profiles.push({ id: 'dp1', nick: '阿砚', gender: 'male', age: 25, dist: 3, bio: '夜猫子', tags: ['摄影'], prompts: [], look: '逆光的侧脸', interest: 0.5, voice: '打字慢，句号结尾', at: 1 });
