@@ -27,7 +27,8 @@ import { WALL_LABEL, WALL_RULE, wallPostNote } from './wall.ts';
 import { readScope, scopeNote, SCOPE_RULE } from './moment-scope.ts';
 import { activeShares, liveLine } from './live-loc.ts';
 import { momentOutOfRange } from './social.ts';
-import { COUPLE_EXAMPLES, COUPLE_PROMPT_PEOPLE, COUPLE_RULE, coupleLines, coupleStateIn } from './couple-story.ts';
+import { COUPLE_EXAMPLES, COUPLE_RULE } from './couple-rule.ts';
+import { COUPLE_PROMPT_PEOPLE, coupleLines, coupleStateIn } from './couple-story.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 

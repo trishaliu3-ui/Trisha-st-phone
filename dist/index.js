@@ -4672,6 +4672,13 @@ function userStopLive(a, ctx2, opId, liveId) {
   return { ok: true, eventId: ev.id, duplicate: false };
 }
 
+// src/core/couple-rule.ts
+var COUPLE_RULE = "情侣空间（只对【情侣空间】里列出的人）：这是{{user}}和 TA 两个人的小空间，用来记你们俩之间真的发生的事。今天的问题 TA 还没答时，TA 可以在合适的时候按自己的性格答一次（couple.answer，content.text 写回答，一两句，像 TA 平时打字的样子：认真、害羞、嘴硬、敷衍、开玩笑、反问都可以）。TA 在聊天或正文里亲口说出想和{{user}}一起做的某件事时，用 couple.wish 记下（content.text 写这件事，十来个字）。清单上的哪件事在本轮正文或聊天里真的做到了，用 couple.done（wish 写那一条的 ID，basis 抄依据的原句）。只有原句里写着做到了才打勾，因为这张清单是两个人的共同回忆，{{user}}会当真去翻。";
+var COUPLE_EXAMPLES = [
+  `{"ref":"cp1","type":"couple.answer","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"回答"}}`,
+  `{"ref":"cp2","type":"couple.done","origin":"extracted","actor":"<人物ID>","wish":"<清单ID>","basis":"正文原句"}`
+];
+
 // src/core/couple.ts
 var ENDED = /前任|前男友|前女友|前夫|前妻|分手|分开了|离婚|和离|休妻|断绝|绝交|已故|去世/;
 var LOVER = /恋人|恋爱|男朋友|女朋友|男友|女友|交往|在一起|情侣|伴侣|爱人|夫妻|夫妇|老公|老婆|丈夫|妻子|未婚夫|未婚妻|订婚|已婚|结婚|夫君|娘子|相公|夫人|道侣|boyfriend|girlfriend|partner|husband|wife|fianc[ée]e?|dating|married|lovers?/i;
@@ -4838,11 +4845,6 @@ function coupleStateIn(a, personId, on) {
     gone: !!a.people[personId]?.status
   });
 }
-var COUPLE_RULE = "情侣空间（只对【情侣空间】里列出的人）：这是{{user}}和 TA 两个人的小空间，用来记你们俩之间真的发生的事。今天的问题 TA 还没答时，TA 可以在合适的时候按自己的性格答一次（couple.answer，content.text 写回答，一两句，像 TA 平时打字的样子：认真、害羞、嘴硬、敷衍、开玩笑、反问都可以）。TA 在聊天或正文里亲口说出想和{{user}}一起做的某件事时，用 couple.wish 记下（content.text 写这件事，十来个字）。清单上的哪件事在本轮正文或聊天里真的做到了，用 couple.done（wish 写那一条的 ID，basis 抄依据的原句）。只有原句里写着做到了才打勾，因为这张清单是两个人的共同回忆，{{user}}会当真去翻。";
-var COUPLE_EXAMPLES = [
-  `{"ref":"cp1","type":"couple.answer","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"回答"}}`,
-  `{"ref":"cp2","type":"couple.done","origin":"extracted","actor":"<人物ID>","wish":"<清单ID>","basis":"正文原句"}`
-];
 function coupleLines(a, chat, personId, world, name) {
   const sp = coupleSpaceOf(a, chat, personId);
   const today2 = coupleToday(a, chat);
@@ -6898,7 +6900,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.76.0" : "dev";
+var VERSION = true ? "0.77.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
