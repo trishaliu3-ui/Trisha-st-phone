@@ -239,6 +239,8 @@ export interface Settings {
   lessMotion?: boolean;
   /** 情侣空间（6.2）：关系到了，人物资料页里出现“我们的空间”（默认关） */
   couple?: boolean;
+  /** 翻 TA 的手机（6.3）：人物资料页里出现“翻 TA 的手机”（默认关） */
+  theirPhone?: boolean;
   /** 字号（5.4）：整部手机的文字一起放大缩小；没设就是标准 */
   textSize?: TextSize;
   /** 记忆摘要自动更新（默认开） */

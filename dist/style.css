@@ -6220,6 +6220,59 @@
 #stphone-root .sp-couple-days-none {
   font-size:calc(16px * var(--sp-ts, 1));
 }
+#stphone-root .sp-tp-lock {
+  margin: 12px;
+  padding: 22px 14px 14px;
+  border-radius: 16px;
+  text-align: center;
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, #5b7cff 18%, var(--sp-card)),
+      var(--sp-card));
+}
+#stphone-root .sp-tp-lock-name {
+  font-size:calc(18px * var(--sp-ts, 1));
+  font-weight: 600;
+  color: var(--sp-text);
+  margin-bottom: 4px;
+}
+#stphone-root .sp-tp-go {
+  margin-top: 10px;
+}
+#stphone-root .sp-tp .sp-row-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#stphone-root .sp-tp-note {
+  margin-top: 2px;
+  white-space: pre-wrap;
+}
+#stphone-root .sp-tp-tag {
+  font-size:calc(11px * var(--sp-ts, 1));
+  color: var(--sp-sub);
+}
+#stphone-root .sp-tp-screen {
+  width: 100%;
+}
+#stphone-root .sp-tp-screen-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+#stphone-root .sp-tp-bar {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sp-sub) 18%, transparent);
+  overflow: hidden;
+}
+#stphone-root .sp-tp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #5b7cff;
+}
 
 /* src/ui/styles/13-menus-forms.css */
 #stphone-root .sp-pop {
