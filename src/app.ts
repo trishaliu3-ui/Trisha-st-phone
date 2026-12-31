@@ -142,6 +142,8 @@ export class PhoneApp {
   coord: Coordinator | null = null;
   loadError: string | null = null;
   status: Status = { kind: 'idle' };
+  /** 读出来的世界观（界面读过世界书后换成 appWorld；情侣空间出题用，6.2d） */
+  worldOf: () => import('./core/world-style.ts').WorldKind = () => 'modern';
   /** 正在等待对方回复的人物 */
   typing = new Set<string>();
   listeners = new Set<() => void>();
@@ -232,7 +234,7 @@ export class PhoneApp {
     }
     const store = new Store(host.chatKey(), res.archive, host.makePersister({ verify: () => this.settings.verifySave }), () => host.chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? 'split', groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: host.generateQuiet }, () => host.chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? 'split', groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, couple: () => (this.settings.couple === true ? this.worldOf() : undefined), currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === '模型没有提出改动' ? '模型决定这次不回 / 没有新内容' : status, results);
     // 正在跑的是正文后的更新：写明“正在从正文更新手机”，打开手机就知道还没好
     coord.onStart = spec => this.setStatus({ kind: 'busy', text: spec.input.mode === 'reply' && !spec.prompt ? '正在从正文更新手机…' : '手机更新中…' });

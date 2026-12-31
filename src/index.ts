@@ -19,7 +19,7 @@ import { setExtraBans, setPersonLoreSource } from './core/style.ts';
 import { onMemoryChange } from './host/memory.ts';
 import { closeNotices, toggleNotices } from './ui/notice-center.ts';
 import { closeControls, toggleControls } from './ui/control-center.ts';
-import { appMeta, appRoot, appTitle, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
+import { appMeta, appRoot, appTitle, appWorld, homeView, lockView, meViewFactory, openConversation, openFirstPending, openMoments, personView, useHomeSettings } from './ui/apps.ts';
 import { pendingNudge, pendingSpots, pendingTotal, quickReplyTarget, updateDoneNote } from './core/collapsed.ts';
 import { quickActions } from './core/cover.ts';
 import { level } from './core/control-center.ts';
@@ -74,6 +74,7 @@ function init(): void {
     }
   });
   const app = new PhoneApp(settings);
+  app.worldOf = appWorld;
   app.onArchiveLoaded = (key, raw) => {
     if (upgraded) void savePrev(key, raw, prevVersion, VERSION);
   };

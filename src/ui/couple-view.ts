@@ -5,7 +5,8 @@
  */
 import { calendarItems } from '../core/calendar.ts';
 import { dateStr, parts, storyNow } from '../core/clock.ts';
-import { coupleWords, dayCount, qaView, questionFor, sortWishes, spaceState, togetherSince, type SpaceState } from '../core/couple.ts';
+import { coupleWords, dayCount, qaView, questionFor, sortWishes, togetherSince, type SpaceState } from '../core/couple.ts';
+import { coupleSpaceOf, coupleStateIn } from '../core/couple-story.ts';
 import { countdownOf, sortCountdowns } from '../core/home-widgets.ts';
 import { displayName } from '../core/views.ts';
 import type { Archive } from '../core/types.ts';
@@ -17,13 +18,7 @@ import type { Phone, View } from './phone.ts';
 
 /** 这个人的空间现在怎么显示 */
 export function coupleStateOf(phone: Phone, s: Readonly<Archive>, personId: string): SpaceState {
-  const p = s.people[personId];
-  return spaceState({
-    on: phone.settings.couple === true,
-    space: s.couple?.spaces[personId],
-    stages: [s.stages?.[personId]?.text, s.stages?.[`${personId}@mem`]?.text],
-    gone: !!p?.status,
-  });
+  return coupleStateIn(s as Archive, personId, phone.settings.couple === true);
 }
 
 /** 资料页里的一块：入口，或者“开启我们的空间”。总开关关着时是 null */
@@ -82,7 +77,8 @@ export function coupleView(personId: string) {
       const chat = app.chat();
       const st = coupleStateOf(phone, s, personId);
       const readOnly = st !== 'open';
-      const sp = s.couple?.spaces[personId] ?? { qa: [], wishes: [] };
+      // 你存的那份 + 这条剧情线上 TA 的回答、TA 提的愿望、剧情里做到了的（6.2d）
+      const sp = coupleSpaceOf(s as Archive, chat, personId);
       const name = displayName(s, personId);
       const today = todayKey(s, chat);
       const items = calendarItems(s as Archive, chat);
@@ -162,7 +158,7 @@ export function coupleView(personId: string) {
                     'div',
                     { class: 'sp-row sp-row-compact' },
                     h('button', { class: 'sp-couple-check', 'aria-label': x.done ? '取消打勾' : '打勾', disabled: readOnly, onclick: async () => (await app.toggleCoupleWish(personId, x.id, today.minutes), render()) }, x.done ? '✓' : ''),
-                    h('div', { class: 'sp-row-main' }, x.text, x.by !== 'user' ? h('span', { class: 'sp-couple-by' }, ` · ${name}提的`) : null),
+                    h('div', { class: 'sp-row-main' }, x.text, x.by !== 'user' ? h('span', { class: 'sp-couple-by' }, ` · ${name}提的`) : null, x.done?.quote ? h('div', { class: 'sp-couple-quote' }, `“${x.done.quote}”`) : null),
                     readOnly ? null : h('button', { class: 'sp-mini-btn sp-couple-del', 'aria-label': '删掉', onclick: async () => (await app.removeCoupleWish(personId, x.id), render()) }, '删'),
                   ),
                 ),

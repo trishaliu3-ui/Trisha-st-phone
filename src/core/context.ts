@@ -27,6 +27,7 @@ import { WALL_LABEL, WALL_RULE, wallPostNote } from './wall.ts';
 import { readScope, scopeNote, SCOPE_RULE } from './moment-scope.ts';
 import { activeShares, liveLine } from './live-loc.ts';
 import { momentOutOfRange } from './social.ts';
+import { COUPLE_EXAMPLES, COUPLE_PROMPT_PEOPLE, COUPLE_RULE, coupleLines, coupleStateIn } from './couple-story.ts';
 
 // ---------- 事件的文字描述（注入与提示词共用） ----------
 
@@ -303,6 +304,8 @@ export interface UpdateInput {
   groupLife?: boolean;
   /** 人物会手滑（4.6，设置里开了才有）：打错字撤回、发错地方、深夜冲动、打了字没发 */
   humanSlips?: boolean;
+  /** 情侣空间（6.2d）：设置开着时是世界观（出题用），关着不传 */
+  couple?: import('./world-style.ts').WorldKind;
   /** {{user}} 写给 scopePersonId 的信刚送到 */
   mailArrived?: { id: string; style: 'email' | 'letter'; text: string };
 }
@@ -330,6 +333,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: ['group'], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ['group-life'], text: GROUP_LIFE_RULE },
   { need: ['slips'], text: SLIP_RULE },
+  { need: ['couple'], text: COUPLE_RULE, ex: COUPLE_EXAMPLES },
   { need: ['wall'], text: WALL_RULE },
   { need: ['mscope'], text: SCOPE_RULE },
   { need: ['moments'], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
@@ -557,8 +561,16 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   // 正文后的更新：心动上在聊的配对（正文写到约见面、见到面时能记到对的人）
   const datingLines = input.mode === 'reply' && tl.now.source !== 'real' ? datingStoryLines(a, chat, tl.now.minutes, meetRelation) : [];
   if (datingLines.length) sections.push(`【心动（约会软件上的配对，只有{{user}}知道）】\n${datingLines.join('\n')}`);
+  // 6.2d 情侣空间：设置开着、空间是打开的、这次生成和这个人有关（在和 TA 聊，或者正文后更新）才带
+  const coupleIds = input.couple && !input.scopeGroupId && !input.scopeMoments && !input.mailArrived
+    ? (input.scopePersonId ? [input.scopePersonId] : input.mode === 'reply' ? Object.keys(a.people) : [])
+        .filter(id => a.people[id] && a.contacts[id] && coupleStateIn(a, id, true) === 'open')
+        .slice(0, COUPLE_PROMPT_PEOPLE)
+    : [];
+  if (coupleIds.length) sections.push(`【情侣空间】\n${coupleIds.flatMap(id => coupleLines(a, chat, id, input.couple!, displayName(a, id))).join('\n')}`);
   // 这次用得上哪些规则
   const need = new Set<string>();
+  if (coupleIds.length) need.add('couple');
   if (datingLines.length) need.add('reply-dating');
   if (input.mode === 'reply') need.add('reply');
   // 设了钱包才记正文里你花的钱（确认时要从钱包扣）

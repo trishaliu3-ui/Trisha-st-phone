@@ -21,6 +21,7 @@ import { applyPeek } from './knowing.ts';
 import { groupCap, mentions, overCapReason, type Voice } from './group-life.ts';
 import { readSlip, SLIP_COOLDOWN_EVENTS, SLIPS_PER_BATCH, type Slip } from './slips.ts';
 import { archiveGroupLife } from './group-life-archive.ts';
+import { applyCouple, COUPLE_TYPES, type CoupleBatch } from './couple-story.ts';
 
 const STYLE_CHECKED: Record<string, 'chat' | 'post' | 'letter'> = { 'dm.send': 'chat', 'group.send': 'chat', 'moment.comment': 'chat', 'moment.post': 'post', 'sq.post': 'post', 'sq.dm': 'chat', 'mail.send': 'letter', 'call.ring': 'chat' };
 
@@ -67,6 +68,8 @@ export interface ApplyContext {
   groupLife?: boolean;
   /** 人物会手滑（4.6）：开着才收 slip 和 typing.abandon */
   humanSlips?: boolean;
+  /** 情侣空间（6.2d）：设置开着时是世界观（出题用），关着是 undefined，不收 couple.* */
+  couple?: import('./world-style.ts').WorldKind;
 }
 
 /** 4.6：能带 slip 的提议 */
@@ -237,6 +240,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   const lifeCache = new Map<string, Map<string, Voice> | null>();
   const groupSaid = new Map<string, number>();
   let slipsUsed = 0;
+  const coupleBatch: CoupleBatch = { seen: new Set() };
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
     if (!key) return undefined;
@@ -651,6 +655,10 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
       default: {
         if (type === 'call.ring' || type === 'call.log') {
           const r = applyCall(a, p, ctx, sqBatch.counts, resolvePerson);
+          return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+        }
+        if (COUPLE_TYPES.has(type)) {
+          const r = applyCouple(a, p, ctx, resolvePerson, coupleBatch);
           return done(r.outcome, { ...(r.eventId ? { eventId: r.eventId } : {}), ...(r.reason ? { reason: r.reason } : {}) });
         }
         if (type === 'mail.send') {

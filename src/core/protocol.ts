@@ -64,6 +64,8 @@ export interface Proposal {
   /** 瞄到：看到的是谁发的（人物 ID / 名字 / "user"）、怎么看到的 */
   from?: string;
   how?: string;
+  /** 情侣空间：做到了清单上的哪一条（6.2d） */
+  wish?: string;
 }
 
 export interface ParsedUpdate {

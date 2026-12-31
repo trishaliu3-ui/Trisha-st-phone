@@ -35,6 +35,10 @@ export interface CoupleSpace {
   wishes: CoupleWish[];
   /** 手札里某天你写的心情：YYYY-MM-DD → 一句话 */
   notes?: Record<string, string>;
+  /** 你在界面上删掉 / 取消打勾的剧情事件（TA 提的愿望、剧情里做到了），合并时跳过（6.2d） */
+  dismissed?: string[];
+  /** 你手动给 TA 提的愿望打的勾：愿望 ID（事件 ID）→ 剧情时间（6.2d） */
+  marks?: Record<string, number>;
 }
 
 // ---------- 关系阶段 ----------

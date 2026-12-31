@@ -554,6 +554,7 @@
 #stphone-root .sp-couple-done .sp-couple-check { background: #ff5a7a; border-color: #ff5a7a; }
 #stphone-root .sp-couple-done .sp-row-main { color: var(--sp-sub); text-decoration: line-through; }
 #stphone-root .sp-couple-by { font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-couple-quote { font-size: 12px; color: var(--sp-sub); margin-top: 2px; overflow-wrap: anywhere; }
 #stphone-root .sp-couple-wish-in { flex: 1; min-width: 0; }
 #stphone-root .sp-couple-del { flex: none; }
 #stphone-root .sp-couple-days-none { font-size: 16px; }

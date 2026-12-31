@@ -76,6 +76,10 @@ export type EventType =
   | 'redpacket.refund'
   /** 人设随剧情变化 */
   | 'person.evolve'
+  /** 情侣空间（6.2d）：TA 答今天的题、TA 提想一起做的事、剧情里做到了清单上的事 */
+  | 'couple.answer'
+  | 'couple.wish'
+  | 'couple.done'
   /** 剧情时间、地点、天气 */
   | 'clock.set'
   /** 人物看了私聊但没回 */

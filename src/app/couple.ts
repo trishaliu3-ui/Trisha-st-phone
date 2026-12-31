@@ -2,6 +2,7 @@
 import { type OpResult } from '../core/apply.ts';
 import { newId } from '../core/archive.ts';
 import { sameWish, type CoupleSpace } from '../core/couple.ts';
+import { coupleSpaceOf } from '../core/couple-story.ts';
 import type { Archive } from '../core/types.ts';
 import type { PhoneApp } from '../app.ts';
 
@@ -41,33 +42,50 @@ export const coupleMethods = {
   },
 
   addCoupleWish(this: PhoneApp, personId: string, text: string): Promise<OpResult> {
+    const chat = this.chat();
     return this.op(d => {
       const t = text.trim().slice(0, 80);
       if (!t) return { ok: false, reason: '写一件想一起做的事' };
       const sp = spaceOf(d, personId);
-      if (sameWish(sp.wishes, t)) return { ok: false, reason: '清单里已经有了' };
+      if (sameWish(coupleSpaceOf(d, chat, personId).wishes, t)) return { ok: false, reason: '清单里已经有了' };
       const id = newId('cw');
       sp.wishes.push({ id, text: t, by: 'user' });
       return ok(id);
     });
   },
 
-  /** 手动打勾 / 取消（at 是剧情时间） */
+  /**
+   * 手动打勾 / 取消（at 是剧情时间）。
+   * 你加的愿望：勾存在那一条上；TA 提的愿望（剧情事件）：勾存在 marks 里；
+   * 剧情里做到了的勾（couple.done 事件）：取消时记进 dismissed（事件本身留着，回退剧情照常作废）。
+   */
   toggleCoupleWish(this: PhoneApp, personId: string, wishId: string, at: number): Promise<OpResult> {
+    const chat = this.chat();
     return this.op(d => {
-      const w = d.couple?.spaces[personId]?.wishes.find(x => x.id === wishId);
-      if (!w) return { ok: false, reason: '这一条不在了' };
-      if (w.done) delete w.done;
-      else w.done = { at };
+      const merged = coupleSpaceOf(d, chat, personId).wishes.find(x => x.id === wishId);
+      if (!merged) return { ok: false, reason: '这一条不在了' };
+      const sp = spaceOf(d, personId);
+      const own = sp.wishes.find(x => x.id === wishId);
+      if (merged.done) {
+        if (merged.done.eventId) sp.dismissed = [...new Set([...(sp.dismissed ?? []), merged.done.eventId])];
+        if (own) delete own.done;
+        if (sp.marks) delete sp.marks[wishId];
+      } else if (own) own.done = { at };
+      else (sp.marks ??= {})[wishId] = at;
       return ok(wishId);
     });
   },
 
   removeCoupleWish(this: PhoneApp, personId: string, wishId: string): Promise<OpResult> {
+    const chat = this.chat();
     return this.opUndoable('删掉了一件想一起做的事', d => {
-      const sp = d.couple?.spaces[personId];
-      if (!sp || !sp.wishes.some(x => x.id === wishId)) return { ok: false, reason: '这一条不在了' };
-      sp.wishes = sp.wishes.filter(x => x.id !== wishId);
+      const sp = spaceOf(d, personId);
+      if (sp.wishes.some(x => x.id === wishId)) sp.wishes = sp.wishes.filter(x => x.id !== wishId);
+      else if (coupleSpaceOf(d, chat, personId).wishes.some(x => x.id === wishId)) {
+        // TA 提的（剧情事件）：记进 dismissed，界面和提示词都不再带
+        sp.dismissed = [...new Set([...(sp.dismissed ?? []), wishId])];
+        if (sp.marks) delete sp.marks[wishId];
+      } else return { ok: false, reason: '这一条不在了' };
       return ok(wishId);
     });
   },
