@@ -6201,6 +6201,12 @@
   font-size:calc(12px * var(--sp-ts, 1));
   color: var(--sp-sub);
 }
+#stphone-root .sp-couple-quote {
+  font-size:calc(12px * var(--sp-ts, 1));
+  color: var(--sp-sub);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
 #stphone-root .sp-couple-wish-in {
   flex: 1;
   min-width: 0;

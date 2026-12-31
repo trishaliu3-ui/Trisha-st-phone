@@ -4672,6 +4672,238 @@ function userStopLive(a, ctx2, opId, liveId) {
   return { ok: true, eventId: ev.id, duplicate: false };
 }
 
+// src/core/couple.ts
+var ENDED = /前任|前男友|前女友|前夫|前妻|分手|分开了|离婚|和离|休妻|断绝|绝交|已故|去世/;
+var LOVER = /恋人|恋爱|男朋友|女朋友|男友|女友|交往|在一起|情侣|伴侣|爱人|夫妻|夫妇|老公|老婆|丈夫|妻子|未婚夫|未婚妻|订婚|已婚|结婚|夫君|娘子|相公|夫人|道侣|boyfriend|girlfriend|partner|husband|wife|fianc[ée]e?|dating|married|lovers?/i;
+var NOT_YET = /暗恋|单恋|想做.{0,4}(男|女)?朋友|追求|暧昧|准(男|女)友|假(扮|装)?(情侣|男友|女友|恋人)|契约(情侣|恋人)/;
+function bondOf(stage) {
+  const t = (stage ?? "").trim();
+  if (!t) return "other";
+  if (ENDED.test(t)) return "ended";
+  if (NOT_YET.test(t)) return "other";
+  return LOVER.test(t) ? "lover" : "other";
+}
+function spaceState(x) {
+  if (!x.on || x.gone) return "hidden";
+  const bonds = x.stages.map(bondOf);
+  if (bonds.includes("ended")) return x.space && hasContent(x.space) ? "ended" : "hidden";
+  if (x.space?.manual || bonds.includes("lover")) return "open";
+  return "hidden";
+}
+function hasContent(s) {
+  return s.qa.length > 0 || s.wishes.length > 0 || Object.keys(s.notes ?? {}).length > 0 || !!s.manual;
+}
+var QUESTIONS = [
+  { id: "d1", kind: "daily", text: "今天有没有哪一刻想到我？当时在干什么？" },
+  { id: "d2", kind: "daily", text: "今天最累的一件事是什么？" },
+  { id: "d3", kind: "daily", text: "要是现在能见一面，你想做什么？" },
+  { id: "d4", kind: "daily", text: "今天吃的哪一顿最好吃？" },
+  { id: "d5", kind: "daily", text: "最近睡得好吗？睡前一般在想什么？" },
+  { id: "d6", kind: "daily", text: "这周有什么让你期待的事？" },
+  { id: "d7", kind: "daily", text: "今天有谁惹你不高兴了吗？" },
+  { id: "d8", kind: "daily", text: "现在身边最近的一样东西是什么？" },
+  { id: "m1", kind: "memory", text: "你还记得我们第一次说话的时候吗？你当时怎么想的？" },
+  { id: "m2", kind: "memory", text: "到现在为止，和我在一起最开心的一次是哪次？" },
+  { id: "m3", kind: "memory", text: "什么时候发现自己喜欢上我的？" },
+  { id: "m4", kind: "memory", text: "我做过的哪件小事你一直记着？" },
+  { id: "m5", kind: "memory", text: "我们吵得最凶的那次，你后来是怎么想的？" },
+  { id: "m6", kind: "memory", text: "对我的第一印象是什么？现在变了吗？" },
+  { id: "m7", kind: "memory", text: "有没有哪次你其实很想说什么，最后没说出口？" },
+  { id: "m8", kind: "memory", text: "我说过的哪句话你到现在还记得？" },
+  { id: "f1", kind: "future", text: "如果明天放一天假，想和我怎么过？" },
+  { id: "f2", kind: "future", text: "以后想和我一起去哪里？" },
+  { id: "f3", kind: "future", text: "五年以后你觉得自己在做什么？" },
+  { id: "f4", kind: "future", text: "想和我一起养点什么吗？猫、狗、花，还是别的？" },
+  { id: "f5", kind: "future", text: "下一个节日想怎么过？" },
+  { id: "f6", kind: "future", text: "有什么事是你一直想做、还没找到人陪的？" },
+  { id: "f7", kind: "future", text: "要是我们住在一起，你最想定的一条规矩是什么？" },
+  { id: "f8", kind: "future", text: "想让我学会做你喜欢的哪道菜？" },
+  { id: "s1", kind: "small", text: "我身上你最喜欢的一个小习惯是什么？" },
+  { id: "s2", kind: "small", text: "你觉得我最像哪种小动物？" },
+  { id: "s3", kind: "small", text: "要给我起一个只有你叫的外号，叫什么？" },
+  { id: "s4", kind: "small", text: "最近在听什么歌？想不想分享给我？" },
+  { id: "s5", kind: "small", text: "如果用一种天气形容我，是哪种？" },
+  { id: "s6", kind: "small", text: "你手机里存的我的照片，最喜欢哪一张？" },
+  { id: "s7", kind: "small", text: "我们俩谁更容易先认输？" },
+  { id: "s8", kind: "small", text: "要是能偷偷改掉我一个小毛病，你改哪个？" },
+  { id: "h1", kind: "hard", text: "有没有什么事你觉得我还不够了解你？" },
+  { id: "h2", kind: "hard", text: "我做什么事会让你没安全感？" },
+  { id: "h3", kind: "hard", text: "你觉得我们之间最需要改进的是什么？" },
+  { id: "h4", kind: "hard", text: "你最害怕我们之间发生什么？" },
+  { id: "h5", kind: "hard", text: "难过的时候，你希望我怎么陪你？" },
+  { id: "h6", kind: "hard", text: "有没有一件事，你希望我能多问问你？" },
+  { id: "h7", kind: "hard", text: "你觉得爱一个人最重要的是什么？" },
+  { id: "h8", kind: "hard", text: "有什么话你一直想对我说？" }
+];
+var ANCIENT_SKIP = /* @__PURE__ */ new Set(["s4", "s6", "f3"]);
+function hash4(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h2 ^= s.charCodeAt(i);
+    h2 = Math.imul(h2, 16777619) >>> 0;
+  }
+  return h2 >>> 0;
+}
+var QA_NO_REPEAT = 20;
+function questionFor(day, personId, qa, world = "modern", bank = QUESTIONS) {
+  const had = qa.find((x) => x.day === day);
+  const byId = (id) => bank.find((q) => q.id === id);
+  if (had && byId(had.qid)) return byId(had.qid);
+  const pool0 = world === "ancient" ? bank.filter((q) => !ANCIENT_SKIP.has(q.id)) : bank;
+  const recent = new Set(qa.filter((x) => x.day < day).sort((a, b) => a.day < b.day ? 1 : -1).slice(0, QA_NO_REPEAT).map((x) => x.qid));
+  let pool = pool0.filter((q) => !recent.has(q.id));
+  if (!pool.length) pool = pool0;
+  return pool[hash4(`${day}|${personId}`) % pool.length];
+}
+function qaView(entry) {
+  const mine = entry?.mine?.trim();
+  const theirs = entry?.theirs?.trim();
+  if (!mine && !theirs) return { state: "none" };
+  if (!mine) return { state: "waitingMine", theirsHidden: !!theirs };
+  if (!theirs) return { state: "waitingTheirs", mine };
+  return { state: "both", mine, theirs };
+}
+var TOGETHER = /在一起|交往|恋爱|确定关系|表白|纪念日|结婚|成亲|大婚|定情|相识/;
+function togetherSince(items, personId) {
+  const found2 = items.filter((i) => i.kind === "anniversary" && (i.people ?? []).includes(personId) && TOGETHER.test(i.title)).map((i) => ({ date: i.start ?? (/^\d{4}-\d{2}-\d{2}$/.test(i.date) ? i.date : ""), itemId: i.id })).filter((x) => x.date && toMinutes(x.date) !== null).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  return found2[0] ?? null;
+}
+function dayCount(since, today2) {
+  const start2 = toMinutes(since);
+  if (start2 === null) return null;
+  const n = dayIndex(today2) - dayIndex(start2);
+  return n < 0 ? null : n + 1;
+}
+function coupleWords(world) {
+  if (world === "western") return { space: "Us", days: (n) => `Day ${n} together`, noDays: "No start date yet", question: "Daily question", wishes: "Our list", journal: "Journal", ended: "It ended" };
+  if (world === "ancient") return { space: "信物匣", days: (n) => `相识第 ${n} 日`, noDays: "还没记下相识的日子", question: "今日一问", wishes: "心愿笺", journal: "手札", ended: "缘分已尽" };
+  return { space: "我们的空间", days: (n) => `在一起第 ${n} 天`, noDays: "还没记下在一起的日子", question: "每日一问", wishes: "想一起做的事", journal: "手札", ended: "已经结束了" };
+}
+function sortWishes(list2) {
+  const todo = list2.filter((w) => !w.done);
+  const done = list2.filter((w) => w.done).sort((a, b) => b.done.at - a.done.at);
+  return [...todo, ...done];
+}
+function openWishes(list2, max = 5) {
+  return list2.filter((w) => !w.done).slice(0, max);
+}
+function sameWish(list2, text) {
+  const norm3 = (s) => s.replace(/[\s，。！？、,.!?~～…]/g, "").toLowerCase();
+  const t = norm3(text);
+  return t ? list2.find((w) => norm3(w.text) === t) : void 0;
+}
+
+// src/core/couple-story.ts
+var COUPLE_TYPES = /* @__PURE__ */ new Set(["couple.answer", "couple.wish", "couple.done"]);
+var MAX_ANSWER = 200;
+var MAX_WISH = 40;
+var COUPLE_PROMPT_PEOPLE = 2;
+function coupleEvents(a, chat, personId) {
+  return a.events.filter((e) => COUPLE_TYPES.has(e.type) && e.payload.person === personId && isEventEffective(a, e, chat));
+}
+function coupleToday(a, chat) {
+  const now2 = storyNow(a, chat).minutes;
+  return { key: dateStr(parts(now2)), minutes: now2 };
+}
+function coupleSpaceOf(a, chat, personId) {
+  const base = a.couple?.spaces[personId];
+  const sp = { ...base ?? {}, qa: (base?.qa ?? []).map((x) => ({ ...x })), wishes: (base?.wishes ?? []).map((w) => ({ ...w })) };
+  const gone = new Set(base?.dismissed ?? []);
+  for (const e of coupleEvents(a, chat, personId)) {
+    if (gone.has(e.id)) continue;
+    if (e.type === "couple.answer") {
+      const day = String(e.payload.day ?? "");
+      let q = sp.qa.find((x) => x.day === day);
+      if (!q) sp.qa.push(q = { day, qid: String(e.payload.qid ?? "") });
+      if (!q.theirs) q.theirs = String(e.payload.text ?? "");
+    } else if (e.type === "couple.wish") {
+      sp.wishes.push({ id: e.id, text: String(e.payload.text ?? ""), by: personId });
+    } else if (e.type === "couple.done") {
+      const w = sp.wishes.find((x) => x.id === e.payload.wish);
+      if (w && !w.done) w.done = { at: Number(e.payload.at ?? 0), eventId: e.id, quote: String(e.payload.quote ?? "") };
+    }
+  }
+  for (const [id, at] of Object.entries(base?.marks ?? {})) {
+    const w = sp.wishes.find((x) => x.id === id);
+    if (w && !w.done) w.done = { at };
+  }
+  sp.qa.sort((x, y) => x.day < y.day ? -1 : x.day > y.day ? 1 : 0);
+  return sp;
+}
+function coupleStateIn(a, personId, on) {
+  return spaceState({
+    on,
+    space: a.couple?.spaces[personId],
+    stages: [a.stages?.[personId]?.text, a.stages?.[`${personId}@mem`]?.text],
+    gone: !!a.people[personId]?.status
+  });
+}
+var COUPLE_RULE = "情侣空间（只对【情侣空间】里列出的人）：这是{{user}}和 TA 两个人的小空间，用来记你们俩之间真的发生的事。今天的问题 TA 还没答时，TA 可以在合适的时候按自己的性格答一次（couple.answer，content.text 写回答，一两句，像 TA 平时打字的样子：认真、害羞、嘴硬、敷衍、开玩笑、反问都可以）。TA 在聊天或正文里亲口说出想和{{user}}一起做的某件事时，用 couple.wish 记下（content.text 写这件事，十来个字）。清单上的哪件事在本轮正文或聊天里真的做到了，用 couple.done（wish 写那一条的 ID，basis 抄依据的原句）。只有原句里写着做到了才打勾，因为这张清单是两个人的共同回忆，{{user}}会当真去翻。";
+var COUPLE_EXAMPLES = [
+  `{"ref":"cp1","type":"couple.answer","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"回答"}}`,
+  `{"ref":"cp2","type":"couple.done","origin":"extracted","actor":"<人物ID>","wish":"<清单ID>","basis":"正文原句"}`
+];
+function coupleLines(a, chat, personId, world, name) {
+  const sp = coupleSpaceOf(a, chat, personId);
+  const today2 = coupleToday(a, chat);
+  const q = questionFor(today2.key, personId, sp.qa, world);
+  const entry = sp.qa.find((x) => x.day === today2.key);
+  const out = [`与 ${name}（${personId}）：（只有 TA 和 {{user}} 知道）`];
+  if (!entry?.theirs) out.push(`  今天的问题（TA 还没答）：${q.text}${entry?.mine ? "（{{user}}已经答了，TA 答了之后两人才互相看到）" : ""}`);
+  const todo = openWishes(sp.wishes);
+  if (todo.length) out.push(`  想一起做、还没做的：${todo.map((w) => `[${w.id}] ${w.text}`).join("；")}`);
+  const past = sp.qa.filter((x) => x.day < today2.key && x.mine && x.theirs).slice(-3);
+  for (const x of past) out.push(`  ${x.day} 两人答过：{{user}}「${x.mine.slice(0, 60)}」；TA「${x.theirs.slice(0, 60)}」`);
+  return out;
+}
+function grounded(basis, sources) {
+  const norm3 = (s) => s.replace(/[\s，。！？、,.!?~～…“”"'‘’：:；;（）()「」]/g, "");
+  const b = norm3(basis);
+  if (b.length < 4) return false;
+  return sources.some((s) => norm3(s).includes(b));
+}
+function applyCouple(a, p, ctx2, resolvePerson, batch) {
+  if (!ctx2.couple) return { outcome: "rejected", reason: "情侣空间没有打开" };
+  const pid = resolvePerson(p.actor && p.actor !== "user" ? p.actor : p.to ?? p.person);
+  if (!pid || pid === "failed" || !a.people[pid]) return { outcome: "rejected", reason: "人物不存在" };
+  if (coupleStateIn(a, pid, true) !== "open") return { outcome: "rejected", reason: "和这个人还没有打开的情侣空间" };
+  const sp = coupleSpaceOf(a, ctx2.chat, pid);
+  const origin = p.origin === "extracted" ? "extracted" : "npc_initiative";
+  const type = String(p.type);
+  if (type === "couple.answer") {
+    const text = String(p.content?.text ?? "").trim().slice(0, MAX_ANSWER);
+    if (!text) return { outcome: "rejected", reason: "回答是空的" };
+    const today2 = coupleToday(a, ctx2.chat);
+    if (sp.qa.find((x) => x.day === today2.key)?.theirs || batch.seen.has(`answer|${pid}`)) return { outcome: "noop", reason: "今天已经答过了" };
+    const q = questionFor(today2.key, pid, sp.qa, ctx2.couple);
+    batch.seen.add(`answer|${pid}`);
+    const e = pushEvent(a, ctx2, { type: "couple.answer", origin, actor: pid, payload: { person: pid, day: today2.key, qid: q.id, text } });
+    return { outcome: "committed", eventId: e.id };
+  }
+  if (type === "couple.wish") {
+    const text = String(p.content?.text ?? "").trim().slice(0, MAX_WISH);
+    if (!text) return { outcome: "rejected", reason: "愿望是空的" };
+    if (sameWish(sp.wishes, text)) return { outcome: "noop", reason: "清单里已经有了" };
+    if (batch.seen.has(`wish|${pid}`)) return { outcome: "rejected", reason: "这一批已经记过一条" };
+    if (sp.wishes.length >= 30) return { outcome: "rejected", reason: "清单已经很长了" };
+    batch.seen.add(`wish|${pid}`);
+    const e = pushEvent(a, ctx2, { type: "couple.wish", origin, actor: pid, payload: { person: pid, text } });
+    return { outcome: "committed", eventId: e.id };
+  }
+  if (type === "couple.done") {
+    const wid = String(p.wish ?? "").trim();
+    const w = sp.wishes.find((x) => x.id === wid);
+    if (!w) return { outcome: "rejected", reason: "清单里没有这一条" };
+    if (w.done) return { outcome: "noop", reason: "已经打过勾了" };
+    const basis = String(p.basis ?? "").trim().slice(0, 160);
+    const dms = a.events.filter((e2) => e2.type === "dm.send" && (e2.actor === pid || e2.payload.to === pid) && isEventEffective(a, e2, ctx2.chat)).slice(-20).map((e2) => String(e2.payload.text ?? ""));
+    if (!grounded(basis, [ctx2.storyText ?? "", ctx2.userInput ?? "", ...dms])) return { outcome: "rejected", reason: "依据原句在正文和聊天里找不到" };
+    const e = pushEvent(a, ctx2, { type: "couple.done", origin, actor: pid, payload: { person: pid, wish: wid, quote: basis, at: coupleToday(a, ctx2.chat).minutes } });
+    return { outcome: "committed", eventId: e.id };
+  }
+  return { outcome: "rejected", reason: "不认识的情侣空间操作" };
+}
+
 // src/core/context.ts
 var GAME_NAMES = { gomoku: "五子棋", truth: "真心话大冒险", guess: "你说我猜", soup: "海龟汤", chain: "接龙" };
 var INJECT_TYPES = ["music.like", "game.result", "call.log", "dm.send", "group.send", "transfer.send", "transfer.accept", "transfer.return", "moment.post", "moment.comment", "moment.like", "group.create", "group.invite", "group.leave", "group.kick", "group.rename", "group.notice", "contact.request", "contact.respond", "contact.add", "msg.recall", "pat", "redpacket.send", "redpacket.grab", "dm.read", "calendar.add", "post.delete", "peek", "loc.stop"];
@@ -4882,6 +5114,7 @@ var UPDATE_RULES = [
   { need: ["group"], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ["group-life"], text: GROUP_LIFE_RULE },
   { need: ["slips"], text: SLIP_RULE },
+  { need: ["couple"], text: COUPLE_RULE, ex: COUPLE_EXAMPLES },
   { need: ["wall"], text: WALL_RULE },
   { need: ["mscope"], text: SCOPE_RULE },
   { need: ["moments"], text: `朋友圈：人物可以按性格发动态、给可见的动态点赞或评论；不是每个人都要参与，普通动态可以没人回应。不要替{{user}}编朋友圈、点赞或评论；只有正文或玩家输入里明确写了{{user}}发了 / 评论了 / 点赞了的，才用 actor "user"、origin "extracted" 记下来（照原文，不改写）。`, ex: [`{"ref":"p1","type":"moment.post","origin":"npc_initiative","actor":"<人物ID>","content":{"text":"…","image":"可选：图片描述"}}`, `{"ref":"l1","type":"moment.like","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>"}`, `{"ref":"c1","type":"moment.comment","origin":"npc_initiative","actor":"<人物ID>","post":"<动态ID>","content":{"text":"…"},"replyTo":"<可选：评论ID>"}`] },
@@ -5088,7 +5321,11 @@ ${a.sqMe?.name ? `- user｜{{user}}的账号「${a.sqMe.name}」
   const datingLines = input.mode === "reply" && tl.now.source !== "real" ? datingStoryLines(a, chat, tl.now.minutes, meetRelation) : [];
   if (datingLines.length) sections.push(`【心动（约会软件上的配对，只有{{user}}知道）】
 ${datingLines.join("\n")}`);
+  const coupleIds = input.couple && !input.scopeGroupId && !input.scopeMoments && !input.mailArrived ? (input.scopePersonId ? [input.scopePersonId] : input.mode === "reply" ? Object.keys(a.people) : []).filter((id) => a.people[id] && a.contacts[id] && coupleStateIn(a, id, true) === "open").slice(0, COUPLE_PROMPT_PEOPLE) : [];
+  if (coupleIds.length) sections.push(`【情侣空间】
+${coupleIds.flatMap((id) => coupleLines(a, chat, id, input.couple, displayName(a, id))).join("\n")}`);
   const need = /* @__PURE__ */ new Set();
+  if (coupleIds.length) need.add("couple");
   if (datingLines.length) need.add("reply-dating");
   if (input.mode === "reply") need.add("reply");
   if (input.mode === "reply" && wallet.initialized) need.add("reply-wallet");
@@ -5463,6 +5700,7 @@ function applyProposals(a, proposals, ctx2) {
   const lifeCache = /* @__PURE__ */ new Map();
   const groupSaid = /* @__PURE__ */ new Map();
   let slipsUsed = 0;
+  const coupleBatch = { seen: /* @__PURE__ */ new Set() };
   const resolvePerson = (key) => {
     if (!key) return void 0;
     if (key.startsWith("$")) {
@@ -5830,6 +6068,10 @@ function applyProposals(a, proposals, ctx2) {
       default: {
         if (type === "call.ring" || type === "call.log") {
           const r2 = applyCall(a, p, ctx2, sqBatch.counts, resolvePerson);
+          return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
+        }
+        if (COUPLE_TYPES.has(type)) {
+          const r2 = applyCouple(a, p, ctx2, resolvePerson, coupleBatch);
           return done(r2.outcome, { ...r2.eventId ? { eventId: r2.eventId } : {}, ...r2.reason ? { reason: r2.reason } : {} });
         }
         if (type === "mail.send") {
@@ -6825,6 +7067,9 @@ var TYPE_WORD = {
   "calendar.add": "记日历",
   "calendar.remove": "划掉日程",
   "person.evolve": "改人设",
+  "couple.answer": "答今天的题",
+  "couple.wish": "想一起做的事",
+  "couple.done": "一起做到了",
   "dm.read": "已读",
   "pat": "拍一拍",
   "sq.post": "广场帖子",
@@ -7804,124 +8049,6 @@ function askText(title, opts = {}) {
   });
 }
 
-// src/core/couple.ts
-var ENDED = /前任|前男友|前女友|前夫|前妻|分手|分开了|离婚|和离|休妻|断绝|绝交|已故|去世/;
-var LOVER = /恋人|恋爱|男朋友|女朋友|男友|女友|交往|在一起|情侣|伴侣|爱人|夫妻|夫妇|老公|老婆|丈夫|妻子|未婚夫|未婚妻|订婚|已婚|结婚|夫君|娘子|相公|夫人|道侣|boyfriend|girlfriend|partner|husband|wife|fianc[ée]e?|dating|married|lovers?/i;
-var NOT_YET = /暗恋|单恋|想做.{0,4}(男|女)?朋友|追求|暧昧|准(男|女)友|假(扮|装)?(情侣|男友|女友|恋人)|契约(情侣|恋人)/;
-function bondOf(stage) {
-  const t = (stage ?? "").trim();
-  if (!t) return "other";
-  if (ENDED.test(t)) return "ended";
-  if (NOT_YET.test(t)) return "other";
-  return LOVER.test(t) ? "lover" : "other";
-}
-function spaceState(x) {
-  if (!x.on || x.gone) return "hidden";
-  const bonds = x.stages.map(bondOf);
-  if (bonds.includes("ended")) return x.space && hasContent(x.space) ? "ended" : "hidden";
-  if (x.space?.manual || bonds.includes("lover")) return "open";
-  return "hidden";
-}
-function hasContent(s) {
-  return s.qa.length > 0 || s.wishes.length > 0 || Object.keys(s.notes ?? {}).length > 0 || !!s.manual;
-}
-var QUESTIONS = [
-  { id: "d1", kind: "daily", text: "今天有没有哪一刻想到我？当时在干什么？" },
-  { id: "d2", kind: "daily", text: "今天最累的一件事是什么？" },
-  { id: "d3", kind: "daily", text: "要是现在能见一面，你想做什么？" },
-  { id: "d4", kind: "daily", text: "今天吃的哪一顿最好吃？" },
-  { id: "d5", kind: "daily", text: "最近睡得好吗？睡前一般在想什么？" },
-  { id: "d6", kind: "daily", text: "这周有什么让你期待的事？" },
-  { id: "d7", kind: "daily", text: "今天有谁惹你不高兴了吗？" },
-  { id: "d8", kind: "daily", text: "现在身边最近的一样东西是什么？" },
-  { id: "m1", kind: "memory", text: "你还记得我们第一次说话的时候吗？你当时怎么想的？" },
-  { id: "m2", kind: "memory", text: "到现在为止，和我在一起最开心的一次是哪次？" },
-  { id: "m3", kind: "memory", text: "什么时候发现自己喜欢上我的？" },
-  { id: "m4", kind: "memory", text: "我做过的哪件小事你一直记着？" },
-  { id: "m5", kind: "memory", text: "我们吵得最凶的那次，你后来是怎么想的？" },
-  { id: "m6", kind: "memory", text: "对我的第一印象是什么？现在变了吗？" },
-  { id: "m7", kind: "memory", text: "有没有哪次你其实很想说什么，最后没说出口？" },
-  { id: "m8", kind: "memory", text: "我说过的哪句话你到现在还记得？" },
-  { id: "f1", kind: "future", text: "如果明天放一天假，想和我怎么过？" },
-  { id: "f2", kind: "future", text: "以后想和我一起去哪里？" },
-  { id: "f3", kind: "future", text: "五年以后你觉得自己在做什么？" },
-  { id: "f4", kind: "future", text: "想和我一起养点什么吗？猫、狗、花，还是别的？" },
-  { id: "f5", kind: "future", text: "下一个节日想怎么过？" },
-  { id: "f6", kind: "future", text: "有什么事是你一直想做、还没找到人陪的？" },
-  { id: "f7", kind: "future", text: "要是我们住在一起，你最想定的一条规矩是什么？" },
-  { id: "f8", kind: "future", text: "想让我学会做你喜欢的哪道菜？" },
-  { id: "s1", kind: "small", text: "我身上你最喜欢的一个小习惯是什么？" },
-  { id: "s2", kind: "small", text: "你觉得我最像哪种小动物？" },
-  { id: "s3", kind: "small", text: "要给我起一个只有你叫的外号，叫什么？" },
-  { id: "s4", kind: "small", text: "最近在听什么歌？想不想分享给我？" },
-  { id: "s5", kind: "small", text: "如果用一种天气形容我，是哪种？" },
-  { id: "s6", kind: "small", text: "你手机里存的我的照片，最喜欢哪一张？" },
-  { id: "s7", kind: "small", text: "我们俩谁更容易先认输？" },
-  { id: "s8", kind: "small", text: "要是能偷偷改掉我一个小毛病，你改哪个？" },
-  { id: "h1", kind: "hard", text: "有没有什么事你觉得我还不够了解你？" },
-  { id: "h2", kind: "hard", text: "我做什么事会让你没安全感？" },
-  { id: "h3", kind: "hard", text: "你觉得我们之间最需要改进的是什么？" },
-  { id: "h4", kind: "hard", text: "你最害怕我们之间发生什么？" },
-  { id: "h5", kind: "hard", text: "难过的时候，你希望我怎么陪你？" },
-  { id: "h6", kind: "hard", text: "有没有一件事，你希望我能多问问你？" },
-  { id: "h7", kind: "hard", text: "你觉得爱一个人最重要的是什么？" },
-  { id: "h8", kind: "hard", text: "有什么话你一直想对我说？" }
-];
-var ANCIENT_SKIP = /* @__PURE__ */ new Set(["s4", "s6", "f3"]);
-function hash4(s) {
-  let h2 = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h2 ^= s.charCodeAt(i);
-    h2 = Math.imul(h2, 16777619) >>> 0;
-  }
-  return h2 >>> 0;
-}
-var QA_NO_REPEAT = 20;
-function questionFor(day, personId, qa, world = "modern", bank = QUESTIONS) {
-  const had = qa.find((x) => x.day === day);
-  const byId = (id) => bank.find((q) => q.id === id);
-  if (had && byId(had.qid)) return byId(had.qid);
-  const pool0 = world === "ancient" ? bank.filter((q) => !ANCIENT_SKIP.has(q.id)) : bank;
-  const recent = new Set(qa.filter((x) => x.day < day).sort((a, b) => a.day < b.day ? 1 : -1).slice(0, QA_NO_REPEAT).map((x) => x.qid));
-  let pool = pool0.filter((q) => !recent.has(q.id));
-  if (!pool.length) pool = pool0;
-  return pool[hash4(`${day}|${personId}`) % pool.length];
-}
-function qaView(entry) {
-  const mine = entry?.mine?.trim();
-  const theirs = entry?.theirs?.trim();
-  if (!mine && !theirs) return { state: "none" };
-  if (!mine) return { state: "waitingMine", theirsHidden: !!theirs };
-  if (!theirs) return { state: "waitingTheirs", mine };
-  return { state: "both", mine, theirs };
-}
-var TOGETHER = /在一起|交往|恋爱|确定关系|表白|纪念日|结婚|成亲|大婚|定情|相识/;
-function togetherSince(items, personId) {
-  const found2 = items.filter((i) => i.kind === "anniversary" && (i.people ?? []).includes(personId) && TOGETHER.test(i.title)).map((i) => ({ date: i.start ?? (/^\d{4}-\d{2}-\d{2}$/.test(i.date) ? i.date : ""), itemId: i.id })).filter((x) => x.date && toMinutes(x.date) !== null).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  return found2[0] ?? null;
-}
-function dayCount(since, today2) {
-  const start2 = toMinutes(since);
-  if (start2 === null) return null;
-  const n = dayIndex(today2) - dayIndex(start2);
-  return n < 0 ? null : n + 1;
-}
-function coupleWords(world) {
-  if (world === "western") return { space: "Us", days: (n) => `Day ${n} together`, noDays: "No start date yet", question: "Daily question", wishes: "Our list", journal: "Journal", ended: "It ended" };
-  if (world === "ancient") return { space: "信物匣", days: (n) => `相识第 ${n} 日`, noDays: "还没记下相识的日子", question: "今日一问", wishes: "心愿笺", journal: "手札", ended: "缘分已尽" };
-  return { space: "我们的空间", days: (n) => `在一起第 ${n} 天`, noDays: "还没记下在一起的日子", question: "每日一问", wishes: "想一起做的事", journal: "手札", ended: "已经结束了" };
-}
-function sortWishes(list2) {
-  const todo = list2.filter((w) => !w.done);
-  const done = list2.filter((w) => w.done).sort((a, b) => b.done.at - a.done.at);
-  return [...todo, ...done];
-}
-function sameWish(list2, text) {
-  const norm3 = (s) => s.replace(/[\s，。！？、,.!?~～…]/g, "").toLowerCase();
-  const t = norm3(text);
-  return t ? list2.find((w) => norm3(w.text) === t) : void 0;
-}
-
 // src/core/home-widgets.ts
 function recentChats(list2, n = 3) {
   return list2.filter((c) => c.last && c.last.text).sort((x, y) => (y.last?.seq ?? 0) - (x.last?.seq ?? 0)).slice(0, Math.max(0, n)).map((c) => ({
@@ -8007,13 +8134,7 @@ function countdownSay(c) {
 
 // src/ui/couple-view.ts
 function coupleStateOf(phone, s, personId) {
-  const p = s.people[personId];
-  return spaceState({
-    on: phone.settings.couple === true,
-    space: s.couple?.spaces[personId],
-    stages: [s.stages?.[personId]?.text, s.stages?.[`${personId}@mem`]?.text],
-    gone: !!p?.status
-  });
+  return coupleStateIn(s, personId, phone.settings.couple === true);
 }
 function coupleBlock(phone, personId, rerender2) {
   const app = phone.app;
@@ -8069,7 +8190,7 @@ function coupleView(personId) {
       const chat = app.chat();
       const st = coupleStateOf(phone, s, personId);
       const readOnly = st !== "open";
-      const sp = s.couple?.spaces[personId] ?? { qa: [], wishes: [] };
+      const sp = coupleSpaceOf(s, chat, personId);
       const name = displayName(s, personId);
       const today2 = todayKey(s, chat);
       const items = calendarItems(s, chat);
@@ -8136,7 +8257,7 @@ function coupleView(personId) {
                 "div",
                 { class: "sp-row sp-row-compact" },
                 h("button", { class: "sp-couple-check", "aria-label": x.done ? "取消打勾" : "打勾", disabled: readOnly, onclick: async () => (await app.toggleCoupleWish(personId, x.id, today2.minutes), render()) }, x.done ? "✓" : ""),
-                h("div", { class: "sp-row-main" }, x.text, x.by !== "user" ? h("span", { class: "sp-couple-by" }, ` · ${name}提的`) : null),
+                h("div", { class: "sp-row-main" }, x.text, x.by !== "user" ? h("span", { class: "sp-couple-by" }, ` · ${name}提的`) : null, x.done?.quote ? h("div", { class: "sp-couple-quote" }, `“${x.done.quote}”`) : null),
                 readOnly ? null : h("button", { class: "sp-mini-btn sp-couple-del", "aria-label": "删掉", onclick: async () => (await app.removeCoupleWish(personId, x.id), render()) }, "删")
               )
             )
@@ -28099,6 +28220,7 @@ var Coordinator = class _Coordinator {
     this.currentStore = opts.currentStore ?? (() => null);
     this.groupLife = opts.groupLife ?? (() => false);
     this.humanSlips = opts.humanSlips ?? (() => false);
+    this.couple = opts.couple ?? (() => void 0);
   }
   store;
   gen;
@@ -28116,6 +28238,7 @@ var Coordinator = class _Coordinator {
   currentStore;
   groupLife;
   humanSlips;
+  couple;
   busy = 0;
   /** 开始跑一个任务（界面显示“正在从正文更新手机…”） */
   onStart;
@@ -28176,7 +28299,7 @@ var Coordinator = class _Coordinator {
   }
   async runInner(spec, tag) {
     const ticket = this.store.ticket();
-    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, ...this.humanSlips() ? { humanSlips: true } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
+    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, ...this.humanSlips() ? { humanSlips: true } : {}, ...this.couple() ? { couple: this.couple() } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
     let raw;
     try {
       raw = await this.gen.generate({ ...prompt, feature: spec.feature ?? "update", tag });
@@ -28217,7 +28340,8 @@ ${repairFor(kind, parsed.error)}`, feature: spec.feature ?? "update", tag, retry
         ...spec.input.extractOnly ? { extractOnly: true } : {},
         ...spec.input.wake ? { wakeAll: true } : {},
         ...this.groupLife() ? { groupLife: true } : {},
-        ...this.humanSlips() ? { humanSlips: true } : {}
+        ...this.humanSlips() ? { humanSlips: true } : {},
+        ...this.couple() ? { couple: this.couple() } : {}
       });
       const changed = r.some((x) => x.outcome === "committed" || x.outcome === "needs_info");
       return { changed, value: r };
@@ -29181,31 +29305,47 @@ var coupleMethods = {
     });
   },
   addCoupleWish(personId, text) {
+    const chat = this.chat();
     return this.op((d) => {
       const t = text.trim().slice(0, 80);
       if (!t) return { ok: false, reason: "写一件想一起做的事" };
       const sp = spaceOf(d, personId);
-      if (sameWish(sp.wishes, t)) return { ok: false, reason: "清单里已经有了" };
+      if (sameWish(coupleSpaceOf(d, chat, personId).wishes, t)) return { ok: false, reason: "清单里已经有了" };
       const id = newId("cw");
       sp.wishes.push({ id, text: t, by: "user" });
       return ok3(id);
     });
   },
-  /** 手动打勾 / 取消（at 是剧情时间） */
+  /**
+   * 手动打勾 / 取消（at 是剧情时间）。
+   * 你加的愿望：勾存在那一条上；TA 提的愿望（剧情事件）：勾存在 marks 里；
+   * 剧情里做到了的勾（couple.done 事件）：取消时记进 dismissed（事件本身留着，回退剧情照常作废）。
+   */
   toggleCoupleWish(personId, wishId, at) {
+    const chat = this.chat();
     return this.op((d) => {
-      const w = d.couple?.spaces[personId]?.wishes.find((x) => x.id === wishId);
-      if (!w) return { ok: false, reason: "这一条不在了" };
-      if (w.done) delete w.done;
-      else w.done = { at };
+      const merged = coupleSpaceOf(d, chat, personId).wishes.find((x) => x.id === wishId);
+      if (!merged) return { ok: false, reason: "这一条不在了" };
+      const sp = spaceOf(d, personId);
+      const own = sp.wishes.find((x) => x.id === wishId);
+      if (merged.done) {
+        if (merged.done.eventId) sp.dismissed = [.../* @__PURE__ */ new Set([...sp.dismissed ?? [], merged.done.eventId])];
+        if (own) delete own.done;
+        if (sp.marks) delete sp.marks[wishId];
+      } else if (own) own.done = { at };
+      else (sp.marks ??= {})[wishId] = at;
       return ok3(wishId);
     });
   },
   removeCoupleWish(personId, wishId) {
+    const chat = this.chat();
     return this.opUndoable("删掉了一件想一起做的事", (d) => {
-      const sp = d.couple?.spaces[personId];
-      if (!sp || !sp.wishes.some((x) => x.id === wishId)) return { ok: false, reason: "这一条不在了" };
-      sp.wishes = sp.wishes.filter((x) => x.id !== wishId);
+      const sp = spaceOf(d, personId);
+      if (sp.wishes.some((x) => x.id === wishId)) sp.wishes = sp.wishes.filter((x) => x.id !== wishId);
+      else if (coupleSpaceOf(d, chat, personId).wishes.some((x) => x.id === wishId)) {
+        sp.dismissed = [.../* @__PURE__ */ new Set([...sp.dismissed ?? [], wishId])];
+        if (sp.marks) delete sp.marks[wishId];
+      } else return { ok: false, reason: "这一条不在了" };
       return ok3(wishId);
     });
   }
@@ -29691,6 +29831,8 @@ var PhoneApp = class _PhoneApp {
   coord = null;
   loadError = null;
   status = { kind: "idle" };
+  /** 读出来的世界观（界面读过世界书后换成 appWorld；情侣空间出题用，6.2d） */
+  worldOf = () => "modern";
   /** 正在等待对方回复的人物 */
   typing = /* @__PURE__ */ new Set();
   listeners = /* @__PURE__ */ new Set();
@@ -29774,7 +29916,7 @@ var PhoneApp = class _PhoneApp {
     }
     const store = new Store(chatKey(), res.archive, makePersister({ verify: () => this.settings.verifySave }), () => chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, couple: () => this.settings.couple === true ? this.worldOf() : void 0, currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === "模型没有提出改动" ? "模型决定这次不回 / 没有新内容" : status, results);
     coord.onStart = (spec) => this.setStatus({ kind: "busy", text: spec.input.mode === "reply" && !spec.prompt ? "正在从正文更新手机…" : "手机更新中…" });
     coord.onBusyChange = (n) => this.setStatus(n > 0 ? this.status.kind === "busy" ? this.status : { kind: "busy", text: "手机更新中…" } : this.status.kind === "busy" ? { kind: "idle" } : this.status);
@@ -31208,6 +31350,7 @@ function init() {
     }
   });
   const app = new PhoneApp(settings);
+  app.worldOf = appWorld;
   app.onArchiveLoaded = (key, raw) => {
     if (upgraded) void savePrev(key, raw, prevVersion, VERSION);
   };
