@@ -193,7 +193,7 @@ const out = process.argv[2] || './shots/';
 
   console.log(JSON.stringify(R, null, 1));
   errs.forEach(e => console.log('ERR', e));
-  const ok = R.ccOpen && !R.ncWhenCc && R.tiles.join() === 'airplane,dnd,silent,dark,fold,extract,refresh' && R.musicEmpty
+  const ok = R.ccOpen && !R.ncWhenCc && R.tiles.join() === 'airplane,dnd,silent,dark,fold,mode,extract,refresh' && R.musicEmpty
     && R.ncOpen && R.ccGone && R.ncButton
     && R.airplane.set === true && R.airplane.cls && R.airplane.pressed === 'true'
     && R.dark.set === true && R.dark.cls && R.dark.label === '深色' && R.restored && R.esc
