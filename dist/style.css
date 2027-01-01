@@ -6273,6 +6273,19 @@
   border-radius: 3px;
   background: #5b7cff;
 }
+#stphone-root .sp-tier-row {
+  justify-content: space-between;
+}
+#stphone-root .sp-tier-row .sp-cell-text {
+  flex: 1;
+  min-width: 0;
+}
+#stphone-root .sp-tier-note {
+  margin-top: 6px;
+}
+#stphone-root .sp-tier-note.sp-tier-on {
+  color: var(--sp-accent, var(--sp-sub));
+}
 
 /* src/ui/styles/13-menus-forms.css */
 #stphone-root .sp-pop {

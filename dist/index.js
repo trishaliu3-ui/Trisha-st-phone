@@ -6504,6 +6504,10 @@ function userUpdatePerson(a, personId, patch) {
     if (patch.status) p.status = patch.status;
     else delete p.status;
   }
+  if (patch.adult !== void 0) {
+    if (patch.adult === true) p.adult = true;
+    else delete p.adult;
+  }
   if (patch.birthday !== void 0) {
     const b = patch.birthday.trim();
     if (/^\d{2}-\d{2}$/.test(b)) p.birthday = b;
@@ -8621,299 +8625,72 @@ function theirPhoneView(personId) {
   };
 }
 
-// src/ui/assets.ts
-var DB3 = "stphone-assets";
-var STORE2 = "images";
-var MAX_INPUT = 15 * 1024 * 1024;
-var MAX_SIDE = 1600;
-var TYPES2 = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-var TRASH_DAYS = 7;
-var ASSET_KINDS = [
-  { id: "wallpaper", label: "壁纸" },
-  { id: "chatbg", label: "聊天背景" },
-  { id: "bubble", label: "气泡" },
-  { id: "avatar", label: "头像" },
-  { id: "sticker", label: "表情" },
-  { id: "back", label: "手机背面" },
-  { id: "ear", label: "耳朵" },
-  { id: "head", label: "公仔头" },
-  { id: "charm", label: "挂饰" },
-  { id: "cover", label: "朋友圈封面" },
-  { id: "photo", label: "相册照片" },
-  { id: "shop", label: "商品图" },
-  { id: "icon", label: "App 图标" },
-  { id: "other", label: "其他" }
+// src/core/content-tier.ts
+var TIER_NAMES = { safe: "保守", flirt: "暧昧", open: "放开" };
+function tierOf(v) {
+  return v === "flirt" || v === "open" ? v : "safe";
+}
+function effectiveTier(s) {
+  if (!s || s.tierAdultOk !== true) return "safe";
+  return tierOf(s.contentTier);
+}
+function tierFeature(feature) {
+  return feature === "update" || feature === "live";
+}
+var WORDS = [
+  /小学生?|初中生?|高中生?|国中生?|中学生?|中专生?/,
+  /(?:初|高|国)[一二三](?:学生|生|年级|[（(]?\d{0,2}[)）]?班)/,
+  /[一二三四五六]年级/,
+  /未成年|未满\s*(?:18|十八)/,
+  /少年|少女|正太|萝莉|幼女|男童|女童|儿童/,
+  /high\s*school|middle\s*school|\bJK\b|\bminor\b|\bteen(?:ager)?s?\b/i
 ];
-var dbp2 = null;
-function db2() {
-  dbp2 ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB3, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE2, { keyPath: "id" });
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error("无法打开本机素材库"));
-  });
-  return dbp2;
-}
-function tx2(mode, fn) {
-  return db2().then(
-    (d) => new Promise((resolve, reject) => {
-      const t = d.transaction(STORE2, mode);
-      const req = fn(t.objectStore(STORE2));
-      t.oncomplete = () => resolve(req.result);
-      t.onerror = () => reject(t.error ?? new Error("素材库读写失败"));
-      t.onabort = () => reject(t.error ?? new Error("素材库写入被中止（可能是存储空间不足）"));
-    })
-  );
-}
-async function decode(file) {
-  try {
-    return await createImageBitmap(file);
-  } catch {
-    throw new Error("这张图片无法解码，换一张 PNG、JPEG 或 WebP 试试");
+var AGE_DIGIT = /(?<![\d.])(\d{1,2})\s*(?:周)?岁/g;
+var AGE_HAN = /(?<![一二三四五六七八九十百零两])(十[一二三四五六七]?|[一二三四五六七八九两])\s*(?:周)?岁/;
+function minorHint(text) {
+  const t = String(text ?? "");
+  if (!t.trim()) return null;
+  for (const re of WORDS) {
+    const m = t.match(re);
+    if (m) return m[0];
   }
-}
-async function saveImage(file, kind = "other", name) {
-  if (!TYPES2.includes(file.type)) throw new Error("只支持 PNG、JPEG、WebP、GIF 图片");
-  if (file.size > MAX_INPUT) throw new Error("图片太大（超过 15MB）");
-  const bmp = await decode(file);
-  let blob = file;
-  let { width: w, height: h2 } = bmp;
-  if (file.type !== "image/gif" && (Math.max(w, h2) > MAX_SIDE || file.size > 1.5 * 1024 * 1024)) {
-    const k = Math.min(1, MAX_SIDE / Math.max(w, h2));
-    w = Math.round(w * k);
-    h2 = Math.round(h2 * k);
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h2;
-    c.getContext("2d")?.drawImage(bmp, 0, 0, w, h2);
-    blob = await new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error("压缩失败")), "image/webp", 0.9));
+  for (const m of t.matchAll(AGE_DIGIT)) {
+    const n = Number(m[1]);
+    if (n < 18) return m[0].replace(/\s+/g, "");
   }
-  bmp.close();
-  const id = `img_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  await tx2("readwrite", (s) => s.put({ id, blob, name: name ?? file.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 30), w, h: h2, created: Date.now(), kind }));
-  return id;
-}
-var urls = /* @__PURE__ */ new Map();
-async function imageUrl(id) {
-  if (!id) return null;
-  const hit2 = urls.get(id);
-  if (hit2) return hit2;
-  try {
-    const rec = await tx2("readonly", (s) => s.get(id)) ?? null;
-    if (!rec) return null;
-    const url = URL.createObjectURL(rec.blob);
-    urls.set(id, url);
-    return url;
-  } catch {
-    return null;
-  }
-}
-async function deleteImage(id) {
-  const u = urls.get(id);
-  if (u) URL.revokeObjectURL(u);
-  urls.delete(id);
-  await tx2("readwrite", (s) => s.delete(id));
-}
-function pickImages(kind, multiple = true) {
-  return new Promise((resolve, reject) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = TYPES2.join(",");
-    input.multiple = multiple;
-    input.onchange = async () => {
-      const files = [...input.files ?? []];
-      const ids2 = [];
-      let err = null;
-      for (const f of files) {
-        try {
-          ids2.push(await saveImage(f, kind));
-        } catch (e) {
-          err = e;
-        }
-      }
-      if (!ids2.length && err) reject(err);
-      else resolve(ids2);
-    };
-    input.click();
-  });
-}
-async function listImages(kind) {
-  try {
-    const all = await tx2("readonly", (s) => s.getAll()) ?? [];
-    return all.filter((r) => !r.trashed).map((r) => ({ id: r.id, name: r.name, kind: r.kind ?? "other", w: r.w, h: r.h, created: r.created, ...r.meaning ? { meaning: r.meaning } : {} })).filter((r) => !kind || r.kind === kind).sort((a, b) => b.created - a.created);
-  } catch {
-    return [];
-  }
-}
-async function getRec(id) {
-  return await tx2("readonly", (s) => s.get(id)) ?? void 0;
-}
-async function trashImage(id) {
-  const r = await getRec(id);
-  if (r) await tx2("readwrite", (s) => s.put({ ...r, trashed: Date.now() }));
-}
-async function restoreImage(id) {
-  const r = await getRec(id);
-  if (!r) return;
-  delete r.trashed;
-  await tx2("readwrite", (s) => s.put(r));
-}
-async function listTrashedImages() {
-  try {
-    const all = await tx2("readonly", (s) => s.getAll()) ?? [];
-    const out = [];
-    for (const r of all) {
-      if (!r.trashed) continue;
-      if (Date.now() - r.trashed > TRASH_DAYS * 864e5) {
-        await deleteImage(r.id);
-        continue;
-      }
-      out.push({ id: r.id, name: r.name, kind: r.kind ?? "other", w: r.w, h: r.h, created: r.created, trashed: r.trashed });
-    }
-    return out.sort((a, b) => b.trashed - a.trashed);
-  } catch {
-    return [];
-  }
-}
-async function updateImage(id, patch) {
-  const rec = await tx2("readonly", (s) => s.get(id));
-  if (!rec) return;
-  await tx2("readwrite", (s) => s.put({ ...rec, ...patch.name !== void 0 ? { name: patch.name.slice(0, 30) } : {}, ...patch.kind ? { kind: patch.kind } : {}, ...patch.meaning !== void 0 ? { meaning: patch.meaning.slice(0, 20) } : {} }));
-}
-function blobToDataUrl(b) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result));
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(b);
-  });
-}
-async function exportImages(ids2) {
-  const all = await tx2("readonly", (s) => s.getAll()) ?? [];
-  const out = [];
-  for (const r of all) {
-    if (ids2 && !ids2.includes(r.id)) continue;
-    out.push({ id: r.id, name: r.name, kind: r.kind ?? "other", ...r.meaning ? { meaning: r.meaning } : {}, data: await blobToDataUrl(r.blob) });
-  }
-  return out;
-}
-async function importImages(list3) {
-  let n = 0;
-  for (const it of list3) {
-    if (!/^img_[a-z0-9]+$/i.test(it.id) || !String(it.data).startsWith("data:image/")) continue;
-    const exists = await tx2("readonly", (s) => s.get(it.id));
-    if (exists) continue;
-    const blob = await (await fetch(it.data)).blob();
-    if (!TYPES2.includes(blob.type)) continue;
-    const bmp = await decode(blob);
-    const { width: w, height: h2 } = bmp;
-    bmp.close();
-    await tx2("readwrite", (s) => s.put({ id: it.id, blob, name: String(it.name ?? "").slice(0, 30), w, h: h2, created: Date.now(), kind: it.kind ?? "other", ...it.meaning ? { meaning: String(it.meaning).slice(0, 20) } : {} }));
-    n++;
-  }
-  return n;
-}
-async function storageUsage() {
-  try {
-    const e = await navigator.storage?.estimate?.();
-    if (!e?.usage) return "未知";
-    return `${(e.usage / 1024 / 1024).toFixed(1)}MB`;
-  } catch {
-    return "未知";
-  }
-}
-
-// src/core/story-pay.ts
-function pendingPays(a, chat) {
-  const revoked = idSet(a.revokedEvents);
-  const out = [];
-  for (const e of a.events) {
-    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
-    if (e.type === "shop.order") {
-      const l = (e.payload.lines ?? [])[0];
-      const to = String(e.payload.to ?? "user");
-      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
-    } else if (e.type === "wallet.pay") {
-      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
-    }
-  }
-  return out.reverse();
-}
-function userConfirmPay(a, ctx2, eventId, amountText) {
-  const e = a.events.find((x) => x.id === eventId);
-  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
-  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
-  let cents = old;
-  if (amountText !== void 0 && amountText.trim() !== "") {
-    const c = parseAmount(amountText);
-    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
-    cents = c;
-  }
-  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
-  const w = walletState(a, ctx2.chat);
-  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
-  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
-  if (e.type === "shop.order") {
-    const to = String(e.payload.to ?? "user");
-    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
-    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
-    if (cents !== old && lines[0]) {
-      const qty = Math.max(1, lines[0].qty);
-      lines[0].price = Math.floor(cents / qty);
-      lines[0].qty = qty;
-      if (lines[0].price * qty !== cents) {
-        lines[0].price = cents;
-        lines[0].qty = 1;
-      }
-    }
-    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
-  } else {
-    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
-  }
-  e.status = "committed";
-  delete e.reason;
-  return { ok: true, eventId: e.id, duplicate: false };
-}
-
-// src/core/collapsed.ts
-function pendingSpots(a, chat) {
-  const out = [];
-  for (const c of convList(a, chat)) if (c.pending) out.push({ kind: "conv", key: c.key, group: !!c.group, title: c.title, n: c.pending });
-  const pm = pendingMoments(a, chat).length;
-  if (pm) out.push({ kind: "moments", title: "朋友圈", n: pm });
-  const pp = pendingPays(a, chat).length;
-  if (pp) out.push({ kind: "pay", title: "钱包", n: pp });
-  return out;
-}
-function pendingTotal(spots) {
-  return spots.reduce((n, x) => n + x.n, 0);
-}
-function pendingLine(spots) {
-  const total = pendingTotal(spots);
-  if (!total) return "";
-  const first = spots[0];
-  const what = first.kind === "conv" ? `正文里你好像回了${first.title} ${first.n} 句` : first.kind === "moments" ? `正文里你好像发了 ${first.n} 条朋友圈或评论` : `正文里写到你花了 ${first.n} 笔钱`;
-  return spots.length > 1 ? `${what}，还有 ${spots.length - 1} 处，点开确认要不要记进手机` : `${what}，点开确认要不要记进手机`;
-}
-function pendingNudge(prev, spots) {
-  const total = pendingTotal(spots);
-  if (total <= prev || !total) return null;
-  return { title: total > 1 ? `${total} 条待确认` : "1 条待确认", text: pendingLine(spots) };
-}
-function updateDoneNote(status) {
-  const t = status.trim();
-  if (!t || t === "暂无新内容" || /已过期|已丢弃/.test(t)) return null;
-  const m = /^从正文更新：(.+)$/.exec(t);
-  if (m) return { app: "从正文更新", title: "手机更新好了", text: m[1] };
-  if (/^新增 /.test(t)) return { app: "小手机", title: "手机更新好了", text: t };
+  const h2 = t.match(AGE_HAN);
+  if (h2) return h2[0].replace(/\s+/g, "");
   return null;
 }
-function quickReplyTarget(a, chat) {
-  const rows = convList(a, chat).filter((c2) => c2.last && !c2.last.mine && c2.last.kind !== "system" && !c2.last.recalled && !(c2.muted && !c2.atMe) && !(c2.person && a.contacts[c2.person.id]?.blocked));
-  if (!rows.length) return null;
-  rows.sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || (y.last.seq ?? 0) - (x.last.seq ?? 0));
-  const c = rows[0];
-  return { key: c.key, convId: c.conv.id, group: !!c.group, title: c.title, last: c.last.text, unread: c.unread };
+function tierStatus(p, lore = "") {
+  if (p.wall) return { ok: false, reason: "公共账号不是人物，按保守处理" };
+  if (p.adult !== true) return { ok: false, reason: "没有标“TA 是成年人”，按保守处理" };
+  const hint = minorHint([p.summary, p.speechStyle, p.signature, lore].filter(Boolean).join("\n"));
+  if (hint) return { ok: false, reason: `资料里提到“${hint}”，按保守处理` };
+  return { ok: true };
+}
+function tierPeople(people, lore = () => "") {
+  const out = [];
+  for (const p of people) {
+    if (p.status === "dead" || p.status === "missing") continue;
+    if (tierStatus(p, lore(p)).ok) out.push({ id: p.id, name: p.name });
+  }
+  return out;
+}
+var TIER_TEXT = {
+  flirt: "暧昧：成年人之间私下聊天时，可以调情、说暧昧的话、开带点颜色的玩笑。点到为止，多用语气、暗示和留白，让对方自己体会。",
+  open: "放开：成年人之间私下聊天时，关系已经到了的话，可以直接说想念和欲望、聊两个人之间的亲密、提到事后的状态。写的是手机上真会打出来的话，身体细节留白，交给想象。"
+};
+function tierSection(tier, names2) {
+  if (tier === "safe") return "";
+  const list3 = [...new Set(names2.map((n) => n.trim()).filter(Boolean))].slice(0, 30);
+  if (!list3.length) return "";
+  return [
+    `【这个存档的尺度：${TIER_NAMES[tier]}】`,
+    TIER_TEXT[tier],
+    "亲密的程度仍然跟着两人现在的关系走：关系到哪一步，话就说到哪一步，每个人按自己的性格表达（有人直白，有人嘴硬，有人害羞）。",
+    `只有这些人在和{{user}}一对一的私聊、电话、信件里才按这个尺度：${list3.join("、")}。其他人、群聊和公开的地方按平常的分寸。原因：这些人{{user}}确认过是成年人，而公开的地方别人都看得到。`
+  ].join("\n");
 }
 
 // src/core/prompt-extra.ts
@@ -8962,6 +8739,7 @@ ${kept.join("\n\n")}`);
   const extra = [o.extra.trim(), o.extraFeature.trim()].filter(Boolean).join("\n");
   if (extra) parts2.push(`【{{user}} 的额外要求】
 ${extra.slice(0, 3e3)}`);
+  if (o.tier?.trim()) parts2.push(o.tier.trim());
   if (o.feature === "update" && o.budget === "save") parts2.push("【这一轮的节奏】省着点：只在确实需要时才让人物主动做事，一轮最多一两件，没有就返回空的 proposals。");
   if (o.feature === "update" && o.budget === "lively") parts2.push("【这一轮的节奏】热闹一些：人物可以更主动地发消息、发朋友圈、互相评论，但每件事仍要符合人设和关系，不要为了热闹硬凑。");
   if (!parts2.length) return "";
@@ -10417,6 +10195,10 @@ function makePersister(opts) {
     }
   };
 }
+var tierSource = () => "";
+function setTierSource(fn) {
+  tierSource = fn;
+}
 async function generateQuiet(req) {
   const settings = getSettingsRef();
   const feature = req.feature ?? "update";
@@ -10431,7 +10213,14 @@ async function generateQuiet(req) {
       extra: settings.extraReq ?? "",
       extraFeature: settings.extraReqBy?.[feature] ?? "",
       ...settings.budgetMode && settings.budgetMode !== "custom" ? { budget: settings.budgetMode } : {},
-      feature
+      feature,
+      tier: (() => {
+        try {
+          return tierSource(feature);
+        } catch {
+          return "";
+        }
+      })()
     });
     const text = add.replaceAll("{{user}}", String(ctx().name1 ?? "{{user}}"));
     req = req.system.includes(STYLE_SLOT) ? { ...req, system: req.system.replace(STYLE_SLOT, text.trim()).replace(/\n{3,}/g, "\n\n") } : text ? { ...req, system: req.system + text } : req;
@@ -10750,6 +10539,334 @@ function mvuData(index) {
 }
 function mvuClock(index, paths) {
   return mvuClockOf(mvuData(index), paths);
+}
+
+// src/ui/tier-block.ts
+function tierBlock(phone, personId, rerender2) {
+  const tier = effectiveTier(phone.settings);
+  const a = phone.app.state;
+  const p = a?.people[personId];
+  if (tier === "safe" || !a || !p || p.wall) return null;
+  let lore = "";
+  try {
+    lore = personLore(p);
+  } catch {
+    lore = "";
+  }
+  const cur2 = personaOf(a, phone.app.chat(), personId);
+  const st = tierStatus({ ...p, summary: [p.summary, cur2.summary].join("\n"), speechStyle: [p.speechStyle ?? "", cur2.speechStyle].join("\n") }, lore);
+  const note = st.ok ? `“${TIER_NAMES[tier]}”尺度对 TA 生效：只在你们一对一的私聊、电话、信件里；群聊、朋友圈、广场照常。` : p.adult === true ? st.reason : `你确认 TA 是成年人后，“${TIER_NAMES[tier]}”尺度才对 TA 生效。资料里看得出是未成年的，打开了也按保守。`;
+  return h(
+    "div",
+    { class: "sp-tier-block" },
+    h("div", { class: "sp-section-title sp-pad" }, "尺度"),
+    h(
+      "div",
+      { class: "sp-cells sp-grouped" },
+      h(
+        "div",
+        { class: "sp-cell sp-cell-row sp-tier-row" },
+        h("span", { class: "sp-cell-text" }, "TA 是成年人"),
+        switchEl(p.adult === true, (v) => void phone.app.updatePerson(personId, { adult: v }).then(() => rerender2()))
+      )
+    ),
+    h("p", { class: `sp-hint sp-pad sp-tier-note${st.ok ? " sp-tier-on" : ""}` }, note)
+  );
+}
+
+// src/ui/assets.ts
+var DB3 = "stphone-assets";
+var STORE2 = "images";
+var MAX_INPUT = 15 * 1024 * 1024;
+var MAX_SIDE = 1600;
+var TYPES2 = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+var TRASH_DAYS = 7;
+var ASSET_KINDS = [
+  { id: "wallpaper", label: "壁纸" },
+  { id: "chatbg", label: "聊天背景" },
+  { id: "bubble", label: "气泡" },
+  { id: "avatar", label: "头像" },
+  { id: "sticker", label: "表情" },
+  { id: "back", label: "手机背面" },
+  { id: "ear", label: "耳朵" },
+  { id: "head", label: "公仔头" },
+  { id: "charm", label: "挂饰" },
+  { id: "cover", label: "朋友圈封面" },
+  { id: "photo", label: "相册照片" },
+  { id: "shop", label: "商品图" },
+  { id: "icon", label: "App 图标" },
+  { id: "other", label: "其他" }
+];
+var dbp2 = null;
+function db2() {
+  dbp2 ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB3, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE2, { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("无法打开本机素材库"));
+  });
+  return dbp2;
+}
+function tx2(mode, fn) {
+  return db2().then(
+    (d) => new Promise((resolve, reject) => {
+      const t = d.transaction(STORE2, mode);
+      const req = fn(t.objectStore(STORE2));
+      t.oncomplete = () => resolve(req.result);
+      t.onerror = () => reject(t.error ?? new Error("素材库读写失败"));
+      t.onabort = () => reject(t.error ?? new Error("素材库写入被中止（可能是存储空间不足）"));
+    })
+  );
+}
+async function decode(file) {
+  try {
+    return await createImageBitmap(file);
+  } catch {
+    throw new Error("这张图片无法解码，换一张 PNG、JPEG 或 WebP 试试");
+  }
+}
+async function saveImage(file, kind = "other", name) {
+  if (!TYPES2.includes(file.type)) throw new Error("只支持 PNG、JPEG、WebP、GIF 图片");
+  if (file.size > MAX_INPUT) throw new Error("图片太大（超过 15MB）");
+  const bmp = await decode(file);
+  let blob = file;
+  let { width: w, height: h2 } = bmp;
+  if (file.type !== "image/gif" && (Math.max(w, h2) > MAX_SIDE || file.size > 1.5 * 1024 * 1024)) {
+    const k = Math.min(1, MAX_SIDE / Math.max(w, h2));
+    w = Math.round(w * k);
+    h2 = Math.round(h2 * k);
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h2;
+    c.getContext("2d")?.drawImage(bmp, 0, 0, w, h2);
+    blob = await new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error("压缩失败")), "image/webp", 0.9));
+  }
+  bmp.close();
+  const id = `img_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  await tx2("readwrite", (s) => s.put({ id, blob, name: name ?? file.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 30), w, h: h2, created: Date.now(), kind }));
+  return id;
+}
+var urls = /* @__PURE__ */ new Map();
+async function imageUrl(id) {
+  if (!id) return null;
+  const hit2 = urls.get(id);
+  if (hit2) return hit2;
+  try {
+    const rec = await tx2("readonly", (s) => s.get(id)) ?? null;
+    if (!rec) return null;
+    const url = URL.createObjectURL(rec.blob);
+    urls.set(id, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+async function deleteImage(id) {
+  const u = urls.get(id);
+  if (u) URL.revokeObjectURL(u);
+  urls.delete(id);
+  await tx2("readwrite", (s) => s.delete(id));
+}
+function pickImages(kind, multiple = true) {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = TYPES2.join(",");
+    input.multiple = multiple;
+    input.onchange = async () => {
+      const files = [...input.files ?? []];
+      const ids2 = [];
+      let err = null;
+      for (const f of files) {
+        try {
+          ids2.push(await saveImage(f, kind));
+        } catch (e) {
+          err = e;
+        }
+      }
+      if (!ids2.length && err) reject(err);
+      else resolve(ids2);
+    };
+    input.click();
+  });
+}
+async function listImages(kind) {
+  try {
+    const all = await tx2("readonly", (s) => s.getAll()) ?? [];
+    return all.filter((r) => !r.trashed).map((r) => ({ id: r.id, name: r.name, kind: r.kind ?? "other", w: r.w, h: r.h, created: r.created, ...r.meaning ? { meaning: r.meaning } : {} })).filter((r) => !kind || r.kind === kind).sort((a, b) => b.created - a.created);
+  } catch {
+    return [];
+  }
+}
+async function getRec(id) {
+  return await tx2("readonly", (s) => s.get(id)) ?? void 0;
+}
+async function trashImage(id) {
+  const r = await getRec(id);
+  if (r) await tx2("readwrite", (s) => s.put({ ...r, trashed: Date.now() }));
+}
+async function restoreImage(id) {
+  const r = await getRec(id);
+  if (!r) return;
+  delete r.trashed;
+  await tx2("readwrite", (s) => s.put(r));
+}
+async function listTrashedImages() {
+  try {
+    const all = await tx2("readonly", (s) => s.getAll()) ?? [];
+    const out = [];
+    for (const r of all) {
+      if (!r.trashed) continue;
+      if (Date.now() - r.trashed > TRASH_DAYS * 864e5) {
+        await deleteImage(r.id);
+        continue;
+      }
+      out.push({ id: r.id, name: r.name, kind: r.kind ?? "other", w: r.w, h: r.h, created: r.created, trashed: r.trashed });
+    }
+    return out.sort((a, b) => b.trashed - a.trashed);
+  } catch {
+    return [];
+  }
+}
+async function updateImage(id, patch) {
+  const rec = await tx2("readonly", (s) => s.get(id));
+  if (!rec) return;
+  await tx2("readwrite", (s) => s.put({ ...rec, ...patch.name !== void 0 ? { name: patch.name.slice(0, 30) } : {}, ...patch.kind ? { kind: patch.kind } : {}, ...patch.meaning !== void 0 ? { meaning: patch.meaning.slice(0, 20) } : {} }));
+}
+function blobToDataUrl(b) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+}
+async function exportImages(ids2) {
+  const all = await tx2("readonly", (s) => s.getAll()) ?? [];
+  const out = [];
+  for (const r of all) {
+    if (ids2 && !ids2.includes(r.id)) continue;
+    out.push({ id: r.id, name: r.name, kind: r.kind ?? "other", ...r.meaning ? { meaning: r.meaning } : {}, data: await blobToDataUrl(r.blob) });
+  }
+  return out;
+}
+async function importImages(list3) {
+  let n = 0;
+  for (const it of list3) {
+    if (!/^img_[a-z0-9]+$/i.test(it.id) || !String(it.data).startsWith("data:image/")) continue;
+    const exists = await tx2("readonly", (s) => s.get(it.id));
+    if (exists) continue;
+    const blob = await (await fetch(it.data)).blob();
+    if (!TYPES2.includes(blob.type)) continue;
+    const bmp = await decode(blob);
+    const { width: w, height: h2 } = bmp;
+    bmp.close();
+    await tx2("readwrite", (s) => s.put({ id: it.id, blob, name: String(it.name ?? "").slice(0, 30), w, h: h2, created: Date.now(), kind: it.kind ?? "other", ...it.meaning ? { meaning: String(it.meaning).slice(0, 20) } : {} }));
+    n++;
+  }
+  return n;
+}
+async function storageUsage() {
+  try {
+    const e = await navigator.storage?.estimate?.();
+    if (!e?.usage) return "未知";
+    return `${(e.usage / 1024 / 1024).toFixed(1)}MB`;
+  } catch {
+    return "未知";
+  }
+}
+
+// src/core/story-pay.ts
+function pendingPays(a, chat) {
+  const revoked = idSet(a.revokedEvents);
+  const out = [];
+  for (const e of a.events) {
+    if (e.status !== "needs_info" || e.actor !== "user" || e.origin !== "extracted" || revoked.has(e.id) || !isAnchorActive(e.source.anchor, chat)) continue;
+    if (e.type === "shop.order") {
+      const l = (e.payload.lines ?? [])[0];
+      const to = String(e.payload.to ?? "user");
+      out.push({ eventId: e.id, kind: "order", title: `${l?.name ?? ""}${l && l.qty > 1 ? ` ×${l.qty}` : ""}`, amount: Number(e.payload.total) || 0, ...to !== "user" ? { to } : {}, ...e.payload.note ? { note: String(e.payload.note) } : {} });
+    } else if (e.type === "wallet.pay") {
+      out.push({ eventId: e.id, kind: "pay", title: String(e.payload.payee ?? ""), amount: Number(e.payload.amount) || 0, ...e.payload.note ? { note: String(e.payload.note) } : {}, cat: String(e.payload.cat ?? "其他") });
+    }
+  }
+  return out.reverse();
+}
+function userConfirmPay(a, ctx2, eventId, amountText) {
+  const e = a.events.find((x) => x.id === eventId);
+  if (!e || e.type !== "shop.order" && e.type !== "wallet.pay" || e.status !== "needs_info" || e.actor !== "user") return { ok: false, reason: "这笔不需要确认" };
+  const old = Number(e.type === "shop.order" ? e.payload.total : e.payload.amount) || 0;
+  let cents = old;
+  if (amountText !== void 0 && amountText.trim() !== "") {
+    const c = parseAmount(amountText);
+    if (c === null) return { ok: false, reason: "金额要大于 0，最多两位小数" };
+    cents = c;
+  }
+  if (!(cents > 0)) return { ok: false, reason: "正文里没写多少钱，先填上金额" };
+  const w = walletState(a, ctx2.chat);
+  if (!w.initialized) return { ok: false, reason: "先在钱包里设置初始余额" };
+  if (cents > w.available) return { ok: false, reason: `余额不足，可用 ${formatMoney(w.available, w.currency)}` };
+  if (e.type === "shop.order") {
+    const to = String(e.payload.to ?? "user");
+    if (to !== "user" && !a.people[to]) return { ok: false, reason: "收件人不在了" };
+    const lines = (e.payload.lines ?? []).map((l) => ({ ...l }));
+    if (cents !== old && lines[0]) {
+      const qty = Math.max(1, lines[0].qty);
+      lines[0].price = Math.floor(cents / qty);
+      lines[0].qty = qty;
+      if (lines[0].price * qty !== cents) {
+        lines[0].price = cents;
+        lines[0].qty = 1;
+      }
+    }
+    e.payload = { ...e.payload, lines, total: cents, ...cents !== old ? { asked: old } : {} };
+  } else {
+    e.payload = { ...e.payload, amount: cents, ...cents !== old ? { asked: old } : {} };
+  }
+  e.status = "committed";
+  delete e.reason;
+  return { ok: true, eventId: e.id, duplicate: false };
+}
+
+// src/core/collapsed.ts
+function pendingSpots(a, chat) {
+  const out = [];
+  for (const c of convList(a, chat)) if (c.pending) out.push({ kind: "conv", key: c.key, group: !!c.group, title: c.title, n: c.pending });
+  const pm = pendingMoments(a, chat).length;
+  if (pm) out.push({ kind: "moments", title: "朋友圈", n: pm });
+  const pp = pendingPays(a, chat).length;
+  if (pp) out.push({ kind: "pay", title: "钱包", n: pp });
+  return out;
+}
+function pendingTotal(spots) {
+  return spots.reduce((n, x) => n + x.n, 0);
+}
+function pendingLine(spots) {
+  const total = pendingTotal(spots);
+  if (!total) return "";
+  const first = spots[0];
+  const what = first.kind === "conv" ? `正文里你好像回了${first.title} ${first.n} 句` : first.kind === "moments" ? `正文里你好像发了 ${first.n} 条朋友圈或评论` : `正文里写到你花了 ${first.n} 笔钱`;
+  return spots.length > 1 ? `${what}，还有 ${spots.length - 1} 处，点开确认要不要记进手机` : `${what}，点开确认要不要记进手机`;
+}
+function pendingNudge(prev, spots) {
+  const total = pendingTotal(spots);
+  if (total <= prev || !total) return null;
+  return { title: total > 1 ? `${total} 条待确认` : "1 条待确认", text: pendingLine(spots) };
+}
+function updateDoneNote(status) {
+  const t = status.trim();
+  if (!t || t === "暂无新内容" || /已过期|已丢弃/.test(t)) return null;
+  const m = /^从正文更新：(.+)$/.exec(t);
+  if (m) return { app: "从正文更新", title: "手机更新好了", text: m[1] };
+  if (/^新增 /.test(t)) return { app: "小手机", title: "手机更新好了", text: t };
+  return null;
+}
+function quickReplyTarget(a, chat) {
+  const rows = convList(a, chat).filter((c2) => c2.last && !c2.last.mine && c2.last.kind !== "system" && !c2.last.recalled && !(c2.muted && !c2.atMe) && !(c2.person && a.contacts[c2.person.id]?.blocked));
+  if (!rows.length) return null;
+  rows.sort((x, y) => Number(y.unread > 0) - Number(x.unread > 0) || (y.last.seq ?? 0) - (x.last.seq ?? 0));
+  const c = rows[0];
+  return { key: c.key, convId: c.conv.id, group: !!c.group, title: c.title, last: c.last.text, unread: c.unread };
 }
 
 // src/core/world-style.ts
@@ -17604,6 +17721,23 @@ function buildSettings(phone, scope, page) {
       row("情侣空间", toggle(() => s.couple === true, (v) => s.couple = v), "关系到了（正文状态栏或记忆插件写着恋人一类），人物资料页里出现“我们的空间”：在一起第几天、每日一问、想一起做的事；也可以在资料页手动开。还在试，默认关"),
       row("翻 TA 的手机", toggle(() => s.theirPhone === true, (v) => s.theirPhone = v), "人物资料页里出现“翻 TA 的手机”：用 TA 的视角看 TA 的相册、备忘录、搜索记录、购物车、屏幕使用时间，只写 TA 知道、做过的事；每翻一次要请求一次模型。古代世界不出现。还在试，默认关"),
       row("只玩手机", toggle(() => s.playMode === "phone", (v) => s.playMode = v ? "phone" : "story"), "不写正文、只玩小手机时打开：剧情时间靠控制中心里的“让时间过去”推进，人物按作息和性格主动找你；“跟正文一起”回复按自动回复算。存档是同一份，随时能切回联动正文（控制中心也能切）。还在试，默认关"),
+      row(
+        "尺度",
+        select(
+          ["safe", "flirt", "open"].map((v) => ({ label: TIER_NAMES[v], value: v })),
+          () => tierOf(s.contentTier),
+          (v) => {
+            if (v === "safe" || s.tierAdultOk === true) return void (s.contentTier = v === "safe" ? void 0 : v);
+            void ask(`把尺度调成“${TIER_NAMES[v]}”？
+请确认你是成年人。放开的尺度只对你在资料页标了“TA 是成年人”的人生效，只用在私聊、电话和信件里；朋友圈、广场、群聊照常。模型拒绝时插件不会绕过。`, { ok: "我是成年人", cancel: "先不调" }).then((ok4) => {
+              if (ok4) s.tierAdultOk = true, s.contentTier = v;
+              changed();
+              refresh();
+            });
+          }
+        ),
+        "默认保守（提示词不变）。暧昧：可以调情、开点玩笑；放开：关系到了可以聊亲密的事。只对资料页里标了“TA 是成年人”、资料里看不出是未成年的人生效；改的是给模型的提示词，先试试再决定"
+      ),
       row("人物会手滑", toggle(() => s.humanSlips === true, (v) => s.humanSlips = v), "偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
@@ -20735,7 +20869,7 @@ function editView(id) {
 }
 
 // src/core/game-bank.ts
-var WORDS = {
+var WORDS2 = {
   吃的: ["火锅", "煎饼果子", "小龙虾", "奶茶", "泡面", "烤红薯", "冰糖葫芦", "螺蛳粉", "寿司", "月饼", "辣条", "爆米花", "西瓜", "榴莲", "粽子", "蛋挞", "麻辣烫", "可乐"],
   东西: ["雨伞", "充电宝", "耳机", "牙刷", "体重秤", "自拍杆", "指甲刀", "口罩", "枕头", "遥控器", "闹钟", "晾衣架", "保温杯", "电动牙刷", "拖鞋", "钥匙扣", "吹风机", "橡皮擦"],
   动物: ["长颈鹿", "企鹅", "仓鼠", "水母", "树懒", "哈士奇", "考拉", "火烈鸟", "螃蟹", "刺猬", "蜗牛", "熊猫", "海豚", "萤火虫"],
@@ -20744,7 +20878,7 @@ var WORDS = {
   其他: ["彩虹", "外卖", "堵车", "生日", "考试", "闪电", "流星", "暑假", "黑眼圈", "社恐", "失眠", "年终奖", "前任", "朋友圈"]
 };
 function randomWord(rnd = Math.random, extra = []) {
-  const pool = [...Object.entries(WORDS).flatMap(([cat, ws]) => ws.map((word) => ({ word, cat }))), ...extra.map((word) => ({ word, cat: "自己加的" }))];
+  const pool = [...Object.entries(WORDS2).flatMap(([cat, ws]) => ws.map((word) => ({ word, cat }))), ...extra.map((word) => ({ word, cat: "自己加的" }))];
   return pool[Math.floor(rnd() * pool.length)];
 }
 var TRUTH = {
@@ -21652,7 +21786,7 @@ function bankView(phone) {
       section2("大冒险", ...tierBox("dare")),
       section2(
         "你说我猜的词",
-        count4(Object.values(WORDS).flat().length, b.words.length),
+        count4(Object.values(WORDS2).flat().length, b.words.length),
         importBox("加进去", "一行一个词", (txt) => {
           const add = parseLines(txt, 12).filter((x) => !b.words.includes(x));
           b.words = [...b.words, ...add].slice(-1e3);
@@ -27355,6 +27489,7 @@ function personView(personId) {
           h("div", { class: "sp-pad" }, h("button", { class: "sp-btn-primary", onclick: () => void save2() }, "保存资料")),
           coupleBlock(phone, personId, render),
           theirPhoneBlock(phone, personId),
+          tierBlock(phone, personId, render),
           onlineBlock(phone, personId, render),
           memoBlock(phone, personId, render),
           (() => {
@@ -30262,6 +30397,7 @@ var PHONE_WORDS = /手机|消息|微信|短信|私聊|聊天框|发了|发来|�
 var PhoneApp = class _PhoneApp {
   constructor(settings) {
     this.settings = settings;
+    setTierSource((feature) => this.tierText(feature));
   }
   settings;
   store = null;
@@ -30291,6 +30427,19 @@ var PhoneApp = class _PhoneApp {
   unsub = null;
   /** 距上次正文后更新过了几轮 */
   sinceUpdate = 0;
+  /** 尺度分档（6.4）：这次请求要带的档位说明；保守、公开的功能、没人标成年人时为空 */
+  tierText(feature) {
+    if (!tierFeature(feature)) return "";
+    const tier = effectiveTier(this.settings);
+    const a = this.state;
+    if (tier === "safe" || !a) return "";
+    const chat = this.chat();
+    const people = Object.values(a.people).filter((p) => p.adult === true).map((p) => {
+      const cur2 = personaOf(a, chat, p.id);
+      return { ...p, summary: [p.summary, cur2.summary].join("\n"), speechStyle: [p.speechStyle ?? "", cur2.speechStyle].join("\n") };
+    });
+    return tierSection(tier, tierPeople(people, (p) => personLore(a.people[p.id])).map((p) => displayName(a, p.id)));
+  }
   // ---------- 订阅 ----------
   onChange(fn) {
     this.listeners.add(fn);
