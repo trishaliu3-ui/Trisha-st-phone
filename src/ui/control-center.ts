@@ -6,6 +6,7 @@
 import { ccTiles, level, MIN_BRIGHTNESS, nowPlayingText, type NowPlaying, type TileId } from '../core/control-center.ts';
 import { lastOnly } from '../core/pattern-tile.ts';
 import { chatTimeLabel, storyNow } from '../core/clock.ts';
+import { playModeOf, skipOptions, type SkipKind } from '../core/phone-only.ts';
 import { saveSettings } from '../host/st.ts';
 import { h, icon } from './dom.ts';
 import { onMusic, player } from './music-store.ts';
@@ -13,7 +14,7 @@ import type { Phone } from './phone.ts';
 
 type Glyph = Parameters<typeof icon>[0];
 
-const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dnd: 'moon', silent: 'belloff', dark: 'sun', fold: 'unfold', rotate: 'reset', extract: 'import', refresh: 'refresh' };
+const GLYPH: Record<TileId, Glyph> = { airplane: 'plane', dnd: 'moon', silent: 'belloff', dark: 'sun', fold: 'unfold', rotate: 'reset', mode: 'chat', extract: 'import', refresh: 'refresh' };
 
 let openEl: HTMLElement | null = null;
 let cleanup: (() => void) | null = null;
@@ -72,6 +73,14 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
         phone.applyRotateLock();
         phone.toast(st.rotateLock ? '竖屏锁定：横过来也是竖屏排版' : '已关闭竖屏锁定');
         return;
+      case 'mode': {
+        const on = playModeOf(st.playMode) !== 'phone';
+        st.playMode = on ? 'phone' : 'story';
+        saveSettings();
+        app.emit();
+        phone.toast(on ? '只玩手机：用“让时间过去”推进剧情时间，人物按作息主动找你' : '已切回联动正文');
+        break;
+      }
       case 'extract':
         closeControls();
         phone.toast('正在从正文提取…');
@@ -95,6 +104,24 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
     if (phone.locked) phone.unlock();
     phone.openApp('music', root);
   };
+  /** 只玩手机（6.5）：让时间过去的一排按钮 */
+  let skipping = false;
+  const skip = (kind: SkipKind) => {
+    if (skipping) return;
+    skipping = true;
+    void app.skipTime(kind).then(text => {
+      skipping = false;
+      phone.toast(text);
+      if (openEl === el) render();
+    });
+  };
+  const skipRow = (now: number) =>
+    h(
+      'div',
+      { class: 'sp-cc-skip', role: 'group', 'aria-label': '让时间过去' },
+      h('span', { class: 'sp-cc-skip-label' }, icon('clock', 14), '让时间过去'),
+      h('div', { class: 'sp-cc-skip-row' }, skipOptions(now).map(o => h('button', { class: 'sp-cc-skip-btn', 'data-skip': o.kind, title: `跳到 ${o.sub}`, onclick: () => skip(o.kind) }, h('b', null, o.label), h('small', null, o.sub)))),
+    );
   const saveLater = lastOnly(() => saveSettings(), 500);
   /** 亮度、音量：拖的时候马上生效，停下来再保存 */
   const slider = (id: string, label: string, glyph: Glyph, min: number, get: () => number, set: (v: number) => void) => {
@@ -111,6 +138,7 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
   const render = () => {
     const s = app.state;
     const now = s ? storyNow(s, app.chat()) : null;
+    const phoneOnly = playModeOf(phone.settings.playMode) === 'phone';
     const tiles = ccTiles({
       airplane: !!phone.settings.airplane,
       dnd: !!phone.settings.dnd,
@@ -121,6 +149,7 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
       hasChat: !!s,
       refreshWait: s ? app.refreshWait() : 0,
       busy: app.status?.kind === 'busy',
+      phoneOnly,
     });
     const m = nowPlaying();
     const np = nowPlayingText(m);
@@ -145,6 +174,7 @@ export function toggleControls(phone: Phone, opts: { onNotices?: () => void } = 
           ),
         ),
       ),
+      ...(phoneOnly && s && now ? [skipRow(now.minutes)] : []),
       slider('brightness', '亮度', 'sun', MIN_BRIGHTNESS, () => level(phone.settings.brightness, MIN_BRIGHTNESS, 100), v => ((phone.settings.brightness = v), phone.applyBrightness())),
       slider('volume', '音乐音量', 'speaker', 0, () => level(phone.settings.volume, 0, 100), v => ((phone.settings.volume = v), player.setVolume(v))),
       h(

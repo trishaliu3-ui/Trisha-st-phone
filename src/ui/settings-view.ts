@@ -852,6 +852,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
       row('群像真的群', toggle(() => s.groupLife === true, v => (s.groupLife = v)), '群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开'),
       row('情侣空间', toggle(() => s.couple === true, v => (s.couple = v)), '关系到了（正文状态栏或记忆插件写着恋人一类），人物资料页里出现“我们的空间”：在一起第几天、每日一问、想一起做的事；也可以在资料页手动开。还在试，默认关'),
       row('翻 TA 的手机', toggle(() => s.theirPhone === true, v => (s.theirPhone = v)), '人物资料页里出现“翻 TA 的手机”：用 TA 的视角看 TA 的相册、备忘录、搜索记录、购物车、屏幕使用时间，只写 TA 知道、做过的事；每翻一次要请求一次模型。古代世界不出现。还在试，默认关'),
+      row('只玩手机', toggle(() => s.playMode === 'phone', v => (s.playMode = v ? 'phone' : 'story')), '不写正文、只玩小手机时打开：剧情时间靠控制中心里的“让时间过去”推进，人物按作息和性格主动找你；“跟正文一起”回复按自动回复算。存档是同一份，随时能切回联动正文（控制中心也能切）。还在试，默认关'),
       row('人物会手滑', toggle(() => s.humanSlips === true, v => (s.humanSlips = v)), '偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次'),
       row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),
       row(

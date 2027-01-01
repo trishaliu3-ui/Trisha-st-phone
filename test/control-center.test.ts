@@ -19,7 +19,7 @@ const base = { airplane: false, dnd: false, silent: false, dark: false, folded: 
 
 test('开关：飞行、深浅色、折叠（手机浏览器里没有折叠），再是两个按钮', () => {
   const t = ccTiles(base);
-  assert.deepEqual(t.map(x => x.id), ['airplane', 'dnd', 'silent', 'dark', 'fold', 'extract', 'refresh']);
+  assert.deepEqual(t.map(x => x.id), ['airplane', 'dnd', 'silent', 'dark', 'fold', 'mode', 'extract', 'refresh']);
   assert.equal(t[0]!.on, false);
   assert.equal(t[3]!.label, '浅色');
   assert.equal(t[4]!.label, '展开');
@@ -28,7 +28,7 @@ test('开关：飞行、深浅色、折叠（手机浏览器里没有折叠）�
   // 竖屏锁定只在手机浏览器里有，放在折叠的位置
   assert.ok(!ccTiles(base).some(x => x.id === 'rotate'));
   const m = ccTiles({ ...base, folded: null, rotateLock: true });
-  assert.deepEqual(m.map(x => x.id), ['airplane', 'dnd', 'silent', 'dark', 'rotate', 'extract', 'refresh']);
+  assert.deepEqual(m.map(x => x.id), ['airplane', 'dnd', 'silent', 'dark', 'rotate', 'mode', 'extract', 'refresh']);
   assert.equal(m[4]!.on, true);
   assert.equal(ccTiles({ ...base, folded: false }).find(x => x.id === 'fold')!.label, '合上');
   const on = ccTiles({ ...base, airplane: true, dark: true });
@@ -40,6 +40,12 @@ test('开关：飞行、深浅色、折叠（手机浏览器里没有折叠）�
   assert.equal(d[1]!.sub, '人物不主动找你');
   assert.equal(d[2]!.sub, '来电不响铃');
   assert.equal(ccTiles({ ...base, airplane: true, dnd: true })[1]!.sub, '飞行模式下都暂停了');
+  // 只玩手机（6.5）：开关亮着，没有“从正文更新”
+  const po = ccTiles({ ...base, phoneOnly: true });
+  assert.equal(po.find(x => x.id === 'mode')!.on, true);
+  assert.equal(po.find(x => x.id === 'mode')!.sub, '时间靠手机推进');
+  assert.ok(!po.some(x => x.id === 'extract'));
+  assert.equal(ccTiles(base).find(x => x.id === 'mode')!.on, false);
 });
 
 test('没打开聊天、刚刷新过、正在更新时，按钮点不了并说明原因', () => {

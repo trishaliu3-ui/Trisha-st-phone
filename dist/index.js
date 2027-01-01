@@ -4555,13 +4555,13 @@ var HM2 = (t) => {
 };
 function busyNow2(a, chat, pid, now2) {
   const day = Math.floor(now2 / 1440) * 1440;
-  const mod = now2 - day;
+  const mod2 = now2 - day;
   for (const it of itemsOn(a, chat, day, { real: false })) {
     if (it.owner !== pid || !["class", "shift", "work", "exam"].includes(it.kind)) continue;
     const s = HM2(it.time);
     const e = HM2(it.end) ?? (s !== null ? s + 45 : null);
     if (s === null || e === null) continue;
-    if (mod >= s && mod < e) return { until: day + e, title: it.title };
+    if (mod2 >= s && mod2 < e) return { until: day + e, title: it.title };
   }
   return null;
 }
@@ -4590,12 +4590,12 @@ function groupAsleep(a, chat, gid, now2) {
   if (now2 === null) return null;
   const g = groupStates(a, chat).get(gid);
   if (!g) return null;
-  const mod = (now2 % 1440 + 1440) % 1440;
+  const mod2 = (now2 % 1440 + 1440) % 1440;
   const members = g.members.filter((m) => m !== "user" && a.people[m] && !a.people[m].status);
   if (!members.length) return null;
   let wake = Infinity;
   for (const m of members) {
-    const left2 = asleepFor(a.people[m].online, mod);
+    const left2 = asleepFor(a.people[m].online, mod2);
     if (!left2) return null;
     wake = Math.min(wake, now2 + left2);
   }
@@ -4608,12 +4608,12 @@ function groupPace(a, chat, gid, now2, baseDelaySec, heat = "normal", rnd = Math
   const away = [];
   let free = members.length;
   if (now2 !== null && members.length) {
-    const mod = (now2 % 1440 + 1440) % 1440;
+    const mod2 = (now2 % 1440 + 1440) % 1440;
     let wake = Infinity;
     let done = Infinity;
     let busyTitle = "";
     for (const m of members) {
-      const left2 = asleepFor(a.people[m].online, mod);
+      const left2 = asleepFor(a.people[m].online, mod2);
       if (left2) {
         away.push({ id: m, why: "sleep" });
         wake = Math.min(wake, now2 + left2);
@@ -4649,8 +4649,8 @@ function personStatus(a, chat, pid, now2, lastFromThem) {
   const p = a.people[pid];
   if (!p || now2 === null) return "";
   if (p.status) return p.status === "dead" ? "" : "联系不上";
-  const mod = (now2 % 1440 + 1440) % 1440;
-  const sleep = asleepFor(p.online, mod);
+  const mod2 = (now2 % 1440 + 1440) % 1440;
+  const sleep = asleepFor(p.online, mod2);
   if (sleep > 0) return `在睡觉 · ${fmt2(now2 + sleep)} 醒`;
   const busy = busyNow2(a, chat, pid, now2);
   if (busy) return `在${busy.title} · ${fmt2(busy.until)} 结束`;
@@ -5212,8 +5212,8 @@ function describeEvent(a, e, opts = {}) {
 }
 function asleepNow(a, t) {
   if (t.source === "real") return "";
-  const mod = (t.minutes % 1440 + 1440) % 1440;
-  const list3 = Object.values(a.people).filter((p) => !p.status && asleepFor(p.online, mod) > 0).map((p) => `${p.name}（睡到 ${p.online.sleep.split(/[-~～到至]/)[1]}）`);
+  const mod2 = (t.minutes % 1440 + 1440) % 1440;
+  const list3 = Object.values(a.people).filter((p) => !p.status && asleepFor(p.online, mod2) > 0).map((p) => `${p.name}（睡到 ${p.online.sleep.split(/[-~～到至]/)[1]}）`);
   return list3.length ? `
 现在在睡觉：${list3.join("、")}。他们不会主动发消息、发圈、打电话；正文里写了被吵醒才算醒。` : "";
 }
@@ -12621,7 +12621,8 @@ function ccTiles(i) {
   ];
   if (i.folded !== null) out.push({ id: "fold", label: i.folded ? "展开" : "合上", sub: i.folded ? "现在是外屏" : "现在是内屏", hint: "展开成两栏的内屏，或合上用外屏" });
   if (i.rotateLock !== null && i.rotateLock !== void 0) out.push({ id: "rotate", label: "竖屏锁定", on: i.rotateLock, sub: i.rotateLock ? "横过来也是竖屏排版" : "关", hint: "手机横过来时也保持竖屏的单栏排版（不换成两栏的内屏）" });
-  out.push({ id: "extract", label: "从正文更新", sub: i.busy ? "正在更新…" : i.hasChat ? "读最新一段正文" : "先打开一个聊天", disabled: !i.hasChat || i.busy, hint: "自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动" });
+  out.push({ id: "mode", label: "只玩手机", on: !!i.phoneOnly, sub: i.phoneOnly ? "时间靠手机推进" : "现在联动正文", hint: "不写正文、只玩小手机：剧情时间用下面的“让时间过去”推进，人物按作息主动找你；存档是同一份，随时能切回联动正文" });
+  if (!i.phoneOnly) out.push({ id: "extract", label: "从正文更新", sub: i.busy ? "正在更新…" : i.hasChat ? "读最新一段正文" : "先打开一个聊天", disabled: !i.hasChat || i.busy, hint: "自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动" });
   out.push({ id: "refresh", label: "全部刷新", sub: !i.hasChat ? "先打开一个聊天" : i.refreshWait > 0 ? `${Math.ceil(i.refreshWait / 1e3)} 秒后能再刷` : "大家看看要不要找你", disabled: !i.hasChat || i.refreshWait > 0, hint: "一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信" });
   return out;
 }
@@ -17602,6 +17603,7 @@ function buildSettings(phone, scope, page) {
       row("群像真的群", toggle(() => s.groupLife === true, (v) => s.groupLife = v), "群里有人话多、有人潜水，会发通知、接龙、投票；改的是给模型的提示词，先试试再决定要不要一直开"),
       row("情侣空间", toggle(() => s.couple === true, (v) => s.couple = v), "关系到了（正文状态栏或记忆插件写着恋人一类），人物资料页里出现“我们的空间”：在一起第几天、每日一问、想一起做的事；也可以在资料页手动开。还在试，默认关"),
       row("翻 TA 的手机", toggle(() => s.theirPhone === true, (v) => s.theirPhone = v), "人物资料页里出现“翻 TA 的手机”：用 TA 的视角看 TA 的相册、备忘录、搜索记录、购物车、屏幕使用时间，只写 TA 知道、做过的事；每翻一次要请求一次模型。古代世界不出现。还在试，默认关"),
+      row("只玩手机", toggle(() => s.playMode === "phone", (v) => s.playMode = v ? "phone" : "story"), "不写正文、只玩小手机时打开：剧情时间靠控制中心里的“让时间过去”推进，人物按作息和性格主动找你；“跟正文一起”回复按自动回复算。存档是同一份，随时能切回联动正文（控制中心也能切）。还在试，默认关"),
       row("人物会手滑", toggle(() => s.humanSlips === true, (v) => s.humanSlips = v), "偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
@@ -28166,6 +28168,93 @@ function weatherView(phone) {
   return { el: el2, update: render, dark: true };
 }
 
+// src/core/phone-only.ts
+function playModeOf(v) {
+  return v === "phone" ? "phone" : "story";
+}
+function effectiveReplyMode(mode, play) {
+  return play === "phone" && mode === "story" ? "auto" : mode;
+}
+var DAY2 = 1440;
+var mod = (m) => (m % DAY2 + DAY2) % DAY2;
+function skipTarget(now2, kind) {
+  const day = now2 - mod(now2);
+  switch (kind) {
+    case "m15":
+      return now2 + 15;
+    case "h1":
+      return now2 + 60;
+    case "h3":
+      return now2 + 180;
+    case "evening":
+      return mod(now2) < 19 * 60 + 30 ? day + 20 * 60 : null;
+    case "morning":
+      return mod(now2) < 5 * 60 ? day + 8 * 60 : day + DAY2 + 8 * 60;
+  }
+}
+var LABEL = { m15: "15 分钟", h1: "1 小时", h3: "3 小时", evening: "到晚上", morning: "到明早" };
+function skipOptions(now2) {
+  const out = [];
+  for (const kind of Object.keys(LABEL)) {
+    const to = skipTarget(now2, kind);
+    if (to === null) continue;
+    const next = Math.floor(to / DAY2) > Math.floor(now2 / DAY2);
+    out.push({ kind, label: LABEL[kind], to, sub: `${next ? "明天 " : ""}${timeStr(parts(to))}` });
+  }
+  return out;
+}
+function spanText(mins) {
+  const m = Math.max(0, Math.round(mins));
+  if (m < 60) return `${m} 分钟`;
+  if (m < DAY2) {
+    const h2 = Math.floor(m / 60);
+    const r = m % 60;
+    return r ? `${h2} 小时 ${r} 分钟` : `${h2} 小时`;
+  }
+  const d = Math.floor(m / DAY2);
+  if (d === 1) return m % DAY2 < 120 ? "一天" : "一天多";
+  return `${d} 天`;
+}
+var WEIGHT = { often: 3, sometimes: 2, rarely: 1, never: 0 };
+function reachCap(span) {
+  if (span <= 0) return 0;
+  return span < 60 ? 1 : span < 360 ? 2 : 3;
+}
+function reachOut(a, chat, from, to, opts = {}) {
+  const span = to - from;
+  const cap = reachCap(span);
+  if (!cap || opts.dnd) return [];
+  const rnd = opts.rnd ?? Math.random;
+  const waiting = new Set(opts.waiting ?? []);
+  const cand = [];
+  for (const c of Object.values(a.contacts)) {
+    const p = a.people[c.personId];
+    if (!p || c.blocked || p.status || waiting.has(p.id)) continue;
+    const w = p.online?.initiative ? WEIGHT[p.online.initiative] ?? 1.5 : 1.5;
+    if (w <= 0) continue;
+    if (asleepFor(p.online, mod(to)) > 0 || busyNow2(a, chat, p.id, to)) continue;
+    const last = lastContact(a, chat, p.id);
+    const since = last === null ? null : Math.max(0, to - last);
+    let chance = Math.min(0.9, w / 3 * Math.min(1, span / 120));
+    if (last !== null && from - last < 30) chance /= 2;
+    else if (since === null || since > DAY2) chance = Math.min(0.9, chance * 1.2);
+    if (rnd() < chance) cand.push({ pick: { personId: p.id, since }, w });
+  }
+  return cand.sort((x, y) => y.w - x.w).slice(0, cap).map((x) => x.pick);
+}
+function reachNudge(name, now2, since, span) {
+  const t = timeStr(parts(now2));
+  const gap = since === null ? `TA 还没在手机上和 {{user}} 说过话` : `离 {{user}} 上次和 TA 在手机上说话过去了 ${spanText(since)}`;
+  return `${spanText(span)}过去了，现在是 ${t}，${gap}。${name}这会儿有空，想起了 {{user}}，可能会主动找 {{user}}：说说刚才在做什么、分享一件小事、问一句近况，或者只是很短的一句；也可以想了想还是没发。`;
+}
+function skipClock(a, ctx2, opId, to) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  const now2 = storyNow(a, ctx2.chat);
+  if (!(to > now2.minutes)) return { ok: false, reason: "时间只能往后走" };
+  const e = pushEvent(a, { ...ctx2, source: { ...ctx2.source, anchor: null } }, { type: "clock.set", origin: "user", actor: "user", payload: { minutes: to, source: "user", skip: now2.minutes }, opId });
+  return { ok: true, eventId: e.id, duplicate: false, from: now2.minutes };
+}
+
 // src/core/jsonfix.ts
 function scan2(s) {
   let out = "";
@@ -29833,11 +29922,11 @@ function groupGrabPlan(a, chat, packetId, rnd = Math.random) {
   const life = archiveGroupLife(a, chat, p.group);
   const tl = timeline(a, chat);
   const now2 = tl.now.source === "real" ? null : tl.now.minutes;
-  const mod = now2 === null ? 0 : (now2 % 1440 + 1440) % 1440;
+  const mod2 = now2 === null ? 0 : (now2 % 1440 + 1440) % 1440;
   const members = g.members.filter((id) => id !== "user" && a.people[id] && !a.people[id].status).map((id) => ({
     id,
     ...life?.voices.get(id) ? { voice: life.voices.get(id) } : {},
-    away: now2 !== null && (asleepFor(a.people[id].online, mod) > 0 || !!busyNow2(a, chat, id, now2))
+    away: now2 !== null && (asleepFor(a.people[id].online, mod2) > 0 || !!busyNow2(a, chat, id, now2))
   }));
   return grabPlan(members, { count: p.count, taken: p.grabs.length, from: p.from, grabbed: p.grabs.map((x) => x.actor), ...p.for ? { for: p.for } : {} }, rnd);
 }
@@ -30557,7 +30646,7 @@ ${reply}`;
     const own = id ? this.settings.convReply[`${chatKey()}|${id}`] : void 0;
     if (own) return own;
     if (!this.settings.autoReply) return "manual";
-    return this.settings.replyMode;
+    return effectiveReplyMode(this.settings.replyMode, playModeOf(this.settings.playMode));
   }
   setConvReplyMode(scope, mode) {
     const id = scope.personId ?? scope.groupId;
@@ -30895,6 +30984,34 @@ ${lore}` : ""].filter(Boolean).join("\n\n");
   // ---------- 剧情时间与日历 ----------
   setClock(input) {
     return this.op((d, c) => userSetClock(d, c, newId("op"), input));
+  }
+  /**
+   * 只玩手机（6.5）：让时间过去。记一条手动时间，再按作息和“会不会主动找你”挑几个人来找你
+   * （走已有的“程序安排的回复”）。勿扰时没人主动；飞行模式时只走时间、不调用模型。
+   * 返回给人看的一句话。
+   */
+  async skipTime(kind) {
+    const s = this.state;
+    if (!s) return "先打开一个聊天";
+    const from = storyNow(s, chatView()).minutes;
+    const to = skipTarget(from, kind);
+    if (to === null) return "已经过了这个时间";
+    const r = await this.op((d, c) => skipClock(d, c, newId("op"), to));
+    if (!r.ok) return r.reason;
+    this.emit();
+    const span = to - from;
+    const head2 = `${spanText(span)}过去了`;
+    if (this.settings.airplane) return `${head2}（飞行模式：先不请求回复）`;
+    const s2 = this.state;
+    if (!s2) return head2;
+    const waiting = (s2.later ?? []).map((x) => x.scope.personId).filter((x) => !!x);
+    const picks = reachOut(s2, chatView(), from, to, { dnd: !!this.settings.dnd, waiting });
+    for (const p of picks) {
+      const person = this.state?.people[p.personId];
+      if (!person) continue;
+      void this.requestReply({ personId: p.personId }, { nudge: reachNudge(person.name, to, p.since, span) });
+    }
+    return this.settings.dnd ? `${head2}（勿扰：人物先不主动找你）` : head2;
   }
   /** 手动设某个城市的气候（null = 回到自动判断）；city 为空表示不认识的城市默认用的 */
   setClimate(city, zone) {
@@ -31509,7 +31626,7 @@ function closeNotices() {
 }
 
 // src/ui/control-center.ts
-var GLYPH2 = { airplane: "plane", dnd: "moon", silent: "belloff", dark: "sun", fold: "unfold", rotate: "reset", extract: "import", refresh: "refresh" };
+var GLYPH2 = { airplane: "plane", dnd: "moon", silent: "belloff", dark: "sun", fold: "unfold", rotate: "reset", mode: "chat", extract: "import", refresh: "refresh" };
 var openEl2 = null;
 var cleanup = null;
 function nowPlaying() {
@@ -31561,6 +31678,14 @@ function toggleControls(phone, opts = {}) {
         phone.applyRotateLock();
         phone.toast(st.rotateLock ? "竖屏锁定：横过来也是竖屏排版" : "已关闭竖屏锁定");
         return;
+      case "mode": {
+        const on = playModeOf(st.playMode) !== "phone";
+        st.playMode = on ? "phone" : "story";
+        saveSettings();
+        app.emit();
+        phone.toast(on ? "只玩手机：用“让时间过去”推进剧情时间，人物按作息主动找你" : "已切回联动正文");
+        break;
+      }
       case "extract":
         closeControls();
         phone.toast("正在从正文提取…");
@@ -31584,6 +31709,22 @@ function toggleControls(phone, opts = {}) {
     if (phone.locked) phone.unlock();
     phone.openApp("music", root);
   };
+  let skipping = false;
+  const skip = (kind) => {
+    if (skipping) return;
+    skipping = true;
+    void app.skipTime(kind).then((text) => {
+      skipping = false;
+      phone.toast(text);
+      if (openEl2 === el2) render();
+    });
+  };
+  const skipRow = (now2) => h(
+    "div",
+    { class: "sp-cc-skip", role: "group", "aria-label": "让时间过去" },
+    h("span", { class: "sp-cc-skip-label" }, icon("clock", 14), "让时间过去"),
+    h("div", { class: "sp-cc-skip-row" }, skipOptions(now2).map((o) => h("button", { class: "sp-cc-skip-btn", "data-skip": o.kind, title: `跳到 ${o.sub}`, onclick: () => skip(o.kind) }, h("b", null, o.label), h("small", null, o.sub))))
+  );
   const saveLater = lastOnly(() => saveSettings(), 500);
   const slider = (id, label, glyph, min, get, set) => {
     const num5 = h("span", { class: "sp-cc-val" }, `${get()}%`);
@@ -31599,6 +31740,7 @@ function toggleControls(phone, opts = {}) {
   const render = () => {
     const s = app.state;
     const now2 = s ? storyNow(s, app.chat()) : null;
+    const phoneOnly = playModeOf(phone.settings.playMode) === "phone";
     const tiles = ccTiles({
       airplane: !!phone.settings.airplane,
       dnd: !!phone.settings.dnd,
@@ -31608,7 +31750,8 @@ function toggleControls(phone, opts = {}) {
       rotateLock: phone.mobile ? !!phone.settings.rotateLock : null,
       hasChat: !!s,
       refreshWait: s ? app.refreshWait() : 0,
-      busy: app.status?.kind === "busy"
+      busy: app.status?.kind === "busy",
+      phoneOnly
     });
     const m = nowPlaying();
     const np = nowPlayingText(m);
@@ -31633,6 +31776,7 @@ function toggleControls(phone, opts = {}) {
           )
         )
       ),
+      ...phoneOnly && s && now2 ? [skipRow(now2.minutes)] : [],
       slider("brightness", "亮度", "sun", MIN_BRIGHTNESS, () => level(phone.settings.brightness, MIN_BRIGHTNESS, 100), (v) => (phone.settings.brightness = v, phone.applyBrightness())),
       slider("volume", "音乐音量", "speaker", 0, () => level(phone.settings.volume, 0, 100), (v) => (phone.settings.volume = v, player.setVolume(v))),
       h(

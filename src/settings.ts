@@ -241,6 +241,8 @@ export interface Settings {
   couple?: boolean;
   /** 翻 TA 的手机（6.3）：人物资料页里出现“翻 TA 的手机”（默认关） */
   theirPhone?: boolean;
+  /** 只玩手机（6.5）：'phone' 时剧情时间靠手机推进（控制中心“让时间过去”），没设过是联动正文 */
+  playMode?: 'story' | 'phone';
   /** 字号（5.4）：整部手机的文字一起放大缩小；没设就是标准 */
   textSize?: TextSize;
   /** 记忆摘要自动更新（默认开） */

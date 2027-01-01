@@ -93,6 +93,14 @@
 #stphone-root .sp-cc-foot { display: flex; justify-content: center; gap: 8px; }
 #stphone-root .sp-cc-link { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 0; border-radius: 10px; background: transparent; font-size: 12px; color: var(--sp-sub); cursor: pointer; }
 #stphone-root .sp-cc-link:hover { color: var(--sp-text); background: color-mix(in srgb, var(--sp-text) 6%, transparent); }
+/* 6.5：只玩手机时的“让时间过去”一排按钮（窄屏自动换行） */
+#stphone-root .sp-cc-skip { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 16px; background: color-mix(in srgb, var(--sp-card) 85%, transparent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05); }
+#stphone-root .sp-cc-skip-label { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; font-size: 12px; color: var(--sp-sub); }
+#stphone-root .sp-cc-skip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+#stphone-root .sp-cc-skip-btn { flex: 1 1 56px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border: 0; border-radius: 12px; color: var(--sp-text); background: color-mix(in srgb, var(--sp-sub) 14%, transparent); cursor: pointer; font: inherit; }
+#stphone-root .sp-cc-skip-btn b { font-size: 12.5px; white-space: nowrap; }
+#stphone-root .sp-cc-skip-btn small { font-size: 10.5px; color: var(--sp-sub); white-space: nowrap; }
+#stphone-root .sp-cc-skip-btn:active { background: color-mix(in srgb, var(--sp-accent) 24%, transparent); }
 @media (prefers-reduced-motion: reduce) { #stphone-root .sp-cc-panel { transition: none; } }
 /* 3.8b：亮度（屏幕最上面一层半透明的黑，点得穿）、勿扰 / 静音的状态栏小图标、滑块 */
 #stphone-root .sp-dim { position: absolute; inset: 0; z-index: 999; pointer-events: none; background: #000; opacity: var(--sp-dim, 0); border-radius: inherit; }

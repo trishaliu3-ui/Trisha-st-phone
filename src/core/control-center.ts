@@ -14,7 +14,7 @@ export function statusZone(x: number, left: number, width: number): StatusZone {
   return x - left >= width * (1 - CONTROL_ZONE) ? 'controls' : 'notices';
 }
 
-export type TileId = 'airplane' | 'dnd' | 'silent' | 'dark' | 'fold' | 'rotate' | 'extract' | 'refresh';
+export type TileId = 'airplane' | 'dnd' | 'silent' | 'dark' | 'fold' | 'rotate' | 'mode' | 'extract' | 'refresh';
 
 export interface Tile {
   id: TileId;
@@ -45,6 +45,8 @@ export interface CcInput {
   refreshWait: number;
   /** 正在从正文更新 */
   busy: boolean;
+  /** 只玩手机（6.5）：没有正文，不显示“从正文更新” */
+  phoneOnly?: boolean;
 }
 
 export function ccTiles(i: CcInput): Tile[] {
@@ -56,7 +58,8 @@ export function ccTiles(i: CcInput): Tile[] {
   ];
   if (i.folded !== null) out.push({ id: 'fold', label: i.folded ? '展开' : '合上', sub: i.folded ? '现在是外屏' : '现在是内屏', hint: '展开成两栏的内屏，或合上用外屏' });
   if (i.rotateLock !== null && i.rotateLock !== undefined) out.push({ id: 'rotate', label: '竖屏锁定', on: i.rotateLock, sub: i.rotateLock ? '横过来也是竖屏排版' : '关', hint: '手机横过来时也保持竖屏的单栏排版（不换成两栏的内屏）' });
-  out.push({ id: 'extract', label: '从正文更新', sub: i.busy ? '正在更新…' : i.hasChat ? '读最新一段正文' : '先打开一个聊天', disabled: !i.hasChat || i.busy, hint: '自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动' });
+  out.push({ id: 'mode', label: '只玩手机', on: !!i.phoneOnly, sub: i.phoneOnly ? '时间靠手机推进' : '现在联动正文', hint: '不写正文、只玩小手机：剧情时间用下面的“让时间过去”推进，人物按作息主动找你；存档是同一份，随时能切回联动正文' });
+  if (!i.phoneOnly) out.push({ id: 'extract', label: '从正文更新', sub: i.busy ? '正在更新…' : i.hasChat ? '读最新一段正文' : '先打开一个聊天', disabled: !i.hasChat || i.busy, hint: '自动更新没触发、或者漏了：从最新一段正文里提取手机上的动作（发消息、发圈、发帖……），人物不主动' });
   out.push({ id: 'refresh', label: '全部刷新', sub: !i.hasChat ? '先打开一个聊天' : i.refreshWait > 0 ? `${Math.ceil(i.refreshWait / 1000)} 秒后能再刷` : '大家看看要不要找你', disabled: !i.hasChat || i.refreshWait > 0, hint: '一次请求：让所有联系人看看要不要发消息、发朋友圈、打电话或写信' });
   return out;
 }

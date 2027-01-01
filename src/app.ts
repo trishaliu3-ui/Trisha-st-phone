@@ -1,4 +1,5 @@
 import { updateModeOf } from './core/control-center.ts';
+import { effectiveReplyMode, playModeOf, reachNudge, reachOut, skipClock, skipTarget, spanText, type SkipKind } from './core/phone-only.ts';
 import { addedWords, annotateGen } from './core/genlog.ts';
 import { appNamesLine, appNamesPattern, namedApps } from './core/app-names.ts';
 import { userPeek, userStoryDelete } from './core/knowing.ts';
@@ -555,7 +556,8 @@ export class PhoneApp {
     const own = id ? this.settings.convReply[`${host.chatKey()}|${id}`] : undefined;
     if (own) return own;
     if (!this.settings.autoReply) return 'manual';
-    return this.settings.replyMode;
+    // 只玩手机（6.5）：没有正文可等，“跟正文一起”按自动回复
+    return effectiveReplyMode(this.settings.replyMode, playModeOf(this.settings.playMode));
   }
 
   setConvReplyMode(scope: Scope, mode: 'auto' | 'manual' | 'story' | null): void {
@@ -914,6 +916,35 @@ ${ONLINE_RULE_TEXT}
   // ---------- 剧情时间与日历 ----------
   setClock(input: Omit<ClockInput, 'source'>) {
     return this.op((d, c) => userSetClock(d, c, newId('op'), input));
+  }
+
+  /**
+   * 只玩手机（6.5）：让时间过去。记一条手动时间，再按作息和“会不会主动找你”挑几个人来找你
+   * （走已有的“程序安排的回复”）。勿扰时没人主动；飞行模式时只走时间、不调用模型。
+   * 返回给人看的一句话。
+   */
+  async skipTime(kind: SkipKind): Promise<string> {
+    const s = this.state;
+    if (!s) return '先打开一个聊天';
+    const from = storyNow(s, host.chatView()).minutes;
+    const to = skipTarget(from, kind);
+    if (to === null) return '已经过了这个时间';
+    const r = await this.op((d, c) => skipClock(d, c, newId('op'), to));
+    if (!r.ok) return r.reason;
+    this.emit();
+    const span = to - from;
+    const head = `${spanText(span)}过去了`;
+    if (this.settings.airplane) return `${head}（飞行模式：先不请求回复）`;
+    const s2 = this.state;
+    if (!s2) return head;
+    const waiting = (s2.later ?? []).map(x => x.scope.personId).filter((x): x is string => !!x);
+    const picks = reachOut(s2, host.chatView(), from, to, { dnd: !!this.settings.dnd, waiting });
+    for (const p of picks) {
+      const person = this.state?.people[p.personId];
+      if (!person) continue;
+      void this.requestReply({ personId: p.personId }, { nudge: reachNudge(person.name, to, p.since, span) });
+    }
+    return this.settings.dnd ? `${head}（勿扰：人物先不主动找你）` : head;
   }
 
   /** 手动设某个城市的气候（null = 回到自动判断）；city 为空表示不认识的城市默认用的 */
