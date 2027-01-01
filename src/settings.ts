@@ -241,6 +241,10 @@ export interface Settings {
   couple?: boolean;
   /** 翻 TA 的手机（6.3）：人物资料页里出现“翻 TA 的手机”（默认关） */
   theirPhone?: boolean;
+  /** 尺度分档（6.4）：保守 / 暧昧 / 放开，没设是保守；只对资料页标了“TA 是成年人”的人、在私下的功能里生效 */
+  contentTier?: import('./core/content-tier.ts').ContentTier;
+  /** 选暧昧 / 放开时确认过“{{user}} 是成年人”；没确认时一律按保守 */
+  tierAdultOk?: boolean;
   /** 只玩手机（6.5）：'phone' 时剧情时间靠手机推进（控制中心“让时间过去”），没设过是联动正文 */
   playMode?: 'story' | 'phone';
   /** 字号（5.4）：整部手机的文字一起放大缩小；没设就是标准 */

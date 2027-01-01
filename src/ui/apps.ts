@@ -1,5 +1,6 @@
 import { coupleBlock } from './couple-view.ts';
 import { theirPhoneBlock } from './their-phone-view.ts';
+import { tierBlock } from './tier-block.ts';
 import { RANGE_LABEL, readRange, type MomentRange } from '../core/moment-scope.ts';
 import { ask, choose } from './confirm.ts';
 import { saveImage } from './assets.ts';
@@ -1115,6 +1116,7 @@ export function personView(personId: string) {
           h('div', { class: 'sp-pad' }, h('button', { class: 'sp-btn-primary', onclick: () => void save() }, '保存资料')),
           coupleBlock(phone, personId, render),
           theirPhoneBlock(phone, personId),
+          tierBlock(phone, personId, render),
           onlineBlock(phone, personId, render),
           memoBlock(phone, personId, render),
           (() => {

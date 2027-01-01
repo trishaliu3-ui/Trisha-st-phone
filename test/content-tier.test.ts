@@ -63,3 +63,23 @@ test('档位说明：保守或没人时为空；列出名单、附原因；没�
   assert.ok(!/“[^”]{4,}”/.test(o), '不放引号里的示例句子');
   assert.ok(!tierSection('open', Array.from({ length: 40 }, (_, i) => `人${i}`)).includes('人35'));
 });
+
+test('接线：档位说明放进“二 · 文风”层；保守时文风层不变；资料页开关存进人物', async () => {
+  const { extraSystem } = await import('../src/core/prompt-extra.ts');
+  const { createArchive } = await import('../src/core/archive.ts');
+  const { userCreatePerson, userUpdatePerson } = await import('../src/core/apply.ts');
+  const base = { styleGuide: false, preset: [], extra: '', extraFeature: '', feature: 'update' };
+  assert.equal(extraSystem(base), '');
+  assert.equal(extraSystem({ ...base, tier: '' }), '');
+  const sec = tierSection('flirt', ['林澈']);
+  const out = extraSystem({ ...base, tier: sec });
+  assert.ok(out.startsWith('\n\n【二 · 文风】'));
+  assert.ok(out.includes('【这个存档的尺度：暧昧】'));
+  const a = createArchive('i');
+  const p = userCreatePerson(a, { name: '林澈', summary: '摄影师' }) as { id: string };
+  assert.equal(a.people[p.id]!.adult, undefined);
+  userUpdatePerson(a, p.id, { adult: true });
+  assert.equal(a.people[p.id]!.adult, true);
+  userUpdatePerson(a, p.id, { adult: false });
+  assert.ok(!('adult' in a.people[p.id]!));
+});

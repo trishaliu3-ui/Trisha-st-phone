@@ -569,3 +569,9 @@
 #stphone-root .sp-tp-screen-top { display: flex; justify-content: space-between; gap: 8px; }
 #stphone-root .sp-tp-bar { height: 6px; margin-top: 4px; border-radius: 3px; background: color-mix(in srgb, var(--sp-sub) 18%, transparent); overflow: hidden; }
 #stphone-root .sp-tp-bar i { display: block; height: 100%; border-radius: 3px; background: #5b7cff; }
+
+/* 6.4 尺度分档：资料页“TA 是成年人” */
+#stphone-root .sp-tier-row { justify-content: space-between; }
+#stphone-root .sp-tier-row .sp-cell-text { flex: 1; min-width: 0; }
+#stphone-root .sp-tier-note { margin-top: 6px; }
+#stphone-root .sp-tier-note.sp-tier-on { color: var(--sp-accent, var(--sp-sub)); }

@@ -77,6 +77,8 @@ export interface ExtraOpts {
   extraFeature: string;
   budget?: 'save' | 'normal' | 'lively';
   feature: string;
+  /** 尺度分档（6.4）拼好的档位说明；保守时为空 */
+  tier?: string;
 }
 
 const PRESET_LIMIT = 8000;
@@ -96,6 +98,7 @@ export function extraSystem(o: ExtraOpts): string {
   }
   const extra = [o.extra.trim(), o.extraFeature.trim()].filter(Boolean).join('\n');
   if (extra) parts.push(`【{{user}} 的额外要求】\n${extra.slice(0, 3000)}`);
+  if (o.tier?.trim()) parts.push(o.tier.trim());
   if (o.feature === 'update' && o.budget === 'save') parts.push('【这一轮的节奏】省着点：只在确实需要时才让人物主动做事，一轮最多一两件，没有就返回空的 proposals。');
   if (o.feature === 'update' && o.budget === 'lively') parts.push('【这一轮的节奏】热闹一些：人物可以更主动地发消息、发朋友圈、互相评论，但每件事仍要符合人设和关系，不要为了热闹硬凑。');
   if (!parts.length) return '';

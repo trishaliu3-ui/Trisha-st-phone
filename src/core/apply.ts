@@ -934,7 +934,7 @@ export function ensureCharacterPerson(a: Archive, name: string, summary: string)
 export function userUpdatePerson(
   a: Archive,
   personId: string,
-  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null; status?: 'dead' | 'missing' | null; birthday?: string },
+  patch: { remark?: string; summary?: string; speechStyle?: string; pinned?: boolean; muted?: boolean; name?: string; signature?: string; avatar?: string | null; status?: 'dead' | 'missing' | null; birthday?: string; adult?: boolean },
 ): boolean {
   const p = a.people[personId];
   if (!p) return false;
@@ -945,6 +945,10 @@ export function userUpdatePerson(
   if (patch.status !== undefined) {
     if (patch.status) p.status = patch.status;
     else delete p.status;
+  }
+  if (patch.adult !== undefined) {
+    if (patch.adult === true) p.adult = true;
+    else delete p.adult;
   }
   if (patch.birthday !== undefined) {
     const b = patch.birthday.trim();

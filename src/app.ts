@@ -31,7 +31,9 @@ import type { Settings } from './settings.ts';
 import { allStickers } from './stickers.ts';
 import { redPacketStates, userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
 import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
-import { userEditPersona } from './core/persona.ts';
+import { personaOf, userEditPersona } from './core/persona.ts';
+import { effectiveTier, tierFeature, tierPeople, tierSection } from './core/content-tier.ts';
+import { displayName } from './core/views.ts';
 import { dayIndex, parseStoryTime, parts, setClock, storyNow, userSetClock, type ClockInput } from './core/clock.ts';
 import { meetDue } from './core/dating-story.ts';
 import { userAddCalendar, userRemoveCalendar } from './core/calendar.ts';
@@ -168,7 +170,25 @@ export class PhoneApp {
   /** 距上次正文后更新过了几轮 */
   sinceUpdate = 0;
 
-  constructor(readonly settings: Settings) {}
+  constructor(readonly settings: Settings) {
+    host.setTierSource(feature => this.tierText(feature));
+  }
+
+  /** 尺度分档（6.4）：这次请求要带的档位说明；保守、公开的功能、没人标成年人时为空 */
+  tierText(feature: string): string {
+    if (!tierFeature(feature)) return '';
+    const tier = effectiveTier(this.settings);
+    const a = this.state as Archive | null;
+    if (tier === 'safe' || !a) return '';
+    const chat = this.chat();
+    const people = Object.values(a.people)
+      .filter(p => p.adult === true)
+      .map(p => {
+        const cur = personaOf(a, chat, p.id);
+        return { ...p, summary: [p.summary, cur.summary].join('\n'), speechStyle: [p.speechStyle ?? '', cur.speechStyle].join('\n') };
+      });
+    return tierSection(tier, tierPeople(people, p => host.personLore(a.people[p.id]!)).map(p => displayName(a, p.id)));
+  }
 
   // ---------- 订阅 ----------
   onChange(fn: () => void): () => void {

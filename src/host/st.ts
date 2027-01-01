@@ -157,6 +157,12 @@ export function makePersister(opts: { verify: () => boolean }): Persister {
   };
 }
 
+/** 尺度分档（6.4）：发请求时按功能取档位说明；由 PhoneApp 注册（它知道存档里谁标了成年人） */
+let tierSource: (feature: string) => string = () => '';
+export function setTierSource(fn: (feature: string) => string): void {
+  tierSource = fn;
+}
+
 /** 按功能选择 API：设置里选了“备用 API”且已填好时走备用，否则用酒馆的主 API */
 export async function generateQuiet(req: { system: string; user: string; feature?: string; tag?: string; retry?: boolean }): Promise<string> {
   const settings = getSettingsRef();
@@ -173,6 +179,13 @@ export async function generateQuiet(req: { system: string; user: string; feature
       extraFeature: settings.extraReqBy?.[feature as ApiFeatureKey] ?? '',
       ...(settings.budgetMode && settings.budgetMode !== 'custom' ? { budget: settings.budgetMode } : {}),
       feature,
+      tier: (() => {
+        try {
+          return tierSource(feature);
+        } catch {
+          return '';
+        }
+      })(),
     });
     const text = add.replaceAll('{{user}}', String(ctx().name1 ?? '{{user}}'));
     // 文风层放在共用规则和功能规则之间；没有占位的（导入人物等）就接在最后
