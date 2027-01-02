@@ -97,7 +97,7 @@ export function applyCompact(a: Archive, plan: CompactPlan): number {
   if (a.trash) a.trash = a.trash.filter(t => !gone(t.id));
   for (const [op, id] of Object.entries(a.ops)) if (gone(id)) delete a.ops[op];
   // 撤回提示指向的消息没了，撤回记录也一起清掉
-  a.events = a.events.filter(e => !(e.type === 'msg.recall' && gone(String(e.payload.target))));
+  a.events = a.events.filter(e => !((e.type === 'msg.recall' || e.type === 'msg.react') && gone(String(e.payload.target))));
   const c = { ...(a.compacted ?? {}) };
   for (const [conv, b] of Object.entries(plan.byConv)) {
     const prev = c[conv];

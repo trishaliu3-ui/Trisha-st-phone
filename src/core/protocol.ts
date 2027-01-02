@@ -18,6 +18,8 @@ export interface Proposal {
   for?: string;
   /** 被回应的红包 ID */
   packet?: string;
+  /** 表情回应（6.6）：爱心、哈哈、赞、问号、难过、惊讶 */
+  emoji?: string;
   /** 拍一拍的对象 */
   target?: string;
   /** 群聊 ID，或新建群时的 "$ref" */

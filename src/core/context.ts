@@ -1,4 +1,5 @@
 import { isCounted, isEventEffective, type ChatView, idSet } from './archive.ts';
+import { REACT_EXAMPLE, REACT_RULE, reactionNote, reactionsMap } from './reactions.ts';
 import { asleepFor } from './online.ts';
 import { shareables, type ShareCatalog } from './share-ref.ts';
 import { mediaMentioned } from './story-media.ts';
@@ -305,6 +306,8 @@ export interface UpdateInput {
   groupLife?: boolean;
   /** 人物会手滑（4.6，设置里开了才有）：打错字撤回、发错地方、深夜冲动、打了字没发 */
   humanSlips?: boolean;
+  /** 表情回应（6.6）：开着才带规则和消息后面的回应标注 */
+  reactions?: boolean;
   /** 情侣空间（6.2d）：设置开着时是世界观（出题用），关着不传 */
   couple?: import('./world-style.ts').WorldKind;
   /** {{user}} 写给 scopePersonId 的信刚送到 */
@@ -334,6 +337,7 @@ const UPDATE_RULES: { need: string[] | 'always'; text: string; ex?: string[] }[]
   { need: ['group'], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ['group-life'], text: GROUP_LIFE_RULE },
   { need: ['slips'], text: SLIP_RULE },
+  { need: ['react'], text: REACT_RULE, ex: [REACT_EXAMPLE] },
   { need: ['couple'], text: COUPLE_RULE, ex: COUPLE_EXAMPLES },
   { need: ['wall'], text: WALL_RULE },
   { need: ['mscope'], text: SCOPE_RULE },
@@ -413,6 +417,9 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     return `(${chatTimeLabel(t, tl.now.minutes)}${ago}) `;
   };
 
+  // 6.6：消息后面的表情回应（开着才标）
+  const reacts = input.reactions ? reactionsMap(a, chat) : new Map<string, Map<string, string>>();
+  const reactNote = (id: string) => reactionNote(reacts.get(id), pid => displayName(a, pid));
   const recentDm: string[] = [];
   for (const conv of Object.values(a.convs)) {
     if (conv.kind === 'group' || !a.people[conv.personId]) continue;
@@ -426,7 +433,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
     const num = strange ? strangerNumber(a, chat, conv.personId) : '';
     recentDm.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道${strange ? `；陌生人对话，TA 不在{{user}}的通讯录里${num ? `，{{user}}手机上显示的是号码 ${num}` : ''}` : ''}）`);
-    for (const e of msgs) recentDm.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
+    for (const e of msgs) recentDm.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}${e.type === 'dm.send' ? reactNote(e.id) : ''}`);
   }
 
   const groupLines: string[] = [];
@@ -451,7 +458,7 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
     for (const e of msgs) {
       const rc = e.type === 'group.send' ? gRecalled.get(e.id) : undefined;
       const tag = rc ? `（已撤回${rc.payload.slip ? `，${slipNote(rc.payload.slip as SlipKind)}` : ''}；群里的人可能看到过）` : '';
-      groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}${tag}` : describeEvent(a, e, { groupNames })}`);
+      groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === 'group.send' ? `${who(a, e.actor)}：${contentOf(e)}${tag}${reactNote(e.id)}` : describeEvent(a, e, { groupNames })}`);
     }
   }
 
@@ -582,6 +589,8 @@ export function buildUpdatePrompt(a: Archive, chat: ChatView, input: UpdateInput
   if (need.has('group') && input.groupLife && !input.extractOnly) need.add('group-life');
   // 4.6：人物会手滑（设置里开了才带；只看不动、只有朋友圈时不带）
   if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add('slips');
+  // 6.6：表情回应（设置里开了才带；只看不动、只有朋友圈时不带）
+  if (input.reactions && !input.extractOnly && !input.scopeMoments) need.add('react');
   if (!narrow || input.scopeMoments) need.add('moments');
   // 4.7：加了墙才带墙的规则
   if (need.has('moments') && Object.values(a.people).some(p => p.wall && a.contacts[p.id] && !a.contacts[p.id]!.blocked)) need.add('wall');

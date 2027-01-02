@@ -68,6 +68,8 @@ export type EventType =
   | 'wallet.pay'
   /** 撤回消息（剧情内的动作，对方可能已经看到） */
   | 'msg.recall'
+  /** 表情回应（6.6）：payload.target 消息 ID，payload.emoji 表情键，空 = 取消 */
+  | 'msg.react'
   /** 拍一拍 */
   | 'pat'
   | 'redpacket.send'

@@ -6,6 +6,7 @@ import { isEventEffective, newId, type ChatView, idSet } from './archive.ts';
 import type { Proposal } from './protocol.ts';
 import { applySocial, groupStates } from './social.ts';
 import type { Archive, Contact, Conversation, EventSource, EventStatus, MsgKind, PersonSource, PhoneEvent, Person, ShareContent } from './types.ts';
+import { npcReactCheck } from './reactions.ts';
 import { cleanShare, richFromProposal, richPayload, voiceSeconds, type StickerDef } from './wechat.ts';
 import { applyEvolve } from './persona.ts';
 import { applyClock, dmReadState, storyNow, timeline } from './clock.ts';
@@ -69,6 +70,8 @@ export interface ApplyContext {
   groupLife?: boolean;
   /** 人物会手滑（4.6）：开着才收 slip 和 typing.abandon */
   humanSlips?: boolean;
+  /** 表情回应（6.6）：开着才收 msg.react */
+  reactions?: boolean;
   /** 情侣空间（6.2d）：设置开着时是世界观（出题用），关着是 undefined，不收 couple.* */
   couple?: import('./world-style.ts').WorldKind;
   /** 翻 TA 的手机（6.3）：这次请求就是翻这个人的手机，才收 their.phone */
@@ -116,7 +119,7 @@ function onlineGate(a: Archive, ctx: ApplyContext, type: string, id: string, o: 
 }
 
 /** 在睡觉时不会主动做的事 */
-const ASLEEP_GATED = new Set(['typing.abandon', 'dm.send', 'group.send', 'moment.post', 'moment.comment', 'moment.like', 'call.ring', 'transfer.send', 'redpacket.send', 'pat', 'sq.post', 'sq.dm', 'mail.send', 'contact.request']);
+const ASLEEP_GATED = new Set(['typing.abandon', 'dm.send', 'group.send', 'moment.post', 'moment.comment', 'moment.like', 'call.ring', 'transfer.send', 'redpacket.send', 'pat', 'msg.react', 'sq.post', 'sq.dm', 'mail.send', 'contact.request']);
 
 export type Outcome = 'committed' | 'needs_info' | 'rejected' | 'referenced' | 'noop';
 
@@ -243,6 +246,7 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
   const lifeCache = new Map<string, Map<string, Voice> | null>();
   const groupSaid = new Map<string, number>();
   let slipsUsed = 0;
+  let reactsUsed = 0;
   const coupleBatch: CoupleBatch = { seen: new Set() };
 
   const resolvePerson = (key: string | undefined): string | undefined | 'failed' => {
@@ -571,6 +575,18 @@ export function applyProposals(a: Archive, proposals: Proposal[], ctx: ApplyCont
         });
         if (actor === 'user') conv.readSeq = ev.seq;
         messages += 1;
+        return done('committed', { eventId: ev.id });
+      }
+
+      case 'msg.react': {
+        // 6.6：人物点一个表情。开关开着才收；一批最多 REACTS_PER_BATCH 个
+        if (p.origin === 'extracted') return done('rejected', { reason: '表情回应只用于人物在手机上的动作' });
+        const pid = resolvePerson(p.actor);
+        if (!pid || pid === 'failed' || p.actor === 'user') return done('rejected', { reason: '人物不存在' });
+        const chk = npcReactCheck(a, ctx, pid, p.refers, p.emoji, reactsUsed);
+        if ('reason' in chk) return done('rejected', { reason: chk.reason });
+        reactsUsed += 1;
+        const ev = pushEvent(a, ctx, { type: 'msg.react', origin: 'npc_initiative', actor: pid, payload: { target: chk.target, emoji: chk.key } });
         return done('committed', { eventId: ev.id });
       }
 
