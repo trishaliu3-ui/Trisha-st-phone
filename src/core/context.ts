@@ -1,5 +1,6 @@
 import { isCounted, isEventEffective, type ChatView, idSet } from './archive.ts';
-import { REACT_EXAMPLE, REACT_RULE, reactionNote, reactionsMap } from './reactions.ts';
+import { REACT_EXAMPLE, REACT_RULE, reactionNote } from './reaction-defs.ts';
+import { reactionsMap } from './reactions.ts';
 import { asleepFor } from './online.ts';
 import { shareables, type ShareCatalog } from './share-ref.ts';
 import { mediaMentioned } from './story-media.ts';

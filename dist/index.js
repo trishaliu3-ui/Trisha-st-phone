@@ -2395,7 +2395,7 @@ function likedSongs(a, chat, pid) {
   return a.events.filter((e) => e.type === "music.like" && e.actor === pid && isEventEffective(a, e, chat)).map((e) => ({ ref: String(e.payload.ref), title: String(e.payload.title ?? "") }));
 }
 
-// src/core/reactions.ts
+// src/core/reaction-defs.ts
 var REACTIONS = [
   { key: "heart", emoji: "❤️", label: "爱心" },
   { key: "haha", emoji: "😂", label: "哈哈" },
@@ -2454,6 +2454,24 @@ function reactionKey(input) {
 function reactionDef(key) {
   return REACTIONS.find((r) => r.key === key);
 }
+function reactionChips(m) {
+  if (!m?.size) return [];
+  const out = [];
+  for (const r of REACTIONS) {
+    const who3 = [...m].filter(([, k]) => k === r.key).map(([w]) => w);
+    if (who3.length) out.push({ key: r.key, emoji: r.emoji, count: who3.length, mine: who3.includes("user"), who: who3 });
+  }
+  return out;
+}
+function reactionNote(m, nameOf) {
+  if (!m?.size) return "";
+  const parts2 = [...m].map(([w, k]) => `${w === "user" ? "{{user}}" : nameOf(w)} ${reactionDef(k)?.emoji ?? ""}`.trim());
+  return `（回应：${parts2.join("；")}）`;
+}
+var REACT_RULE = `表情回应：看到{{user}}（群里也可以是别人）的一句话，有时点一个表情就够了，像真人回个“哈哈”、点个爱心，不必每句都回一段。用 msg.react，refers 填消息 ID，emoji 从 ${REACTIONS.map((r) => r.label).join("、")} 里选一个。留给真有感觉的那句，一批一两个就好；{{user}}点过的回应会标在消息后面，人物看到了可以接着聊。`;
+var REACT_EXAMPLE = `{"ref":"re1","type":"msg.react","origin":"npc_initiative","actor":"<人物ID>","refers":"<消息ID>","emoji":"哈哈"}`;
+
+// src/core/reactions.ts
 function reactionsMap(a, chat) {
   const out = /* @__PURE__ */ new Map();
   if (!a.events.some((e) => e.type === "msg.react")) return out;
@@ -2477,15 +2495,6 @@ function reactionsMap(a, chat) {
     if (key && reactionDef(key)) m.set(e.actor, key);
     else m.delete(e.actor);
     if (!m.size) out.delete(target);
-  }
-  return out;
-}
-function reactionChips(m) {
-  if (!m?.size) return [];
-  const out = [];
-  for (const r of REACTIONS) {
-    const who3 = [...m].filter(([, k]) => k === r.key).map(([w]) => w);
-    if (who3.length) out.push({ key: r.key, emoji: r.emoji, count: who3.length, mine: who3.includes("user"), who: who3 });
   }
   return out;
 }
@@ -2533,13 +2542,6 @@ function npcReactCheck(a, ctx2, pid, refers, emoji, usedThisBatch) {
   if (myReaction(a, ctx2.chat, target.id, pid) === key) return { reason: "已经点过这个表情了" };
   return { key, target: target.id };
 }
-function reactionNote(m, nameOf) {
-  if (!m?.size) return "";
-  const parts2 = [...m].map(([w, k]) => `${w === "user" ? "{{user}}" : nameOf(w)} ${reactionDef(k)?.emoji ?? ""}`.trim());
-  return `（回应：${parts2.join("；")}）`;
-}
-var REACT_RULE = `表情回应：看到{{user}}（群里也可以是别人）的一句话，有时点一个表情就够了，像真人回个“哈哈”、点个爱心，不必每句都回一段。用 msg.react，refers 填消息 ID，emoji 从 ${REACTIONS.map((r) => r.label).join("、")} 里选一个。留给真有感觉的那句，一批一两个就好；{{user}}点过的回应会标在消息后面，人物看到了可以接着聊。`;
-var REACT_EXAMPLE = `{"ref":"re1","type":"msg.react","origin":"npc_initiative","actor":"<人物ID>","refers":"<消息ID>","emoji":"哈哈"}`;
 
 // src/core/calendar.ts
 var USER_KINDS = [["activity", "活动"], ["date", "约会"], ["plan", "安排"], ["exam", "考试"], ["work", "工作"], ["reminder", "提醒"], ["anniversary", "纪念日"], ["class", "课程"], ["shift", "班次"]];
@@ -7274,7 +7276,7 @@ function findAvatarLink(text, names2) {
 }
 
 // src/version.ts
-var VERSION = true ? "0.80.0" : "dev";
+var VERSION = true ? "0.81.0" : "dev";
 
 // src/ui/prev-store.ts
 var DB = "stphone-prev";
