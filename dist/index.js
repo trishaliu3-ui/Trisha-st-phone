@@ -2395,6 +2395,132 @@ function likedSongs(a, chat, pid) {
   return a.events.filter((e) => e.type === "music.like" && e.actor === pid && isEventEffective(a, e, chat)).map((e) => ({ ref: String(e.payload.ref), title: String(e.payload.title ?? "") }));
 }
 
+// src/core/reactions.ts
+var REACTIONS = [
+  { key: "heart", emoji: "❤️", label: "爱心" },
+  { key: "haha", emoji: "😂", label: "哈哈" },
+  { key: "like", emoji: "👍", label: "赞" },
+  { key: "what", emoji: "❓", label: "问号" },
+  { key: "sad", emoji: "😢", label: "难过" },
+  { key: "wow", emoji: "😮", label: "惊讶" }
+];
+var REACTS_PER_BATCH = 3;
+var ALIASES = {
+  爱心: "heart",
+  心: "heart",
+  喜欢: "heart",
+  love: "heart",
+  "❤": "heart",
+  "♥": "heart",
+  "💗": "heart",
+  "💕": "heart",
+  哈哈: "haha",
+  哈哈哈: "haha",
+  笑: "haha",
+  笑哭: "haha",
+  lol: "haha",
+  "🤣": "haha",
+  赞: "like",
+  点赞: "like",
+  好: "like",
+  ok: "like",
+  "👌": "like",
+  问号: "what",
+  "?": "what",
+  "？": "what",
+  疑问: "what",
+  "❔": "what",
+  "🤔": "what",
+  难过: "sad",
+  哭: "sad",
+  伤心: "sad",
+  "😭": "sad",
+  "🥺": "sad",
+  惊讶: "wow",
+  哇: "wow",
+  震惊: "wow",
+  "😲": "wow",
+  "😯": "wow",
+  "!": "wow",
+  "！": "wow"
+};
+function reactionKey(input) {
+  const raw = String(input ?? "").trim();
+  if (!raw) return null;
+  const t = raw.replace(/\uFE0F/g, "").toLowerCase();
+  for (const r of REACTIONS) if (t === r.key || t === r.label || t === r.emoji.replace(/\uFE0F/g, "")) return r.key;
+  return ALIASES[t] ?? ALIASES[raw] ?? null;
+}
+function reactionDef(key) {
+  return REACTIONS.find((r) => r.key === key);
+}
+function reactionsMap(a, chat) {
+  const out = /* @__PURE__ */ new Map();
+  if (!a.events.some((e) => e.type === "msg.react")) return out;
+  const recalled = recalledMap(a, chat);
+  const live = /* @__PURE__ */ new Map();
+  const targetLive = (id) => {
+    let v = live.get(id);
+    if (v === void 0) {
+      const t = a.events.find((x) => x.id === id);
+      live.set(id, v = !!t && isEventEffective(a, t, chat));
+    }
+    return v;
+  };
+  for (const e of a.events) {
+    if (e.type !== "msg.react" || !isEventEffective(a, e, chat)) continue;
+    const target = String(e.payload.target ?? "");
+    if (!target || recalled.has(target) || !targetLive(target)) continue;
+    const key = String(e.payload.emoji ?? "");
+    let m = out.get(target);
+    if (!m) out.set(target, m = /* @__PURE__ */ new Map());
+    if (key && reactionDef(key)) m.set(e.actor, key);
+    else m.delete(e.actor);
+    if (!m.size) out.delete(target);
+  }
+  return out;
+}
+function reactBlocker(a, chat, target, actor) {
+  if (!target || target.type !== "dm.send" && target.type !== "group.send") return "只能回应文字、图片等消息";
+  if (!isEventEffective(a, target, chat)) return "这条消息已经失效";
+  if (target.actor === actor) return "不能回应自己发的消息";
+  if (recalledMap(a, chat).has(target.id)) return "这条消息已经撤回了";
+  const gid = target.type === "group.send" ? String(target.payload.group ?? "") : "";
+  if (gid) {
+    const g = groupStates(a, chat).get(gid);
+    if (!g || !g.userIn) return "你不在这个群里";
+    if (actor !== "user" && !g.members.includes(actor)) return "不在这个群里";
+    return null;
+  }
+  const other = target.actor === "user" ? String(target.payload.to ?? "") : target.actor;
+  if (target.actor !== "user" && target.payload.to !== "user") return "不是和你的私聊";
+  if (actor !== "user" && actor !== other) return "不是这段私聊里的人";
+  const c = a.contacts[other];
+  if (c?.blocked) return "对方已被拉黑";
+  return null;
+}
+function myReaction(a, chat, targetId, actor = "user") {
+  return reactionsMap(a, chat).get(targetId)?.get(actor) ?? "";
+}
+function npcReactCheck(a, ctx2, pid, refers, emoji, usedThisBatch) {
+  if (!ctx2.reactions) return { reason: "没开“表情回应”" };
+  if (usedThisBatch >= REACTS_PER_BATCH) return { reason: "这一批点的表情够多了" };
+  const key = reactionKey(emoji);
+  if (!key) return { reason: "表情只能是 爱心、哈哈、赞、问号、难过、惊讶 之一" };
+  const target = a.events.find((e) => e.id === String(refers ?? ""));
+  const bad = reactBlocker(a, ctx2.chat, target, pid);
+  if (bad) return { reason: bad };
+  if (myReaction(a, ctx2.chat, target.id, pid) === key) return { reason: "已经点过这个表情了" };
+  return { key, target: target.id };
+}
+function reactionNote(m, nameOf) {
+  if (!m?.size) return "";
+  const parts2 = [...m].map(([w, k]) => `${w === "user" ? "{{user}}" : nameOf(w)} ${reactionDef(k)?.emoji ?? ""}`.trim());
+  return `（回应：${parts2.join("；")}）`;
+}
+var REACT_RULE = `表情回应：看到{{user}}（群里也可以是别人）的一句话，有时点一个表情就够了，像真人回个“哈哈”、点个爱心，不必每句都回一段。用 msg.react，refers 填消息 ID，emoji 从 ${REACTIONS.map((r) => r.label).join("、")} 里选一个。留给真有感觉的那句，一批一两个就好；{{user}}点过的回应会标在消息后面，人物看到了可以接着聊。`;
+var REACT_EXAMPLE = `{"ref":"re1","type":"msg.react","origin":"npc_initiative","actor":"<人物ID>","refers":"<消息ID>","emoji":"哈哈"}`;
+
 // src/core/calendar.ts
 var USER_KINDS = [["activity", "活动"], ["date", "约会"], ["plan", "安排"], ["exam", "考试"], ["work", "工作"], ["reminder", "提醒"], ["anniversary", "纪念日"], ["class", "课程"], ["shift", "班次"]];
 var SCHEDULE_KINDS = ["class", "shift"];
@@ -5321,6 +5447,7 @@ var UPDATE_RULES = [
   { need: ["group"], text: `群聊：成员之间可以互相接话、讨论安排，不必每句都对着{{user}}；replyTo 可填被回复的消息 ID。只给{{user}}仍在其中的群生成消息。`, ex: [`{"ref":"g1","type":"group.send","kind":"new","origin":"npc_initiative","group":"<群ID>","actor":"<人物ID>","content":{"text":"…"},"replyTo":"<可选：消息ID>"}`, `{"ref":"q1","type":"group.create","origin":"extracted","name":"群名","members":["<人物ID>","<人物ID>"]}`] },
   { need: ["group-life"], text: GROUP_LIFE_RULE },
   { need: ["slips"], text: SLIP_RULE },
+  { need: ["react"], text: REACT_RULE, ex: [REACT_EXAMPLE] },
   { need: ["couple"], text: COUPLE_RULE, ex: COUPLE_EXAMPLES },
   { need: ["wall"], text: WALL_RULE },
   { need: ["mscope"], text: SCOPE_RULE },
@@ -5393,6 +5520,8 @@ function buildUpdatePrompt(a, chat, input) {
     const ago2 = tl.now.minutes - t >= 1440 ? ` · ${agoText(t, tl.now.minutes)}` : "";
     return `(${chatTimeLabel(t, tl.now.minutes)}${ago2}) `;
   };
+  const reacts = input.reactions ? reactionsMap(a, chat) : /* @__PURE__ */ new Map();
+  const reactNote = (id) => reactionNote(reacts.get(id), (pid) => displayName(a, pid));
   const recentDm3 = [];
   for (const conv of Object.values(a.convs)) {
     if (conv.kind === "group" || !a.people[conv.personId]) continue;
@@ -5403,7 +5532,7 @@ function buildUpdatePrompt(a, chat, input) {
     const strange = !a.contacts[conv.personId] && strangerThread(a, chat, conv.personId);
     const num5 = strange ? strangerNumber(a, chat, conv.personId) : "";
     recentDm3.push(`与 ${displayName(a, conv.personId)}（${conv.personId}）：（只有 TA 和 {{user}} 知道${strange ? `；陌生人对话，TA 不在{{user}}的通讯录里${num5 ? `，{{user}}手机上显示的是号码 ${num5}` : ""}` : ""}）`);
-    for (const e of msgs) recentDm3.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}`);
+    for (const e of msgs) recentDm3.push(`  [${e.id}] ${stamp(e)}${describeEvent(a, e, { groupNames })}${e.type === "dm.send" ? reactNote(e.id) : ""}`);
   }
   const groupLines = [];
   for (const g of groups.values()) {
@@ -5425,7 +5554,7 @@ function buildUpdatePrompt(a, chat, input) {
     for (const e of msgs) {
       const rc = e.type === "group.send" ? gRecalled.get(e.id) : void 0;
       const tag = rc ? `（已撤回${rc.payload.slip ? `，${slipNote(rc.payload.slip)}` : ""}；群里的人可能看到过）` : "";
-      groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}${tag}` : describeEvent(a, e, { groupNames })}`);
+      groupLines.push(`  [${e.id}] ${stamp(e)}${e.type === "group.send" ? `${who(a, e.actor)}：${contentOf(e)}${tag}${reactNote(e.id)}` : describeEvent(a, e, { groupNames })}`);
     }
   }
   const momentLines = [];
@@ -5542,6 +5671,7 @@ ${input.replyText ?? ""}`)) need.add("reply-media");
   if (!input.scopePersonId && [...groups.values()].some((g) => g.userIn)) need.add("group");
   if (need.has("group") && input.groupLife && !input.extractOnly) need.add("group-life");
   if (input.humanSlips && !input.extractOnly && !input.scopeMoments) need.add("slips");
+  if (input.reactions && !input.extractOnly && !input.scopeMoments) need.add("react");
   if (!narrow || input.scopeMoments) need.add("moments");
   if (need.has("moments") && Object.values(a.people).some((p) => p.wall && a.contacts[p.id] && !a.contacts[p.id].blocked)) need.add("wall");
   if (need.has("moments") && scoped) need.add("mscope");
@@ -5835,7 +5965,7 @@ function onlineGate(a, ctx2, type, id, o) {
   }
   return "";
 }
-var ASLEEP_GATED = /* @__PURE__ */ new Set(["typing.abandon", "dm.send", "group.send", "moment.post", "moment.comment", "moment.like", "call.ring", "transfer.send", "redpacket.send", "pat", "sq.post", "sq.dm", "mail.send", "contact.request"]);
+var ASLEEP_GATED = /* @__PURE__ */ new Set(["typing.abandon", "dm.send", "group.send", "moment.post", "moment.comment", "moment.like", "call.ring", "transfer.send", "redpacket.send", "pat", "msg.react", "sq.post", "sq.dm", "mail.send", "contact.request"]);
 function dmConvId(personId) {
   return `dm_${personId}`;
 }
@@ -5907,6 +6037,7 @@ function applyProposals(a, proposals, ctx2) {
   const lifeCache = /* @__PURE__ */ new Map();
   const groupSaid = /* @__PURE__ */ new Map();
   let slipsUsed = 0;
+  let reactsUsed = 0;
   const coupleBatch = { seen: /* @__PURE__ */ new Set() };
   const resolvePerson = (key) => {
     if (!key) return void 0;
@@ -6202,6 +6333,16 @@ function applyProposals(a, proposals, ctx2) {
         });
         if (actor === "user") conv.readSeq = ev.seq;
         messages += 1;
+        return done("committed", { eventId: ev.id });
+      }
+      case "msg.react": {
+        if (p.origin === "extracted") return done("rejected", { reason: "表情回应只用于人物在手机上的动作" });
+        const pid = resolvePerson(p.actor);
+        if (!pid || pid === "failed" || p.actor === "user") return done("rejected", { reason: "人物不存在" });
+        const chk = npcReactCheck(a, ctx2, pid, p.refers, p.emoji, reactsUsed);
+        if ("reason" in chk) return done("rejected", { reason: chk.reason });
+        reactsUsed += 1;
+        const ev = pushEvent(a, ctx2, { type: "msg.react", origin: "npc_initiative", actor: pid, payload: { target: chk.target, emoji: chk.key } });
         return done("committed", { eventId: ev.id });
       }
       case "typing.abandon": {
@@ -7288,6 +7429,7 @@ var TYPE_WORD = {
   "their.phone": "翻到的手机",
   "dm.read": "已读",
   "pat": "拍一拍",
+  "msg.react": "表情回应",
   "sq.post": "广场帖子",
   "shop.item": "商品",
   "music.like": "收藏歌",
@@ -12218,7 +12360,7 @@ function applyCompact(a, plan) {
   a.revokedEvents = a.revokedEvents.filter((id) => !gone(id));
   if (a.trash) a.trash = a.trash.filter((t) => !gone(t.id));
   for (const [op, id] of Object.entries(a.ops)) if (gone(id)) delete a.ops[op];
-  a.events = a.events.filter((e) => !(e.type === "msg.recall" && gone(String(e.payload.target))));
+  a.events = a.events.filter((e) => !((e.type === "msg.recall" || e.type === "msg.react") && gone(String(e.payload.target))));
   const c = { ...a.compacted ?? {} };
   for (const [conv, b] of Object.entries(plan.byConv)) {
     const prev = c[conv];
@@ -28762,6 +28904,7 @@ var Coordinator = class _Coordinator {
     this.currentStore = opts.currentStore ?? (() => null);
     this.groupLife = opts.groupLife ?? (() => false);
     this.humanSlips = opts.humanSlips ?? (() => false);
+    this.reactions = opts.reactions ?? (() => false);
     this.couple = opts.couple ?? (() => void 0);
   }
   store;
@@ -28780,6 +28923,7 @@ var Coordinator = class _Coordinator {
   currentStore;
   groupLife;
   humanSlips;
+  reactions;
   couple;
   busy = 0;
   /** 开始跑一个任务（界面显示“正在从正文更新手机…”） */
@@ -28841,7 +28985,7 @@ var Coordinator = class _Coordinator {
   }
   async runInner(spec, tag) {
     const ticket = this.store.ticket();
-    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, ...this.humanSlips() ? { humanSlips: true } : {}, ...this.couple() ? { couple: this.couple() } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
+    const prompt = spec.prompt ? spec.prompt(projectArchive(this.store.state, this.chat()), this.chat()) : buildUpdatePrompt(projectArchive(this.store.state, this.chat()), this.chat(), { ...spec.input, ...this.groupLife() ? { groupLife: true } : {}, ...this.humanSlips() ? { humanSlips: true } : {}, ...this.reactions() ? { reactions: true } : {}, ...this.couple() ? { couple: this.couple() } : {}, stickers: spec.input.stickers ?? [...new Set(this.stickers().map((s) => s.meaning))], shareCatalog: this.shareCatalog() });
     let raw;
     try {
       raw = await this.gen.generate({ ...prompt, feature: spec.feature ?? "update", tag });
@@ -28883,6 +29027,7 @@ ${repairFor(kind, parsed.error)}`, feature: spec.feature ?? "update", tag, retry
         ...spec.input.wake ? { wakeAll: true } : {},
         ...this.groupLife() ? { groupLife: true } : {},
         ...this.humanSlips() ? { humanSlips: true } : {},
+        ...this.reactions() ? { reactions: true } : {},
         ...this.couple() ? { couple: this.couple() } : {},
         ...spec.theirPhone ? { theirPhone: spec.theirPhone } : {}
       });
@@ -30502,7 +30647,7 @@ var PhoneApp = class _PhoneApp {
     }
     const store = new Store(chatKey(), res.archive, makePersister({ verify: () => this.settings.verifySave }), () => chatView());
     this.store = store;
-    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, couple: () => this.settings.couple === true ? this.worldOf() : void 0, currentStore: () => this.store });
+    const coord = new Coordinator(store, { generate: generateQuiet }, () => chatView(), { limits: DEFAULT_LIMITS, stickers: () => allStickers(this.settings), shareCatalog: () => this.shareCat, longMode: () => this.settings.longMsg ?? "split", groupLife: () => this.settings.groupLife === true, humanSlips: () => this.settings.humanSlips === true, reactions: () => this.settings.reactions === true, couple: () => this.settings.couple === true ? this.worldOf() : void 0, currentStore: () => this.store });
     coord.onRun = (tag, status, results) => annotateGen(tag, status === "模型没有提出改动" ? "模型决定这次不回 / 没有新内容" : status, results);
     coord.onStart = (spec) => this.setStatus({ kind: "busy", text: spec.input.mode === "reply" && !spec.prompt ? "正在从正文更新手机…" : "手机更新中…" });
     coord.onBusyChange = (n) => this.setStatus(n > 0 ? this.status.kind === "busy" ? this.status : { kind: "busy", text: "手机更新中…" } : this.status.kind === "busy" ? { kind: "idle" } : this.status);
