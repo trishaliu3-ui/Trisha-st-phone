@@ -29,6 +29,7 @@ import { makeUndo, undoInto, undoState, type Undo } from './core/undo.ts';
 import * as host from './host/st.ts';
 import type { Settings } from './settings.ts';
 import { allStickers } from './stickers.ts';
+import { userReact } from './core/reactions.ts';
 import { redPacketStates, userGrabRedPacket, userPat, userRecall, userSendRedPacket } from './core/wechat.ts';
 import type { MeProfile, MsgKind, PersonSource, ShareContent } from './core/types.ts';
 import { personaOf, userEditPersona } from './core/persona.ts';
@@ -1150,6 +1151,11 @@ ${ONLINE_RULE_TEXT}
   // ---------- 聊天细节：撤回、拍一拍、红包 ----------
   recall(eventId: string) {
     return this.op((d, c) => userRecall(d, c, newId('op'), eventId));
+  }
+
+  /** 6.6：给一条消息点表情（再点同一个就是取消） */
+  react(eventId: string, emoji: string) {
+    return this.op((d, c) => userReact(d, c, newId('op'), eventId, emoji));
   }
 
   async pat(where: { dm?: string; group?: string }, target: string): Promise<OpResult> {

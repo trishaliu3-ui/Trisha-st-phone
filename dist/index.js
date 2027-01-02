@@ -2480,6 +2480,15 @@ function reactionsMap(a, chat) {
   }
   return out;
 }
+function reactionChips(m) {
+  if (!m?.size) return [];
+  const out = [];
+  for (const r of REACTIONS) {
+    const who3 = [...m].filter(([, k]) => k === r.key).map(([w]) => w);
+    if (who3.length) out.push({ key: r.key, emoji: r.emoji, count: who3.length, mine: who3.includes("user"), who: who3 });
+  }
+  return out;
+}
 function reactBlocker(a, chat, target, actor) {
   if (!target || target.type !== "dm.send" && target.type !== "group.send") return "只能回应文字、图片等消息";
   if (!isEventEffective(a, target, chat)) return "这条消息已经失效";
@@ -2501,6 +2510,17 @@ function reactBlocker(a, chat, target, actor) {
 }
 function myReaction(a, chat, targetId, actor = "user") {
   return reactionsMap(a, chat).get(targetId)?.get(actor) ?? "";
+}
+function userReact(a, ctx2, opId, eventId, emoji) {
+  if (a.ops[opId]) return { ok: true, eventId: a.ops[opId], duplicate: true };
+  const key = reactionKey(emoji);
+  if (!key) return { ok: false, reason: "没有这个表情" };
+  const target = a.events.find((e2) => e2.id === eventId);
+  const bad = reactBlocker(a, ctx2.chat, target, "user");
+  if (bad) return { ok: false, reason: bad };
+  const now2 = myReaction(a, ctx2.chat, eventId);
+  const e = pushEvent(a, ctx2, { type: "msg.react", origin: "user", actor: "user", payload: { target: eventId, emoji: now2 === key ? "" : key }, opId });
+  return { ok: true, eventId: e.id, duplicate: false };
 }
 function npcReactCheck(a, ctx2, pid, refers, emoji, usedThisBatch) {
   if (!ctx2.reactions) return { reason: "没开“表情回应”" };
@@ -11298,37 +11318,34 @@ function sideGroup(bigName, members) {
 }
 
 // src/ui/menu.ts
-function popMenu(phone, pane, anchor, items) {
+function popMenu(phone, pane, anchor, items, opts = {}) {
   pane.el.querySelector(".sp-pop")?.remove();
-  if (!items.length) return;
+  if (!items.length && !opts.head) return;
   const s = phone.scale();
   const r = anchor.getBoundingClientRect();
   const pr = pane.el.getBoundingClientRect();
   const x = (r.left + r.width / 2 - pr.left) / s;
   const top = (r.top - pr.top) / s;
   const below = top < 110;
-  const pop = h(
-    "div",
-    { class: `sp-pop${below ? " sp-pop-below" : ""}`, role: "menu" },
-    items.map(
-      (it) => h(
-        "button",
-        {
-          role: "menuitem",
-          class: it.danger ? "sp-danger" : "",
-          onclick: (e) => {
-            e.stopPropagation();
-            pop.remove();
-            it.run();
-          }
-        },
-        icon(it.glyph, 18),
-        h("span", null, it.label)
-      )
+  const buttons = items.map(
+    (it) => h(
+      "button",
+      {
+        role: "menuitem",
+        class: it.danger ? "sp-danger" : "",
+        onclick: (e) => {
+          e.stopPropagation();
+          pop.remove();
+          it.run();
+        }
+      },
+      icon(it.glyph, 18),
+      h("span", null, it.label)
     )
   );
+  const pop = opts.head ? h("div", { class: `sp-pop sp-pop-head${below ? " sp-pop-below" : ""}`, role: "menu" }, opts.head, buttons.length ? h("div", { class: "sp-pop-row" }, buttons) : null) : h("div", { class: `sp-pop${below ? " sp-pop-below" : ""}`, role: "menu" }, buttons);
   const width = pane.el.clientWidth;
-  const w = Math.min(items.length * 54 + 12, width - 16);
+  const w = Math.min(Math.max(items.length * 54 + 12, opts.head ? 6 * 40 + 12 : 0), width - 16);
   pop.style.left = `${Math.max(8, Math.min(width - w - 8, x - w / 2))}px`;
   pop.style.width = `${w}px`;
   pop.style.top = below ? `${top + r.height / s + 8}px` : `${top - 8}px`;
@@ -17881,6 +17898,7 @@ function buildSettings(phone, scope, page) {
         "默认保守（提示词不变）。暧昧：可以调情、开点玩笑；放开：关系到了可以聊亲密的事。只对资料页里标了“TA 是成年人”、资料里看不出是未成年的人生效；改的是给模型的提示词，先试试再决定"
       ),
       row("人物会手滑", toggle(() => s.humanSlips === true, (v) => s.humanSlips = v), "偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次"),
+      row("表情回应", toggle(() => s.reactions === true, (v) => s.reactions = v), "长按消息点一个表情（爱心、哈哈、赞……），贴在气泡角上；人物有时也只点个表情、不回一段。关着时提示词不变，开着多一行"),
       row("回车发送", toggle(() => s.enterToSend, (v) => s.enterToSend = v), "关闭后用 Ctrl+回车发送"),
       row(
         "对方什么时候回复",
@@ -22456,7 +22474,7 @@ function convView(ref) {
         "div",
         { class: `sp-msg ${m.mine ? "sp-mine" : "sp-other"}${pending ? " sp-pending" : ""}${isGroup ? " sp-ingroup" : ""}${flat ? " sp-flat" : ""}${runCls}`, dataset: { id: m.eventId } },
         avatars && !m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
-        h("div", { class: "sp-msg-col" }, firstOfRun && isGroup && !m.mine ? h("div", { class: "sp-msg-name" }, displayName(s, m.actor)) : null, body, extra),
+        h("div", { class: "sp-msg-col" }, firstOfRun && isGroup && !m.mine ? h("div", { class: "sp-msg-name" }, displayName(s, m.actor)) : null, body, reactRow(m), extra),
         avatars && m.mine ? h("div", { class: "sp-msg-av" }, firstOfRun ? avatarBtn(s, "user") : null) : null
       );
       if (m.status === "committed") sel.mark(node, m.eventId);
@@ -22472,6 +22490,61 @@ function convView(ref) {
         );
       }
       return node;
+    };
+    let reacts = /* @__PURE__ */ new Map();
+    const reactRow = (m) => {
+      const chips = reactionChips(reacts.get(m.eventId));
+      if (!chips.length) return null;
+      const s = app.state;
+      const whoText = () => chips.map((c) => `${c.emoji} ${c.who.map((w) => w === "user" ? "我" : displayName(s, w)).join("、")}`).join("\n");
+      return h(
+        "div",
+        { class: "sp-react-row" },
+        chips.map(
+          (c) => h(
+            "button",
+            {
+              class: `sp-react-chip${c.mine ? " sp-on" : ""}`,
+              title: c.who.map((w) => w === "user" ? "我" : displayName(s, w)).join("、"),
+              "aria-label": `${reactionDef(c.key)?.label ?? ""} ${c.count}`,
+              onclick: (e) => {
+                e.stopPropagation();
+                if (c.mine && !isGroup) void react(m, c.key);
+                else phone.toast(whoText());
+              }
+            },
+            c.emoji,
+            isGroup && c.count > 1 ? h("span", { class: "sp-react-n" }, String(c.count)) : null
+          )
+        )
+      );
+    };
+    const react = async (m, key) => {
+      const r = await app.react(m.eventId, key);
+      if (!r.ok) phone.toast(r.reason);
+    };
+    const reactPicker = (m) => {
+      const cur2 = reacts.get(m.eventId)?.get("user") ?? "";
+      return h(
+        "div",
+        { class: "sp-react-pick", role: "group", "aria-label": "表情回应" },
+        REACTIONS.map(
+          (r) => h(
+            "button",
+            {
+              class: cur2 === r.key ? "sp-on" : "",
+              "aria-label": r.label,
+              title: cur2 === r.key ? `取消${r.label}` : r.label,
+              onclick: (e) => {
+                e.stopPropagation();
+                pane.el.querySelector(".sp-pop")?.remove();
+                void react(m, r.key);
+              }
+            },
+            r.emoji
+          )
+        )
+      );
     };
     const markSeen = async (m) => {
       const s0 = app.state;
@@ -22577,7 +22650,8 @@ function convView(ref) {
           ...plain && m.mine && m.status === "committed" ? { story: { label: "撤回", run: () => app.recall(m.eventId) } } : {}
         })
       });
-      popMenu(phone, pane, target, items);
+      const canReact = phone.settings.reactions === true && plain && !m.mine && (m.kind !== "share" || !!m.share);
+      popMenu(phone, pane, target, items, canReact ? { head: reactPicker(m) } : void 0);
     };
     const setReply = (m) => {
       replyTo = m?.eventId;
@@ -23013,6 +23087,7 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
       }
       const fail2 = app.replyFail.get(ref.id);
       const msgs = convMessages(s, app.chat(), convId);
+      reacts = phone.settings.reactions === true ? reactionsMap(s, app.chat()) : /* @__PURE__ */ new Map();
       const lastMsg = msgs.at(-1);
       const hintNote = s.replyNotes?.find((x) => x.conv === convId);
       const answered = hintNote ? msgs.some((m) => !m.mine && m.seq > hintNote.afterSeq) : true;
@@ -23029,7 +23104,7 @@ ${nt.text}`, { ok: "知道了", cancel: "关闭" }) }, h("b", null, "群公告")
       } else replyInfo.className = "sp-replyinfo sp-hidden";
       const packed = s.compacted?.[convId];
       const readNow = (isGroup ? "" : JSON.stringify(dmReadState(s, app.chat(), ref.id))) + (fail2 ? "!" : "") + (packed?.count ?? "");
-      const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : "-"}`;
+      const sig = (m) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ""}|${m.packet?.grabs.length ?? ""}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : "-"}|${[...reacts.get(m.eventId) ?? []].join(",")}`;
       const next = new Map(msgs.map((m) => [m.eventId, sig(m)]));
       const same3 = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same3) {
@@ -31467,6 +31542,10 @@ ${lore}`);
   // ---------- 聊天细节：撤回、拍一拍、红包 ----------
   recall(eventId) {
     return this.op((d, c) => userRecall(d, c, newId("op"), eventId));
+  }
+  /** 6.6：给一条消息点表情（再点同一个就是取消） */
+  react(eventId, emoji) {
+    return this.op((d, c) => userReact(d, c, newId("op"), eventId, emoji));
   }
   async pat(where, target) {
     const r = await this.op((d, c) => userPat(d, c, newId("op"), where, target));

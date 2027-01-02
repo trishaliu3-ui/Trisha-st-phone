@@ -205,3 +205,10 @@
 #stphone-root .sp-group-ideas .sp-chips { margin: 6px 0 4px; }
 #stphone-root .sp-group-ideas .sp-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #stphone-root .sp-group-idea-note { margin: 4px 2px 8px; font-size: 12px; line-height: 1.5; }
+
+/* 6.6 长按菜单上面那排表情 */
+#stphone-root .sp-pop.sp-pop-head { flex-direction: column; gap: 4px; }
+#stphone-root .sp-pop-row { display: flex; flex-wrap: wrap; justify-content: space-around; }
+#stphone-root .sp-react-pick { display: flex; justify-content: space-around; padding: 0 2px 4px; border-bottom: 0.5px solid rgba(255, 255, 255, 0.14); }
+#stphone-root .sp-pop .sp-react-pick button { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; font-size: 20px; line-height: 1; }
+#stphone-root .sp-pop .sp-react-pick button.sp-on { background: rgba(255, 255, 255, 0.24); }

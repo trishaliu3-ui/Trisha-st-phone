@@ -871,6 +871,7 @@ function buildSettings(phone: Phone, scope: 'system' | 'chat', page?: Page): Vie
         '默认保守（提示词不变）。暧昧：可以调情、开点玩笑；放开：关系到了可以聊亲密的事。只对资料页里标了“TA 是成年人”、资料里看不出是未成年的人生效；改的是给模型的提示词，先试试再决定',
       ),
       row('人物会手滑', toggle(() => s.humanSlips === true, v => (s.humanSlips = v)), '偶尔打错字撤回再发、发错群、深夜发了又撤回（朋友圈第二天删）、“正在输入”半天没发；改的是给模型的提示词，一批最多一次'),
+      row('表情回应', toggle(() => s.reactions === true, v => (s.reactions = v)), '长按消息点一个表情（爱心、哈哈、赞……），贴在气泡角上；人物有时也只点个表情、不回一段。关着时提示词不变，开着多一行'),
       row('回车发送', toggle(() => s.enterToSend, v => (s.enterToSend = v)), '关闭后用 Ctrl+回车发送'),
       row(
         '对方什么时候回复',

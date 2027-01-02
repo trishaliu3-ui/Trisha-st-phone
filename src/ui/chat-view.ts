@@ -17,6 +17,7 @@ import { personStatus } from '../core/rhythm.ts';
 import { chainAppend, parseChain, parsePoll, pollTally } from '../core/group-life.ts';
 import { insertMention, noticeShort } from '../core/group-extra.ts';
 import { luckiest } from '../core/money-extra.ts';
+import { REACTIONS, reactionChips, reactionDef, reactionsMap } from '../core/reactions.ts';
 import type { Archive, GameKind, MsgKind, ShareContent } from '../core/types.ts';
 import * as host from '../host/st.ts';
 import { saveSettings } from '../host/st.ts';
@@ -539,7 +540,7 @@ function convView(ref: ConvRef) {
         'div',
         { class: `sp-msg ${m.mine ? 'sp-mine' : 'sp-other'}${pending ? ' sp-pending' : ''}${isGroup ? ' sp-ingroup' : ''}${flat ? ' sp-flat' : ''}${runCls}`, dataset: { id: m.eventId } },
         avatars && !m.mine ? h('div', { class: 'sp-msg-av' }, firstOfRun ? avatarBtn(s, m.actor) : null) : null,
-        h('div', { class: 'sp-msg-col' }, firstOfRun && isGroup && !m.mine ? h('div', { class: 'sp-msg-name' }, displayName(s, m.actor)) : null, body, extra),
+        h('div', { class: 'sp-msg-col' }, firstOfRun && isGroup && !m.mine ? h('div', { class: 'sp-msg-name' }, displayName(s, m.actor)) : null, body, reactRow(m), extra),
         avatars && m.mine ? h('div', { class: 'sp-msg-av' }, firstOfRun ? avatarBtn(s, 'user') : null) : null,
       );
       if (m.status === 'committed') sel.mark(node, m.eventId);
@@ -555,6 +556,66 @@ function convView(ref: ConvRef) {
         );
       }
       return node;
+    };
+
+    // ---------- 表情回应（6.6） ----------
+    /** 这次渲染时的回应（设置关着时是空的） */
+    let reacts = new Map<string, Map<string, string>>();
+    const reactRow = (m: DisplayMessage): HTMLElement | null => {
+      const chips = reactionChips(reacts.get(m.eventId));
+      if (!chips.length) return null;
+      const s = app.state!;
+      const whoText = () => chips.map(c => `${c.emoji} ${c.who.map(w => (w === 'user' ? '我' : displayName(s, w))).join('、')}`).join('\n');
+      return h(
+        'div',
+        { class: 'sp-react-row' },
+        chips.map(c =>
+          h(
+            'button',
+            {
+              class: `sp-react-chip${c.mine ? ' sp-on' : ''}`,
+              title: c.who.map(w => (w === 'user' ? '我' : displayName(s, w))).join('、'),
+              'aria-label': `${reactionDef(c.key)?.label ?? ''} ${c.count}`,
+              onclick: (e: Event) => {
+                e.stopPropagation();
+                // 私聊里点自己的那个就是取消；其他时候看看谁点了什么
+                if (c.mine && !isGroup) void react(m, c.key);
+                else phone.toast(whoText());
+              },
+            },
+            c.emoji,
+            isGroup && c.count > 1 ? h('span', { class: 'sp-react-n' }, String(c.count)) : null,
+          ),
+        ),
+      );
+    };
+    const react = async (m: DisplayMessage, key: string) => {
+      const r = await app.react(m.eventId, key);
+      if (!r.ok) phone.toast(r.reason);
+    };
+    /** 长按菜单最上面那排表情 */
+    const reactPicker = (m: DisplayMessage): HTMLElement => {
+      const cur = reacts.get(m.eventId)?.get('user') ?? '';
+      return h(
+        'div',
+        { class: 'sp-react-pick', role: 'group', 'aria-label': '表情回应' },
+        REACTIONS.map(r =>
+          h(
+            'button',
+            {
+              class: cur === r.key ? 'sp-on' : '',
+              'aria-label': r.label,
+              title: cur === r.key ? `取消${r.label}` : r.label,
+              onclick: (e: Event) => {
+                e.stopPropagation();
+                pane.el.querySelector('.sp-pop')?.remove();
+                void react(m, r.key);
+              },
+            },
+            r.emoji,
+          ),
+        ),
+      );
     };
 
     // ---------- 长按菜单 ----------
@@ -667,7 +728,8 @@ function convView(ref: ConvRef) {
             ...(plain && m.mine && m.status === 'committed' ? { story: { label: '撤回', run: () => app.recall(m.eventId) } } : {}),
           }),
       });
-      popMenu(phone, pane, target, items);
+      const canReact = phone.settings.reactions === true && plain && !m.mine && (m.kind !== 'share' || !!m.share);
+      popMenu(phone, pane, target, items, canReact ? { head: reactPicker(m) } : undefined);
     };
 
     const setReply = (m: DisplayMessage | null) => {
@@ -1132,6 +1194,7 @@ function convView(ref: ConvRef) {
       // 失败（红色，可重试）和“没回”的灰色提示
       const fail = app.replyFail.get(ref.id);
       const msgs = convMessages(s, app.chat(), convId);
+      reacts = phone.settings.reactions === true ? reactionsMap(s as Archive, app.chat()) : new Map();
       const lastMsg = msgs.at(-1);
       const hintNote = s.replyNotes?.find(x => x.conv === convId);
       const answered = hintNote ? msgs.some(m => !m.mine && m.seq > hintNote.afterSeq) : true;
@@ -1144,7 +1207,7 @@ function convView(ref: ConvRef) {
       } else replyInfo.className = 'sp-replyinfo sp-hidden';
       const packed = s.compacted?.[convId];
       const readNow = (isGroup ? '' : JSON.stringify(dmReadState(s as Archive, app.chat(), ref.id))) + (fail ? '!' : '') + (packed?.count ?? '');
-      const sig = (m: DisplayMessage) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : '-'}`;
+      const sig = (m: DisplayMessage) => `${readNow}|${m.status}|${m.kind}|${m.text}|${m.transfer?.status ?? ''}|${m.packet?.grabs.length ?? ''}|${openVoice.has(m.eventId)}|${sel.on ? sel.has(m.eventId) : '-'}|${[...(reacts.get(m.eventId) ?? [])].join(',')}`;
       const next = new Map(msgs.map(m => [m.eventId, sig(m)]));
       const same = next.size === rendered.size && [...next].every(([k, v]) => rendered.get(k) === v);
       if (!same) {

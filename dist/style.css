@@ -1438,6 +1438,35 @@
   min-width: 0;
   margin: 0;
 }
+#stphone-root .sp-react-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -6px 6px 2px;
+  position: relative;
+  z-index: 1;
+}
+#stphone-root .sp-react-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  min-height: 20px;
+  border-radius: 10px;
+  border: 1px solid var(--sp-line);
+  background: var(--sp-bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  font-size:calc(12px * var(--sp-ts, 1));
+  line-height: 1;
+  color: var(--sp-text, inherit);
+}
+#stphone-root .sp-react-chip.sp-on {
+  border-color: var(--sp-accent);
+}
+#stphone-root .sp-react-n {
+  font-size:calc(11px * var(--sp-ts, 1));
+  opacity: 0.75;
+}
 
 /* src/ui/styles/07-settings.css */
 #stphone-root .sp-settings {
@@ -6898,6 +6927,33 @@
   margin: 4px 2px 8px;
   font-size:calc(12px * var(--sp-ts, 1));
   line-height: 1.5;
+}
+#stphone-root .sp-pop.sp-pop-head {
+  flex-direction: column;
+  gap: 4px;
+}
+#stphone-root .sp-pop-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+}
+#stphone-root .sp-react-pick {
+  display: flex;
+  justify-content: space-around;
+  padding: 0 2px 4px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.14);
+}
+#stphone-root .sp-pop .sp-react-pick button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  font-size:calc(20px * var(--sp-ts, 1));
+  line-height: 1;
+}
+#stphone-root .sp-pop .sp-react-pick button.sp-on {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* src/ui/styles/14-share-decor-back.css */

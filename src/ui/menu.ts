@@ -8,19 +8,16 @@ import type { Pane, Phone } from './phone.ts';
 export type MenuItem = { label: string; glyph: Parameters<typeof icon>[0]; danger?: boolean; run: () => void };
 
 /** 在屏幕里弹出的浮动菜单（长按消息）；点别处关闭 */
-export function popMenu(phone: Phone, pane: Pane, anchor: HTMLElement, items: { label: string; glyph: Parameters<typeof icon>[0]; danger?: boolean; run: () => void }[]): void {
+export function popMenu(phone: Phone, pane: Pane, anchor: HTMLElement, items: { label: string; glyph: Parameters<typeof icon>[0]; danger?: boolean; run: () => void }[], opts: { head?: HTMLElement } = {}): void {
   pane.el.querySelector('.sp-pop')?.remove();
-  if (!items.length) return;
+  if (!items.length && !opts.head) return;
   const s = phone.scale();
   const r = anchor.getBoundingClientRect();
   const pr = pane.el.getBoundingClientRect();
   const x = (r.left + r.width / 2 - pr.left) / s;
   const top = (r.top - pr.top) / s;
   const below = top < 110;
-  const pop = h(
-    'div',
-    { class: `sp-pop${below ? ' sp-pop-below' : ''}`, role: 'menu' },
-    items.map(it =>
+  const buttons = items.map(it =>
       h(
         'button',
         {
@@ -35,10 +32,13 @@ export function popMenu(phone: Phone, pane: Pane, anchor: HTMLElement, items: { 
         icon(it.glyph, 18),
         h('span', null, it.label),
       ),
-    ),
   );
+  // 上面多一排（表情回应）时：菜单竖着排两行，按钮那行可以换行
+  const pop = opts.head
+    ? h('div', { class: `sp-pop sp-pop-head${below ? ' sp-pop-below' : ''}`, role: 'menu' }, opts.head, buttons.length ? h('div', { class: 'sp-pop-row' }, buttons) : null)
+    : h('div', { class: `sp-pop${below ? ' sp-pop-below' : ''}`, role: 'menu' }, buttons);
   const width = pane.el.clientWidth;
-  const w = Math.min(items.length * 54 + 12, width - 16);
+  const w = Math.min(Math.max(items.length * 54 + 12, opts.head ? 6 * 40 + 12 : 0), width - 16);
   pop.style.left = `${Math.max(8, Math.min(width - w - 8, x - w / 2))}px`;
   pop.style.width = `${w}px`;
   pop.style.top = below ? `${top + r.height / s + 8}px` : `${top - 8}px`;
